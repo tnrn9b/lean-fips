@@ -1,0 +1,13 @@
+name = "go-fips140-lean"
+version = "0.1.0"
+defaultTargets = ["GoFips140Lean"]
+
+# Pinned to the Mathlib tag matching this project's lean-toolchain (v4.35.0).
+# Bumping the toolchain means bumping this rev in the same commit.
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4.git"
+rev = "v4.35.0"
+
+[[lean_lib]]
+name = "GoFips140Lean"
