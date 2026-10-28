@@ -179,8 +179,11 @@ under `lean/`, so the watcher's default action is `lake build` in place.
 header carried verbatim). TWISTED-lean is on Lean 4.33.0; this project is on
 4.35.0.
 
-`-- GOFIPS` source changes: **exactly one**, in
-`DSLean/ExternalToLean/Elaboration.lean`. DSLean built unmodified on 4.35.0
+`-- GOFIPS` changes to the library: **exactly one**, in
+`DSLean/ExternalToLean/Elaboration.lean`. (`DSLean/Examples.lean`, which no
+build target compiles, also carries two `-- GOFIPS` spelling fixes: `ℤ` is
+Mathlib notation so it reads `Int`, and the two Mathlib-only linter options are
+dropped. They matter only if someone runs the file by hand.) DSLean built unmodified on 4.35.0
 and was byte-identical with upstream until Task 3 (it had no `-- TWISTED`
 changes either, so the earlier 4.27 to 4.33 carry also needed none).
 
@@ -199,14 +202,14 @@ declares and parses; `fromExternal` on it still ends in the upstream
 (upstream never completed it either), so behaviour on that input is unchanged.
 
 So the tree is no longer byte-identical with upstream. The expected diff is
-exactly that change:
+that change plus the Examples fixes above:
 
 ```
 diff -r ~/TWISTED-lean/lean/DSLean DSLean
 diff ~/TWISTED-lean/lean/DSLean.lean DSLean.lean
 ```
 
-The second must be empty; the first must show only `Elaboration.lean`. One
+The second must be empty; the first must show only `Elaboration.lean` and `Examples.lean`. One
 other patch was investigated during Task 2 and reverted; see "The feasibility
 gate" below for what it was and why it is not needed.
 

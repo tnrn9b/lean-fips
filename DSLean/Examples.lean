@@ -1,5 +1,6 @@
 import DSLean.Command
-set_option linter.unusedVariables false set_option linter.unusedTactic false set_option linter.unreachableTactic false
+-- GOFIPS: `linter.unusedTactic` and `linter.unreachableTactic` are Mathlib linters; unknown without it
+set_option linter.unusedVariables false
 
 
 external translate_Python where
@@ -11,7 +12,7 @@ external translate_Python where
   x "and" y <==> x ∧ y
 
 
-  "int(1)" <==> (1 : ℤ)
+  "int(1)" <==> (1 : Int) -- GOFIPS: was `ℤ`, which is Mathlib notation
   "float(1)" <==> (1 : Float)
   a "+" b <==> a + b
 
@@ -29,7 +30,7 @@ external translate_Python where
 #check fromExternal translate_Python "True and False" -- True ∧ False : Prop
 
 
-#eval fromExternal translate_Python "int(1) + int(1)" -- (2 : ℤ)
+#eval fromExternal translate_Python "int(1) + int(1)" -- (2 : Int)
 #eval fromExternal translate_Python "float(1) + float(1)" -- (2 : Float)
 
 
