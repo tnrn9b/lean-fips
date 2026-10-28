@@ -169,3 +169,31 @@ tools/kat/zz_kat_gen_test.go         the generator, compiled inside the stdlib p
 
 Note: unlike TWISTED-lean, the lake project is at the repo root rather than
 under `lean/`, so the watcher's default action is `lake build` in place.
+
+## DSLean vendoring (Lean 4.33 to 4.35 port)
+
+`DSLean/` and `DSLean.lean` are copied byte-for-byte from
+`TWISTED-lean/lean/` (CC BY 4.0, `DSLean/LICENSE.md` and the attribution
+header carried verbatim). TWISTED-lean is on Lean 4.33.0; this project is on
+4.35.0.
+
+`-- GOFIPS` source changes: none. DSLean built unmodified on 4.35.0, so there
+is nothing to re-apply on the next toolchain bump. (It had no `-- TWISTED`
+changes either, so the earlier 4.27 to 4.33 carry also needed none.)
+
+Non-source changes the vendoring did need, all in `lakefile.toml` and
+`lake-manifest.json`:
+
+- Added `[[lean_lib]] name = "DSLean"`.
+- Added an explicit `Qq` require, because DSLean imports `Qq.Macro`. Qq already
+  arrives transitively through Mathlib; the explicit require is what keeps
+  DSLean building once Mathlib is removed. Its url
+  (`https://github.com/leanprover-community/quote4`, no `.git`) and rev
+  (`dce0ad79c486`) must match Mathlib's own manifest entry. With a `.git`
+  suffix, Mathlib's post-update hook reports mismatched pins and
+  `lake exe cache get` fails to fetch.
+- The Mathlib require is unchanged (tag v4.35.0, already matching the
+  toolchain). DSLean still imports `Mathlib.Data.Real.Basic` in
+  `ExternalToLean/Elaboration.lean`; that import is removed in a later task.
+
+Build warning to expect until then: `Mathlib.Data.Real.Basic` is deprecated.

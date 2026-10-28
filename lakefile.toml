@@ -11,3 +11,18 @@ rev = "v4.35.0"
 
 [[lean_lib]]
 name = "GoFips140Lean"
+
+# DSLean imports Qq.Macro directly. Qq also arrives transitively through
+# Mathlib; it is required explicitly, pinned to the rev Mathlib's manifest
+# already resolved, so that DSLean keeps building once Mathlib is removed.
+# The url and rev must match Mathlib's manifest entry (no `.git` suffix), or
+# `lake exe cache get` warns about mismatched pins and fails to fetch.
+[[require]]
+name = "Qq"
+git = "https://github.com/leanprover-community/quote4"
+rev = "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+
+# DSLean, vendored from TWISTED-lean (CC BY 4.0, see DSLean/LICENSE.md):
+# bidirectional translation between Lean terms and an external syntax.
+[[lean_lib]]
+name = "DSLean"
