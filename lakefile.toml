@@ -1,22 +1,14 @@
 name = "go-fips140-lean"
 version = "0.1.0"
-defaultTargets = ["GoFips140Lean"]
-
-# Pinned to the Mathlib tag matching this project's lean-toolchain (v4.35.0).
-# Bumping the toolchain means bumping this rev in the same commit.
-[[require]]
-name = "mathlib"
-git = "https://github.com/leanprover-community/mathlib4.git"
-rev = "v4.35.0"
+defaultTargets = ["GoFips140Lean", "DSLean"]
 
 [[lean_lib]]
 name = "GoFips140Lean"
 
-# DSLean imports Qq.Macro directly. Qq also arrives transitively through
-# Mathlib; it is required explicitly, pinned to the rev Mathlib's manifest
-# already resolved, so that DSLean keeps building once Mathlib is removed.
-# The url and rev must match Mathlib's manifest entry (no `.git` suffix), or
-# `lake exe cache get` warns about mismatched pins and fails to fetch.
+# DSLean imports Qq.Macro directly, so Qq is required explicitly. It is pinned
+# to an exact rev (not a branch) so the build is reproducible; the pin is
+# recorded in lake-manifest.json. Bumping lean-toolchain means moving this rev
+# to a quote4 commit that builds against the new toolchain, in the same commit.
 [[require]]
 name = "Qq"
 git = "https://github.com/leanprover-community/quote4"

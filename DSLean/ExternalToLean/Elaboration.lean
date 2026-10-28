@@ -1,6 +1,7 @@
 /- Boilerplate for setting up elaborators to recognize `Syntax` structure -/
 import DSLean.Utils.Datatypes
-import Mathlib.Data.Real.Basic -- for definition of Reals
+-- GOFIPS: the Mathlib `Real` import that stood here is removed; it only supplied
+-- `Real` for the scientific-literal pattern below, which this project does not use.
 
 open Lean Meta Tactic Elab Term Expr Command Qq
 
@@ -148,8 +149,13 @@ def declareDefaultElaborators (cat : Ident) (checkInjective? : Bool) (checkSurje
   let scientificSyntaxDecl : TSyntax `command := .mk <| (Lean.Syntax.node default `Lean.Parser.Command.syntax #[(Lean.Syntax.node default `null #[]), (Lean.Syntax.node default `null #[]), (Lean.Syntax.node default `Lean.Parser.Term.attrKind #[(Lean.Syntax.node default `null #[])]), (Lean.Syntax.atom default "syntax"), (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.precedence #[(Lean.Syntax.atom default ":"), (Lean.Syntax.node default `num #[(Lean.Syntax.atom default "1024")])])]), (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.Command.namedName #[(Lean.Syntax.atom default "("), (Lean.Syntax.atom default "name"), (Lean.Syntax.atom default ":="), (mkIdent kindName), (Lean.Syntax.atom default ")")])]), (Lean.Syntax.node default `null #[]), (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.Syntax.cat #[(mkIdent `scientific), (Lean.Syntax.node default `null #[])])]), (Lean.Syntax.atom default ":"), cat])
   elabCommand scientificSyntaxDecl
 
-  let pat ← liftTermElabM <| (q(1.0 : Real) : Expr).toPattern
-  addExternalEquivalence kindName cat.getId kindName pat #[.node default `Lean.Parser.Syntax.cat #[(mkIdent `scientific), (Lean.Syntax.node default `null #[])]] checkInjective? checkSurjective? -- TODO: casting functions for scientific too (and make the interface a little nicer)
+  -- GOFIPS: removed the real-literal equivalence here, which was
+  --   let pat ← liftTermElabM <| (q(1.0 : Real) : Expr).toPattern
+  --   addExternalEquivalence kindName cat.getId kindName pat #[... `scientific ...] checkInjective? checkSurjective?
+  -- It was the only use of Mathlib (`Real`). The Go fragment modelled here has no
+  -- floating-point or real literals. Scientific syntax still parses, and
+  -- `fromExternal` on it still reports "TODO: scientific syntax elaboration"
+  -- (ExternalToLean/Main.lean), exactly as before.
 
   let target : TSyntax `term := mkStrLit kindName.toString
   let attr ← `(attrInstance| $(mkIdent `external_elab):ident $(← mkIdentFromRef kindName):ident)

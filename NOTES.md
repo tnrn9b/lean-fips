@@ -1,12 +1,11 @@
 # Go → Lean shallow embedding: working notes
 
 Target: `go1.24.7` `crypto/internal/fips140/`. Prover: Lean 4.35.0, **core
-only** — Mathlib is declared in `lakefile.toml` but no longer imported
-anywhere (see "Mathlib" below).
+only** — Mathlib is not a dependency (see "Mathlib" below).
 
 ## Status
 
-First vertical slice: `subtle/constant_time.go`. Builds clean (8 jobs, ~53s,
+First vertical slice: `subtle/constant_time.go`. Builds clean (24 jobs from a clean `.lake`, ~55s,
 almost all of it the one exhaustive `decide`), no `sorry`, no `bv_decide`,
 axiom gate passes with an **empty allowlist**, differential KAT passes.
 
@@ -71,15 +70,18 @@ test of the gate needs a goal that genuinely reaches the SAT solver.
 
 ## Mathlib
 
-Added, then found not to be load-bearing. It does **not** supply
-`Fintype UInt8`, so it was never what unlocked `decide`; and the hand proofs
-need only `omega` and `simp`, both core. Dropping the imports took the build
-from 3143 jobs to 8.
+Removed entirely. It was added, then found not to be load-bearing: it does
+**not** supply `Fintype UInt8`, so it was never what unlocked `decide`, and the
+hand proofs need only `omega` and `simp`, both core. Dropping the imports took
+the build from 3143 jobs to 8. DSLean's one use of it (`Real`, in a
+scientific-literal pattern) was then cut, which let the `[[require]]` go too;
+see "DSLean vendoring" below.
 
-The dependency is left declared in `lakefile.toml` (pinned to tag `v4.35.0`,
-which must be bumped in the same commit as `lean-toolchain`) because the
-field-arithmetic specs will need it. Until then it costs nothing at build
-time.
+If a later task wants Mathlib back (the field-arithmetic specs were the
+expected reason), re-add the require pinned to the tag matching
+`lean-toolchain`, bumped in the same commit as the toolchain. Qq's pin then
+needs to agree with Mathlib's manifest entry again (same url without `.git`,
+same rev), or `lake exe cache get` fails to fetch.
 
 ## The KAT harness
 
@@ -177,38 +179,50 @@ under `lean/`, so the watcher's default action is `lake build` in place.
 header carried verbatim). TWISTED-lean is on Lean 4.33.0; this project is on
 4.35.0.
 
-`-- GOFIPS` source changes: **none.** DSLean built unmodified on 4.35.0, so
-there is nothing to re-apply on the next toolchain bump. (It had no
-`-- TWISTED` changes either, so the earlier 4.27 to 4.33 carry also needed
-none.)
+`-- GOFIPS` source changes: **exactly one**, in
+`DSLean/ExternalToLean/Elaboration.lean`. DSLean built unmodified on 4.35.0
+and was byte-identical with upstream until Task 3 (it had no `-- TWISTED`
+changes either, so the earlier 4.27 to 4.33 carry also needed none).
 
-The tree is byte-identical with upstream, and that is a property to preserve.
-Check it with:
+**The change, to re-apply on any future carry from upstream:** delete the
+`import Mathlib.Data.Real.Basic` line, and delete the two lines in the
+scientific-literal block that build the pattern from `q(1.0 : Real)` and
+register it with `addExternalEquivalence kindName ... pat ...`. Both spots are
+marked `-- GOFIPS`, with the removed code quoted in the comment.
+
+**Why:** that pattern was the only Mathlib use in DSLean, and a Mathlib-free
+build is a project requirement (Mathlib costs 800+ jobs and a 4.x-tag pin that
+has to move with every toolchain bump). The Go fragment modelled here has no
+floating-point or real literals, so nothing is lost. Scientific syntax still
+declares and parses; `fromExternal` on it still ends in the upstream
+`throwError "TODO: scientific syntax elaboration"` in `ExternalToLean/Main.lean`
+(upstream never completed it either), so behaviour on that input is unchanged.
+
+So the tree is no longer byte-identical with upstream. The expected diff is
+exactly that change:
 
 ```
 diff -r ~/TWISTED-lean/lean/DSLean DSLean
 diff ~/TWISTED-lean/lean/DSLean.lean DSLean.lean
 ```
 
-Both must be empty. One patch was investigated during Task 2 and reverted; see
-"The feasibility gate" below for what it was and why it is not needed.
+The second must be empty; the first must show only `Elaboration.lean`. One
+other patch was investigated during Task 2 and reverted; see "The feasibility
+gate" below for what it was and why it is not needed.
 
 Non-source changes the vendoring did need, all in `lakefile.toml` and
 `lake-manifest.json`:
 
 - Added `[[lean_lib]] name = "DSLean"`.
-- Added an explicit `Qq` require, because DSLean imports `Qq.Macro`. Qq already
-  arrives transitively through Mathlib; the explicit require is what keeps
-  DSLean building once Mathlib is removed. Its url
-  (`https://github.com/leanprover-community/quote4`, no `.git`) and rev
-  (`dce0ad79c486`) must match Mathlib's own manifest entry. With a `.git`
-  suffix, Mathlib's post-update hook reports mismatched pins and
-  `lake exe cache get` fails to fetch.
-- The Mathlib require is unchanged (tag v4.35.0, already matching the
-  toolchain). DSLean still imports `Mathlib.Data.Real.Basic` in
-  `ExternalToLean/Elaboration.lean`; that import is removed in a later task.
-
-Build warning to expect until then: `Mathlib.Data.Real.Basic` is deprecated.
+- Added an explicit `Qq` require, because DSLean imports `Qq.Macro`: url
+  `https://github.com/leanprover-community/quote4` (no `.git`), rev
+  `dce0ad79c486`. It was chosen to match Mathlib's own manifest entry back when
+  Mathlib was a dependency; with Mathlib gone the pin stands alone, and
+  `lake update` resolves it unchanged.
+- Task 3 removed the Mathlib require (and with it plausible, LeanSearchClient,
+  importGraph, proofwidgets, aesop, batteries, Cli from the manifest) and added
+  DSLean to `defaultTargets`. Previously a bare `lake build` never compiled
+  DSLean, so CI could have gone green without it.
 
 
 ## The feasibility gate: elaborating into a user-defined inductive
