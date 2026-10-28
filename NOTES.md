@@ -177,9 +177,11 @@ under `lean/`, so the watcher's default action is `lake build` in place.
 header carried verbatim). TWISTED-lean is on Lean 4.33.0; this project is on
 4.35.0.
 
-`-- GOFIPS` source changes: none. DSLean built unmodified on 4.35.0, so there
-is nothing to re-apply on the next toolchain bump. (It had no `-- TWISTED`
-changes either, so the earlier 4.27 to 4.33 carry also needed none.)
+`-- GOFIPS` source changes: one, in `ExternalToLean/Main.lean` (see "The
+feasibility gate" below). DSLean built unmodified on 4.35.0, so the port itself
+needed none; that one change is a deliberate fix, not a port artefact. (There
+were no `-- TWISTED` changes either, so the earlier 4.27 to 4.33 carry also
+needed none.)
 
 Non-source changes the vendoring did need, all in `lakefile.toml` and
 `lake-manifest.json`:
@@ -197,3 +199,108 @@ Non-source changes the vendoring did need, all in `lakefile.toml` and
   `ExternalToLean/Elaboration.lean`; that import is removed in a later task.
 
 Build warning to expect until then: `Mathlib.Data.Real.Basic` is deprecated.
+
+
+## The feasibility gate: elaborating into a user-defined inductive
+
+**Result: the gate passes.** `fromExternal cat "..."` does yield a term of a
+user-defined inductive type. `Tests/InductiveTarget.lean` holds the check.
+
+**The surprise: it passed before the fix, too.** The plan expected the `#guard`
+to fail at HEAD and to be unblocked by passing the expected type through. It
+did not fail. The reason is that the gate does not actually depend on the
+expected type: in
+
+```
+"leaf" n <==> Toy.leaf n
+"(" a "+" b ")" <==> Toy.node a b
+```
+
+the targets name `Toy.leaf` and `Toy.node`, and those constructors pin the
+result type by themselves. `ExprPattern.unify` builds the application from the
+eager pattern and the blanks get their types from the constructor's signature.
+Nothing in that path needs to know what the ambient expected type was. The
+diagnosis in the plan — that the elaborator drops the expected type — was
+*correct*; it simply was not the thing standing between us and a user
+inductive, because nothing was.
+
+So Tasks 7-9 can rely on the gate, with one caveat worth carrying: what is
+demonstrated is that a **constructor-headed** target reaches a user inductive.
+A target that needs the ambient type to decide *which* type it is remains
+limited (below).
+
+### The `-- GOFIPS` change (kept)
+
+`DSLean/ExternalToLean/Main.lean`: the `elab "fromExternal" cat:ident input:str
+: term` wrapper is replaced by an explicit `syntax` declaration plus a
+`@[term_elab]` `TermElab`, which threads the ambient expected type into
+`fromExternal'`'s existing `expectedType?` parameter. `fromExternal'` is
+untouched.
+
+Why `elab`'s own `<= ty` binder is not used: `Lean/Elab/ElabRules.lean:58`
+expands it to `Term.withExpectedType`, which throws "expected type must be
+known" when there is none. `fromExternal` is legitimately used with no
+expected type (`#check fromExternal smoke "yes"`), so that sugar would break
+`Examples.lean` and `Tests/DSLeanSmoke.lean`. Without the binder, `elab`
+expands to `fun stx _ => ...` (line 70) — the expected type is discarded
+outright, which is what the upstream `-- TODO: how do I make these terms
+instead?` is pointing at.
+
+The change is kept because it is correct and the parameter exists for exactly
+this purpose, but it should not be credited with making the gate pass.
+
+### What the change actually changes
+
+Measured by building HEAD and the patched tree and diffing the elaborated
+terms. Only one observable difference was found:
+
+- When the **whole** input is a numeral, `elabExternal`'s num branch is the one
+  place that branches on `expectedType?` being `some` vs `none`. At HEAD it took
+  the `none` fallback and returned a bare `Nat` literal, which Lean then
+  coerced from the outside: `@Nat.cast Int instNatCastInt (OfNat.ofNat 1)`.
+  Patched, it synthesises `NatCast` against the ambient type inside the
+  elaborator: `@NatCast.natCast Int instNatCastInt (OfNat.ofNat 1)`. Same
+  value, different route.
+
+Everything else tried was byte-identical pre and post, because Lean's outer
+unification of the elaborator's result against the ascription already did the
+work: polymorphic user inductives (`Box Nat` vs `Box Int`), postponed targets
+(`[]`, `Box.empty`), and `a "+" b` into `Int` vs `Nat`.
+
+### Limits found while probing (relevant to Tasks 5 and 7)
+
+These fail **both** before and after the change, so the change neither causes
+nor fixes them. They matter because Review Focus item 3 (untyped constants) is
+about exactly this:
+
+1. A target of `0` or `1` with no cast function does **not** pick up a non-`Nat`
+   `OfNat` instance from the ambient type. `"zero" <==> 0` ascribed to a
+   `structure Pt` with `instance : OfNat Pt 0` fails with "`1` has type `ℕ` but
+   is expected to have type `Pt`". The num branch only ever tries `NatCast`, so
+   a type with `OfNat` but no `NatCast` is unreachable. Ascribing to `Float`
+   fails the same way.
+2. A target that *cannot* elaborate without the expected type still cannot.
+   `"dflt" <==> default` ascribed to an inhabited inductive fails with "failed
+   to synthesize `Inhabited ?m.1`" identically pre and post. The expected type
+   does reach `elabFromExternalTerm` (verified by a temporary `logInfo` probe),
+   but `ExprPattern.unify` consumes it only in its `.postponed` branch
+   (`DSLean/Utils/Pattern.lean:217`); the `.eager` branch ignores it and
+   `go` recurses on the abstracted mvars without it.
+
+Consequence for the Go grammar: **give every numeric leaf an explicit cast
+function in its target** rather than relying on an untyped literal to take its
+type from context. That is what the fragment's leaf-determined-types rule
+already requires, and the elaborator will not rescue a violation of it — which
+is the behaviour Review Focus item 3 asks for (fail, not default), though it
+fails as a type mismatch rather than a DSLean-level diagnostic.
+
+### How this was verified
+
+Each claim above was checked by stashing the patch, rebuilding DSLean
+(`lake build DSLean`), running the probe, restoring, rebuilding and running it
+again. `Tests/InductiveTarget.lean` was mutation-tested: changing the expected
+`Toy.leaf 2` to `Toy.leaf 9` makes the `#guard` fail, so it is load-bearing.
+
+Note on running these: DSLean is not in `defaultTargets`, so a bare
+`lake build` does not compile it. Use `lake build DSLean`, and run test files
+with `lake env lean <file>`.

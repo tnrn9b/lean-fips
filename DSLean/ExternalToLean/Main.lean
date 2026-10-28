@@ -135,9 +135,27 @@ def fromExternal' (cat : Name) (input : String) (expectedType? : Option Expr := 
   let stx ← liftCommandElabM <| parseExternalWithNamespace cat input
   elabExternal cat stx expectedType?
 
--- TODO: how do I make these terms instead?
-elab "fromExternal" cat:ident input:str : term => do
-  let cat := cat.getId
-  let input := input.raw.isStrLit?.get!
-  let out ← fromExternal' cat input
+-- GOFIPS: was `elab "fromExternal" cat:ident input:str : term => ...`, which calls
+-- `fromExternal' cat input` with no expected type (see its `-- TODO: how do I make
+-- these terms instead?`). `elab ... : term` without a `<= ty` binder expands to
+-- `fun stx _ => ...`, so the ambient expected type was discarded and never reached
+-- `ExprPattern.unify` or `elabExternal`, even though `fromExternal'` already has an
+-- `expectedType?` parameter for exactly this. Observable effect: when the whole
+-- input is a numeral, `elabExternal`'s num branch took its `none` fallback and
+-- returned a bare `Nat` literal (`Nat.cast` applied after the fact by Lean's outer
+-- coercion) instead of casting via the `NatCast` instance for the ambient type.
+-- Declaring the syntax and attaching a `TermElab` directly gives us
+-- the `Option Expr` and lets us thread it into `fromExternal'`'s existing
+-- `expectedType?` parameter. The `<= ty` sugar is not usable here: it expands to
+-- `Term.withExpectedType`, which throws "expected type must be known" when there is
+-- none, and `fromExternal` is used bare (e.g. `#check fromExternal smoke "yes"`).
+-- `fromExternal'` itself is unchanged.
+syntax (name := fromExternalTerm) "fromExternal" ident str : term
+
+@[term_elab fromExternalTerm]
+def elabFromExternalTerm : TermElab := fun stx expectedType? => do
+  let cat := stx[1].getId
+  let input := stx[2].isStrLit?.get!
+  let expectedType? ← expectedType?.mapM instantiateMVars
+  let out ← fromExternal' cat input expectedType?
   return out
