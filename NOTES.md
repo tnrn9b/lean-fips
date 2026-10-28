@@ -177,11 +177,21 @@ under `lean/`, so the watcher's default action is `lake build` in place.
 header carried verbatim). TWISTED-lean is on Lean 4.33.0; this project is on
 4.35.0.
 
-`-- GOFIPS` source changes: one, in `ExternalToLean/Main.lean` (see "The
-feasibility gate" below). DSLean built unmodified on 4.35.0, so the port itself
-needed none; that one change is a deliberate fix, not a port artefact. (There
-were no `-- TWISTED` changes either, so the earlier 4.27 to 4.33 carry also
-needed none.)
+`-- GOFIPS` source changes: **none.** DSLean built unmodified on 4.35.0, so
+there is nothing to re-apply on the next toolchain bump. (It had no
+`-- TWISTED` changes either, so the earlier 4.27 to 4.33 carry also needed
+none.)
+
+The tree is byte-identical with upstream, and that is a property to preserve.
+Check it with:
+
+```
+diff -r ~/TWISTED-lean/lean/DSLean DSLean
+diff ~/TWISTED-lean/lean/DSLean.lean DSLean.lean
+```
+
+Both must be empty. One patch was investigated during Task 2 and reverted; see
+"The feasibility gate" below for what it was and why it is not needed.
 
 Non-source changes the vendoring did need, all in `lakefile.toml` and
 `lake-manifest.json`:
@@ -203,104 +213,165 @@ Build warning to expect until then: `Mathlib.Data.Real.Basic` is deprecated.
 
 ## The feasibility gate: elaborating into a user-defined inductive
 
-**Result: the gate passes.** `fromExternal cat "..."` does yield a term of a
-user-defined inductive type. `Tests/InductiveTarget.lean` holds the check.
+**Result: the gate passes, on unmodified DSLean. No source change was needed.**
 
-**The surprise: it passed before the fix, too.** The plan expected the `#guard`
-to fail at HEAD and to be unblocked by passing the expected type through. It
-did not fail. The reason is that the gate does not actually depend on the
-expected type: in
+`fromExternal cat "..."` yields a term of a user-defined inductive type with the
+vendored tree exactly as upstream ships it. `Tests/InductiveTarget.lean` is the
+evidence and the regression guard.
+
+### Why no change was needed
+
+The plan predicted the gate would fail, on the diagnosis that the `fromExternal`
+elaborator discards the ambient expected type so "the target type never reaches
+unification". The first half of that is true — see the patch below — but it is
+not what the gate depends on. In
 
 ```
 "leaf" n <==> Toy.leaf n
 "(" a "+" b ")" <==> Toy.node a b
 ```
 
-the targets name `Toy.leaf` and `Toy.node`, and those constructors pin the
-result type by themselves. `ExprPattern.unify` builds the application from the
-eager pattern and the blanks get their types from the constructor's signature.
-Nothing in that path needs to know what the ambient expected type was. The
-diagnosis in the plan — that the elaborator drops the expected type — was
-*correct*; it simply was not the thing standing between us and a user
-inductive, because nothing was.
+the targets are *headed by the constructors* `Toy.leaf` and `Toy.node`. Those
+pin the result type by themselves: `ExprPattern.unify` builds the application
+from the eager pattern and each blank takes its type from the constructor's
+signature. Nothing on that path consults the expected type. The predicted
+failure never occurred.
 
-So Tasks 7-9 can rely on the gate, with one caveat worth carrying: what is
-demonstrated is that a **constructor-headed** target reaches a user inductive.
-A target that needs the ambient type to decide *which* type it is remains
-limited (below).
+Where the ambient type *is* what fixes a type parameter — `Box Nat` vs
+`Box Int` — Lean's outer unification of the elaborator's result against the
+ascription already handles it, again without DSLean's help.
 
-### The `-- GOFIPS` change (kept)
+**Scope of what this establishes.** A **constructor-headed** target reaches a
+user-defined inductive. That is the shape the Go grammar uses, so Tasks 7-9 are
+unblocked. It does *not* establish that a target needing the ambient type to
+decide *which* type it is will work — see "Limits" below.
 
-`DSLean/ExternalToLean/Main.lean`: the `elab "fromExternal" cat:ident input:str
-: term` wrapper is replaced by an explicit `syntax` declaration plus a
-`@[term_elab]` `TermElab`, which threads the ambient expected type into
-`fromExternal'`'s existing `expectedType?` parameter. `fromExternal'` is
-untouched.
+### The patch that was investigated and reverted
 
-Why `elab`'s own `<= ty` binder is not used: `Lean/Elab/ElabRules.lean:58`
-expands it to `Term.withExpectedType`, which throws "expected type must be
-known" when there is none. `fromExternal` is legitimately used with no
-expected type (`#check fromExternal smoke "yes"`), so that sugar would break
-`Examples.lean` and `Tests/DSLeanSmoke.lean`. Without the binder, `elab`
-expands to `fun stx _ => ...` (line 70) — the expected type is discarded
-outright, which is what the upstream `-- TODO: how do I make these terms
-instead?` is pointing at.
+A `-- GOFIPS` patch to `DSLean/ExternalToLean/Main.lean` was written, tested,
+and then **reverted** so the vendored tree stays byte-identical with upstream.
+Recorded here in full so it can be re-applied if a later task needs
+expected-type propagation.
 
-The change is kept because it is correct and the parameter exists for exactly
-this purpose, but it should not be credited with making the gate pass.
+Rationale for reverting: the patch was mandated on a diagnosis that proved
+false, no test depends on it, and its only measured effect is the one numeral
+route below. The governing concern is a small, defensible trusted surface, and
+Task 1 established that a byte-identical vendored tree makes toolchain carries
+free. A permanent local fork of a CC BY 4.0 file that nothing needs is cost
+without benefit. Cost if this judgement is wrong: this one small change has to
+be re-applied.
 
-### What the change actually changes
+Replace the `elab` wrapper at the end of `ExternalToLean/Main.lean`:
 
-Measured by building HEAD and the patched tree and diffing the elaborated
-terms. Only one observable difference was found:
+```lean
+-- TODO: how do I make these terms instead?
+elab "fromExternal" cat:ident input:str : term => do
+  let cat := cat.getId
+  let input := input.raw.isStrLit?.get!
+  let out ← fromExternal' cat input
+  return out
+```
 
-- When the **whole** input is a numeral, `elabExternal`'s num branch is the one
-  place that branches on `expectedType?` being `some` vs `none`. At HEAD it took
-  the `none` fallback and returned a bare `Nat` literal, which Lean then
-  coerced from the outside: `@Nat.cast Int instNatCastInt (OfNat.ofNat 1)`.
-  Patched, it synthesises `NatCast` against the ambient type inside the
-  elaborator: `@NatCast.natCast Int instNatCastInt (OfNat.ofNat 1)`. Same
-  value, different route.
+with:
 
-Everything else tried was byte-identical pre and post, because Lean's outer
-unification of the elaborator's result against the ascription already did the
-work: polymorphic user inductives (`Box Nat` vs `Box Int`), postponed targets
-(`[]`, `Box.empty`), and `a "+" b` into `Int` vs `Nat`.
+```lean
+syntax (name := fromExternalTerm) "fromExternal" ident str : term
+
+@[term_elab fromExternalTerm]
+def elabFromExternalTerm : TermElab := fun stx expectedType? => do
+  let cat := stx[1].getId
+  let input := stx[2].isStrLit?.get!
+  let expectedType? ← expectedType?.mapM instantiateMVars
+  let out ← fromExternal' cat input expectedType?
+  return out
+```
+
+`fromExternal'` needs no change; it already takes `(expectedType? : Option Expr
+:= none)`.
+
+**The trap to avoid when re-applying.** The obvious one-line version is
+`elab "fromExternal" cat:ident input:str : term <= expTy => ...`. It does not
+work. `Lean/Elab/ElabRules.lean:58` expands the `<= ty` binder to
+`Term.withExpectedType`, and that (`Lean/Elab/Term/TermElabM.lean:1411`)
+**throws** `"expected type must be known"` when there is no expected type:
+
+```lean
+def withExpectedType (expectedType? : Option Expr) (x : Expr → TermElabM Expr) : TermElabM Expr := do
+  tryPostponeIfNoneOrMVar expectedType?
+  let some expectedType ← pure expectedType?
+    | throwError "expected type must be known"
+  x expectedType
+```
+
+`fromExternal` is legitimately used with no expected type — `#check fromExternal
+smoke "yes"` in `Tests/DSLeanSmoke.lean`, and most of `DSLean/Examples.lean` —
+so that sugar breaks working code. Without the binder, `elab` expands to
+`fun stx _ => ...` (line 70), discarding the type outright; that is what the
+upstream `-- TODO: how do I make these terms instead?` is pointing at. An
+explicit `syntax` + `@[term_elab]` is the form that gets the raw `Option Expr`
+without demanding it be present. Note also that `expectedType?` is not in scope
+under the plain `elab` form, and `Lean.Elab.Term.getExpectedType?` does not
+resolve there either — both fail with `unknown identifier`.
+
+### What the patch actually changed
+
+Measured by building both trees and diffing the elaborated terms. **One**
+observable difference, in the whole-input-numeral route only:
+
+`elabExternal`'s num branch is the single place in DSLean that branches on
+`expectedType?` being `some` vs `none`. Unpatched it takes the `none` fallback
+and returns a bare `Nat` literal, which Lean then coerces from the outside;
+patched it synthesises `NatCast` against the ambient type inside the elaborator.
+For `#check (fromExternal numonly "1" : Int)` under `set_option pp.all true`:
+
+```
+unpatched:  @Nat.cast.{0}      Int instNatCastInt (@OfNat.ofNat.{0} Nat (nat_lit 1) ...)
+patched:    @NatCast.natCast.{0} Int instNatCastInt (@OfNat.ofNat.{0} Nat (nat_lit 1) ...)
+```
+
+Same value, different route. Everything else probed was identical: polymorphic
+user inductives, postponed targets (`"nil" <==> []`, `"empty" <==> Box.empty`),
+and `a "+" b` at `Int` vs `Nat`.
+
+Mechanism: `ExprPattern.unify` (`DSLean/Utils/Pattern.lean:211`) consumes
+`expectedType?` **only** in its `.postponed` branch (line 217,
+`elabTerm stx expectedType?`). The `.eager` branch ignores it and `go` recurses
+over the abstracted mvars without it. So propagating the type reaches
+`elabExternal`'s num branch and the postponed branch, and nothing else.
 
 ### Limits found while probing (relevant to Tasks 5 and 7)
 
-These fail **both** before and after the change, so the change neither causes
-nor fixes them. They matter because Review Focus item 3 (untyped constants) is
-about exactly this:
+These hold **with and without** the patch — it neither causes nor fixes them.
+They matter because Review Focus item 3 (untyped constants) is about exactly
+this:
 
-1. A target of `0` or `1` with no cast function does **not** pick up a non-`Nat`
+1. A numeric target with no cast function does **not** pick up a non-`Nat`
    `OfNat` instance from the ambient type. `"zero" <==> 0` ascribed to a
-   `structure Pt` with `instance : OfNat Pt 0` fails with "`1` has type `ℕ` but
-   is expected to have type `Pt`". The num branch only ever tries `NatCast`, so
-   a type with `OfNat` but no `NatCast` is unreachable. Ascribing to `Float`
-   fails the same way.
-2. A target that *cannot* elaborate without the expected type still cannot.
-   `"dflt" <==> default` ascribed to an inhabited inductive fails with "failed
-   to synthesize `Inhabited ?m.1`" identically pre and post. The expected type
-   does reach `elabFromExternalTerm` (verified by a temporary `logInfo` probe),
-   but `ExprPattern.unify` consumes it only in its `.postponed` branch
-   (`DSLean/Utils/Pattern.lean:217`); the `.eager` branch ignores it and
-   `go` recurses on the abstracted mvars without it.
+   `structure Pt` with `instance : OfNat Pt 0` fails with `0 has type ℕ but is
+   expected to have type Pt`. The num branch only ever tries `NatCast`, so a
+   type with `OfNat` but no `NatCast` is unreachable. Ascribing to `Float`
+   fails identically.
+2. A target that cannot elaborate without the expected type still cannot.
+   `"dflt" <==> default` ascribed to an inhabited inductive fails with
+   `failed to synthesize Inhabited ?m.1`, identically either way, because of
+   the `.eager`/`.postponed` split above.
 
-Consequence for the Go grammar: **give every numeric leaf an explicit cast
-function in its target** rather than relying on an untyped literal to take its
-type from context. That is what the fragment's leaf-determined-types rule
-already requires, and the elaborator will not rescue a violation of it — which
-is the behaviour Review Focus item 3 asks for (fail, not default), though it
-fails as a type mismatch rather than a DSLean-level diagnostic.
+**Consequence for the Go grammar: give every numeric leaf an explicit cast
+function in its target** rather than letting an untyped literal take its type
+from context. That is what the fragment's leaf-determined-types rule already
+requires, and the elaborator will not rescue a violation — which is the
+behaviour Review Focus item 3 asks for (fail, not default), though it surfaces
+as a Lean type mismatch rather than a DSLean-level diagnostic. Task 5 should
+decide whether that diagnostic quality is acceptable.
 
 ### How this was verified
 
-Each claim above was checked by stashing the patch, rebuilding DSLean
-(`lake build DSLean`), running the probe, restoring, rebuilding and running it
-again. `Tests/InductiveTarget.lean` was mutation-tested: changing the expected
-`Toy.leaf 2` to `Toy.leaf 9` makes the `#guard` fail, so it is load-bearing.
+Every claim above was checked by building each tree (`lake build DSLean`),
+running the probe, switching, rebuilding and running again — not by reading the
+code alone. `Tests/InductiveTarget.lean` is mutation-tested: changing the
+expected `Toy.leaf 2` to `Toy.leaf 9` makes the `#guard` fail, so it is
+load-bearing rather than vacuous.
 
-Note on running these: DSLean is not in `defaultTargets`, so a bare
+Note on running these: DSLean is **not** in `defaultTargets`, so a bare
 `lake build` does not compile it. Use `lake build DSLean`, and run test files
 with `lake env lean <file>`.

@@ -5,13 +5,18 @@ import DSLean
 `fromExternal` must be able to produce a value of a user-defined inductive type,
 rather than only a `Prop` or a numeral as `DSLean/Examples.lean` does.
 
-Finding: the `#guard` below passes on the *unmodified* vendored DSLean as well.
+Finding: it can, on the vendored DSLean with **no local modification at all**.
 The constructors in the targets (`Toy.leaf`, `Toy.node`) pin the result type on
-their own, so the ambient expected type is not needed to reach a user inductive.
-The `-- GOFIPS` change in `DSLean/ExternalToLean/Main.lean` is still correct and
-is kept -- it makes the ambient expected type reach `elabExternal`, which is what
-`fromExternal'`'s `expectedType?` parameter exists for -- but it is not what makes
-this gate pass. See `NOTES.md` for the cases where the change is observable. -/
+their own, so the ambient expected type is never needed to reach a user
+inductive. The plan expected these guards to fail until `fromExternal` was
+patched to propagate the expected type; they do not. DSLean stays byte-identical
+with upstream, and this file is the evidence that it is sufficient.
+
+The guards below are the gate. They are load-bearing: mutating an expected value
+(`Toy.leaf 2` to `Toy.leaf 9`) makes the first one fail.
+
+`NOTES.md` records the expected-type patch that was investigated and reverted,
+in case a later task turns out to need it. -/
 
 inductive Toy where
   | leaf (n : Nat)
@@ -30,9 +35,9 @@ collapsing to a single constructor application. -/
 #guard (fromExternal toy "((leaf 1 + leaf 2) + leaf 3)")
   = Toy.node (Toy.node (Toy.leaf 1) (Toy.leaf 2)) (Toy.leaf 3)
 
-/-! A polymorphic user inductive. The type parameter is fixed by the ambient
-expected type. (This also passes pre-change, via Lean's outer unification of the
-elaborator's result against the ascription.) -/
+/-! A polymorphic user inductive. The type parameter is fixed by the ascription,
+via Lean's outer unification of the elaborator's result against it -- not by
+anything inside DSLean. -/
 
 inductive Box (a : Type) where
   | empty
@@ -46,9 +51,7 @@ external boxg where
 #guard ((fromExternal boxg "empty" : Box Nat) matches Box.empty)
 #guard ((fromExternal boxg "full 7" : Box Nat) matches Box.full 7)
 
-/-! `fromExternal` must keep working with no ambient expected type at all. This
-is why the `-- GOFIPS` change uses an explicit `TermElab` rather than `elab`'s
-`<= ty` binder: that sugar expands to `Term.withExpectedType`, which throws
-"expected type must be known" when there is none. -/
+/-! `fromExternal` must also work in a position that supplies the type from the
+outside rather than from an ascription, and with a single-constructor input. -/
 
-#check fromExternal toy "leaf 1"
+example : Toy := fromExternal toy "leaf 1"
