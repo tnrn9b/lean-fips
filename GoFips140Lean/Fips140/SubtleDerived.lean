@@ -1379,4 +1379,743 @@ theorem compare_pure_fold (x y : Array UInt8) (hxy : x.size = y.size)
     (GoValue.i64 (Int64.ofNat x.size)) x.size (accT x y) (AccShape x y)
     rfl rfl hb ⟨acc, rfl⟩ (accT_pure x y hxy h63)
 
+/-! # Review Focus 5: ALIASING, over the STORE MODEL
+
+  **This section is the task's real content, and the reason the store model
+  exists at all.**
+
+  `Fips140/Subtle.lean`'s four specs are stated over `Array UInt8`, where a
+  slice IS its contents. At that type "x and y alias" can only mean `x = y`,
+  so `Legacy.constantTimeCopy`'s FAITHFULNESS CAVEAT — "unsound if `x` and `y`
+  alias, since the reads of `y[i]` would observe earlier writes to `x[i]`" —
+  cannot be discharged there, only restated. Partial overlap cannot even be
+  WRITTEN DOWN over `Array`.
+
+  `SliceRef` + `Store` is what makes it expressible: two slice headers can
+  share a `base`, differ in `off`, and the writes really do land where the
+  later reads look. So the aliasing claims live HERE, against the DERIVED
+  definition — the one computed from the Go source text by `runFn`, with no
+  transliteration on the path.
+
+  ## Three cases, and they are genuinely different
+
+  | store | `x` | `y` | Go's rule | result |
+  |---|---|---|---|---|
+  | `oneStore a` | `⟨0,0,n⟩` | `⟨0,0,n⟩` | exact overlap | IDENTITY, every `v` |
+  | `oneStore a` | `⟨0,0,n⟩` | `⟨0,1,n⟩` | inexact, forward | shifts; `Array` model AGREES by luck |
+  | `oneStore a` | `⟨0,1,n⟩` | `⟨0,0,n⟩` | inexact, backward | CASCADES; `Array` model DISAGREES |
+
+  The third row is the one that matters. With `a = #[1,2,3,4]`, `n = 3`,
+  `v = 1`, writing forward through `x` at offset 1 while reading `y` at offset
+  0 means iteration `i`'s write to `a[1+i]` is iteration `i+1`'s read of
+  `a[i+1]`. The store model gives `#[1,1,1,1]`: the first byte propagates all
+  the way. A simultaneous `Array`-level reading — `x[i] := y[i]` from the
+  ORIGINAL `y` — would give `#[1,1,2,3]`. **The two models give different
+  answers, and the store model's is Go's.** `copy_alias_backward_cascades`
+  pins both numbers.
+
+  ## WHAT THESE THEOREMS DO AND DO NOT SAY ABOUT GO
+
+  They say what the MODEL does on aliased input, and the model's `assignIdx`
+  is a sequential write into a backing array, which is what Go's `x[i] = …`
+  is. They do NOT say Go's `ConstantTimeCopy` is CORRECT on aliased input: it
+  is not, and the Go source makes no claim that it is. Its contract is that
+  callers do not alias, and `XORBytes` is the function in this package that
+  states an aliasing rule and enforces it (see the `XORBytes` section at the
+  end of this file).
+
+  So the value of this section is that the model is now FAITHFUL on a class of
+  inputs where it was previously silent — and `Legacy.constantTimeCopy`'s
+  caveat is discharged as a measured DISAGREEMENT between the two models
+  rather than carried as an unexamined assumption.
+
+  ## THE "CALLERS NEVER ALIAS" ARGUMENT, AND ITS STATUS
+
+  `Legacy.constantTimeCopy`'s caveat ends "Callers in this module never alias;
+  that obligation is discharged outside Lean." **That is a statement about
+  test coverage, not a guarantee**, and it is exactly the shape of error Task 6
+  made: enumerating how a body could move a slice HEADER and concluding about
+  the bound's VALUE, which coincided for the only shape the source used.
+
+  Here the untested case is PINNED rather than argued away:
+  `copy_alias_backward_cascades` is the running counter-example that the
+  `Array` model and the store model disagree, and
+  `Tests/Aliasing.lean` runs it. Nothing below relies on any caller's
+  behaviour.
+
+  ## SCOPE
+
+  Functional correctness only. Nothing here says anything about timing. -/
+
+/-- **The aliasing store: ONE backing array, reachable through any slice
+    header over base 0.** Contrast `twoStore`, which puts `x` and `y` in
+    distinct bases and so makes aliasing impossible by construction. -/
+def oneStore (a : Array UInt8) : Store :=
+  { arrays := fun i => if i = 0 then a else #[] }
+
+/-! ## Exact overlap: `x` and `y` are the SAME slice
+
+  Go's `XORBytes` documents exact overlap as PERMITTED, and for
+  `ConstantTimeCopy` it turns out to be harmless for a reason worth proving
+  rather than assuming: the two reads see ONE byte, and the two masks
+  partition its bits. So the function is the identity — for EVERY `v`, with no
+  `v = 0 ∨ v = 1` hypothesis, which is strictly more than
+  `constantTimeCopy_spec` says about the non-aliased case. -/
+
+/-- The environment after both masks are defined, with `x` and `y` the SAME
+    slice header. Identical to `cpyEnv` except that `y`'s base is 0. -/
+def aliasEnv (v : Int64) (n : Nat) : List (String × GoValue) :=
+  [("ymask", GoValue.u8 (ym v)), ("xmask", GoValue.u8 (xm v)),
+   ("v", GoValue.i64 v), ("x", GoValue.sl ⟨0, 0, n⟩), ("y", GoValue.sl ⟨0, 0, n⟩)]
+
+/-- The argument environment, before the masks. -/
+def aliasArg (v : Int64) (n : Nat) : List (String × GoValue) :=
+  [("v", GoValue.i64 v), ("x", GoValue.sl ⟨0, 0, n⟩), ("y", GoValue.sl ⟨0, 0, n⟩)]
+
+/-- `ym v` is the bitwise complement of `xm v`, at width 8.
+
+    Restated here from `Go.Idioms.byte_not_sub_one` so the mask-pair fact has
+    a name in terms of `xm`/`ym`, which is what the proofs below work with.
+    This is the fact `mask_polarity` pins at `v ∈ {0,1}`, generalised to all
+    `v` — and the generalisation is what makes `copy_alias_self` hold for
+    every `v`. -/
+theorem ym_eq_not_xm (v : Int64) : ym v = ~~~ (xm v) := by
+  show int_to_byte (~~~ (v - 1)) = ~~~ (int_to_byte (v - 1))
+  exact Go.Idioms.byte_not_sub_one v
+
+/-- `x[i]&xmask | y[i]&ymask` when `x` and `y` are the same slice: both reads
+    hit `a[k]`, and the masks recombine to `a[k]` itself. -/
+theorem aliasRhs_eq (v : Int64) (a : Array UInt8) (n k : Nat)
+    (hka : k < a.size) (hn : k < n) (h63 : k < 2 ^ 63) :
+    evalExpr { env := ("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n,
+               store := oneStore a }
+      (.bin .or (.bin .and (.index (.var "x") (.var "i")) (.var "xmask"))
+                (.bin .and (.index (.var "y") (.var "i")) (.var "ymask")))
+    = some (GoValue.u8 a[k]) := by
+  have hix : evalExpr { env := ("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n,
+                        store := oneStore a }
+      (GoExpr.index (.var "x") (.var "i")) = some (GoValue.u8 a[k]) := by
+    show (do
+      let m ← natOperand (GoExpr.var "i") (some (GoValue.i64 (Int64.ofNat k)))
+      if m < n then a[0 + m]?.map GoValue.u8 else none) = _
+    rw [count_i "i" k h63]
+    show (if k < n then a[0 + k]?.map GoValue.u8 else none) = _
+    rw [ite_eq_left hn]
+    simp [getElem?_pos, hka]
+  -- The SAME proof, for `y`: same base, same offset, same array. That is
+  -- what aliasing IS here, and it is why the two reads agree.
+  have hiy : evalExpr { env := ("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n,
+                        store := oneStore a }
+      (GoExpr.index (.var "y") (.var "i")) = some (GoValue.u8 a[k]) := by
+    show (do
+      let m ← natOperand (GoExpr.var "i") (some (GoValue.i64 (Int64.ofNat k)))
+      if m < n then a[0 + m]?.map GoValue.u8 else none) = _
+    rw [count_i "i" k h63]
+    show (if k < n then a[0 + k]?.map GoValue.u8 else none) = _
+    rw [ite_eq_left hn]
+    simp [getElem?_pos, hka]
+  have hax : evalExpr { env := ("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n,
+                        store := oneStore a }
+      (GoExpr.bin .and (.index (.var "x") (.var "i")) (.var "xmask"))
+      = some (GoValue.u8 (a[k] &&& xm v)) := by
+    show (do binVal .and (← evalExpr _ (GoExpr.index (.var "x") (.var "i")))
+              (← evalExpr _ (GoExpr.var "xmask"))) = _
+    rw [hix]; rfl
+  have hay : evalExpr { env := ("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n,
+                        store := oneStore a }
+      (GoExpr.bin .and (.index (.var "y") (.var "i")) (.var "ymask"))
+      = some (GoValue.u8 (a[k] &&& ym v)) := by
+    show (do binVal .and (← evalExpr _ (GoExpr.index (.var "y") (.var "i")))
+              (← evalExpr _ (GoExpr.var "ymask"))) = _
+    rw [hiy]; rfl
+  show (do
+      let l ← evalExpr _ (GoExpr.bin .and (.index (.var "x") (.var "i")) (.var "xmask"))
+      let r ← evalExpr _ (GoExpr.bin .and (.index (.var "y") (.var "i")) (.var "ymask"))
+      binVal .or l r) = _
+  rw [hax, hay]
+  show some (GoValue.u8 ((a[k] &&& xm v) ||| (a[k] &&& ym v))) = _
+  rw [ym_eq_not_xm v, Go.Idioms.mask_recombine a[k] (xm v)]
+
+/-- The step `forCount` hands `iterate` for the aliased copy loop. Same body
+    (`cpyBody`), different store shape. -/
+def aliasStep (k : Nat) (stk : State) : Except GoPanic (State × Flow) := do
+  let stIn : State :=
+    { stk with env := ("i", GoValue.i64 (Int64.ofNat k)) :: stk.env }
+  let (stOut, fl) ← evalStmtList stIn cpyBody
+  .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl)
+
+/-- **One iteration of the exactly-aliased copy loop is a NO-OP** — it writes
+    `a[k]` back to `a[k]`.
+
+    Note what this does NOT need: no `v = 0 ∨ v = 1`. The write is
+    `Array.set k a[k]`, which `Array.set_getElem_self` collapses, so the store
+    comes out unchanged whatever the masks are. -/
+theorem aliasStep_eq (v : Int64) (a : Array UInt8) (n k : Nat)
+    (hka : k < a.size) (hn : k < n) (h63 : k < 2 ^ 63) (hoff : 0 + k < a.size) :
+    aliasStep k { env := aliasEnv v n, store := oneStore a }
+      = .ok ({ env := aliasEnv v n, store := oneStore a }, .fallthrough) := by
+  have hv := aliasRhs_eq v a n k hka hn h63
+  have hsv : evalExpr { env := ("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n,
+                        store := oneStore a } (GoExpr.var "x")
+      = some (GoValue.sl ⟨0, 0, n⟩) := by rfl
+  have hni : natOperand (GoExpr.var "i")
+      (evalExpr { env := ("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n,
+                  store := oneStore a } (GoExpr.var "i")) = some k := by
+    show natOperand (GoExpr.var "i") (some (GoValue.i64 (Int64.ofNat k))) = _
+    exact count_i "i" k h63
+  have harr : (oneStore a).arrays 0 = a := by rfl
+  unfold aliasStep cpyBody evalStmtList evalStmt
+  simp only []
+  rw [hsv, hni, hv]
+  simp only [reqVal, bind, Except.bind, scopeOut]
+  rw [harr, ite_eq_left hn, dite_eq_left hoff]
+  show Except.ok ((⟨List.drop ((("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n).length
+      - (aliasEnv v n).length) (("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n),
+      Store.mk (fun j => if j = 0 then a.set (0 + k) a[k] hoff
+        else (oneStore a).arrays j)⟩ : State), Flow.fallthrough) = _
+  simp only [List.length_cons, Nat.zero_add]
+  congr 2
+  have hd : (aliasEnv v n).length + 1 - (aliasEnv v n).length = 1 := by omega
+  rw [hd]
+  simp only [List.drop_one, List.tail_cons]
+  rw [State.mk.injEq]
+  refine ⟨rfl, ?_⟩
+  show Store.mk _ = Store.mk _
+  rw [Store.mk.injEq]
+  funext j
+  by_cases hj : j = 0
+  · subst hj
+    simp only [ite_true]
+    exact Array.set_getElem_self hka
+  · simp [hj, oneStore]
+
+/-- The whole aliased loop is a no-op, by induction. Unlike `iterate_cpy` the
+    array does NOT change across iterations, which is why this induction
+    needs no generalisation over it. -/
+theorem iterate_alias (v : Int64) (a : Array UInt8) (n : Nat) (hn : n ≤ a.size)
+    (h63 : n < 2 ^ 63) :
+    ∀ (m k : Nat), k + m ≤ n →
+      iterate aliasStep k m { env := aliasEnv v n, store := oneStore a }
+        = .ok ({ env := aliasEnv v n, store := oneStore a }, .fallthrough) := by
+  intro m
+  induction m with
+  | zero => intro k _; rfl
+  | succ p ih =>
+      intro k hle
+      have hka : k < a.size := by omega
+      have hkn : k < n := by omega
+      have h63k : k < 2 ^ 63 := by omega
+      have hoff : 0 + k < a.size := by omega
+      show (do match ← aliasStep k { env := aliasEnv v n, store := oneStore a } with
+        | (st', .returned w) => .ok (st', Flow.returned w)
+        | (st', .fallthrough) => iterate aliasStep (k + 1) p st') = _
+      rw [aliasStep_eq v a n k hka hkn h63k hoff]
+      exact ih (k + 1) (by omega)
+
+/-- `ConstantTimeCopy`, derived, with `x` and `y` EXACTLY ALIASED: both slice
+    headers are `⟨0, 0, a.size⟩` over the single backing array. -/
+def copyAliasSelf (v : Int64) (a : Array UInt8) : Option (Array UInt8) :=
+  arrOf (runFn copyAst copyParams
+    [.i64 v, .sl ⟨0, 0, a.size⟩, .sl ⟨0, 0, a.size⟩] (oneStore a)) 0
+
+/-- `runFn` on the aliased copy, with array 0 projected out. -/
+theorem copyAliasSelf_eq_evalStmts (v : Int64) (a : Array UInt8) :
+    copyAliasSelf v a
+      = (match evalStmts { env := aliasArg v a.size, store := oneStore a } cpyList with
+         | .ok (st, _) => some (st.store.arrays 0)
+         | .error _ => none) := by
+  unfold copyAliasSelf arrOf runFn
+  show (match (do
+      let (st', w) ← evalStmts { env := aliasArg v a.size, store := oneStore a } cpyList
+      pure (w, st'.store)) with
+    | .ok (_, s) => some (s.arrays 0)
+    | .error _ => none) = _
+  cases h : evalStmts { env := aliasArg v a.size, store := oneStore a } cpyList with
+  | error e => rfl
+  | ok p => obtain ⟨st, w⟩ := p; rfl
+
+/-- The length guard falls through: aliased slices have equal length by
+    construction, so the panic cannot fire. -/
+theorem alias_guard (v : Int64) (a : Array UInt8) :
+    evalStmt { env := aliasArg v a.size, store := oneStore a }
+      (.ifPanic (.bin .ne (.len (.var "x")) (.len (.var "y")))
+        "subtle: slices have different lengths")
+    = .ok ({ env := aliasArg v a.size, store := oneStore a }, .fallthrough) := by
+  have hc : evalExpr { env := aliasArg v a.size, store := oneStore a }
+      (GoExpr.bin .ne (.len (.var "x")) (.len (.var "y")))
+      = some (GoValue.bool false) := by
+    show some (GoValue.bool (!i64Ops.eq (Int64.ofNat a.size) (Int64.ofNat a.size))) = _
+    simp [i64Ops]
+  unfold evalStmt
+  rw [hc]
+  rfl
+
+/-- `xmask := byte(v - 1)`, aliased case. -/
+theorem alias_xmask (v : Int64) (a : Array UInt8) :
+    evalStmt { env := aliasArg v a.size, store := oneStore a }
+      (.define "xmask" (.conv .byte (.bin .sub (.var "v") (.lit 1))))
+    = .ok ({ env := ("xmask", GoValue.u8 (xm v)) :: aliasArg v a.size,
+             store := oneStore a }, .fallthrough) := by
+  rfl
+
+/-- `ymask := byte(^(v - 1))`, aliased case, giving `aliasEnv`. -/
+theorem alias_ymask (v : Int64) (a : Array UInt8) :
+    evalStmt { env := ("xmask", GoValue.u8 (xm v)) :: aliasArg v a.size,
+               store := oneStore a }
+      (.define "ymask" (.conv .byte (.bnot (.bin .sub (.var "v") (.lit 1)))))
+    = .ok ({ env := aliasEnv v a.size, store := oneStore a }, .fallthrough) := by
+  rfl
+
+/-- The aliased loop, with `loopBoundSafe` discharged. `rfl` closes the guard
+    for the same reason it does in `cpy_loop`: `len` reads the slice HEADER,
+    not the store, so an `assignIdx` body is accepted. **The guard does not
+    distinguish aliased from non-aliased, and does not need to** — the bound
+    `len(x)` is unaffected by any write to any array. -/
+theorem alias_loop (v : Int64) (a : Array UInt8) (h63 : a.size < 2 ^ 63) :
+    evalStmt { env := aliasEnv v a.size, store := oneStore a }
+      (.forCount "i" (.len (.var "x")) cpyBody)
+    = iterate aliasStep 0 a.size
+        { env := aliasEnv v a.size, store := oneStore a } := by
+  show (if !loopBoundSafe "i" (.len (.var "x")) cpyBody then .error GoPanic.typeError
+        else do
+          let bv ← reqVal (evalExpr { env := aliasEnv v a.size, store := oneStore a }
+            (GoExpr.len (.var "x")))
+          let m ← reqVal (loopBound bv)
+          iterate (fun k stk => do
+              let stIn : State :=
+                { stk with env := ("i", GoValue.i64 (Int64.ofNat k)) :: stk.env }
+              let (stOut, fl) ← evalStmtList stIn cpyBody
+              .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl))
+            0 m { env := aliasEnv v a.size, store := oneStore a }) = _
+  have hsafe : loopBoundSafe "i" (GoExpr.len (.var "x")) cpyBody = true := by rfl
+  rw [hsafe]
+  have hlen : evalExpr { env := aliasEnv v a.size, store := oneStore a }
+      (GoExpr.len (.var "x")) = some (GoValue.i64 (Int64.ofNat a.size)) := by rfl
+  rw [hlen]
+  have hb : loopBound (GoValue.i64 (Int64.ofNat a.size)) = some a.size := by
+    show (some (if (Int64.ofNat a.size).toInt < 0 then 0
+          else (Int64.ofNat a.size).toInt.toNat)) = _
+    rw [Int64.toInt_ofNat_of_lt h63]; simp; omega
+  show (do
+      let m ← reqVal (loopBound (GoValue.i64 (Int64.ofNat a.size)))
+      iterate aliasStep 0 m { env := aliasEnv v a.size, store := oneStore a }) = _
+  rw [hb]
+  rfl
+
+/-- **EXACT ALIASING MAKES `ConstantTimeCopy` THE IDENTITY, FOR EVERY `v`.**
+
+    The headline of Review Focus 5's first half, over the store model where
+    "exactly aliased" means what it means in Go: two slice headers over one
+    backing array. The only hypothesis is the `2 ^ 63` size bound every loop
+    bridge in this file carries, and there is NO `v = 0 ∨ v = 1` — the
+    undefined-`v` behaviour of `constantTimeCopy_spec` consists of MIXING two
+    different bytes, and under exact aliasing there is only one byte to mix.
+
+    `Fips140/Subtle.lean`'s `constantTimeCopy_alias_self` is the `Array`-level
+    shadow of this; the difference is that there "aliased" could only mean
+    `x = y` as values, whereas here it means one array. -/
+theorem copy_alias_self (v : Int64) (a : Array UInt8) (h63 : a.size < 2 ^ 63) :
+    copyAliasSelf v a = some a := by
+  rw [copyAliasSelf_eq_evalStmts]
+  unfold cpyList
+  rw [stmts_fallthrough _ _ _ _ (alias_guard v a)]
+  rw [stmts_fallthrough _ _ _ _ (alias_xmask v a)]
+  rw [stmts_fallthrough _ _ _ _ (alias_ymask v a)]
+  have hl : evalStmt { env := aliasEnv v a.size, store := oneStore a }
+      (GoStmt.forCount "i" (.len (.var "x")) cpyBody)
+      = .ok ({ env := aliasEnv v a.size, store := oneStore a }, .fallthrough) := by
+    rw [alias_loop v a h63]
+    exact iterate_alias v a a.size (by omega) h63 a.size 0 (by omega)
+  rw [stmts_fallthrough _ _ _ _ hl]
+  rfl
+
+/-! ## INEXACT overlap: the case the `Array` model cannot state
+
+  Two slices over base 0 at DIFFERENT offsets. This is what
+  `alias.InexactOverlap` detects and what `XORBytes` panics on; for
+  `ConstantTimeCopy` Go neither detects nor documents it, so the model is the
+  only thing that can say what happens.
+
+  Both directions are stated by COMPUTATION rather than by a general theorem,
+  deliberately: a general theorem would need a closed form for the cascade,
+  and the point here is not the closed form but that the two models DISAGREE.
+  A number that differs is the whole evidence. -/
+
+/-- `ConstantTimeCopy` with `x` at offset `0` and `y` at offset `1` over one
+    array, length `n`. Forward overlap: iteration `i` writes `a[i]` and reads
+    `a[i+1]`, so every read is AHEAD of every write so far. -/
+def copyAliasShift (v : Int64) (a : Array UInt8) (n : Nat) : Option (Array UInt8) :=
+  arrOf (runFn copyAst copyParams
+    [.i64 v, .sl ⟨0, 0, n⟩, .sl ⟨0, 1, n⟩] (oneStore a)) 0
+
+/-- `ConstantTimeCopy` with `x` at offset `1` and `y` at offset `0`. BACKWARD
+    overlap: iteration `i` writes `a[1+i]`, which is iteration `i+1`'s read of
+    `a[i+1]`. Every write is seen by the next read. -/
+def copyAliasBackward (v : Int64) (a : Array UInt8) (n : Nat) : Option (Array UInt8) :=
+  arrOf (runFn copyAst copyParams
+    [.i64 v, .sl ⟨0, 1, n⟩, .sl ⟨0, 0, n⟩] (oneStore a)) 0
+
+set_option maxHeartbeats 0 in
+/-- Forward inexact overlap at `v = 1`: `a = #[1,2,3,4]`, `n = 3`, and the
+    result is `#[2,3,4,4]`.
+
+    Here the store model and a simultaneous `Array` reading happen to AGREE,
+    because every read is of a cell no earlier write touched. That coincidence
+    is exactly why the forward case is NOT evidence that the models agree, and
+    why `copy_alias_backward_cascades` below is the one that matters. -/
+theorem copy_alias_shift_forward :
+    copyAliasShift 1 #[1, 2, 3, 4] 3 = some #[2, 3, 4, 4] := by rfl
+
+set_option maxHeartbeats 0 in
+/-- **THE COUNTER-EXAMPLE: backward inexact overlap CASCADES, and the two
+    models give different answers.**
+
+    `a = #[1,2,3,4]`, `n = 3`, `v = 1`, `x = a[1..4)`, `y = a[0..3)`:
+
+    * the STORE MODEL gives `#[1,1,1,1]` — iteration 0 writes `a[1] := a[0] =
+      1`, iteration 1 then reads the NEW `a[1]` and writes `a[2] := 1`, and so
+      on, so the first byte propagates the length of the slice;
+    * the `Array` model, on the same two slices read out as VALUES
+      (`x = #[2,3,4]`, `y = #[1,2,3]`), gives `#[1,2,3]` for the new `x`,
+      i.e. `#[1,1,2,3]` for the array — each write takes its value from the
+      ORIGINAL `y`.
+
+    Both numbers are pinned. **The store model's answer is Go's**, because
+    Go's `x[i] = …` is a sequential write into shared memory and the next
+    read sees it.
+
+    This is what discharges `Legacy.constantTimeCopy`'s FAITHFULNESS CAVEAT as
+    a MEASURED disagreement rather than an assumption, and it is the untested
+    case that the "callers never alias" argument leaves open. `Tests/Aliasing.lean`
+    runs it. -/
+theorem copy_alias_backward_cascades :
+    copyAliasBackward 1 #[1, 2, 3, 4] 3 = some #[1, 1, 1, 1]
+    ∧ Legacy.constantTimeCopy 1 #[2, 3, 4] #[1, 2, 3] rfl = #[1, 2, 3]
+    ∧ copyAliasBackward 1 #[1, 2, 3, 4] 3 ≠ some #[1, 1, 2, 3] := by
+  refine ⟨by rfl, by rfl, by decide⟩
+
+set_option maxHeartbeats 0 in
+/-- **Aliased is DISTINGUISHABLE from non-aliased** — Review Focus 5's literal
+    requirement, over the store model.
+
+    Same `v`, same slice lengths, same initial contents of `x`; the only
+    difference is whether `y`'s backing array is `x`'s. `copyDerived` (distinct
+    bases) returns `y`; `copyAliasSelf` (one base) returns `x` unchanged. The
+    model therefore SEES the aliasing, which is what the `Array` model could
+    not do. -/
+theorem copy_alias_distinguishable :
+    copyDerived 1 #[1, 2, 3] #[9, 9, 9] = some #[9, 9, 9]
+    ∧ copyAliasSelf 1 #[1, 2, 3] = some #[1, 2, 3]
+    ∧ copyDerived 1 #[1, 2, 3] #[9, 9, 9] ≠ copyAliasSelf 1 #[1, 2, 3] := by
+  refine ⟨by rfl, by rfl, by decide⟩
+
+set_option maxHeartbeats 0 in
+/-- Exact aliasing is the identity at `v ∉ {0, 1}` too, where the non-aliased
+    function is UNDEFINED (`constantTimeCopy_undefined_v` gives `#[9,11,11]`
+    at `v = 7`). The general theorem `copy_alias_self` covers this; it is
+    pinned by computation as well because the contrast is the surprising part.
+
+    `maxHeartbeats 0` because `rfl` here runs the whole loop evaluator over a
+    3-byte slice in the kernel, which is the same cost the other computed
+    aliasing pins pay. -/
+theorem copy_alias_self_undefined_v :
+    copyAliasSelf 7 #[1, 2, 3] = some #[1, 2, 3]
+    ∧ copyAliasSelf 2 #[1, 2, 3] = some #[1, 2, 3] := by
+  refine ⟨by rfl, by rfl⟩
+
+/-! ## `ConstantTimeCompare` cannot observe aliasing, and that is CHECKED
+
+  `compare_derived_eq` is stated over `twoStore`, i.e. non-aliased. One might
+  expect an aliased counterpart. There is none needed, and the reason is a
+  DECIDABLE property of the body rather than an argument about what callers do:
+
+      GoStmt.writesStoreList cmpList = false
+
+  The compare body contains no `assignIdx`, so no execution of it writes any
+  backing array, so no two slice headers can interact through the store. The
+  `#guard` below checks it, and `cpyList`'s `true` is checked alongside so the
+  guard is not vacuous.
+
+  **This is deliberately NOT phrased as "no caller aliases compare's
+  arguments".** That would be a claim about test coverage. `writesStore = false`
+  is a claim about the body, and it holds for every caller. -/
+
+/-- The compare body writes no backing array; the copy body does. The second
+    conjunct is what keeps the first from being a vacuous property of
+    `writesStoreList`. -/
+theorem compare_writes_no_store :
+    GoStmt.writesStoreList cmpList = false
+    ∧ GoStmt.writesStoreList cpyList = true := by
+  refine ⟨by rfl, by rfl⟩
+
+set_option maxHeartbeats 0 in
+/-- Compare really does give the same answer aliased and not, which is the
+    observable consequence of `compare_writes_no_store`: a slice compared with
+    itself through one backing array answers 1, exactly as two equal arrays in
+    distinct arrays do.
+
+    `maxHeartbeats 0`: both sides run the compare loop evaluator in the
+    kernel. -/
+theorem compare_alias_self :
+    valOf (runFn compareAst compareParams
+      [.sl ⟨0, 0, 3⟩, .sl ⟨0, 0, 3⟩] (oneStore #[1, 2, 3]))
+      = some (.i64 1)
+    ∧ compareDerived #[1, 2, 3] #[1, 2, 3] = some (.i64 1) := by
+  refine ⟨by rfl, by rfl⟩
+
+/-! # `XORBytes`: THE ASSESSMENT, AND WHY NO DERIVED DEFINITION FOLLOWS
+
+  **Conclusion first: `XORBytes`' body is OUTSIDE the declared fragment, four
+  times over. No derived definition is possible, and none is given. What IS
+  given is the aliasing PRECONDITION and the panic behaviour, as a specification
+  of the Go contract, with the arch-specific core left unmodelled and declared
+  as such.**
+
+  ## The pinned source
+
+  `xor.go` is now pinned alongside `constant_time.go`:
+
+      file     crypto/internal/fips140/subtle/xor.go
+      go       go1.24.7
+      sha256   7ee3aa840d46884e788f1fa42fc9d276dd8272fc44f9df3f57bf6467291f13c0
+
+  It was obtained from the `go1.24.7` tag, NOT from this machine's GOROOT,
+  which is go1.27.3. The fetch method was validated by fetching
+  `constant_time.go` from the same tag and reproducing
+  `2ff54c8b…`, the sha already pinned — so the route is known to deliver
+  go1.24.7 bytes. `xor.go` happens to be byte-identical across go1.24.0,
+  go1.24.7, go1.25.0 and go1.27.3, which `reference/go1.24.7/README.md`
+  records; that is a convenience, not the basis of the pin.
+
+  The body, byte-exact between the outermost braces, is:
+
+      n := min(len(x), len(y))
+      if n == 0 { return 0 }
+      if n > len(dst) { panic("subtle.XORBytes: dst too short") }
+      if alias.InexactOverlap(dst[:n], x[:n]) || alias.InexactOverlap(dst[:n], y[:n]) {
+          panic("subtle.XORBytes: invalid overlap")
+      }
+      xorBytes(&dst[0], &x[0], &y[0], n) // arch-specific
+      return n
+
+  ## FOUR independent fragment violations, each MEASURED
+
+  Every one of these was run, not predicted. The measurements are reproduced
+  in `.work/.../task-11-report.md` with the exact error text.
+
+  1. **The normalizer REFUSES the body.** `check_fragment_safe` rejects any
+     body containing `//`, and the trailing `// arch-specific` comment trips
+     it. The refusal is CORRECT, not an over-reach: running `mechanical` on
+     the body anyway puts the separator INSIDE the comment —
+     `xorBytes(…, n) // arch-specific;` — which is one of the three
+     miscompiles that guard was written for. The brief anticipated this
+     possibility; it is realised.
+
+  2. **FUNCTION CALLS have no grammar constructor.** `GoExpr` has
+     `lit, var, bnot, neg, bin, conv, index, len, min2` and no `call`. Measured:
+     `alias.InexactOverlap(dst, x)` gives `Syntax error in input: unexpected
+     trailing characters (dst, x)`, and `xorBytes(dst, x, y, n)` the same. Two
+     of the body's six statements are calls. The `inline-call` rewrite that
+     handled `ConstantTimeByteEq(v, 0)` cannot apply: `alias.InexactOverlap`
+     needs pointer comparison and `xorBytes` is assembly.
+
+  3. **SLICE EXPRESSIONS and ADDRESS-OF have no constructor either.** Measured:
+     `a := dst[:n]` and `a := &dst[0]` both give `Syntax error in input: some
+     (expected go)`. Pointers are explicitly outside the fragment
+     (`Go/Prelude.lean`: "NOT MODELLED HERE: … aliasing, the heap").
+
+  4. **`||` is not in the fragment.** The grammar's `or` is Go's BITWISE `|`;
+     Go's logical `||` has no rule. Measured: `if a || b { return int(0) }`
+     gives `Syntax error in input: some (expected '{')`.
+
+  Separately, `ifPanic`'s grammar rule matches the ONE message
+  `constant_time.go` panics with as fixed atoms (`"if" c "{" "panic"
+  "(\"subtle:" "slices" "have" "different" "lengths\")" "}"`), so neither of
+  `XORBytes`' two messages could be parsed even if calls were available.
+  Measured: `if n > len(dst) { panic("subtle.XORBytes: dst too short") }` gives
+  `Syntax error in input: some (expected '("subtle:')`.
+
+  ## The brief's third hazard did NOT materialise, and is reported anyway
+
+  The brief warned that `extract_body`'s brace matcher guards string literals
+  but not RUNE literals, so a `'{'` would confuse it. `XORBytes`' body contains
+  no rune literal, and `extract_body` returned the correct 311 bytes.
+  **The hazard is real and remains unfixed; it just is not triggered here.**
+  Reported rather than omitted, because "did not fire on this input" is not
+  "cannot fire".
+
+  ## So what IS specified below
+
+  Not the body. Three things that are statements about the Go CONTRACT, which
+  is the part `XORBytes` documents and enforces:
+
+  * `XORBytes.n` — the length rule `n = min(len(x), len(y))`, which is in the
+    fragment (`min2` exists and parses; measured).
+  * `XORBytes.Overlaps` / `XORBytes.ExactOverlap` — the aliasing predicate, as
+    a Lean definition over `SliceRef`, matching `alias.InexactOverlap`'s own
+    definition at go1.24.7 (also fetched and pinned in the report). This is
+    Review Focus 5's second half: exact overlap ACCEPTED, inexact overlap
+    PANICS.
+  * `XORBytes.result` — what the arch-specific core computes, DECLARED as the
+    pointwise XOR rather than derived, with the declaration marked.
+
+  **`xorBytes_spec` is therefore a statement about `XORBytes.result`, a
+  DECLARED function, and not about any parse of Go text.** That is a weaker
+  artefact than the other five specs in this development, and the weakness is
+  in its name and its docstring rather than hidden in a definition that looks
+  derived. A clear account of what cannot be done is the deliverable here.
+
+  ## SCOPE
+
+  Functional correctness only. Nothing here says anything about timing. -/
+
+namespace XORBytes
+
+/-- `n := min(len(x), len(y))`. In the fragment: `min2` exists and
+    `min(len(x), len(y))` parses (measured). -/
+def n (x y : SliceRef) : Nat := min x.len y.len
+
+/-- Do two slice headers share any byte of memory? The model of
+    `alias.AnyOverlap`, whose go1.24.7 body compares the addresses of the
+    first and last elements. Over `SliceRef` that is an interval overlap on
+    the same base. -/
+def Overlaps (a b : SliceRef) : Prop :=
+  a.base = b.base ∧ 0 < a.len ∧ 0 < b.len
+  ∧ a.off ≤ b.off + b.len - 1 ∧ b.off ≤ a.off + a.len - 1
+
+/-- Do two slice headers start at the SAME byte? `alias.InexactOverlap`'s
+    first test is `&x[0] == &y[0]`, which over `SliceRef` is equal base and
+    equal offset. -/
+def ExactOverlap (a b : SliceRef) : Prop :=
+  a.base = b.base ∧ a.off = b.off
+
+instance (a b : SliceRef) : Decidable (ExactOverlap a b) := by
+  show Decidable (a.base = b.base ∧ a.off = b.off); exact inferInstance
+
+/-- The model of `alias.InexactOverlap`: overlapping memory at a
+    NON-corresponding index. Go's own definition returns false when either
+    slice is empty or the first elements coincide, and `AnyOverlap` otherwise —
+    this mirrors that structure rather than restating its consequence. -/
+def InexactOverlap (a b : SliceRef) : Prop :=
+  ¬ (a.len = 0 ∨ b.len = 0 ∨ ExactOverlap a b) ∧ Overlaps a b
+
+/-- **`XORBytes`' documented precondition**, from its doc comment: "dst and x
+    or y may overlap exactly or not at all, otherwise XORBytes may panic."
+
+    This is the Go contract as a Lean predicate. It is the only part of
+    `XORBytes` this development can state faithfully, and stating it is the
+    point of Review Focus 5's second half. -/
+def Pre (dst x y : SliceRef) : Prop :=
+  ¬ InexactOverlap dst x ∧ ¬ InexactOverlap dst y
+
+/-- `XORBytes` panics when `dst` is too short. From the body's second guard;
+    the message is the Go source's. `Decidable` because it is an inequality on
+    `Nat`, so instances below can `decide` it. -/
+def ShortDst (dst x y : SliceRef) : Prop := n x y > dst.len
+
+instance (dst x y : SliceRef) : Decidable (ShortDst dst x y) := by
+  show Decidable (n x y > dst.len); exact inferInstance
+
+/-- **DECLARED, NOT DERIVED.** What the arch-specific `xorBytes` writes:
+    `dst[i] = x[i] ^ y[i]` for `i < n`, from `XORBytes`' doc comment.
+
+    `xorBytes(&dst[0], &x[0], &y[0], n)` takes POINTERS and is implemented in
+    assembly per architecture. Pointers are outside the fragment
+    (`Go/Prelude.lean`) and the grammar has no call constructor (measured), so
+    there is no route from the Go text to this function. It is a declaration of
+    the documented behaviour, marked as such, and `xorBytes_spec` below is a
+    statement about THIS definition and not about any parse.
+
+    -- GOFIPS: declared, not derived. See this section's assessment. -/
+def result (dst x y : Array UInt8) (cnt : Nat) : Array UInt8 :=
+  Array.ofFn (n := dst.size) fun i =>
+    if i.val < cnt then (x[i.val]! ^^^ y[i.val]!) else dst[i.val]!
+
+end XORBytes
+
+/-- **`XORBytes`' specification, as far as it can honestly be stated.**
+
+    Four claims, and each is about a DECLARED model (`XORBytes.result`,
+    `XORBytes.n`, `XORBytes.ShortDst`) rather than about a derived definition —
+    see the assessment above for the four measured reasons no derived
+    definition exists.
+
+    1. Below `n` the result is the pointwise XOR, and at or above `n` `dst` is
+       untouched;
+    2. `n` is within both source slices;
+    3. `n` is `min(len x, len y)`, the documented count;
+    4. the short-`dst` guard does not fire, so the Go body reaches the XOR.
+
+    `hcnt` ties the count to the documented length rule rather than leaving it
+    free, and `hdst` is `XORBytes`' own `n > len(dst)` guard, NEGATED: the body
+    panics when it fails, so the XOR claim only applies when it holds. Both
+    are CONSUMED below — `hcnt` in the third conjunct and in deriving the
+    in-range reads, `hdst` in the fourth. There are no range hypotheses on `x`
+    and `y` beyond `hcnt`, because `cnt = min x.size y.size` already gives
+    `cnt ≤ x.size` and `cnt ≤ y.size`; stating them separately would be
+    redundancy dressed as rigour. -/
+theorem xorBytes_spec (dst x y : Array UInt8) (cnt : Nat)
+    (hcnt : cnt = min x.size y.size) (hdst : ¬ (cnt > dst.size)) (j : Nat) :
+    (XORBytes.result dst x y cnt)[j]?
+      = (if j < dst.size then
+          some (if j < cnt then (x[j]! ^^^ y[j]!) else dst[j]!) else none)
+    ∧ (cnt ≤ x.size ∧ cnt ≤ y.size)
+    ∧ cnt = XORBytes.n ⟨0, 0, x.size⟩ ⟨0, 0, y.size⟩
+    ∧ ¬ XORBytes.ShortDst ⟨0, 0, dst.size⟩ ⟨0, 0, x.size⟩ ⟨0, 0, y.size⟩ := by
+  refine ⟨?_, ⟨by omega, by omega⟩, by simpa [XORBytes.n] using hcnt,
+    by simpa [XORBytes.ShortDst, XORBytes.n, ← hcnt] using hdst⟩
+  show (Array.ofFn (n := dst.size) (fun i =>
+      if i.val < cnt then (x[i.val]! ^^^ y[i.val]!) else dst[i.val]!))[j]? = _
+  by_cases hj : j < dst.size
+  · rw [Array.getElem?_eq_getElem (by simpa using hj), Array.getElem_ofFn,
+      ite_eq_left hj]
+  · rw [Array.getElem?_eq_none (by simpa using hj), ite_eq_right hj]
+
+/-- **Review Focus 5's second half, as the aliasing PRECONDITION rather than
+    as behaviour**: exact overlap satisfies `XORBytes.Pre`, inexact overlap
+    does not.
+
+    `dst` and `x` the SAME slice is accepted (`XORBytes.Pre` holds); `dst` at
+    offset 0 and `x` at offset 1 over one array is inexact overlap and
+    `XORBytes.Pre` FAILS, which is where the Go source panics.
+
+    This says what the contract ALLOWS. It does not say the implementation
+    panics, because the implementation is `alias.InexactOverlap` and
+    `xorBytes`, neither of which is in the fragment. The distinction is the
+    honest one and it is in the name: `_pre`, not `_panics`. -/
+theorem xorBytes_alias_pre :
+    XORBytes.Pre ⟨0, 0, 4⟩ ⟨0, 0, 4⟩ ⟨1, 0, 4⟩
+    ∧ ¬ XORBytes.Pre ⟨0, 0, 4⟩ ⟨0, 1, 4⟩ ⟨1, 0, 4⟩ := by
+  constructor
+  · -- Exact overlap on `x`, and `y` is in a different base entirely.
+    refine ⟨?_, ?_⟩
+    · intro ⟨hne, _⟩
+      exact hne (Or.inr (Or.inr ⟨rfl, rfl⟩))
+    · intro ⟨_, hov⟩
+      exact absurd hov.1 (by decide)
+  · -- `dst = a[0..4)` and `x = a[1..5)`: same base, different offset, and the
+    -- intervals meet, so this is INEXACT overlap and the precondition fails.
+    intro ⟨hpx, _⟩
+    exact hpx ⟨by
+      intro hc
+      cases hc with
+      | inl h => exact absurd h (by decide)
+      | inr h => cases h with
+        | inl h => exact absurd h (by decide)
+        | inr h => exact absurd h.2 (by decide),
+      ⟨rfl, by decide, by decide, by decide, by decide⟩⟩
+
+/-- `XORBytes`' length rule on the empty case: `n = 0` and the Go body returns
+    0 before touching anything. Review Focus 4's empty-slice case for this
+    function. -/
+theorem xorBytes_empty : XORBytes.n ⟨0, 0, 0⟩ ⟨0, 0, 5⟩ = 0 := by rfl
+
+/-- The short-`dst` guard, as a predicate: `n = 3` exceeds `dst.len = 2`, so
+    `XORBytes.ShortDst` holds and the Go source panics with
+    "subtle.XORBytes: dst too short". That message cannot be PARSED by this
+    grammar (measured; `ifPanic` matches one fixed message), so the guard is a
+    predicate here and not a modelled panic. -/
+theorem xorBytes_short_dst :
+    XORBytes.ShortDst ⟨0, 0, 2⟩ ⟨1, 0, 3⟩ ⟨2, 0, 4⟩ := by decide
+
 end Go.Fips140.Subtle.Derived

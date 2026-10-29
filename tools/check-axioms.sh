@@ -103,6 +103,99 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.cpyVec_ok"
   "Go.Fips140.Subtle.Derived.compare_derived_kat"
   "Go.Fips140.Subtle.Derived.copy_derived_kat"
+  # ---------------------------------------------------------------------------
+  # Task 11: the remaining four specs, plus Review Focus 5 over the store model.
+  #
+  # EVERY ENTRY BELOW IS A LIBRARY THEOREM AND NOT A `Tests/` ONE, deliberately.
+  # This script builds its check file with `import GoFips140Lean` alone and
+  # `Tests` is a separate lean_lib, so a theorem declared under `Tests/` has its
+  # axiom footprint checked by nobody. Task 10's fix round had to move four
+  # theorems out of `Tests/` for exactly this reason; Task 11 put them in the
+  # library to begin with, and `Tests/Aliasing.lean` only RUNS them.
+  #
+  # The two width-31/mask idiom lemmas. `sub_one_shiftRight_31` is the signed
+  # sign-bit read `ConstantTimeLessOrEq` turns on; `mask_recombine` is the
+  # 2^16-case `decide` that makes exact aliasing the identity. Both are
+  # kernel-checked with no native axiom, which is the thing this gate exists to
+  # confirm, and `mask_recombine` especially — it is the kind of goal
+  # `bv_decide` would be reached for.
+  "Go.Idioms.sub_one_shiftRight_31"
+  "Go.Idioms.byte_not_sub_one"
+  "Go.Idioms.mask_recombine"
+  "Go.Idioms.and_all_ones"
+  "Go.Idioms.and_zero_mask"
+  # The four specs the task owns, over `Array UInt8`.
+  "Go.Fips140.Subtle.constantTimeLessOrEq_spec"
+  "Go.Fips140.Subtle.constantTimeCompare_spec"
+  "Go.Fips140.Subtle.constantTimeCopy_spec"
+  "Go.Fips140.Subtle.constantTimeCopy_one"
+  "Go.Fips140.Subtle.constantTimeCopy_zero"
+  "Go.Fips140.Subtle.Derived.xorBytes_spec"
+  # Their supporting lemmas, in the gate because each carries real content: the
+  # fold induction and the zipWith/equality bridge are where the `Compare`
+  # proof's work is, and a native axiom sneaking into either would otherwise be
+  # invisible.
+  "Go.Fips140.Subtle.foldl_or_eq_zero"
+  "Go.Fips140.Subtle.zipxor_zero_iff"
+  # The NECESSITY witnesses. These are the theorems that make the hypotheses on
+  # the specs above load-bearing rather than decorative, and they are in the
+  # gate because a later edit that dropped a hypothesis would have to contradict
+  # one of them:
+  #   * `constantTimeLessOrEq_outside_domain` — le(MinInt32, 0) = 0 while
+  #     MinInt32 ≤ 0, so the domain hypothesis cannot be dropped;
+  #   * `constantTimeCopy_undefined_v` — at v = 7 the result is neither x nor y,
+  #     so the brief's unconstrained Copy statement is FALSE and the
+  #     `v = 0 ∨ v = 1` hypothesis is forced.
+  "Go.Fips140.Subtle.constantTimeLessOrEq_corners"
+  "Go.Fips140.Subtle.constantTimeLessOrEq_outside_domain"
+  "Go.Fips140.Subtle.constantTimeCompare_empty"
+  "Go.Fips140.Subtle.constantTimeCompare_ne_size"
+  "Go.Fips140.Subtle.constantTimeCopy_undefined_v"
+  "Go.Fips140.Subtle.constantTimeCopy_empty"
+  # Review Focus 5 at the `Array` level — the most that model can say, and the
+  # foil for the store-model versions below.
+  "Go.Fips140.Subtle.constantTimeCopy_alias_self"
+  "Go.Fips140.Subtle.constantTimeCopy_alias_distinguishable"
+  # REVIEW FOCUS 5 OVER THE STORE MODEL — the task's real content, and the
+  # reason `SliceRef` + `Store` exists. `copy_alias_self` is the general
+  # theorem (exact overlap is the identity, for EVERY v, with no
+  # `v = 0 ∨ v = 1`); the rest are the step and induction it rests on, and the
+  # three computed cases.
+  "Go.Fips140.Subtle.Derived.ym_eq_not_xm"
+  "Go.Fips140.Subtle.Derived.aliasRhs_eq"
+  "Go.Fips140.Subtle.Derived.aliasStep_eq"
+  "Go.Fips140.Subtle.Derived.iterate_alias"
+  "Go.Fips140.Subtle.Derived.copyAliasSelf_eq_evalStmts"
+  "Go.Fips140.Subtle.Derived.alias_guard"
+  "Go.Fips140.Subtle.Derived.alias_xmask"
+  "Go.Fips140.Subtle.Derived.alias_ymask"
+  "Go.Fips140.Subtle.Derived.alias_loop"
+  "Go.Fips140.Subtle.Derived.copy_alias_self"
+  "Go.Fips140.Subtle.Derived.copy_alias_self_undefined_v"
+  "Go.Fips140.Subtle.Derived.copy_alias_distinguishable"
+  # `copy_alias_backward_cascades` IS THE COUNTER-EXAMPLE: the store model
+  # gives #[1,1,1,1] where the Array model gives #[1,1,2,3], so the two
+  # genuinely disagree on aliased input and `Legacy.constantTimeCopy`'s
+  # FAITHFULNESS CAVEAT is discharged as a MEASURED disagreement rather than
+  # carried as an assumption. The forward case is pinned alongside precisely
+  # because the models agree there BY LUCK, which is why it is not evidence.
+  "Go.Fips140.Subtle.Derived.copy_alias_shift_forward"
+  "Go.Fips140.Subtle.Derived.copy_alias_backward_cascades"
+  # Compare cannot observe aliasing, and this is a DECIDABLE property of the
+  # body (`writesStoreList cmpList = false`) rather than a claim about what
+  # callers do. In the gate because it is the one place a "callers never do X"
+  # argument was REPLACED by a checkable fact, which is the discipline Task 6's
+  # error demands.
+  "Go.Fips140.Subtle.Derived.compare_writes_no_store"
+  "Go.Fips140.Subtle.Derived.compare_alias_self"
+  # `XORBytes`: the aliasing PRECONDITION and the length rule. There is no
+  # derived definition and no panic theorem, because the body is outside the
+  # fragment four times over (measured; see the assessment in
+  # SubtleDerived.lean). `xorBytes_alias_pre` is named `_pre` and not `_panics`
+  # for that reason, and `XORBytes.result` is DECLARED, marked `-- GOFIPS`.
+  "Go.Fips140.Subtle.Derived.xorBytes_alias_pre"
+  "Go.Fips140.Subtle.Derived.xorBytes_empty"
+  "Go.Fips140.Subtle.Derived.xorBytes_short_dst"
 )
 
 mkdir -p .build
