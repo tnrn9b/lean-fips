@@ -15,7 +15,9 @@
 
   TRUSTED ASSUMPTIONS
   (A1) Target is a 64-bit platform, so Go `int` and `uint` are 64 bits.
-       Verified: unsafe.Sizeof(int(0)) = 8.
+       Verified: unsafe.Sizeof(int(0)) = 8 and unsafe.Sizeof(uint(0)) = 8
+       (tools/goprobe-shift, go1.24.7 linux/amd64). `Go.int` is `Int64` and
+       `Go.uint` is `UInt64` because of this.
   (A2) Go signed integer overflow wraps two's-complement. This is guaranteed
        by the Go spec ("for signed integers, the operations +, -, *, / and <<
        may legally overflow ... the result exists and is deterministic"), and
@@ -25,14 +27,22 @@
   (A4) Conversions between integer types truncate or extend according to the
        SOURCE type's signedness, then reinterpret into the target.
   (A5) For a nonzero divisor, Go's `/` and `%` on each fragment integer type
-       (int, int32, uint, uint16, uint32, uint64, ...) agree with Lean's `/`
+       (uint8/byte, uint16, uint32, uint64, uint, int32, and int, which is
+       the 64-bit `Int64`) agree with Lean's `/`
        and `%` on the corresponding IntN/UIntN: division truncates toward
        zero, the remainder takes the sign of the dividend, and for the most
        negative value MinInt, `MinInt / -1 = MinInt` and `MinInt % -1 = 0`
        (no panic, per the Go spec). A zero divisor panics in Go; that case is
        not stated here and is the concern of Go/Semantics.lean.
-       Probed: int and int32 for all four sign combinations and the MinInt
-       pair, plus uint32 `/`, uint16 `%` and uint `/` on small values.
+       Probed (go1.24.7 linux/amd64):
+         int and int32: all four sign combinations and the MinInt pair;
+           int64 separately: the same cases (`Go.int` is `Int64`);
+         uint8: 7/2, 7%4, 255/16, 255%16;
+         uint16: 7%4, 65535/10, 65535%10;
+         uint32: 7/2, max/10, max%10;
+         uint64: 7/2, 7%4, max/10, max%10;
+         uint: 7/2, max%10.
+       Cases not in this list were not probed.
 
   NOT MODELLED HERE: goroutines, channels, interfaces, defer/panic/recover,
   and the heap. Aliasing and the heap are modelled outside this file, by the
@@ -63,8 +73,11 @@ abbrev int    := Int64
 /-- Go `uint` on a 64-bit platform. See (A1). -/
 abbrev uint   := UInt64
 
-/-- Go `[]byte`. The fragment has no aliasing, so an immutable array is a
-    faithful model; see the note on `constantTimeCopy`. -/
+/-- Go `[]byte` as an immutable array. This is the model used by the
+    hand-written specs, where each slice is a separate value. It says nothing
+    about slices that share a backing array: aliased behaviour is modelled by
+    the store in Go/Value.lean (slice headers over a store), for example in
+    `Derived.copy_alias_self` and `Derived.copy_alias_distinguishable`. -/
 abbrev slice (α : Type) := Array α
 
 /-! ## Conversions

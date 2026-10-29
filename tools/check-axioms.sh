@@ -520,10 +520,13 @@ check_modules() {
 # is recorded in the same reviewed commit. A docstring-only change still costs
 # one line here; that is the price of the file being unable to move silently.
 #
-#   Prelude.lean    278ee307... Phase 0 Task 8: added the uint, uint16 and bool
-#                   aliases and assumption A5 (`/` and `%`), corrected the probe
-#                   citation and the aliasing/heap note. It was d6b5dcfa...,
-#                   unmodified since it was first added (8122ee2), before that.
+#   Prelude.lean    1ee57def... Phase 0 Task 8, in two commits that are one
+#                   unfreeze: added the uint, uint16 and bool aliases and
+#                   assumption A5 (`/` and `%`), corrected the probe citation
+#                   and the aliasing/heap note (278ee307...), then listed A5's
+#                   types explicitly, backed A1 with printed sizes and reworded
+#                   the `slice` docstring. It was d6b5dcfa..., unmodified since
+#                   it was first added (8122ee2), before that.
 #   Semantics.lean  823ba4e8... as of this branch's completion. Behaviourally
 #                   identical to 349babf (5172b56f...): the only change since is
 #                   header/docstring text (the trusted-surface list, and the
@@ -531,7 +534,7 @@ check_modules() {
 #
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
-  "278ee30752b0d15de828c4407528b963a37db7f9e209e71037bee87651e12b1c  GoFips140Lean/Go/Prelude.lean"
+  "1ee57defdcc3f0b66956f60720e79ea87ae373acb086610d68f4f0e4d3d035f6  GoFips140Lean/Go/Prelude.lean"
   "360ad512f4f3dcb95d09ff86075c38717eb0dac825d47f8670b2aa69a4720155  GoFips140Lean/Go/Semantics.lean"
 )
 

@@ -8,8 +8,9 @@
 // header cites this program. (It once cited `tools/goprobe`, which does not
 // exist; that citation was corrected when Prelude was edited for A5.) A5, the
 // `/` and `%` cases, is check3 below. What it does and does not cover of A1-A4:
-//   * A1 (64-bit int): indirectly only, e.g. int(uint32(0xFFFFFFFF)) is
-//     4294967295, not -1. It does not print unsafe.Sizeof(int(0)).
+//   * A1 (64-bit int and uint): directly, check3 prints unsafe.Sizeof(int(0))
+//     and unsafe.Sizeof(uint(0)); also indirectly, e.g. int(uint32(0xFFFFFFFF))
+//     is 4294967295, not -1.
 //   * A2 (signed wrap): negation (-int32(min)), left shift (int32(5) << 31) and
 //     unsigned subtraction wrap. It has NO case for signed + - * overflow.
 //   * A3 (>>): arithmetic on signed, logical on unsigned, in range and at or
@@ -35,13 +36,16 @@
 //
 // Run: cd tools/goprobe-shift && go run .
 // Last run: go1.24.7 linux/amd64 (x86_64), 2026-10-29, with GOTOOLCHAIN=local.
-// This covers the whole program, including check3 (A5), whose values are
-// pinned by Tests/Prelude.lean. The earlier run, quoted in the comments of
+// This covers the whole program, including check3 (A1 sizes and A5), whose
+// values are pinned by Tests/Prelude.lean. The earlier run, quoted in the comments of
 // Tests/SemanticsExpr.lean, was go1.27.3 darwin/arm64 on 2026-10-28. The
 // program has NOT been re-run on darwin/arm64 at go1.24.7.
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"unsafe"
+)
 
 func main() {
 	var k uint = 64
@@ -173,6 +177,39 @@ func check3() {
 	fmt.Println("uint16(7) % 4 =", u16seven%u16four)
 	var useven, utwo uint = 7, 2
 	fmt.Println("uint(7) / 2 =", useven/utwo)
+	var u8a, u8b, u8c, u8d, u8e uint8 = 7, 2, 4, 255, 16
+	fmt.Println("uint8(7) / 2 =", u8a/u8b)
+	fmt.Println("uint8(7) % 4 =", u8a%u8c)
+	fmt.Println("uint8(255) / 16 =", u8d/u8e)
+	fmt.Println("uint8(255) % 16 =", u8d%u8e)
+
+	var u64a, u64b, u64c, u64max, u64ten uint64 = 7, 2, 4, 0xFFFFFFFFFFFFFFFF, 10
+	fmt.Println("uint64(7) / 2 =", u64a/u64b)
+	fmt.Println("uint64(7) % 4 =", u64a%u64c)
+	fmt.Println("uint64(max) / 10 =", u64max/u64ten)
+	fmt.Println("uint64(max) % 10 =", u64max%u64ten)
+
+	var u16max, u16ten uint16 = 65535, 10
+	fmt.Println("uint16(65535) / 10 =", u16max/u16ten)
+	fmt.Println("uint16(65535) % 10 =", u16max%u16ten)
+	var u32max, u32ten uint32 = 0xFFFFFFFF, 10
+	fmt.Println("uint32(max) / 10 =", u32max/u32ten)
+	fmt.Println("uint32(max) % 10 =", u32max%u32ten)
+	var umax, uten uint = 0xFFFFFFFFFFFFFFFF, 10
+	fmt.Println("uint(max) % 10 =", umax%uten)
+
+	var l64n7, l64p7, l64min, l64m1, l642, l64n2 int64 = -7, 7, -9223372036854775808, -1, 2, -2
+	fmt.Println("int64(-7) / 2 =", l64n7/l642)
+	fmt.Println("int64(-7) % 2 =", l64n7%l642)
+	fmt.Println("int64(7) / -2 =", l64p7/l64n2)
+	fmt.Println("int64(7) % -2 =", l64p7%l64n2)
+	fmt.Println("int64(MinInt) / -1 =", l64min/l64m1)
+	fmt.Println("int64(MinInt) % -1 =", l64min%l64m1)
+
+	// A1: the width of int and uint.
+	fmt.Println("unsafe.Sizeof(int(0)) =", unsafe.Sizeof(int(0)))
+	fmt.Println("unsafe.Sizeof(uint(0)) =", unsafe.Sizeof(uint(0)))
+
 	var tr, fl bool = true, false
 	fmt.Println("bool(true) && !false =", tr && !fl)
 }

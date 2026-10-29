@@ -160,12 +160,15 @@ discovering them.
     `Semantics.lean`. Its "NOT MODELLED" paragraph now points at the store
     model in `Go/Value.lean` for aliasing and the heap. A5 is pinned by
     `Tests/Prelude.lean`, whose values are read off `tools/goprobe-shift`.
-  - **What the probe covers.** A3 fully; A5 (`check3`) for `int` and `int32`
-    in all four sign cases and the `MinInt` pair, plus `uint32 /`, `uint16 %`
-    and `uint /` on small values; A2 for negation, left shift and unsigned
+  - **What the probe covers.** A3 fully; A5 (`check3`) for `int`, `int64` and
+    `int32` in all four sign cases and the `MinInt` pair, plus the unsigned
+    cases listed in Prelude; A2 for negation, left shift and unsigned
     subtraction but not signed `+ - *` overflow; A4 for all eight conversions,
     though `int(uint64)` is only ever fed 0 or 1, so the sign reinterpretation
-    a large `uint64` would exercise is untested; and A1 only indirectly.
+    a large `uint64` would exercise is untested; and A1 directly, by printing
+    `unsafe.Sizeof(int(0))` and `unsafe.Sizeof(uint(0))` (both 8). A5 covers
+    `uint8`, `uint16`, `uint32`, `uint64`, `uint`, `int32` and `int`/`int64`
+    exactly as listed in Prelude's "Probed:" lines.
   - **Where it was run.** The whole probe, including `check3`, was run on
     **go1.24.7 linux/amd64** (x86_64) on 2026-10-29. It was not re-run on
     darwin/arm64 at go1.24.7; the earlier darwin/arm64 run (quoted in
@@ -217,8 +220,11 @@ functions needed which rewrite.
 
 **Hand-written, and why each is hand-written:**
 
-- `Go/Prelude.lean` — the trusted correspondence. It *has* to be written by
-  hand: it is the definition of what Go's operators mean.
+- `Go/Prelude.lean` — the trusted correspondence for types and conversions.
+  It *has* to be written by hand: it states how Go's integer types map to
+  Lean's, the conversions between them, and the assumptions A1-A5 about
+  width, wrapping, shifts, conversions and `/` and `%`. It declares no
+  operator; the operator and shift rules live in `Go/Semantics.lean`.
 - `Go/Syntax.lean`, `Value.lean`, `Semantics.lean`, `Analysis.lean`,
   `StmtBuilders.lean`, `Loop.lean` — the fragment's AST, values, evaluator and
   the loop-to-fold theorem. The evaluator is partial by design: `none` means
