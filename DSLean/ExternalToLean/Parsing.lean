@@ -27,17 +27,35 @@ def addPrecedences (syntaxPatterns : Array Syntax) (options : ExternalEquivalenc
     | .node _ `Lean.Parser.Syntax.atom _ => true
     | _ => false
 
-  -- GOFIPS: a `cat` with an atom IMMEDIATELY BEFORE it and an atom IMMEDIATELY
-  -- AFTER it sits in a bracketed position — the subscript of `s "[" i "]"`, an
-  -- argument of `"min" "(" a "," b ")"`. Such a position is delimited by the
-  -- atoms on both sides, so it needs no precedence protection and should accept
-  -- ANY expression, exactly as Lean's own `"(" term ")"` takes `term` at
-  -- precedence 0. Upstream already recognises this for the whole pattern via
-  -- `startsWithAtom && hasSeparators`; that test misses a pattern whose FIRST
-  -- element is a cat, which is every infix and postfix rule. Without this, the
-  -- subscript of an index rule declared at `(precedence := k)` demands
-  -- `61 + k`, so `s[1 - 1]` fails to parse with "expected ']'" while `s[1]`
-  -- and `s[(1 - 1)]` succeed — a parenthesis requirement found nowhere in Go.
+  -- GOFIPS: extend upstream's own `60` path to a `cat` that has an atom
+  -- immediately before it AND an atom immediately after it.
+  --
+  -- WHAT THE TEST ACTUALLY DOES: it fires on ANY category with an atom on each
+  -- side — nothing here inspects the atoms, so it does not distinguish a
+  -- bracket from any other separator. `s "[" i "]"` and the arguments of
+  -- `"min" "(" a "," b ")"` are the cases this project needs, but a rule like
+  -- `a "<" b ">" c` matches too and its middle operand is widened the same way.
+  -- That widening is the patch's actual scope; see NOTES.md, which does not
+  -- claim otherwise.
+  --
+  -- WHY: upstream already gives a cat precedence 60 rather than 60/61 when
+  -- `startsWithAtom && hasSeparators` — a pattern "nicely interspersed with
+  -- atoms" needs no precedence protection, because the atoms delimit it. That
+  -- test looks at the whole pattern and so misses any pattern whose FIRST
+  -- element is a cat, which is every infix and every postfix rule. A cat with
+  -- atoms on both sides is interspersed in exactly the same sense regardless of
+  -- what the pattern starts with, so it gets the same 60.
+  --
+  -- MEASURED, without this: the subscript of an index rule declared at
+  -- `(precedence := k)` inherits `61 + k`, so with the Go grammar's
+  -- `(precedence := 12)` it demanded 73 — `s[1]` and `s[(1 - 1)]` parsed but
+  -- `s[1 - 1]` failed with "expected ']'", a parenthesis requirement found
+  -- nowhere in Go. Lowering the index rule's own precedence is not a fix: at 0
+  -- the subscript parses but `^s[1]` becomes `(^s)[1]` and `s[0] ^ s[1]` fails.
+  --
+  -- The value is 60, matching upstream's branch below, NOT 0. 60 was checked to
+  -- suffice for every delimited position in the Go grammar, including operands
+  -- at the loosest declared level (`s[1 == 2]`, `min(1 == 1, 2 < 2)`).
   let isDelimited : Nat → Bool := fun i =>
     let isAtomAt : Option Syntax → Bool := fun
       | some (.node _ `Lean.Parser.Syntax.atom _) => true
@@ -52,9 +70,9 @@ def addPrecedences (syntaxPatterns : Array Syntax) (options : ExternalEquivalenc
         let catDecl := args[0]?.getD (mkIdent .anonymous |>.raw)
         if [.anonymous, `ident, `num, `str].contains catDecl.getId then -- Don't add precedences to things that don't like them
           p
-        else if isDelimited i then -- GOFIPS: bracketed position, accepts anything
+        else if isDelimited i then -- GOFIPS: atoms on both sides, same 60 as below
           let newArgs := args.push
-            (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.precedence #[(Lean.Syntax.atom default ":"), (Lean.Syntax.node default `num #[(Lean.Syntax.atom default "0")])])])
+            (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.precedence #[(Lean.Syntax.atom default ":"), (Lean.Syntax.node default `num #[(Lean.Syntax.atom default "60")])])])
           .node info k newArgs
         else
           let prec := if startsWithAtom && hasSeparators then (60:Int) else -- If it's nicely interspersed with atoms, just keep the precedences normal
@@ -64,7 +82,8 @@ def addPrecedences (syntaxPatterns : Array Syntax) (options : ExternalEquivalenc
               if i == 0 then 61 else 60 -- If right associative, make it heterogenous the other way around
           -- GOFIPS: upstream has this line commented out, which pins every
           -- ARGUMENT precedence at 60/61 while the node's own precedence
-          -- (line 126, `60 + options.precedence`) does move with
+          -- (`let prec := 60 + options.precedence`, in `declareExternalSyntax`
+          -- further down this file) does move with
           -- `options.precedence`. The consequence is that only TWO precedence
           -- levels are reachable: any node at precedence > 61 satisfies every
           -- other node's hardcoded right-argument requirement of 61, so a

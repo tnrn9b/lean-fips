@@ -65,9 +65,15 @@ namespace Go
   declaration order — declaration order carries no precedence in DSLean. The
   `k` values below are spaced by two and leave the `&&` and `||` rungs vacant,
   because `GoBinOp` has no logical conjunction or disjunction and the fragment
-  does not admit them. Spacing by two rather than one is required: a rule at
-  `k` accepts a right operand at `k + 1`, so adjacent levels one apart would
-  let a looser operator be absorbed as the right operand of a tighter one.
+  does not admit them.
+
+  Spacing by two is HEADROOM, NOT NECESSITY. Spacing by one was tried and the
+  whole of `Tests/GrammarExpr.lean` passes at levels 0/1/2/3/4/5/6, so nothing
+  here depends on the gap. The mechanism is why: a rule declared at `k` gets
+  node precedence `60 + k` and requires `61 + k` of its right operand, so a
+  looser operator at `j < k` can never satisfy it at ANY spacing. The gap buys
+  room to insert a level later — Go's `&&` and `||` rungs are already named and
+  vacant — without renumbering the rules below them.
 
   Division and remainder (`/`, `%`) are Go level 5 but are absent from
   `GoBinOp` and so from this table; a Go body using them fails to parse, which
@@ -110,30 +116,81 @@ end Go
     anything) Lean has in scope under that name. `identCast` is a `-- GOFIPS`
     addition to DSLean for exactly this; see `NOTES.md`.
 
-  ## Negative literals
+  ## Negative literals, and the shapes that do NOT evaluate
 
   Go has no negative literal. The spec's `int_lit` is unsigned and `-5` is a
   unary expression, so these rules map `-e` to `GoExpr.neg e` and nothing else.
-  That is the faithful structural map, and it has a consequence that Task 9
-  must respect, because `evalExpr` refuses an out-of-range literal coercion
-  BEFORE any negation applies:
+  That is the faithful structural map. It also means the grammar can emit
+  trees that are well formed and that `evalExpr` nonetheless refuses, so the
+  rule below is a CONSTRAINT ON THE GO TEXT the fragment accepts, not merely a
+  note about awkward spellings.
+
+  ### The cause, once
+
+  `Go/Semantics.lean`'s `litLike` matches `.lit` and nothing else, so ONLY a
+  node that is literally a `.lit` takes its type from a sibling operand. A
+  `.neg (.lit n)` is not a `.lit`, so it never acquires a type from anywhere,
+  and `evalExpr` returns `none`. This is deliberate — the fragment requires
+  leaf-determined types with no inference (Review Focus 3: fail, do not
+  default) — and `litLike` is not being widened for Task 7.
+
+  ### Bare negative constants: legal Go, and `none` here
+
+  A bare `-1` as an operand is ordinary legal Go and parses fine, but does not
+  evaluate, at ANY position where the constant would need a type from context:
+
+  | text | parses to | evaluates to |
+  |---|---|---|
+  | `a & -1` | `bin .and (var a) (neg (lit 1))` | **`none`** |
+  | `i1 + -1` | `bin .add (var i1) (neg (lit 1))` | **`none`** |
+  | `min(i1, -1)` | `min2 (var i1) (neg (lit 1))` | **`none`** |
+  | `s[-1]` | `index (var s) (neg (lit 1))` | **`none`** |
+  | `i1 << -1` | `bin .shl (var i1) (neg (lit 1))` | **`none`** |
+
+  (`s[-1]` and `i1 << -1` would be a run-time panic in Go anyway, which the
+  fragment also models as `none`; the other three are the real limitation.)
+
+  **The working spelling is to type the constant explicitly**, exactly as for
+  the `-T(n)` case below: `a & -uint32(1)` evaluates to `some (.u32 5)`, and
+  `i1 + -int64(1)` and `min(i1, -int64(1))` likewise. So a Go body that uses a
+  bare negative constant is outside the fragment until either it is rewritten
+  with the conversion or `litLike` is widened under its own review.
+
+  ### `-T(n)` versus `T(-n)`
+
+  With the constant typed, the position of the `-` still matters, because
+  `evalExpr` refuses an out-of-range literal coercion BEFORE any negation
+  applies:
 
   * `-T(n)` parses to `neg (conv T (lit n))`, which evaluates. **This is the
     spelling the fragment requires for a negative typed constant.**
-  * `T(-n)` parses to `conv T (neg (lit n))`, which evaluates to `none`: the
-    inner `neg` has no sibling to type its literal, so the literal stays
-    untyped (Task 5's rule, Review Focus 3).
+  * `T(-n)` parses to `conv T (neg (lit n))`, which evaluates to `none` — the
+    same `litLike` cause as above, one level in.
   * At a signed type's MINIMUM, `-T(n)` is `none` too, because `|min|` is one
     past the type's maximum and `coerceLit` rejects it before the negation.
     The minimum is still reachable, by a wider intermediate:
     `int32(-int64(2147483648))` for `int32`, and
     `-int64(9223372036854775807) - int64(1)` for `int64`.
 
-  `Tests/GrammarExpr.lean` pins each of these by EVALUATING the parse, not
-  merely by parsing it. `constant_time.go` contains no negative literal at
-  all — every `-` in it is binary — so nothing in the current slice depends on
-  the awkward spellings; they are pinned so a later slice that needs one finds
-  the rule written down rather than a silent `none`.
+  `Tests/GrammarExpr.lean` pins every row above by EVALUATING the parse, not
+  merely by parsing it, including the refused and working spellings side by
+  side. `constant_time.go` contains no bare negative literal and no negative
+  typed constant — every `-` in it is binary (`^(v-1)&x`, `x32 - y32 - 1`) —
+  so nothing in the current slice depends on any of this; it is pinned so a
+  later slice that needs one finds the rule written down rather than a silent
+  `none`.
+
+  ## Conversion and builtin names are reserved in this grammar
+
+  `len`, `min`, `byte`, `uint8`, `uint32`, `uint64`, `int32`, `int64` and
+  `int` are declared as ATOMS below, so they cannot be used as Go variable
+  names in text this grammar parses — `uint32` in an operand position is the
+  head of a conversion rule, not a `GoExpr.var`. Go itself permits them as
+  identifiers (they are predeclared, not keywords), so a body that shadows one
+  is outside the fragment. `constant_time.go` shadows none of them. (These
+  atoms are scoped to the `go` category and do NOT become Lean keywords:
+  `Prelude.lean` defines `uint32`, `int` and `byte` as abbrevs and both
+  continue to work.)
 
   ## `byte` and `uint8`
 

@@ -228,6 +228,15 @@ def gSel (v x y : Int64) : State :=
 #guard (fromExternal go "List" : GoExpr) = .var "List"
 #guard (fromExternal go "evalExpr" : GoExpr) = .var "evalExpr"
 
+-- A name that is NOT a declared atom is a `var`, however Go-ish it looks.
+#guard (fromExternal go "length" : GoExpr) = .var "length"
+#guard (fromExternal go "minimum" : GoExpr) = .var "minimum"
+-- But `len`, `min` and the conversion names ARE atoms, so they cannot be Go
+-- variable names here: each is the head of a rule and fails on its own.
+-- Go permits them as identifiers (predeclared, not keywords), so a body that
+-- shadows one is outside the fragment. `constant_time.go` shadows none.
+#guard ((fromExternal go "lengthy" : GoExpr) matches .var _)
+
 #guard (fromExternal go "0" : GoExpr) = .lit 0
 #guard (fromExternal go "1" : GoExpr) = .lit 1
 #guard (fromExternal go "31" : GoExpr) = .lit 31
@@ -345,8 +354,25 @@ def gSel (v x y : Int64) : State :=
 -- a computed index
 #guard (fromExternal go "s[b]" : GoExpr) = .index (.var "s") (.var "b")
 #guard evalExpr gV (fromExternal go "s[b]") = some (GoValue.u8 30)
+-- A compound subscript. This shape is what justifies DSLean's delimited-
+-- argument change: without it `s[1 - 1]` fails to parse with "expected ']'"
+-- while `s[1]` and `s[(1 - 1)]` succeed, a parenthesis requirement Go does
+-- not have. Pinned by parse AND by evaluation — `s[1 - 1]` itself is `none`,
+-- because `1 - 1` is two untyped constants with nothing to type them
+-- (Review Focus 3), so the evaluating guards use a typed left operand.
 #guard (fromExternal go "s[1 - 1]" : GoExpr)
   = .index (.var "s") (.bin .sub (.lit 1) (.lit 1))
+#guard evalExpr gV (fromExternal go "s[1 - 1]") = none
+-- The same compound-subscript shape with a typed operand, which runs. These
+-- are the guards that make the DSLean change stand on an evaluable shape.
+#guard (fromExternal go "s[i1 - 1]" : GoExpr)
+  = .index (.var "s") (.bin .sub (.var "i1") (.lit 1))
+#guard evalExpr gV (fromExternal go "s[i1 - 1]") = some (GoValue.u8 20)
+#guard (fromExternal go "s[len(s) - 1]" : GoExpr)
+  = .index (.var "s") (.bin .sub (.len (.var "s")) (.lit 1))
+#guard evalExpr gV (fromExternal go "s[len(s) - 1]") = some (GoValue.u8 30)
+-- and a compound argument in `min`'s two delimited positions, likewise
+#guard evalExpr gV (fromExternal go "min(i1 - 1, i1)") = some (GoValue.i64 0)
 -- out of the slice's own bounds is `none`, not a fabricated byte
 #guard evalExpr gV (fromExternal go "s[2]") = none
 
@@ -376,11 +402,48 @@ def gSel (v x y : Int64) : State :=
   by parsing, because the wrong spelling parses perfectly and then evaluates
   to `none`.
 
-  **The rule, in one line:** write a negative typed constant as `-T(n)`, never
-  as `T(-n)`; and at a signed type's minimum, neither works — go through a
-  wider intermediate.
+  **The rule, in two lines:** always give a negative constant a type — a bare
+  `-1` as an operand evaluates to `none` wherever it appears. With it typed,
+  write `-T(n)` and never `T(-n)`; and at a signed type's minimum neither of
+  those works, so go through a wider intermediate.
 
-  Each clause below is checked by evaluating, not just by parsing. -/
+  Each clause below is checked by evaluating, not just by parsing, and the
+  refused shapes are paired with the spelling that works. -/
+
+/-! ### A BARE negative constant: legal Go, and `none` here
+
+  `a & -1` is ordinary Go and parses fine. It does not evaluate, and the cause
+  is not the negation but `Semantics.lean`'s `litLike`, which matches `.lit`
+  and nothing else — so only a node that IS a `.lit` takes its type from a
+  sibling. `.neg (.lit 1)` is not a `.lit`, acquires a type from nowhere, and
+  is `none`.
+
+  That is deliberate (Review Focus 3: leaf-determined types, fail rather than
+  default), so the fix is to type the constant, not to widen `litLike`. Each
+  refused shape below is paired with the spelling that works, so the
+  limitation and its remedy are pinned together and neither can drift. -/
+
+-- refused: the constant has no type and nothing gives it one
+#guard (fromExternal go "a & -1" : GoExpr)
+  = .bin .and (.var "a") (.neg (.lit 1))
+#guard evalExpr gV (fromExternal go "a & -1") = none
+-- works: type the constant
+#guard (fromExternal go "a & -uint32(1)" : GoExpr)
+  = .bin .and (.var "a") (.neg (.conv .uint32 (.lit 1)))
+#guard evalExpr gV (fromExternal go "a & -uint32(1)") = some (GoValue.u32 5)
+
+-- the same pairing at the other positions where a sibling would be expected
+-- to supply the type
+#guard evalExpr gV (fromExternal go "i1 + -1") = none
+#guard evalExpr gV (fromExternal go "i1 + -int64(1)") = some (GoValue.i64 0)
+#guard evalExpr gV (fromExternal go "min(i1, -1)") = none
+#guard evalExpr gV (fromExternal go "min(i1, -int64(1))") = some (GoValue.i64 (-1))
+
+-- An index or a shift count cannot be negative in Go at all (both are
+-- run-time panics), so these are `none` on two independent grounds and have
+-- no working spelling.
+#guard evalExpr gV (fromExternal go "s[-1]") = none
+#guard evalExpr gV (fromExternal go "i1 << -1") = none
 
 /-! ### `-T(n)` is the spelling that works -/
 

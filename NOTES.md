@@ -398,18 +398,34 @@ with `lake env lean <file>`.
 
 Task 2 found the vendored tree sufficient for its gate and reverted the one
 patch it had tried. Task 7 is the first task to declare a real grammar, and it
-needed four `-- GOFIPS` changes. Each was found by measurement, each is
+needed four `-- GOFIPS` changes. Each was found by measurement and each is
 load-bearing (verified by reverting it and watching a specific guard in
-`Tests/GrammarExpr.lean` fail), and none changes behaviour for a DSL that does
-not opt in.
+`Tests/GrammarExpr.lean` fail).
+
+**Opt-in status, which differs per change — read this before a carry-forward.**
+Changes 1, 3 and 4 are opt-in and change nothing for a DSL that does not use
+them: 1 fires only when a rule passes `(precedence := k)`, and 3 and 4 only
+when the declaration passes `(identCast := f)` (with no `identCast` the
+equivalence's `postprocess` is `none` and the new branches never run).
+
+**Change 2 is NOT opt-in.** It fires on `isDelimited` alone — any category with
+an atom on each side — so it applies to every DSL, including one that declares
+no precedence at all. Measured: a DSL with no precedence options and the rule
+`a "<" b ">" c` fails on `1 < 2 + 3 > 4` with the change reverted and parses
+with it applied, because the middle operand is widened from 61 to 60. It is a
+widening, so it admits inputs that previously failed rather than changing how
+anything already-parsing parses, and `DSLeanSmoke`, `InductiveTarget` and
+`DSLean/Examples.lean` are unaffected. But "unlikely to break anything" is not
+"opt-in", and a future carry-forward should treat it as a behaviour change to
+every DSL in the tree.
 
 ### 1. Argument precedences now track `options.precedence`
 
 `DSLean/ExternalToLean/Parsing.lean`, in `addPrecedences`. Upstream ships the
 line `let prec := prec + options.precedence` **commented out**, so a rule's own
-node precedence moves with `(precedence := k)` (line ~126,
-`let prec := 60 + options.precedence`) while its ARGUMENT precedences stay
-pinned at 60/61. Only two levels are then reachable: any node above 61 clears
+node precedence moves with `(precedence := k)` (the
+`let prec := 60 + options.precedence` in `declareExternalSyntax`, further down
+the same file) while its ARGUMENT precedences stay pinned at 60/61. Only two levels are then reachable: any node above 61 clears
 every other node's hardcoded right-argument requirement, so a looser operator
 gets absorbed as the right operand of a tighter one.
 
@@ -421,29 +437,43 @@ been a silently wrong model. Uncommenting the line gives the standard
 precedence-climbing encoding (60+k left, 61+k right) that the
 `ExternalEquivalenceOptions.precedence` field plainly exists for.
 
-Note the levels in `Go/Grammar.lean` are spaced by TWO, not one. A rule at `k`
-accepts a right operand at `k+1`, so adjacent levels one apart still let a
-looser operator through.
+The levels in `Go/Grammar.lean` are spaced by TWO, but that is headroom and not
+necessity — spacing by one was tried and the whole test file passes. See "The
+expression grammar" below.
 
-### 2. A delimited argument accepts any expression
+### 2. A `cat` with atoms on both sides takes upstream's own 60
 
-Same file and function. A `cat` with an atom immediately before it AND an atom
-immediately after it is in a bracketed position: the subscript of
-`s "[" i "]"`, an argument of `"min" "(" a "," b ")"`. It is delimited on both
-sides, so it needs no precedence protection and should take an expression at
-precedence 0, exactly as Lean's own `"(" term ")"` does.
+Same file and function. Upstream already drops a cat from 60/61 to a flat 60
+when `startsWithAtom && hasSeparators` — a pattern "nicely interspersed with
+atoms" needs no precedence protection, because the atoms delimit it. That test
+looks at the whole pattern, so it misses any pattern whose FIRST element is a
+cat: every infix and every postfix rule. This change extends the same 60 to a
+cat that has an atom immediately before it AND immediately after it, which is
+interspersed in exactly the same sense whatever the pattern starts with.
 
-Upstream recognises this case only through `startsWithAtom && hasSeparators`,
-which tests the whole pattern and so misses any pattern whose FIRST element is
-a cat — that is, every infix and every postfix rule. Consequence measured: with
-the index rule at `(precedence := 12)`, its subscript demanded precedence 73,
-so `s[1]` and `s[(1 - 1)]` parsed but `s[1 - 1]` failed with
-`Syntax error in input: some (expected ']')`. Go requires no such parenthesis.
+**What the test actually does, which is broader than "bracketed".** Nothing
+inspects the atoms, so it does not distinguish a bracket from any other
+separator. The cases this project needs are the subscript of `s "[" i "]"` and
+the arguments of `"min" "(" a "," b ")"`, but `a "<" b ">" c` matches too and
+its middle operand is widened the same way — which is why this change is not
+opt-in; see the note at the top of this section.
+
+Consequence measured without it: with the index rule at `(precedence := 12)`
+its subscript demanded precedence 73, so `s[1]` and `s[(1 - 1)]` parsed but
+`s[1 - 1]` failed with `Syntax error in input: some (expected ']')`. Go
+requires no such parenthesis.
 
 Lowering the index rule's own precedence is NOT a fix: at precedence 0 the
 subscript parses, but `^s[1]` then parses as `(^s)[1]` and `s[0] ^ s[1]` fails
-outright. The rule has to bind tightly while its subscript binds loosely, which
-is what this change expresses.
+outright. The rule has to bind tightly while its subscript binds loosely.
+
+**The value pushed is 60, matching upstream's branch, not 0.** An earlier draft
+used 0. 60 was then checked to suffice for every delimited position in the Go
+grammar — including operands at the loosest declared level, `s[1 == 2]` and
+`min(1 == 1, 2 < 2)`, and the nested `s[min(1 - 1, 2)]` — with the full test
+suite passing. 60 is preferred because it is the value upstream already uses
+for the analogous case, so the change reads as extending one branch's reach
+rather than introducing a new precedence, which matters for code we carry.
 
 ### 3. `identCast`, so identifiers can be data
 
@@ -539,12 +569,52 @@ because `GoBinOp` has no logical connectives. `/` and `%` are Go level 5 but
 absent from `GoBinOp`, so a body using them fails to parse — which is the
 intended behaviour.
 
-### Negative literals: `-T(n)`, never `T(-n)`
+**Spacing by two is headroom, not necessity.** An earlier draft of this file
+claimed the gap was required, on the reasoning that a rule at `k` accepts a
+right operand at `k+1` so adjacent levels would let a looser operator through.
+That claim is false and the reasoning is backwards: a rule declared at `k` gets
+node precedence `60 + k` and demands `61 + k` of its right operand, so an
+operator at a LOWER level `j < k` can never satisfy it at any spacing.
+Measured: the levels set to 0/1/2/3/4/5/6 and the whole of
+`Tests/GrammarExpr.lean` passes with no errors. The gap is kept only so a level
+can be inserted later — `&&` and `||` are already named and vacant — without
+renumbering everything below it.
+
+### Negative constants: always type them, and write `-T(n)`, never `T(-n)`
 
 Go has no negative literal — `int_lit` is unsigned and `-5` is a unary
 expression — so the grammar maps `-e` to `GoExpr.neg e` and nothing else. That
-is the faithful map, and combined with Task 5's literal-coercion rule it means
-the two spellings behave very differently, one of them silently:
+is the faithful map. It also means the grammar emits well-formed trees that
+`evalExpr` refuses, so this is a **constraint on the Go text the fragment
+accepts**, not just a note about awkward spellings.
+
+**The cause, once.** `Semantics.lean`'s `litLike` matches `.lit` and nothing
+else, so only a node that IS a `.lit` takes its type from a sibling operand. A
+`.neg (.lit n)` is not a `.lit`, so it acquires a type from nowhere and the
+expression is `none`. That is deliberate — leaf-determined types, no inference
+(Review Focus 3: fail, do not default) — and `litLike` was NOT widened for
+Task 7, by controller ruling: the current slice does not need it and widening
+an already-reviewed evaluator for an unused shape is the wrong trade. A later
+package that needs bare negative constants can widen it under its own review.
+
+**A bare negative constant is legal Go and `none` here.** This is the part an
+earlier draft of this file missed entirely:
+
+| text | parses to | evaluates to |
+|---|---|---|
+| `a & -1` | `bin .and (var a) (neg (lit 1))` | **`none`** |
+| `i1 + -1` | `bin .add (var i1) (neg (lit 1))` | **`none`** |
+| `min(i1, -1)` | `min2 (var i1) (neg (lit 1))` | **`none`** |
+| `s[-1]` | `index (var s) (neg (lit 1))` | **`none`** |
+| `i1 << -1` | `bin .shl (var i1) (neg (lit 1))` | **`none`** |
+
+The working spelling is to type the constant: `a & -uint32(1)` gives
+`some (.u32 5)`, `i1 + -int64(1)` gives `some (.i64 0)`, `min(i1, -int64(1))`
+gives `some (.i64 -1)`. (`s[-1]` and `i1 << -1` are a run-time panic in Go
+regardless, which the fragment also models as `none`, so those two have no
+working spelling.)
+
+**With the constant typed, position still matters:**
 
 | text | parses to | evaluates to |
 |---|---|---|
@@ -554,21 +624,35 @@ the two spellings behave very differently, one of them silently:
 | `int32(-int64(2147483648))` | `conv .int32 (neg (conv .int64 (lit …)))` | `-2147483648` |
 | `-int64(9223372036854775807) - int64(1)` | `bin .sub (neg …) (conv …)` | `int64` minimum |
 
-`T(-n)` fails because the inner `neg` has no sibling to type its literal, so
-the literal stays untyped (Review Focus 3: fail, do not default). `-T(n)` fails
-at a signed type's MINIMUM because `|min|` is one past the type's maximum and
+`T(-n)` fails by the same `litLike` cause, one level in. `-T(n)` fails at a
+signed type's MINIMUM because `|min|` is one past the type's maximum and
 `coerceLit` rejects it before the negation applies. The minimum is still
-reachable, through a wider intermediate, as the last two rows show.
+reachable through a wider intermediate, as the last two rows show.
 
-Every row above is pinned in `Tests/GrammarExpr.lean` by EVALUATING the parse,
-not merely by parsing it. That is deliberate: a grammar that emits a shape
-which parses into a well-formed `GoExpr` and then evaluates to `none` is the
-failure mode worth hunting, because the AST looks fine on inspection and only
-turns into `none` downstream in Task 9.
+Every row in both tables is pinned in `Tests/GrammarExpr.lean` by EVALUATING
+the parse, not merely by parsing it, with each refused shape next to the
+spelling that works. That is deliberate: a grammar that emits a shape which
+parses into a well-formed `GoExpr` and then evaluates to `none` is the failure
+mode worth hunting, because the AST looks fine on inspection and only turns
+into `none` downstream in Task 9.
 
-`constant_time.go` contains no negative literal at all — every `-` in it is
-binary — so nothing in the current slice depends on the awkward spellings. They
-are pinned so a later slice that needs one finds the rule written down.
+`constant_time.go` uses neither — every `-` in it is binary (`^(v-1)&x`,
+`x32 - y32 - 1`) — so nothing in the current slice depends on any of this. It
+is written down so a later slice finds the rule rather than a silent `none`.
+
+### Conversion and builtin names cannot be Go variable names
+
+`len`, `min`, `byte`, `uint8`, `uint32`, `uint64`, `int32`, `int64` and `int`
+are declared as ATOMS, so none can be a Go variable name in text this grammar
+parses: each is the head of a rule, and on its own fails with
+`unexpected end of input; expected '('`. Go permits them as identifiers (they
+are predeclared, not keywords), so a body that shadows one is outside the
+fragment. `constant_time.go` shadows none of them.
+
+These atoms are scoped to the `go` category and do NOT become Lean keywords —
+checked, because `Prelude.lean` defines `uint32`, `int` and `byte` as abbrevs
+and a collision would have been fatal: `def probeU32 : uint32 := 7` and
+`def usesX (x y : Nat)` both still elaborate.
 
 ### Known gap: `toExternal` does not handle numerals (affects Task 9 Step 4)
 
