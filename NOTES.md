@@ -2099,14 +2099,19 @@ been broken once, by `349babf`, a soundness fix to `Semantics.lean`.
 A declared definition is a constant from a `GoFips140Lean` module whose
 docstring contains `GOFIPS: declared`: a body written by hand from documented
 behaviour, not derived from Go source. Today there is one, `XORBytes.result`.
-The library check file reads them from the elaborated environment, and the gate
-fails in two cases. If their number differs from `DECLARED_COUNT` (1), it names
+The library check file reads them from the elaborated environment (generated
+equation lemmas such as `f.eq_1` are skipped, as in the completeness
+enumeration), and the gate fails in two cases. If their number differs from `DECLARED_COUNT` (1), it names
 the constants, so a new declared definition is a reviewed edit. If any theorem's
 statement mentions one, it names the theorem and the constant, because a
 theorem about a declared definition unfolds a hand-written body and says nothing
 about the Go code. On success it prints
-`axiom gate: [declared] 1 declared definition, named by no theorem`. The check
-looks at the theorem's type, not its proof, and covers library theorems only.
+`axiom gate: [declared] 1 declared definition, named by no library or Tests theorem`.
+The count is taken once, from the library check file. The "names one" half
+covers both the library theorems and the `Tests/` theorems (each `Tests/`
+check file emits its own pairs). It reads the theorem's statement only: it does
+not reach through other definitions, so a wrapper `def` around a declared
+constant would hide it from the check.
 
 ### A list is not a gate unless it is complete
 

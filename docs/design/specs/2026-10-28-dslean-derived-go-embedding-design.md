@@ -1,13 +1,13 @@
 # Deriving the Go embedding from source with DSLean
 
 Date: 2026-10-28
-Status: implemented, with four controller amendments (below). The body of
+Status: implemented, with four project amendments (below). The body of
 this document is the design AS APPROVED and has not been rewritten; where it
 disagrees with the amendments, the amendments and `NOTES.md` are what shipped.
 
 ## Amendments
 
-Recorded after implementation. Each is a controller ruling made when the design
+Recorded after implementation. Each is a project ruling made when the design
 met the code, and each names the `NOTES.md` section that gives the measurements.
 
 1. **`Legacy` is retained as a second route.** Success criterion 1 says no

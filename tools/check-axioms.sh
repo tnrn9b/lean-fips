@@ -412,6 +412,46 @@ open Lean in
 EOF
 }
 
+# The [declared] data, as Lean text. $1 = module prefix of the THEOREMS to scan,
+# $2 = line tag for the (theorem, declared constant) pairs, $3 = "defs" to also
+# print the declared definitions themselves (done once, from the library, so the
+# count is single-sourced). The declared set is always read from the
+# `GoFips140Lean` modules; it is the same set in every check file. Constants
+# without a source declaration range (compiler-generated, such as the
+# equation lemmas `f.eq_1` that `@[simp]` creates and that can inherit the
+# docstring) are skipped, the same filter `emit_enum` uses.
+emit_declared() {
+  cat <<EOF
+open Lean in
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let mut decl : Array Name := #[]
+  for (n, _) in env.constants.map₁.toList do
+    if let some i := env.getModuleIdxFor? n then
+      if (\`GoFips140Lean).isPrefixOf env.header.moduleNames[i.toNat]! then
+        if (← findDeclarationRanges? n).isSome && !n.isInternal then
+          if let some d ← findDocString? env n then
+            if (d.splitOn "GOFIPS: declared").length > 1 then
+              decl := decl.push n
+EOF
+  if [[ "${3:-}" == defs ]]; then
+    cat <<EOF
+  for n in decl do
+    IO.println s!"GATE-DECLARED {n}"
+EOF
+  fi
+  cat <<EOF
+  for (n, ci) in env.constants.map₁.toList do
+    if let .thmInfo _ := ci then
+      if let some i := env.getModuleIdxFor? n then
+        if (\`$1).isPrefixOf env.header.moduleNames[i.toNat]! then
+          if (← findDeclarationRanges? n).isSome && !n.isInternal then
+            for c in ci.type.getUsedConstants do
+              if decl.contains c then
+                IO.println s!"$2 {(privateToUserName? n).getD n} {c}"
+EOF
+}
+
 # ---------------------------------------------------------------------------
 # The machinery.
 
@@ -430,6 +470,11 @@ fail() { echo "axiom gate: FAIL — $*"; rc=1; }
 # `<thm>._native.bv_decide.ax_*` and `<thm>._native.native_decide.ax_*` (measured:
 # on this toolchain `native_decide` mints the latter, not `Lean.ofReduceBool`),
 # plus `Lean.ofReduceBool`/`Lean.trustCompiler` as older toolchains spelled it.
+# ALLOW_NATIVE does NOT cover those two: it is keyed by theorem name and the
+# per-theorem `_native.*` axioms carry that name, whereas these are global
+# axioms with no theorem in them. They are refused unconditionally; on this
+# toolchain `native_decide` mints `_native.native_decide.ax_*`, so a theorem that
+# legitimately uses it is listed in ALLOW_NATIVE and never reaches this branch.
 # $1 = label, $2 = output.
 scan_axioms() {
   local label="$1" out="$2" ax thm
@@ -437,7 +482,7 @@ scan_axioms() {
     fail "[$label] sorryAx present"
   fi
   if echo "$out" | grep -qE "Lean\.(ofReduceBool|trustCompiler)"; then
-    fail "[$label] Lean.ofReduceBool / Lean.trustCompiler present (native_decide?)"
+    fail "[$label] Lean.ofReduceBool / Lean.trustCompiler present. ALLOW_NATIVE does not cover this: it names theorems with per-theorem _native.* axioms (what native_decide mints on this toolchain), not these global ones"
   fi
   while read -r ax; do
     [[ -z "$ax" ]] && continue
@@ -523,11 +568,14 @@ check_modules() {
 # derived from Go source. Two things are checked: their number equals
 # DECLARED_COUNT, so a new one is a reviewed edit; and no theorem's statement
 # mentions one, since a theorem about it unfolds a hand-written body and says
-# nothing about the Go code. $1 = the library elaboration output.
+# nothing about the Go code. The count is read once, from the library check
+# file ($1). The "names one" half covers library theorems ($1) and `Tests/`
+# theorems ($2), and reads the statement only: a wrapper definition around a
+# declared constant would hide it.
 check_declared() {
-  local out="$1" decl uses n
-  decl="$(echo "$out" | sed -n 's/^GATE-DECLARED //p' | LC_ALL=C sort -u)"
-  uses="$(echo "$out" | sed -n 's/^GATE-DECLARED-USE //p' | LC_ALL=C sort -u)"
+  local lib="$1" tst="$2" decl uses n
+  decl="$(echo "$lib" | sed -n 's/^GATE-DECLARED //p' | LC_ALL=C sort -u)"
+  uses="$( { echo "$lib" | sed -n 's/^GATE-DECLARED-USE //p'; echo "$tst" | sed -n 's/^GATE-TEST-DECLARED-USE //p'; } | grep . | LC_ALL=C sort -u)"
   n="$(echo "$decl" | grep -c .)"
   if [[ "$n" != "$DECLARED_COUNT" ]]; then
     fail "[declared] $n declared definition(s), expected DECLARED_COUNT=$DECLARED_COUNT:"
@@ -538,7 +586,7 @@ check_declared() {
     echo "$uses" | sed 's/^\([^ ]*\) \(.*\)$/    theorem \1 names declared definition \2/'
   fi
   if [[ "$n" == "$DECLARED_COUNT" && -z "$uses" ]]; then
-    echo "axiom gate: [declared] $n declared definition, named by no theorem"
+    echo "axiom gate: [declared] $n declared definition, named by no library or Tests theorem"
   fi
 }
 
@@ -627,31 +675,7 @@ open Lean in
     if (`GoFips140Lean).isPrefixOf m then
       IO.println s!"GATE-LIB-MODULE {m}"
 EOF
-  # The [declared] data: every constant from a GoFips140Lean module whose
-  # docstring contains the marker, and every (theorem, declared constant) pair
-  # where the theorem's TYPE mentions the constant. Read from the environment,
-  # so it does not depend on how either is spelled in the source.
-  cat <<'EOF'
-open Lean in
-#eval show CoreM Unit from do
-  let env ← getEnv
-  let mut decl : Array Name := #[]
-  for (n, _) in env.constants.map₁.toList do
-    if let some i := env.getModuleIdxFor? n then
-      if (`GoFips140Lean).isPrefixOf env.header.moduleNames[i.toNat]! then
-        if let some d ← findDocString? env n then
-          if (d.splitOn "GOFIPS: declared").length > 1 then
-            decl := decl.push n
-  for n in decl do
-    IO.println s!"GATE-DECLARED {n}"
-  for (n, ci) in env.constants.map₁.toList do
-    if let .thmInfo _ := ci then
-      if let some i := env.getModuleIdxFor? n then
-        if (`GoFips140Lean).isPrefixOf env.header.moduleNames[i.toNat]! then
-          for c in ci.type.getUsedConstants do
-            if decl.contains c then
-              IO.println s!"GATE-DECLARED-USE {(privateToUserName? n).getD n} {c}"
-EOF
+  emit_declared GoFips140Lean GATE-DECLARED-USE defs
 } > .build/AxiomCheck.lean
 
 echo
@@ -662,7 +686,6 @@ lib_out="$(lake env lean .build/AxiomCheck.lean 2>&1)" || {
 echo "$lib_out" | grep -v '^GATE-LIB-THM\|^GATE-LIB-MODULE\|^GATE-DECLARED'
 scan_axioms library "$lib_out"
 check_modules "$lib_out"
-check_declared "$lib_out"
 check_complete library GATE-LIB-THM "$lib_out" "${THEOREMS[@]}"
 
 # --- Check file 2: the TESTS. One check file PER MODULE under Tests/. -------
@@ -694,17 +717,19 @@ elab "#gate_axioms " ids:ident* : command => do
 EOF
     echo "#gate_axioms ${TEST_THEOREMS[*]}"
     emit_enum Tests GATE-TEST-THM
+    emit_declared Tests GATE-TEST-DECLARED-USE
   } > .build/AxiomCheckTests.lean
   o="$(lake env lean .build/AxiomCheckTests.lean 2>&1)" || {
     echo "axiom gate: FAILED to elaborate the Tests check file for $mod"; echo "$o"; exit 1
   }
   test_out="${test_out}${o}"$'\n'
 done < <(find Tests -name '*.lean' | LC_ALL=C sort | sed 's|\.lean$||; s|/|.|g')
-echo "$test_out" | grep -v '^GATE-TEST-THM' | grep .
+echo "$test_out" | grep -v '^GATE-TEST-THM\|^GATE-TEST-DECLARED' | grep .
 for t in "${TEST_THEOREMS[@]}"; do
   echo "$test_out" | grep -qF "'$t' " || fail "[tests] no module printed an axiom footprint for $t"
 done
 scan_axioms tests "$test_out"
+check_declared "$lib_out" "$test_out"
 check_complete tests GATE-TEST-THM "$test_out" "${TEST_THEOREMS[@]}"
 
 echo
