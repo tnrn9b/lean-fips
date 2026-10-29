@@ -36,7 +36,8 @@ ungated. Extending the gate is part of adding it.
 
 Constraints that bind everything: `Go/Prelude.lean` is frozen and has never been
 modified. `Go/Semantics.lean` is frozen **as of this branch's completion**, not
-unmodified: it was changed three times after it was written, and `349babf` was a
+unmodified: it was changed three times behaviourally after it was written (plus
+a docstring-only change in the final review fix round), and `349babf` was a
 SOUNDNESS fix, and the most consequential semantic change on the branch.
 `forCount`'s bound guard checked only whether the body REBOUND a name the bound
 reads; it did not see that a body can also move a bound through the store. With
@@ -152,8 +153,10 @@ discovering them.
     checked empirically ... see tools/goprobe". No such directory exists.
     The probe that does is `tools/goprobe-shift` (its header now says it is
     the surviving probe for A1-A4). It covers A3 fully; A2 for negation, left
-    shift and unsigned subtraction but not signed `+ - *` overflow; A4 for seven
-    of the eight conversions (not `int(uint64)`); and A1 only indirectly. It
+    shift and unsigned subtraction but not signed `+ - *` overflow; A4 for all
+    eight conversions, though `int(uint64)` is only ever fed 0 or 1, so the sign
+    reinterpretation a large `uint64` would exercise is untested; and A1 only
+    indirectly. It
     was last run on **go1.27.3 darwin/arm64**, not the go1.24.7 version of
     record and not the `linux-amd64` platform Prelude also claims. The citation
     is not corrected in Prelude because Prelude is frozen; the correction is

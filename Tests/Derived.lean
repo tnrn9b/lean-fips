@@ -238,9 +238,10 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
 
   * `inline-call` — `ConstantTimeByteEq(v, 0)` becomes its own body, because
     `GoExpr` has NO CALL CONSTRUCTOR. Discharged in Lean by `tail_eq`, which
-    proves the inlined tail really does compute
-    `Legacy.constantTimeByteEq acc 0`, so this rewrite is checked and not
-    merely asserted.
+    proves the inlined tail really does compute `byteEqDerived acc 0` -- the
+    DERIVED definition, so the hand-written side is not in the argument at all;
+    `byteEq_derived_eq` bridges it to `Legacy.constantTimeByteEq` separately.
+    This rewrite is checked and not merely asserted.
   * `typed-zero` — `return 0` becomes `return int(0)`, because an untyped
     constant has no type under the fragment's leaf-determined typing rule
     (Task 5's Review Focus 3: fail, do not default) and `evalStmts` refuses

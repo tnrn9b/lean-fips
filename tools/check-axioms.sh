@@ -529,7 +529,7 @@ check_modules() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "d6b5dcfa754622a74ab5f0ace37fd930f5c7fec41c5c6db1f26e020e5e006fe1  GoFips140Lean/Go/Prelude.lean"
-  "823ba4e88f2688c2ff78a9dcd826a6d27a074035c09120bde0b46d215741e85d  GoFips140Lean/Go/Semantics.lean"
+  "360ad512f4f3dcb95d09ff86075c38717eb0dac825d47f8670b2aa69a4720155  GoFips140Lean/Go/Semantics.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

@@ -23,8 +23,10 @@
     3. `andNot`, Go's `&^`, as `a &&& ~~~b` (in `applyIntOp`);
     4. `min2Val`, Go's builtin `min` on two operands;
     5. `convVal`'s five identity conversions `T(x)` for `x : T`. Prelude names
-       eight conversions; the five identities are this file's. Two of them
-       (`int`/`int64` as one type, `byte`/`uint8` as one) re-encode (A1);
+       eight conversions; the five identities are this file's. ONE of them
+       (`int`/`int64` as one type) re-encodes (A1); `byte`/`uint8` is not (A1)
+       at all -- that pair is an abbrev in Prelude's own types, and (A1) is
+       only about `int` being 64-bit;
     6. THE ENTIRE SHIFT MODEL, `shlVal` and `shrVal`. This is the place where
        Lean DISAGREES with Go -- Go gives zero (or the sign bit) for a count at
        or beyond the width, Lean reduces the count -- so it is the most

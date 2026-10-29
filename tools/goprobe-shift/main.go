@@ -15,8 +15,11 @@
 //     unsigned subtraction wrap. It has NO case for signed + - * overflow.
 //   * A3 (>>): arithmetic on signed, logical on unsigned, in range and at or
 //     beyond the width.
-//   * A4 (conversions): seven of Prelude's eight. `int(uint64)` (u64_to_int)
-//     has no case here.
+//   * A4 (conversions): all eight appear -- `int(uint64)` (u64_to_int) is in
+//     check2's `ce`, as int((uint64(...) - 1) >> 63). But that case is only
+//     ever fed 0 or 1, so the SIGN REINTERPRETATION a large uint64 would
+//     exercise is not covered. Seven are probed over their interesting range;
+//     the eighth is present but not stressed.
 //
 // The cases that matter most are the ones where Lean DISAGREES with Go: a shift
 // at or beyond the operand width. Lean's `>>>` reduces the count modulo the
@@ -25,7 +28,8 @@
 //
 // THE TWO `go vet` WARNINGS ("u64max (64 bits) too small for shift of 100",
 // "i64neg (64 bits) too small for shift of 100") ARE DELIBERATE, and so is
-// the file not being gofmt-clean (one extra blank line before check2). The
+// the file not being gofmt-clean (two reasons: an extra blank line before
+// check2, and this header's `//   *` bullet indentation). The
 // oversized shifts are the point of the probe: vet is flagging exactly the
 // behaviour being measured. No Go CI exists to explain this, so: do not
 // "fix" the probe into a program that no longer tests anything.
