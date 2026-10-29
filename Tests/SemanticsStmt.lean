@@ -728,6 +728,129 @@ def copyBody : List GoStmt :=
     [ .forCount "i" (.var "n") [ .compound .add "acc" (.conv .int (.lit 1)) ]
     , .ret (.var "acc") ]) = some (some (GoValue.i64 3))
 
+/-! ### Route 2: a bound that READS the store, and a body that writes it
+
+  The gap a names-only guard misses, and the reason `loopBoundSafe` has two
+  clauses. `GoExpr.vars` returns names, so for a bound `int(uint32(x[0]))` it
+  returns `["x"]`; an `assignIdx` through `x` contributes nothing to
+  `GoStmt.assignedList` (by design — it does not move a slice HEADER). So a
+  names-only check sees no collision and ACCEPTS the loop.
+
+  With array 0 holding `#[3,2,3,4]` the bound is 3, and the model would run
+  three iterations while Go — re-testing `i < int(uint32(x[0]))` each time,
+  and seeing `x[0]` become 0 after the first — runs exactly ONE. A silent
+  disagreement with Go on an accepted program, which is the one outcome the
+  fragment must never produce. It is refused instead. -/
+
+/-- Array 0 = `#[3,2,3,4]`, so `x[0]` is 3: a bound that reads the store. -/
+def cxStore : Store := { arrays := fun i => if i = 0 then #[3, 2, 3, 4] else #[] }
+
+/-- `int(uint32(x[0]))` — a bound whose value comes from a backing array. -/
+def cxBound : GoExpr := .conv .int (.conv .uint32 (.index (.var "x") (.lit 0)))
+
+-- The bound really does evaluate to 3, so the loop would really run 3 times.
+#guard evalExpr { env := [("x", fullA)], store := cxStore } cxBound
+  = some (GoValue.i64 3)
+-- The names-only analysis genuinely sees no collision: this is why clause 1
+-- alone is not enough, pinned rather than asserted.
+#guard cxBound.vars = ["x"]
+#guard GoStmt.assignedList
+    [ .assignIdx (.var "x") (.lit 0) (.conv .byte (.lit 0))
+    , .compound .add "acc" (.conv .int (.lit 1)) ] = ["acc"]
+-- And the loop is REFUSED, by clause 2.
+#guard sPanOf (evalStmts { env := [("x", fullA), ("acc", .i64 0)], store := cxStore }
+    [ .forCount "i" cxBound
+        [ .assignIdx (.var "x") (.lit 0) (.conv .byte (.lit 0))
+        , .compound .add "acc" (.conv .int (.lit 1)) ] ])
+  = some GoPanic.typeError
+#guard loopBoundSafe "i" cxBound
+    [ .assignIdx (.var "x") (.lit 0) (.conv .byte (.lit 0)) ] = false
+-- Refused even when the write is to a DIFFERENT slice: the analysis cannot
+-- prove two `SliceRef`s have different `base`s, so any store write counts.
+#guard loopBoundSafe "i" cxBound
+    [ .assignIdx (.var "z") (.lit 0) (.conv .byte (.lit 0)) ] = false
+-- Refused from inside a NESTED body too.
+#guard loopBoundSafe "i" cxBound
+    [ .forCount "j" (.conv .int (.lit 2))
+        [ .assignIdx (.var "x") (.lit 0) (.conv .byte (.lit 0)) ] ] = false
+-- A store-reading bound with a body that does NOT write the store is fine:
+-- clause 2 needs both halves, so it is not a blanket ban on `.index` bounds.
+#guard loopBoundSafe "i" cxBound [ .compound .add "acc" (.conv .int (.lit 1)) ] = true
+#guard sRetOf (evalStmts { env := [("x", fullA), ("acc", .i64 0)], store := cxStore }
+    [ .forCount "i" cxBound [ .compound .add "acc" (.conv .int (.lit 1)) ]
+    , .ret (.var "acc") ]) = some (some (GoValue.i64 3))
+
+/-! ### The asymmetry that keeps `ConstantTimeCopy` working
+
+  `len` does not read the store — it reads the slice HEADER out of the
+  environment — so a `len` bound trips neither clause even when the body
+  writes through the very slice it is bounded by. This is what makes the
+  exemption sound where it is sound, and it is the regression test for the
+  fix: a cruder remedy (banning any `assignIdx` in a loop body, or any
+  store-reading bound outright) would break `ConstantTimeCopy`. -/
+
+#guard (GoExpr.len (.var "x")).readsStore = false
+#guard cxBound.readsStore = true
+#guard (GoExpr.conv .int (.conv .uint32 (.len (.var "x")))).readsStore = false
+-- `len(x)` bound + `assignIdx` through x: ACCEPTED, and it must stay so.
+#guard loopBoundSafe "i" (.len (.var "x"))
+    [ .assignIdx (.var "x") (.var "i") (.conv .byte (.lit 5)) ] = true
+-- ConstantTimeCopy itself still runs, which is the point of the asymmetry.
+#guard arrOf (runFn copyBody ["v", "x", "y"] [one, fullA, fullC] store0) 0
+  = some #[9, 9, 9, 9]
+#guard retOf (runFn compareBody ["x", "y"] [fullA, fullB] store0)
+  = some (some (GoValue.i64 1))
+
+/-! ### `writesStore` over statements
+
+  `assignIdx` is the only statement that writes a backing array. Pinned per
+  constructor so that adding a `GoStmt` constructor without deciding its
+  store behaviour shows up here. -/
+
+#guard GoStmt.writesStoreList [] = false
+#guard GoStmt.writesStoreList [.varDecl "x" .byte] = false
+#guard GoStmt.writesStoreList [.define "x" (.conv .int (.lit 1))] = false
+#guard GoStmt.writesStoreList [.assign "x" (.conv .int (.lit 1))] = false
+#guard GoStmt.writesStoreList [.compound .add "x" (.conv .int (.lit 1))] = false
+#guard GoStmt.writesStoreList [.ifReturn (.var "b") (.var "x")] = false
+#guard GoStmt.writesStoreList [.ifPanic (.var "b") "m"] = false
+#guard GoStmt.writesStoreList [.ret (.var "x")] = false
+#guard GoStmt.writesStoreList [.retVoid] = false
+#guard GoStmt.writesStoreList
+    [.assignIdx (.var "x") (.lit 0) (.conv .byte (.lit 1))] = true
+-- Recurses into a nested loop body.
+#guard GoStmt.writesStoreList
+    [.forCount "j" (.conv .int (.lit 1))
+      [.assignIdx (.var "x") (.lit 0) (.conv .byte (.lit 1))]] = true
+#guard GoStmt.writesStoreList [.forCount "j" (.conv .int (.lit 1)) []] = false
+-- Found anywhere in the list, not just at the head.
+#guard GoStmt.writesStoreList
+    [.retVoid, .assignIdx (.var "x") (.lit 0) (.conv .byte (.lit 1))] = true
+
+/-! ### `readsStore` over expressions
+
+  `.index` is the only form `evalExpr` consults the store for. Pinned per
+  constructor, including that it finds an `.index` nested under each of the
+  compound forms. -/
+
+#guard (GoExpr.lit 1).readsStore = false
+#guard (GoExpr.var "x").readsStore = false
+#guard (GoExpr.index (.var "x") (.lit 0)).readsStore = true
+#guard (GoExpr.bnot (.index (.var "x") (.lit 0))).readsStore = true
+#guard (GoExpr.neg (.index (.var "x") (.lit 0))).readsStore = true
+#guard (GoExpr.conv .int (.index (.var "x") (.lit 0))).readsStore = true
+#guard (GoExpr.bin .add (.var "a") (.index (.var "x") (.lit 0))).readsStore = true
+#guard (GoExpr.bin .add (.index (.var "x") (.lit 0)) (.var "a")).readsStore = true
+#guard (GoExpr.min2 (.var "a") (.index (.var "x") (.lit 0))).readsStore = true
+-- An `.index` in the INDEX position of another index still counts.
+#guard (GoExpr.index (.var "x") (.index (.var "y") (.lit 0))).readsStore = true
+-- `len` of a slice does not read the store, even though its argument is a
+-- slice: it reads the header. This single fact is what the asymmetry rests on.
+#guard (GoExpr.len (.var "x")).readsStore = false
+#guard (GoExpr.bin .ne (.len (.var "x")) (.len (.var "y"))).readsStore = false
+-- ... but `len` applied to something containing an index would read it.
+#guard (GoExpr.len (.index (.var "x") (.lit 0))).readsStore = true
+
 /-! ## `runFn`
 
   Binds named parameters to argument values positionally and runs the body.

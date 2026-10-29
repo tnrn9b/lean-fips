@@ -17,7 +17,11 @@ import GoFips140Lean.Go.Syntax
 namespace Go
 
 /-- The variables a Go expression reads. Used to protect the
-    bound-evaluated-once assumption; see `evalStmt`'s `forCount` case. -/
+    bound-evaluated-once assumption; see `evalStmt`'s `forCount` case.
+
+    NAMES ONLY. This does not and cannot express "reads the store", which is
+    a separate axis — see `GoExpr.readsStore` below, and the note there on
+    why the two together are what the loop guard needs. -/
 def GoExpr.vars : GoExpr → List String
   | .lit _ => []
   | .var x => [x]
@@ -25,6 +29,53 @@ def GoExpr.vars : GoExpr → List String
   | .bin _ l r => l.vars ++ r.vars
   | .index s i => s.vars ++ i.vars
   | .min2 a b => a.vars ++ b.vars
+
+/-! ### Reading the store
+
+  A second axis, independent of `GoExpr.vars`, and the loop guard needs both.
+
+  `GoExpr.vars` answers "which NAMES does this read". It cannot answer "does
+  this read the backing arrays", and the distinction is load-bearing: a
+  statement list can move a bound WITHOUT rebinding any name the bound reads,
+  by writing through a slice into the store that the bound reads from.
+
+  Concretely, with array 0 holding `#[3,2,3,4]`:
+
+      bound = int(uint32(x[0]))           -- evaluates to 3
+      body  = x[0] = byte(0); acc += 1    -- an assignIdx
+
+  `bound.vars` is `["x"]` and the body's `assignedList` is `["acc"]`, so a
+  name-based guard sees no collision and accepts the loop. It then runs three
+  iterations, while Go — re-testing `i < int(uint32(x[0]))` each time — runs
+  exactly ONE. That is a silent disagreement with Go on an ACCEPTED program,
+  which is the one outcome the fragment must never produce.
+
+  ### Why `.index` is exactly the store-read marker
+
+  `evalExpr` touches `State.store` in precisely one place: the `.index` case.
+  `len` does NOT — it reads the slice HEADER out of the environment and
+  returns `r.len`, never consulting `Store.arrays`. That is what makes the
+  `assignIdx` exemption sound for a `len` bound and unsound in general: a
+  write through a slice changes the array's CONTENTS, which `.index` sees and
+  `len` does not.
+
+  So "every store read sits under a `len`" is equivalent here to "there is no
+  `.index` anywhere", and the two remedies the review offered collapse into
+  one check. `.index` is used as the marker because it is the syntactic form
+  of the thing that actually reads the store, so it stays correct if `len`'s
+  own rule is ever revisited. -/
+
+/-- Does this expression read the backing arrays? True exactly when it
+    contains an `.index`, which is the only `GoExpr` form `evalExpr` consults
+    `State.store` for; `len` reads only the slice header. See the note
+    above. -/
+def GoExpr.readsStore : GoExpr → Bool
+  | .lit _ => false
+  | .var _ => false
+  | .bnot e | .neg e | .conv _ e | .len e => e.readsStore
+  | .bin _ l r => l.readsStore || r.readsStore
+  | .index _ _ => true
+  | .min2 a b => a.readsStore || b.readsStore
 
 /-! ### Which variables a statement list can REBIND
 
@@ -43,6 +94,13 @@ def GoExpr.vars : GoExpr → List String
     unaffected — which matters, because `ConstantTimeCopy`'s body does
     exactly this to the slice its own loop is bounded by. Collecting it would
     refuse the one function this task exists to support.
+
+    **This exemption is about NAMES only, and it is not the whole story.** An
+    `assignIdx` still writes the store, so it can move a bound that READS the
+    store. `GoStmt.writesStore` below tracks that separately, and the loop
+    guard uses both. Do not read this omission as "an `assignIdx` cannot move
+    a bound" — it cannot move a `len` bound, which is a strictly weaker
+    claim.
   * a nested loop's own counter name. That counter is a fresh binding inside
     the nested loop, so it cannot mutate an outer variable of the same name.
     An `assign` to that name from inside the nested body IS collected,
@@ -70,5 +128,71 @@ def GoStmt.assignedList : List GoStmt → List String
   | s :: rest => s.assigned ++ GoStmt.assignedList rest
 
 end
+
+/-! ### Which statements WRITE the store
+
+  The companion to `GoExpr.readsStore`, and the other half of what the loop
+  guard needs. `assignIdx` is the only `GoStmt` that writes a backing array,
+  so this is just "is there an `assignIdx` anywhere", recursing into nested
+  loop bodies.
+
+  Note this says nothing about WHICH array is written. It does not have to:
+  the fragment has no way to prove two `SliceRef`s have different `base`
+  values at analysis time, so a write to any array is treated as a write to
+  all of them. Conservative in the safe direction — the result is a refused
+  program, never a wrongly-accepted one. -/
+
+mutual
+
+/-- Does this statement write a backing array? -/
+def GoStmt.writesStore : GoStmt → Bool
+  | .varDecl _ _ => false
+  | .define _ _ => false
+  | .assign _ _ => false
+  | .assignIdx _ _ _ => true
+  | .compound _ _ _ => false
+  | .ifReturn _ _ => false
+  | .ifPanic _ _ => false
+  | .forCount _ _ body => GoStmt.writesStoreList body
+  | .ret _ => false
+  | .retVoid => false
+
+/-- `GoStmt.writesStore` over a statement list. -/
+def GoStmt.writesStoreList : List GoStmt → Bool
+  | [] => false
+  | s :: rest => s.writesStore || GoStmt.writesStoreList rest
+
+end
+
+/-! ## The loop-bound safety check
+
+  The single predicate `Go/Semantics.lean`'s `forCount` case applies. It is
+  here rather than there because it is a question about syntax, and keeping it
+  next to the two axes it combines means a reviewer checks one definition
+  rather than reconstructing the conjunction from the evaluator. -/
+
+/-- May `for i := 0; i < bound; i++ { body }` be modelled by evaluating
+    `bound` ONCE and running `body` that many times?
+
+    True only when the body cannot move the bound, by either route:
+
+    1. **By name** — the body rebinds (via `assign` or `compound`) a variable
+       the bound reads, or rebinds the counter `i` itself. An assignment to
+       `i` means the loop is not the counted loop being modelled.
+    2. **Through the store** — the bound reads a backing array (contains an
+       `.index`) and the body writes one (contains an `assignIdx`).
+
+    Route 2 is the gap a names-only check misses; `GoExpr.readsStore` carries
+    the counter-example. Note the asymmetry that makes this usable: a `len`
+    bound does not read the store, so `ConstantTimeCopy` — whose body writes
+    `x[i]` while its loop is bounded by `len(x)` — still passes. No embedded
+    function has a store-reading bound, so route 2 costs nothing in practice
+    and is deliberately strict.
+
+    Both routes are over-approximations: a `false` here is a refused program,
+    never a silently wrong answer. -/
+def loopBoundSafe (i : String) (bound : GoExpr) (body : List GoStmt) : Bool :=
+  !(GoStmt.assignedList body).any (fun y => bound.vars.contains y || y == i)
+  && !(bound.readsStore && GoStmt.writesStoreList body)
 
 end Go

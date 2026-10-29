@@ -708,28 +708,41 @@ def iterate (step : Nat → State → Except GoPanic (State × Flow))
   this model would not.
 
   **The assumption is enforced, not just documented.** Before the bound is
-  evaluated, `forCount` statically refuses a body that could rebind:
+  evaluated, `forCount` refuses the loop unless `loopBoundSafe i bound body`
+  holds (`Go/Analysis.lean`). That predicate closes BOTH routes by which a
+  body could move a bound:
 
-  * any variable the bound expression reads (`bound.vars`), or
-  * the loop counter `i` itself, since an assignment to `i` means the loop is
-    no longer the counted loop `forCount` claims to model.
+  1. **By name** — the body rebinds, via `assign` or `compound`, a variable
+     the bound reads (`bound.vars`), or rebinds the counter `i` itself, which
+     would mean the loop is not the counted loop being modelled.
+  2. **Through the store** — the bound reads a backing array and the body
+     writes one.
 
-  "Rebind" is `GoStmt.assignedList` — the targets of `assign` and `compound`,
-  recursing into nested loop bodies. The two things it deliberately does not
-  count are documented at its definition: a `define`, which introduces a
-  block-scoped shadow that is discarded at the end of the iteration and
-  cannot reach the outer binding; and an `assignIdx`, which writes THROUGH a
-  slice into its backing array and so changes the slice's contents without
-  changing its header, leaving `len` untouched. The second is not a loophole
-  but the point: `ConstantTimeCopy`'s body writes `x[i]` while its own loop is
-  bounded by `len(x)`, and `len(x)` genuinely does not change.
+  Route 1 alone is NOT sufficient, and it is worth being precise about why,
+  because an earlier version of this guard checked only route 1 and was
+  unsound. `GoStmt.assignedList` deliberately does not count an `assignIdx`,
+  since a write through a slice changes the array's CONTENTS and not its
+  header — so `len(x)` is untouched, which is what lets `ConstantTimeCopy`
+  write `x[i]` inside a loop bounded by `len(x)`. But a bound of the form
+  `int(uint32(x[0]))` READS the array, and then the same `assignIdx` does
+  move it: with array 0 holding `#[3,2,3,4]` the model would run three
+  iterations where Go runs one. Route 2 is exactly that case.
 
-  Because the fragment has no re-slicing, no append, no function calls and no
-  pointers, rebinding is the ONLY way a body could move a bound, so refusing
-  it closes the hole rather than narrowing it. If a later task adds any of
-  those constructs, this guard is where the assumption must be re-examined;
-  `GoStmt.assigned` is written as a total match over every constructor so that
-  adding one forces a decision here.
+  The asymmetry that makes the pair usable is that `len` does not read the
+  store — it reads the slice header out of the environment — so a `len` bound
+  trips neither route and `ConstantTimeCopy` still passes. No embedded
+  function has a store-reading bound, so route 2 is free in practice and is
+  deliberately strict.
+
+  Both routes over-approximate, so a refusal is the worst outcome; neither can
+  wrongly accept. Within the current fragment the pair is exhaustive, because
+  a bound's value is a function of the environment and the store alone and
+  these are the only two ways a body can change either. That exhaustiveness is
+  a claim about THIS fragment, not a general theorem: the fragment has no
+  re-slicing, no `append`, no function calls and no pointers. If a later task
+  adds any of those, this guard is where the assumption must be re-examined.
+  `GoStmt.assigned` and `GoStmt.writesStore` are each written as a total match
+  over every constructor so that adding one forces a decision at both.
 
   ### The counter's type is `int`
 
@@ -817,11 +830,12 @@ def evalStmt (st : State) : GoStmt → Except GoPanic (State × Flow)
       | .bool false => .ok (st, .fallthrough)
       | _ => .error .typeError
   | .forCount i bound body =>
-      -- The bound-evaluated-once guard. Static, and checked BEFORE the bound
-      -- is evaluated, so a body that could move the bound is refused whatever
-      -- the state. See the note above.
-      let moved := GoStmt.assignedList body
-      if moved.any (fun y => bound.vars.contains y || y == i) then
+      -- The bound-evaluated-once guard: refuses a body that could move the
+      -- bound either by rebinding a name it reads or by writing a backing
+      -- array it reads. Static, and checked BEFORE the bound is evaluated,
+      -- so the refusal does not depend on the state. See the note above and
+      -- `loopBoundSafe` in Go/Analysis.lean.
+      if !loopBoundSafe i bound body then
         .error .typeError
       else do
         let bv ← reqVal (evalExpr st bound)
