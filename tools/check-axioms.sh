@@ -59,6 +59,33 @@ THEOREMS=(
   # replacement for the brief's `toExternal` round-trip; see Tests/Derived.lean.
   "Go.Fips140.Subtle.Derived.compareAst_eq"
   "Go.Fips140.Subtle.Derived.copyAst_eq"
+  # Task 10's loop-to-fold theorem — spec SUCCESS CRITERION 3. The headline is
+  # `forCount_eq_foldl`; `iterate_eq_foldl` is the induction it rests on and is
+  # listed separately because it is the axiom-free core (the loop really is a
+  # fold, with nothing assumed about the step), while the two `forCount` forms
+  # pick up `Classical.choice` from the `ite`/`dite` lemmas on the way out.
+  # `forCount_pure_eq_foldl` is the plain-`List.foldl` reading, for the
+  # return-free bodies where it holds.
+  "Go.iterate_eq_foldl"
+  "Go.iterate_eq_foldl_range"
+  "Go.forCount_iterate"
+  "Go.forCount_eq_foldl"
+  "Go.iterate_pure_eq_foldl"
+  "Go.forCount_pure_eq_foldl"
+  # Task 10's re-pointing: the differential KAT, stated against the DERIVED
+  # definitions rather than only against the transliterations in `Legacy`. This
+  # is what makes the derived route the one the project's Go-agreement evidence
+  # is attached to. The four scalar ones `decide` the evaluator over the parsed
+  # Go AST directly; the two loop ones chain their bridge with the KAT, because
+  # `decide` over the loop evaluator does not finish at acceptable cost.
+  "Go.Fips140.Subtle.Derived.byteEq_derived_kat"
+  "Go.Fips140.Subtle.Derived.eq_derived_kat"
+  "Go.Fips140.Subtle.Derived.select_derived_kat"
+  "Go.Fips140.Subtle.Derived.lessOrEq_derived_kat"
+  "Go.Fips140.Subtle.Derived.cmpVec_bounded"
+  "Go.Fips140.Subtle.Derived.cpyVec_ok"
+  "Go.Fips140.Subtle.Derived.compare_derived_kat"
+  "Go.Fips140.Subtle.Derived.copy_derived_kat"
 )
 
 mkdir -p .build

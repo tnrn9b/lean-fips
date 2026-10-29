@@ -1296,3 +1296,163 @@ behaviour on a mismatch to compare against. The derived definition does — it
 panics, with the Go source's own message — and that asymmetry is the point:
 the model says what `ConstantTimeCopy` DOES on a length mismatch rather than
 assuming the case away.
+
+## Task 10 — loop-to-fold, and what "authoritative" could actually mean
+
+### `forCount_eq_foldl` is in `Go/Loop.lean`, not `Go/Semantics.lean`
+
+The brief's file list says to modify `Go/Semantics.lean`. A **Task 7 ruling
+froze that file**, so the theorem lives in a new `GoFips140Lean/Go/Loop.lean`
+and `Semantics.lean` is byte-for-byte untouched (`git diff --stat` on it is
+empty).
+
+Nothing was lost by not touching it, and that is the vindication of the Task 6
+design rather than a workaround. `Go.iterate` is already defined OUTSIDE the
+mutual block with `step` as a parameter — chosen then "to make exactly this
+induction possible" — so the proof needed no new definition in `Semantics.lean`
+and no change to `forCount`. `forCount_iterate` closes the identification of
+the loop's closure with `loopStep` by `rfl`.
+
+### The statement, and the hypothesis it does NOT carry
+
+```lean
+theorem forCount_eq_foldl (st : State) (i : String) (bound : GoExpr)
+    (body : List GoStmt) (bv : GoValue) (n : Nat)
+    (hsafe : loopBoundSafe i bound body = true)
+    (hbv : evalExpr st bound = some bv) (hn : loopBound bv = some n) :
+    evalStmt st (.forCount i bound body)
+      = (List.range n).foldl (stepFold (loopStep i body))
+          (.ok (st, .fallthrough))
+```
+
+Three hypotheses, and all three are `forCount`'s **own** rule rather than
+proof convenience: without `loopBoundSafe` the loop is refused outright, and
+without the bound evaluating to an `int` iteration count it is
+`.error .typeError`. In either case there is no loop left to equate to a fold.
+
+**It carries NO `< 2 ^ 63` bound, unlike Task 9's two loop bridges, and that
+is a real difference and not an oversight.** Those bridges relate the counter
+back to a `Nat` index — `countOf` refuses a negative signed count,
+`Int64.ofNat (2 ^ 63)` is negative, so `x[i]` is refused past that point and
+the model and the transliteration genuinely disagree there. This theorem never
+reads the counter. `Int64.ofNat k` appears inside `loopStep` on **both sides**
+of the equation, identically, so whatever a body does with a wrapped counter it
+does the same way in the loop and in the fold. Adding the bound would state a
+restriction the proof does not need.
+
+`iterate_eq_foldl`, the induction underneath, is **axiom-free** — nothing
+assumed about `step` at all. The `forCount` forms pick up `Classical.choice`
+on the way out, from the `ite`/`dite` lemmas.
+
+### The fold SHORT-CIRCUITS, because a Go body can `return` or panic
+
+`stepFold` is the combining function, and it stops on both of `iterate`'s own
+stops: once the accumulator is `.error p` or `.ok (st, .returned v)`, every
+later index is a no-op. Both are proved absorbing (`foldl_stepFold_error`,
+`foldl_stepFold_returned`), so the short-circuit **matches** `iterate`'s early
+exit rather than merely resembling it.
+
+Folding a plain `State → State` transformer instead would have been a strictly
+weaker claim that silently excluded every body with a `return` in it.
+`forCount_pure_eq_foldl` is that plain-`List.foldl` reading — no `Except`, no
+`Flow` — stated for the return-free, panic-free bodies where it is actually
+true, which is what both embedded loop bodies are.
+
+### Three near-misses that do NOT close, so the statement is load-bearing
+
+Checked by construction, not asserted (the probes are in `Tests/Loop.lean` and
+the task report):
+
+| wrong version | what goes wrong |
+|---|---|
+| `List.range (n+1)` instead of `List.range n` | visits one index too many; a body returning at index 4 of a 4-iteration loop returns 99 where the real loop falls through |
+| a `stepFold` that ignores `.returned` | runs past the `return`, ends in `fallthrough`, and **loses the returned value** |
+| a step without `scopeOut` | leaks `i` and the body's own `define`s out of the loop: three copies of `i` left behind after three iterations |
+
+### CONTROLLER RULING HELD: "make the derived definitions authoritative" is not a rename
+
+The brief's Step 3 says to "make the bodies in `Subtle.lean` the derived ones".
+**Taken literally that is impossible, for two independent reasons, and the
+`Legacy` arrangement was left exactly as Task 9 built it.**
+
+1. **The ruling.** Task 9 put the transliterations in
+   `Go.Fips140.Subtle.Legacy` with an `export` precisely so that a derived
+   definition could not take a transliteration's name — every
+   `<name>_derived_eq` bridge would collapse to `rfl` and the evidence it
+   carries would be destroyed by a rename rather than by a decision.
+
+2. **A hard type obstruction on top of it.** The derived definitions do not
+   have the transliterations' types and cannot be given them:
+
+   | transliteration | derived |
+   |---|---|
+   | `constantTimeByteEq : uint8 → uint8 → int` | `byteEqDerived : UInt8 → UInt8 → Option GoValue` |
+   | `constantTimeCopy : int → slice byte → (y : slice byte) → x.size = y.size → slice byte` | `copyDerived : Int64 → Array UInt8 → Array UInt8 → Option (Array UInt8)` |
+
+   The `Option` is not removable: `runFn` can refuse (`.typeError`) or panic
+   (`.msg`), and the whole point of the staged design is that those outcomes
+   are reported rather than fabricated away. So substituting would change every
+   spec statement's text — and Step 3's own wording forbids that ("keeping
+   every existing spec statement textually unchanged").
+
+**So what re-pointing actually remained, and was done:** what makes a
+definition authoritative is not whose name it wears but what the project's
+**evidence** is attached to. After Task 9 the differential KAT — the only
+evidence tying anything here to the real Go implementation — still ran against
+`Legacy.*` alone. Task 10 attaches it to the derived definitions as well, so
+every KAT vector now constrains **both** routes. Nothing renamed, nothing
+deleted, no spec statement changed by a character.
+
+### The derived-side KAT: four direct, two chained, and why
+
+| function | how the derived side is checked | cost |
+|---|---|---|
+| `ConstantTimeByteEq`, `ConstantTimeEq`, `ConstantTimeSelect`, `ConstantTimeLessOrEq` | `decide` runs the **evaluator over the parsed Go AST** on every vector; the transliteration is not on the path at all | ~3s for all four |
+| `ConstantTimeCompare`, `ConstantTimeCopy` | chained: `derived = Legacy` (the bridge, by induction) with `Legacy = Go's answer` (the KAT) | the bridge route is instant |
+
+The chain is weaker than direct computation and it is reported as such. The
+reason is measured, not guessed: `decide` on `compareDerived` over the 120
+compare vectors runs the loop evaluator symbolically and **did not finish in
+nine minutes at `maxHeartbeats 0`**, where the whole library builds in under a
+minute. Both bridges' side conditions are discharged **on the vectors** by
+`decide` (`cmpVec_bounded`, `cpyVec_ok`) rather than assumed, and
+`cpyVec_ok` is also what discharges `copyKat`'s own `dite`.
+
+`select_derived_kat` is worth singling out: those vectors came from the stdlib
+function, so **Review Focus 1 is now checked against real Go answers** and not
+only against the hand-written tree in `select_derived_eq`. A grammar that
+associated `^(v-1)&x | (v-1)&y` as C or Lean would fail in both places.
+
+### The KAT was regenerated against go1.24.7, and the vectors did not move
+
+The device has **go1.27.3**, whose `constant_time.go` is a different file
+(sha256 `00dedee2…` vs the pinned `2ff54c8b…`), so running `tools/gen-kat.sh`
+there would have silently re-baselined the vectors against the wrong source.
+It was regenerated in a go1.24.7 sandbox instead, against the real stdlib
+package, with `KAT_SRC_SHA` taken from that toolchain's own file — which came
+out as `2ff54c8bc9a2c9279df784a255a64d32d298c16d714deedd0457726487fa7aed`, the
+pinned value.
+
+Result: **byte-identical**, sha256
+`f004d7658bfa27ac3bf8ed246968be14c0f054de8b9165e316cd7af14f7bfd04` before and
+after. The generator's `math/rand` seed is fixed at 20261028 and the
+implementation did not change between the pinned file and itself, so this is
+the expected outcome and it is now a measured one rather than an assumption.
+`TestByteEqExhaustive` also passed, which is Go/Lean agreement on all 65536
+`ConstantTimeByteEq` pairs.
+
+### The KAT is still LIVE against the derived definitions
+
+Step 5's mutation test, re-run after the definitions changed shape:
+
+* **Mutation A** — `ConstantTimeCompare(#[], #[])` expected value `1 → 0` in
+  `SubtleKAT.lean`. `lake build` **fails**: "Tactic `decide` proved that the
+  proposition … is false". Restored; sha256 back to
+  `f004d765…`.
+* **Mutation B** — `ConstantTimeSelect(0, MinInt64, -1)` expected `-1 → 0`.
+  `lake build` **fails** at `select_kat`.
+* **Mutation C** — the same corrupted select vector, isolated so the derived
+  side is actually reached (in-tree, `SubtleKAT.lean` fails first and masks
+  it). `select_derived_kat`'s predicate evaluates to `false` on the mutated
+  list and `true` on the real one. **The derived-side KAT is live, not
+  accidentally vacuous.**

@@ -71,6 +71,7 @@
 -/
 import GoFips140Lean.Fips140.Subtle
 import GoFips140Lean.Fips140.SubtleSrc
+import GoFips140Lean.Fips140.SubtleKAT
 
 namespace Go.Fips140.Subtle.Derived
 
@@ -1091,5 +1092,168 @@ theorem copy_panics_of_ne (v : Int64) (x y : Array UInt8)
   unfold cpyList
   rw [stmts_panic _ _ _ _ hg]
   rfl
+
+/-! # The derived definitions are authoritative
+
+  **Task 10's re-pointing, and what it could and could not be.**
+
+  The brief's Step 3 says to "make the bodies in `Subtle.lean` the derived
+  ones". Taken literally that is impossible here, and a controller ruling
+  already settled why: Task 9 moved the hand-written transliterations into
+  `Go.Fips140.Subtle.Legacy` precisely so that making a derived definition take
+  a transliteration's NAME could not happen, because every
+  `<name>_derived_eq` bridge would then collapse to `rfl` and the evidence it
+  carries — two independent routes from one Go source agreeing — would be
+  destroyed by a rename rather than by a decision. See the `Legacy` note in
+  `Fips140/Subtle.lean`.
+
+  There is also a hard type obstruction on top of the ruling. The derived
+  definitions do not have the transliterations' types and cannot be given
+  them:
+
+  | transliteration | derived |
+  |---|---|
+  | `constantTimeByteEq : uint8 → uint8 → int` | `byteEqDerived : UInt8 → UInt8 → Option GoValue` |
+  | `constantTimeCompare : slice byte → slice byte → int` | `compareDerived : Array UInt8 → Array UInt8 → Option GoValue` |
+  | `constantTimeCopy : int → slice byte → (y : slice byte) → x.size = y.size → slice byte` | `copyDerived : Int64 → Array UInt8 → Array UInt8 → Option (Array UInt8)` |
+
+  The `Option` is not removable: `runFn` can refuse (`.typeError`) or panic
+  (`.msg`), and the whole point of the staged design is that those outcomes
+  are REPORTED rather than fabricated away. `constantTimeByteEq_spec` is
+  `∀ x y, constantTimeByteEq x y = if x = y then 1 else 0`, a statement about
+  an `int`; the derived counterpart is about an `Option GoValue` and would need
+  `some (.i64 …)` on the right. So re-pointing by substitution would change
+  every spec statement's text, and the brief's own Step 3 forbids that: "keeping
+  every existing spec statement textually unchanged".
+
+  **So the re-pointing that actually remained after Task 9 is this section.**
+  What makes a definition authoritative is not whose name it wears but what
+  the project's EVIDENCE is attached to, and after Task 9 the differential KAT
+  — the only evidence tying anything here to the real Go implementation —
+  still ran against `Legacy.*` alone. This section attaches it to the derived
+  definitions too, so every KAT vector now constrains BOTH routes. Nothing was
+  renamed, nothing was deleted, and no spec statement changed by a character.
+
+  ## Why this is not circular, even though two of the six go via the bridges
+
+  The four scalar functions are checked by DIRECT COMPUTATION on the derived
+  side: `decide` runs the evaluator over the parsed Go AST on each vector and
+  compares it to the value the real Go function produced. The transliteration
+  is not on that path at all.
+
+  `compareDerived` and `copyDerived` go through their bridge theorems instead,
+  and that IS a weaker form of the same check: it chains
+  `derived = Legacy` (proved, by induction) with `Legacy = Go's answer`
+  (the KAT). The reason is cost, measured and not guessed: `decide` on
+  `compareDerived` over the 120 compare vectors runs the loop evaluator
+  symbolically and did not finish in nine minutes at `maxHeartbeats 0`, where
+  the whole library builds in under a minute. The chain is sound — the bridges
+  are kernel-checked theorems with their side conditions discharged below —
+  and it still fails loudly if a vector is corrupted, which Step 5's mutation
+  test confirms. Stated here rather than left for a reader to notice.
+
+  ## SCOPE
+
+  Functional correctness only. Nothing here says anything about timing. -/
+
+open Go.Fips140.Subtle.KAT
+
+/-! ## The four scalar functions, checked directly
+
+  Each says: on every KAT vector, running the model over the PARSED GO AST
+  produces exactly the value the real `crypto/internal/fips140/subtle`
+  function produced. `decide` over a closed computation, so these are the
+  differential claim stated against the derived definitions with no
+  transliteration anywhere on the path. -/
+
+set_option maxRecDepth 1000000 in
+set_option maxHeartbeats 1000000 in
+/-- `ConstantTimeByteEq`: the derived definition matches Go on every vector. -/
+theorem byteEq_derived_kat :
+    byteEqVectors.all (fun v => byteEqDerived v.1 v.2.1 == some (.i64 v.2.2))
+      = true := by decide
+
+set_option maxRecDepth 1000000 in
+set_option maxHeartbeats 1000000 in
+/-- `ConstantTimeEq`: the derived definition matches Go on every vector. -/
+theorem eq_derived_kat :
+    eqVectors.all (fun v => eqDerived v.1 v.2.1 == some (.i64 v.2.2))
+      = true := by decide
+
+set_option maxRecDepth 1000000 in
+set_option maxHeartbeats 1000000 in
+/-- `ConstantTimeSelect`: the derived definition matches Go on every vector.
+    **Review Focus 1 against real Go answers**: these vectors came from the
+    stdlib function, so a grammar that associated `^(v-1)&x | (v-1)&y` as C or
+    Lean would fail here and not only at `select_derived_eq`. -/
+theorem select_derived_kat :
+    selectVectors.all
+      (fun v => selectDerived v.1 v.2.1 v.2.2.1 == some (.i64 v.2.2.2))
+      = true := by decide
+
+set_option maxRecDepth 1000000 in
+set_option maxHeartbeats 1000000 in
+/-- `ConstantTimeLessOrEq`: the derived definition matches Go on every
+    vector. -/
+theorem lessOrEq_derived_kat :
+    lessOrEqVectors.all (fun v => lessOrEqDerived v.1 v.2.1 == some (.i64 v.2.2))
+      = true := by decide
+
+/-! ## The two loop functions, via their bridges
+
+  `compareDerived` and `copyDerived` cannot be `decide`d over the vectors at
+  acceptable cost (see this section's header), so each is chained through its
+  bridge theorem. Both bridges carry side conditions, and those conditions are
+  DISCHARGED ON THE VECTORS by `decide` rather than assumed: `cmpVec_bounded`
+  and `cpyVec_ok` below. -/
+
+/-- Every compare vector's slices are in `int64` range, so
+    `compare_derived_eq` applies to each. The bound is 2^63; the vectors are
+    at most 8 bytes, so this is slack in fact and a real side condition in
+    form. -/
+theorem cmpVec_bounded :
+    compareVectors.all
+      (fun v => decide (v.1.size < 2 ^ 63) && decide (v.2.1.size < 2 ^ 63))
+      = true := by decide
+
+/-- Every copy vector has equal-length slices in `int64` range, so
+    `copy_derived_eq` applies to each. The length equality is what
+    `copyKat` tests with a `dite` and what the Go function panics on; the
+    generator only emits equal-length copy vectors, and this is where that is
+    checked rather than trusted. -/
+theorem cpyVec_ok :
+    copyVectors.all
+      (fun v => decide (v.2.1.size = v.2.2.1.size) && decide (v.2.1.size < 2 ^ 63))
+      = true := by decide
+
+/-- **`ConstantTimeCompare`: the derived definition matches Go on every
+    vector.** Via `compare_derived_eq` and `compare_kat`; the side conditions
+    come from `cmpVec_bounded`. -/
+theorem compare_derived_kat (v : Array UInt8 × Array UInt8 × Int64)
+    (hv : v ∈ compareVectors) :
+    compareDerived v.1 v.2.1 = some (.i64 v.2.2) := by
+  have hs := (List.all_eq_true.mp cmpVec_bounded) v hv
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
+  rw [compare_derived_eq v.1 v.2.1 hs.1 hs.2]
+  have hk := (List.all_eq_true.mp compare_kat) v hv
+  simp only [beq_iff_eq] at hk
+  rw [hk]
+
+/-- **`ConstantTimeCopy`: the derived definition matches Go on every vector.**
+    Compares BACKING ARRAY 0 against the array the real Go function wrote,
+    which is the `Store`-free statement; see the `ConstantTimeCopy` section
+    header. Via `copy_derived_eq` and `copy_kat`, with `cpyVec_ok` supplying
+    both side conditions and discharging `copyKat`'s `dite`. -/
+theorem copy_derived_kat (v : Int64 × Array UInt8 × Array UInt8 × Array UInt8)
+    (hv : v ∈ copyVectors) :
+    copyDerived v.1 v.2.1 v.2.2.1 = some v.2.2.2 := by
+  have hs := (List.all_eq_true.mp cpyVec_ok) v hv
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
+  rw [copy_derived_eq v.1 v.2.1 v.2.2.1 hs.1 hs.2]
+  have hk := (List.all_eq_true.mp copy_kat) v hv
+  simp only [beq_iff_eq] at hk
+  unfold copyKat at hk
+  rw [dite_eq_left hs.1] at hk
+  rw [hk]
 
 end Go.Fips140.Subtle.Derived
