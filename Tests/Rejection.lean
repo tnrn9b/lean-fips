@@ -1,0 +1,564 @@
+import GoFips140Lean.Go.Grammar
+import GoFips140Lean.Go.Semantics
+
+/-! # The rejection corpus (Task 8)
+
+Spec success criterion 2: **out-of-fragment Go is rejected, not silently
+mistranslated.** This file is what makes that a property rather than an
+intention.
+
+## What makes it work, and what would break it
+
+The corpus passes only because `Go/Grammar.lean` declares **no catch-all
+rule**. Every rule names its shape; anything not named fails. Adding a rule
+that matches arbitrary input — an `e <==> e` identity, an `"anything" x`
+escape hatch — would make every check below pass vacuously while the property
+it protects quietly disappeared. Do not add one.
+
+The statement rules' targets are the PARTIAL builders `Go.mkAssign`,
+`mkDefine`, `mkCompound` and `mkVarDecl`, which is the other half of the same
+property: where the parser does admit a shape the fragment cannot model, the
+builder maps it to `Go.rejectStmt` rather than fabricating a plausible AST.
+The alternative measured first — a total `GoExpr → String` extractor —
+silently turned `a + b = c` into `assign "" (var "c")`.
+
+## Three classes of refusal, kept apart
+
+The file labels each, because they are not interchangeable:
+
+1. **Rejected by the GRAMMAR.** No rule matches, so `fromExternal` throws at
+   elaboration. These are the `#guard_msgs(error)` blocks.
+2. **Rejected by a BUILDER.** The text parses, but a builder sees a shape it
+   cannot model and yields `Go.rejectStmt`, which `evalStmts` refuses in every
+   state. Checked by evaluating.
+3. **Rejected by the SEMANTICS.** The text parses into a well-formed AST that
+   `evalExpr` / `evalStmts` then refuses on its own rules. Also checked by
+   evaluating.
+
+Classes 2 and 3 are the dangerous ones, because the AST looks fine on
+inspection. `a < b < c` is the mandated example of class 3: the expression
+grammar PARSES it (Go rejects it outright as a type error), so the refusal has
+to come from the evaluator, and it does.
+
+## How the mechanism was verified to bite
+
+`#guard_msgs(error)` compares the elaborator's actual message against the
+docstring above it. It genuinely fails the build when a snippet unexpectedly
+PARSES: measured by taking a snippet that does parse (`a = b`) and wrapping it
+in a block expecting a parse error — `lake env lean` exits **1** with
+"❌️ Docstring on `#guard_msgs` does not match generated message", showing the
+expected line as `-` and nothing as `+`. So a future grammar change that
+accidentally admits one of these breaks the build rather than passing
+silently.
+
+That is not a hypothetical here: the first draft of this file guessed the
+messages, and the run that followed showed three snippets (`s.field`,
+`a + b = c`, `len(x) = c`) producing NO error at all. All three are now in
+their proper class below. The mechanism found them; it was not taken on trust.
+
+The messages were then re-derived a second time, because the grammar's
+sequencing rule changed mid-task from bare juxtaposition to an explicit `;`
+(juxtaposition made the EXPRESSION grammar ambiguous and broke 37 guards in
+`Tests/GrammarExpr.lean`; see the rule's own note in `Go/Grammar.lean`). Six
+snippets' messages moved, and `goto done` moved from an elaborator refusal to
+a parser one. Every message below is from a run against the grammar as it now
+stands, not from the earlier shape.
+
+The messages are therefore load-bearing text, not decoration. A note on their
+shape: `parseExternal` reports an unconsumed tail as "unexpected trailing
+characters <tail>" and a mid-input failure as "some (expected '<token>')" —
+which one appears depends on how far the longest matching prefix reaches, so
+they are not uniform and are not meant to be. -/
+
+open Go
+
+def rStore : Store := { arrays := fun _ => #[] }
+def rEnv : State :=
+  { env := [("a", .i64 1), ("b", .i64 2), ("c", .i64 3)], store := rStore }
+def rLoopState : State :=
+  { env := [("n", .i64 3), ("m", .i64 2), ("v", .u8 0), ("q", .u8 1), ("w", .u8 0)]
+  , store := rStore }
+
+/-- Was this statement list refused when evaluated? Classes 2 and 3 are
+    checked with this rather than by their parse. -/
+def rRefused (ss : List GoStmt) : Bool :=
+  match evalStmts rLoopState ss with
+  | .error _ => true
+  | .ok _ => false
+
+/-! ## Class 1: the brief's five snippets
+
+  Each is ordinary, idiomatic Go that this fragment does not model. None may
+  be mistranslated into something that happens to parse. -/
+
+/-! ### `go f()` — goroutines
+
+  `GoStmt` has no concurrency constructor, and these theorems are about
+  functional correctness only, so there is nothing for a rule to denote. -/
+
+/-- error: Syntax error in input: unexpected trailing characters f() -/
+#guard_msgs(error) in
+#check (fromExternal go "go f()" : List GoStmt)
+
+/-! ### `defer f()` — deferred calls
+
+  Same: no constructor, and a deferred call changes WHEN the body's effects
+  happen, which the statement semantics does not model. -/
+
+/-- error: Syntax error in input: unexpected trailing characters f() -/
+#guard_msgs(error) in
+#check (fromExternal go "defer f()" : List GoStmt)
+
+/-! ### `for i := range x { }` — the range loop
+
+  `GoStmt.forCount` models exactly `for i := 0; i < bound; i++`. A range loop
+  over a slice is a different iteration shape (and over a map an unordered
+  one), so it is refused rather than approximated by a counted loop. The
+  parser gets as far as wanting the counted loop's first `;`. -/
+
+/-- error: Syntax error in input: some (expected ';') -/
+#guard_msgs(error) in
+#check (fromExternal go "for i := range x { }" : List GoStmt)
+
+/-! ### `ch <- v` — channel send
+
+  No channels in the fragment. `<-` is not `<` followed by `-`: it is not a
+  token this grammar knows at all, so the longest match stops at `ch`. -/
+
+/-- error: Syntax error in input: unexpected trailing characters <- v -/
+#guard_msgs(error) in
+#check (fromExternal go "ch <- v" : List GoStmt)
+
+/-! ### `a, b := f()` — multiple assignment
+
+  `GoStmt.define` binds ONE name, and Go's multi-value form also needs a call
+  expression on the right, which `GoExpr` does not have. Refusing it matters
+  more than it looks: a grammar that dropped the second name would silently
+  model a different function. -/
+
+/-- error: Syntax error in input: unexpected trailing characters , b := f() -/
+#guard_msgs(error) in
+#check (fromExternal go "a, b := f()" : List GoStmt)
+
+/-! ## Class 3: `a < b < c`, the mandated case
+
+  Go rejects `a < b < c` outright: `<` is non-associative in Go's grammar and
+  `bool < c` is a type error. Task 7 found that this expression grammar
+  PARSES it, as `.bin .lt (.bin .lt a b) c`, because the comparisons are
+  declared left-associative at one level.
+
+  So the refusal must come from the evaluator, and it does: `evalExpr` refuses
+  a comparison whose operand is a `bool`. That is a genuine refusal (`none`),
+  not a wrong answer — but it is worth being precise about what it does and
+  does not establish. The AST is well formed and only turns into `none`
+  downstream, which is exactly the failure mode `Tests/GrammarExpr.lean`'s
+  negative-literal section exists to hunt. Pinned here as PARSE plus REFUSAL,
+  so a later change that made `bool < c` evaluate would break this file. -/
+
+-- It PARSES, left-associatively. This is the uncomfortable half.
+#guard (fromExternal go "a < b < c" : GoExpr)
+  = .bin .lt (.bin .lt (.var "a") (.var "b")) (.var "c")
+-- And it is REFUSED: `bool < int` has no value.
+#guard evalExpr rEnv (fromExternal go "a < b < c") = none
+-- The inner comparison alone is fine, so the refusal is about the chaining
+-- and not about the operands being unusable.
+#guard evalExpr rEnv (fromExternal go "a < b") = some (GoValue.bool true)
+-- Every chained comparison behaves the same way, not just `<`.
+#guard evalExpr rEnv (fromExternal go "a == b == c") = none
+#guard evalExpr rEnv (fromExternal go "a <= b <= c") = none
+#guard evalExpr rEnv (fromExternal go "a > b > c") = none
+-- A bool reaching an ARITHMETIC operator is refused too — the same rule from
+-- the other side: `(a < b) + 1` is not an int in Go either.
+#guard evalExpr rEnv (fromExternal go "(a < b) + int(1)") = none
+
+/-! ## Class 2: a non-identifier on the left of an assignment
+
+  **The case the partial builders exist for, and the one the parser does NOT
+  catch.** `GoStmt.assign`, `define` and `compound` each hold a `String`, so
+  the left-hand side must be an identifier. The parser admits `a + b = c` and
+  `len(x) = c` — the first draft of this file expected parse errors for both
+  and got none, which is how they were found — and `Go.mkAssign` then maps
+  each to `Go.rejectStmt`.
+
+  Had the builder been the total `GoExpr → String` extractor tried first,
+  these two would have become `assign "" (var "c")`: out-of-fragment Go
+  silently mistranslated, the one outcome this corpus exists to prevent.
+  Measured, both spellings, before the builders were made partial.
+
+  `x[i] = e` is NOT this case — it has its own `assignIdx` rule, whose target
+  slot is legitimately a `GoExpr`. -/
+
+-- They parse, to `rejectStmt`, NOT to a fabricated name.
+#guard (fromExternal go "a + b = c" : List GoStmt) = [Go.rejectStmt]
+#guard (fromExternal go "len(x) = c" : List GoStmt) = [Go.rejectStmt]
+-- And `rejectStmt` is refused, so the parse cannot be used.
+#guard rRefused (fromExternal go "a + b = c") = true
+#guard rRefused (fromExternal go "len(x) = c") = true
+-- Explicitly NOT the mistranslation the total extractor produced.
+#guard (fromExternal go "a + b = c" : List GoStmt) ≠ [.assign "" (.var "c")]
+-- The same for `:=` and for a compound operator.
+#guard (fromExternal go "a + b := c" : List GoStmt) = [Go.rejectStmt]
+#guard (fromExternal go "a + b |= c" : List GoStmt) = [Go.rejectStmt]
+
+-- `rejectStmt` really is refused in every state, so the checks above rest on
+-- something solid rather than on a coincidence of `rLoopState`.
+#guard (match evalStmts { env := [], store := rStore } [Go.rejectStmt] with
+  | .error p => some p | .ok _ => none) = some GoPanic.typeError
+#guard (match evalStmts rLoopState [Go.rejectStmt] with
+  | .error p => some p | .ok _ => none) = some GoPanic.typeError
+#guard (match evalStmts rEnv [Go.rejectStmt] with
+  | .error p => some p | .ok _ => none) = some GoPanic.typeError
+
+-- And the one that MUST still work, so the refusals above are not a blanket
+-- ban on a compound assignment target.
+#guard (fromExternal go "x[i] = c" : List GoStmt)
+  = [.assignIdx (.var "x") (.var "i") (.var "c")]
+#guard (fromExternal go "a = c" : List GoStmt) = [.assign "a" (.var "c")]
+
+/-! ## Class 2: `s.field`, a dotted name
+
+  **Found by the mechanism, not predicted.** Lean's identifier parser accepts
+  a dot, because Lean's own names are hierarchical. So `s.field` parses — as
+  a SINGLE `GoExpr.var` whose name is the string `"s.field"`, not as a field
+  selection.
+
+  It is not mistranslated into something wrong, and it cannot be used: a Go
+  variable name never contains a dot, so `runFn` can never bind `"s.field"`
+  and `evalExpr` returns `none`. But it is the weakest refusal in this file —
+  "unbound variable" rather than "no such construct" — so it is stated plainly
+  rather than filed under the parse errors. A fragment that later adds structs
+  must not rely on this shape failing. -/
+
+#guard (fromExternal go "s.field" : GoExpr) = .var "s.field"
+-- Refused for want of a binding, in a state where plain `s` IS bound — so
+-- the refusal is about the dotted name and not about the state.
+#guard evalExpr { env := [("s", .i64 7)], store := rStore }
+    (fromExternal go "s.field") = none
+#guard evalExpr { env := [("s", .i64 7)], store := rStore }
+    (fromExternal go "s") = some (GoValue.i64 7)
+-- As a statement target it is a `.var`, so it builds an `assign` — which is
+-- then refused, again for want of a binding. Stated because it is the one
+-- place a dotted name reaches an AST slot that expects a real name.
+#guard (fromExternal go "s.field = c" : List GoStmt) = [.assign "s.field" (.var "c")]
+#guard rRefused (fromExternal go "s.field = c") = true
+
+/-! ## Class 1: statement forms just outside the fragment
+
+  The brief asks for one; there are several, and each is a shape a careless
+  grammar would have swallowed. -/
+
+/-! ### `switch` — no constructor at all -/
+
+/-- error: Syntax error in input: unexpected trailing characters v { case 1: return int(0) } -/
+#guard_msgs(error) in
+#check (fromExternal go "switch v { case 1: return int(0) }" : List GoStmt)
+
+/-! ### A plain `if` whose body is neither a return nor a panic
+
+  The sharp one. `GoStmt` has `ifReturn` and `ifPanic` and NO general
+  conditional, because the two forms in `constant_time.go` are a guarded
+  return and a guarded panic. An `if` with an ordinary assignment in its body
+  is ordinary Go and is NOT in this fragment, so it must fail — and a grammar
+  that reached for the nearest constructor would have turned it into one of
+  the two it has. The message names exactly that: the fragment wants `panic`
+  or `return` there and nothing else. -/
+
+/-- error: Syntax error in input: some (expected 'panic' or 'return') -/
+#guard_msgs(error) in
+#check (fromExternal go "if a < b { v = q }" : List GoStmt)
+
+/-! ### `else` and `else if` — no alternative branch
+
+  `ifReturn` is a guard: control either returns or falls through. There is no
+  second arm, so an `else` cannot be represented. The guarded return itself
+  parses, so the refusal is specifically about the `else` — which the trailing
+  tail in the message shows. -/
+
+/-- error: Syntax error in input: unexpected trailing characters else { return int(1) } -/
+#guard_msgs(error) in
+#check (fromExternal go "if a < b { return int(0) } else { return int(1) }" : List GoStmt)
+
+/-! ### `if c { return }` — a VOID guarded return
+
+  `GoStmt.ifReturn` is `(c e : GoExpr)`: it carries a returned value and has
+  no void form. A void early return in a void function is legal Go and is
+  outside this fragment. -/
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "if a < b { return }" : List GoStmt)
+
+/-! ### The unbounded and condition-only loops
+
+  `for { }` and `for c { }` are Go's infinite and while loops. `forCount` is
+  the counted loop and nothing else. An approximation would be worse than a
+  refusal: a while loop silently read as a counted loop would terminate where
+  Go's does not. -/
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "for { v = q }" : List GoStmt)
+
+/-- error: Syntax error in input: some (expected ';') -/
+#guard_msgs(error) in
+#check (fromExternal go "for a < b { v = q }" : List GoStmt)
+
+/-! ### `break` and `continue` — no loop-control flow
+
+  `Flow` distinguishes returning from falling through, and nothing else, so a
+  mid-loop jump cannot be represented. Each parses as a bare identifier,
+  which is not a statement. -/
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "break" : List GoStmt)
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "continue" : List GoStmt)
+
+/-! ### `goto` and `select`
+
+  `goto done` is two identifiers with nothing between them. Under the explicit
+  `;` sequencing rule that is not a statement list, so the parse stops after
+  `goto` and reports the tail.
+
+  Worth recording: with the juxtaposition sequencing rule tried first, this
+  snippet was refused by the ELABORATOR instead ("Type mismatch when filling
+  in blank 'a' … got GoExpr.var \"goto\"") — the rule matched and then failed
+  to append two `GoExpr`s as statement lists. Still a refusal, but a later and
+  less legible one. The `;` rule moves it into the parser, which is where an
+  out-of-fragment construct should die. -/
+
+/-- error: Syntax error in input: unexpected trailing characters done -/
+#guard_msgs(error) in
+#check (fromExternal go "goto done" : List GoStmt)
+
+/-- error: Syntax error in input: unexpected trailing characters { } -/
+#guard_msgs(error) in
+#check (fromExternal go "select { }" : List GoStmt)
+
+/-! ## Class 1: expression shapes outside the fragment
+
+  `GoExpr` has no call, no struct, no pointer and no slicing. -/
+
+/-! ### A function call
+
+  `GoExpr` has no call constructor, which is why `ConstantTimeCompare`'s
+  `ConstantTimeByteEq(v, 0)` is inlined by hand rather than parsed. `len`,
+  `min` and the conversions look like calls but are rules with fixed heads;
+  an arbitrary call is not. -/
+
+/-- error: Syntax error in input: unexpected trailing characters (v, 0) -/
+#guard_msgs(error) in
+#check (fromExternal go "ConstantTimeByteEq(v, 0)" : GoExpr)
+
+/-- error: Syntax error in input: unexpected trailing characters () -/
+#guard_msgs(error) in
+#check (fromExternal go "f()" : GoExpr)
+
+/-! ### Division and remainder
+
+  `/` and `%` are Go level 5 but absent from `GoBinOp`, so there is no rule
+  and no constructor. Named here because they are the most ordinary operators
+  the fragment lacks, and a Go body using one must fail rather than be read as
+  something else. -/
+
+/-- error: Syntax error in input: unexpected trailing characters / b -/
+#guard_msgs(error) in
+#check (fromExternal go "a / b" : GoExpr)
+
+/-- error: Syntax error in input: unexpected trailing characters % b -/
+#guard_msgs(error) in
+#check (fromExternal go "a % b" : GoExpr)
+
+/-! ### Logical `&&` and `||`
+
+  `GoBinOp` has no logical connectives — `Go.Precedence` names their rungs and
+  leaves them vacant. Go's `&&` and `||` also short-circuit, which the
+  fragment's strict `evalExpr` does not model, so admitting them would be
+  wrong twice over. -/
+
+/-- error: Syntax error in input: unexpected trailing characters && b -/
+#guard_msgs(error) in
+#check (fromExternal go "a && b" : GoExpr)
+
+/-- error: Syntax error in input: unexpected trailing characters || b -/
+#guard_msgs(error) in
+#check (fromExternal go "a || b" : GoExpr)
+
+/-! ### Unary `!`, `&` and `*`
+
+  Go's logical NOT, address-of and dereference. None has a constructor. The
+  fragment DOES have unary `^` (bitwise NOT) and unary `-`. -/
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "!b" : GoExpr)
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "&b" : GoExpr)
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "*b" : GoExpr)
+
+/-! ### Slicing and a composite literal
+
+  (Field selection is class 2 — see `s.field` above.) -/
+
+/-- error: Syntax error in input: some (expected ']') -/
+#guard_msgs(error) in
+#check (fromExternal go "x[1:2]" : GoExpr)
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "[]byte{1, 2}" : GoExpr)
+
+/-! ### A string literal in an expression position
+
+  `GoExpr` has no string constructor. The only string in the fragment is the
+  `ifPanic` message, matched as fixed atoms by its own rule, which is not an
+  expression. -/
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "\"hello\"" : GoExpr)
+
+/-! ## Class 1: reserved names cannot be Go variables
+
+  `len`, `min`, `int`, `byte`, `uint8`, `uint32`, `uint64`, `int32` and
+  `int64` are declared as ATOMS, so each is the head of a rule and none can be
+  a variable name in text this grammar parses. Go permits them as identifiers
+  (they are predeclared, not keywords), so a body that shadows one is outside
+  the fragment — `constant_time.go` shadows none.
+
+  A REAL limitation, not a refusal of bad Go, so it is pinned deliberately
+  rather than left to be discovered. -/
+
+/-- error: Syntax error in input: some (expected '(') -/
+#guard_msgs(error) in
+#check (fromExternal go "len = q" : List GoStmt)
+
+/-- error: Syntax error in input: some (expected '(') -/
+#guard_msgs(error) in
+#check (fromExternal go "int := q" : List GoStmt)
+
+/-- error: Syntax error in input: some (expected '(') -/
+#guard_msgs(error) in
+#check (fromExternal go "var uint32 byte" : List GoStmt)
+
+-- A name that merely CONTAINS a reserved name is an ordinary variable.
+#guard (fromExternal go "length = q" : List GoStmt) = [.assign "length" (.var "q")]
+#guard (fromExternal go "minimum := q" : List GoStmt) = [.define "minimum" (.var "q")]
+
+/-! ## Class 2: the loop header is validated, not approximated
+
+  Only `for i := 0; i < bound; i++` is `forCount`. The parser accepts the
+  three clauses generically and `Go.mkForCount` checks them, mapping anything
+  else to `Go.rejectStmt`. So a near-miss header is REFUSED rather than
+  silently read as the counted loop it is not.
+
+  The parser cannot do this job: a repeated variable name on a rule's
+  left-hand side is rejected by DSLean's `checkVars` ("Variables don't
+  match"), so the three occurrences of `i` cannot be required to agree in the
+  pattern. See NOTES.md.
+
+  **Why it matters.** `for i := 0; i <= n; i++` runs one more iteration than
+  `forCount` models. Reading it as `forCount` would be a silent disagreement
+  with Go on an ACCEPTED program — the worst outcome available. -/
+
+-- The real header is accepted and runs.
+#guard rRefused (fromExternal go "for i := 0; i < n; i++ { v |= q }") = false
+#guard (fromExternal go "for i := 0; i < n; i++ { v |= q }" : List GoStmt)
+  = [.forCount "i" (.var "n") [.compound .or "v" (.var "q")]]
+
+-- A non-zero initialiser: refused.
+#guard (fromExternal go "for i := 1; i < n; i++ { v |= q }" : List GoStmt)
+  = [Go.rejectStmt]
+#guard rRefused (fromExternal go "for i := 1; i < n; i++ { v |= q }") = true
+-- The condition tests a DIFFERENT variable than the init binds: refused.
+#guard rRefused (fromExternal go "for i := 0; j < n; i++ { v |= q }") = true
+-- The post-statement increments a different variable: refused.
+#guard rRefused (fromExternal go "for i := 0; i < n; j++ { v |= q }") = true
+-- The condition is not a `<` at all: refused. Each of these runs a different
+-- number of iterations than `forCount` models.
+#guard rRefused (fromExternal go "for i := 0; i <= n; i++ { v |= q }") = true
+#guard rRefused (fromExternal go "for i := 0; i != n; i++ { v |= q }") = true
+#guard rRefused (fromExternal go "for i := 0; i > n; i++ { v |= q }") = true
+-- The init is an assignment rather than a definition: refused.
+#guard rRefused (fromExternal go "for i = 0; i < n; i++ { v |= q }") = true
+-- The condition's left operand is not a bare variable: refused.
+#guard rRefused (fromExternal go "for i := 0; i + 1 < n; i++ { v |= q }") = true
+-- A TYPED initialiser is not this loop either: `i := int(0)` is `.conv`, not
+-- `.lit 0`. `constant_time.go` writes the untyped form.
+#guard rRefused (fromExternal go "for i := int(0); i < n; i++ { v |= q }") = true
+
+/-! ### `i--` and the other post-statements
+
+  `for i := 0; i < n; i--` is legal Go and does not terminate where `forCount`
+  does; `i += 2` likewise runs half the iterations. Both are refused, and by
+  DIFFERENT routes — `--` has no post rule so the PARSER refuses, while the
+  rule insists on the `++` atom for `+=` — so class 1 covers both. -/
+
+/-- error: Syntax error in input: some (unexpected end of input; expected '++') -/
+#guard_msgs(error) in
+#check (fromExternal go "for i := 0; i < n; i-- { v = q }" : List GoStmt)
+
+/-- error: Syntax error in input: some (expected '++') -/
+#guard_msgs(error) in
+#check (fromExternal go "for i := 0; i < n; i += 2 { v = q }" : List GoStmt)
+
+/-! ## A loop body holds exactly one statement
+
+  Not out-of-fragment Go but a LIMITATION of this grammar, and the honest
+  place for it is here. `for i := 0; i < n; i++ { a; b }` and
+  `for i := 0; i < n; i++ { }` are both ordinary Go and both fail to parse.
+
+  The cause is a precedence conflict with no solution at any level pair: the
+  sequencing rule must sit BELOW the delimited-slot floor of 60 or
+  `var v byte` mis-parses, and the `for` rule's `"{" body "}"` slot is
+  delimited too, so it will not accept a node below 60. The note above
+  `Go.Precedence.stmtLevel` records the ten level pairs measured and what each
+  trades.
+
+  It costs this slice nothing: both bodies Task 9 needs have single-statement
+  loops, and `Tests/GrammarStmt.lean` parses both against Task 6's hand-built
+  fixtures. A later slice needing a multi-statement loop body will need a
+  third DSLean change, and should find this note rather than the symptom. -/
+
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go "for i := 0; i < n; i++ { v |= q
+    w = r }" : List GoStmt)
+
+-- A `;` separator inside the braces does not rescue it either.
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go "for i := 0; i < n; i++ { v |= q; w = r }" : List GoStmt)
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "for i := 0; i < n; i++ { }" : List GoStmt)
+
+/-! ## Tabs
+
+  Not an out-of-fragment Go construct but a hard limit on the INPUT, found
+  while parsing `ConstantTimeCompare`: Lean's tokeniser refuses a tab inside
+  the string literal it parses, so the tab-indented stdlib text cannot be
+  handed to `fromExternal` as written. Pinned here because it bears directly
+  on Task 9's "byte-identical to the stdlib file" criterion. See NOTES.md. -/
+
+/-- error: Syntax error in input: some (tabs are not allowed; please configure your editor to expand them) -/
+#guard_msgs(error) in
+#check (fromExternal go "a\t+\tb" : GoExpr)
+
+/-! ## The empty input
+
+  Not a statement list; `GoStmt` has no empty-statement constructor and the
+  sequencing rule needs a statement on each side. -/
+
+/-- error: Syntax error in input: some (unexpected end of input) -/
+#guard_msgs(error) in
+#check (fromExternal go "" : List GoStmt)

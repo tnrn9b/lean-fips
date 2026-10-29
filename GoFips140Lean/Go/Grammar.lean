@@ -96,7 +96,207 @@ def unaryLevel : Nat := 10
 /-- Indexing `x[i]`: a primary, tightest. -/
 def primaryLevel : Nat := 12
 
+/-! ### The statement rungs (Task 8)
+
+  **Statements sit at the BOTTOM of the ladder, not above it.** That is the
+  opposite of the obvious guess and it took measuring to find, so the
+  reasoning is written out.
+
+  `ExternalEquivalenceOptions.precedence` is an `Int`, so a level may be
+  negative. A rule declared at `k` gets node precedence `60 + k` and demands
+  `61 + k` of its right operand and `60 + k` of its left; a DELIMITED slot —
+  one with an atom on each side — instead takes a flat 60 (DSLean changes 1
+  and 2; see NOTES.md). Three constraints follow, and `stmtLevel = 0`,
+  `seqLevel = -1` is the only pair that meets all three.
+
+  **1. `stmtLevel` must be at or below 0, so an operand slot takes a whole
+  expression.** At `k` a statement rule demands `61 + k` of its right
+  operand; the expression rules run from `cmpLevel = 4` (node 64) up to
+  `primaryLevel = 12` (node 72), and the loosest of them is 64. Measured with
+  statements ABOVE the ladder at 14: the demand is 75, nothing supplies it,
+  and `a = q ^ r` fails with "Type mismatch when filling in blank 'a' … got
+  mkAssign (GoExpr.var "a") (GoExpr.var "q")" — the slot took the bare `a`,
+  the `^ r` fell to the sequencing rule, and that tried to append a `GoExpr`
+  to a `List GoStmt`. Every compound right-hand side in `constant_time.go`
+  hits this.
+
+  **2. `stmtLevel` must be at least 0, because the `for` init slot is
+  delimited.** `"for" init ";" cnd ";" post "++" "{" body "}"` has an atom on
+  each side of `init`, so that slot takes the flat 60 and will not accept a
+  node below it. Measured at `stmtLevel = -1`: a statement rule's node is 59,
+  the init slot refuses it, and the whole loop fails with "expected ';'". The
+  two constraints together pin `stmtLevel = 0` exactly — there is no slack.
+
+  **3. `seqLevel` must be strictly below 0.** Two reasons, both measured:
+  below `stmtLevel`, or the sequencing rule's own operands demand what a
+  statement rule cannot supply and a two-statement list fails; and below the
+  delimited floor of 60, or the sequencing rule can fill the middle slot of
+  `"var" x "byte"` — at `seqLevel = 0` that gives `var v byte` the reading
+  "`var`, then the sequence `v byte`", which then wants the `byte`
+  conversion's open paren and fails with "unexpected end of input; expected
+  '('". At −1 the sequencing node is 59, below the floor, and both go away.
+
+  Sequencing being the loosest rule in the table is also what makes a
+  statement list parse FLAT rather than right-nested.
+
+  ### One known limitation, forced by constraints 2 and 3 together
+
+  Constraint 3 puts the sequencing node at 59, BELOW the delimited floor of
+  60. The `for` rule's body slot is delimited too (`"{" body "}"`), so it
+  refuses the sequencing node for exactly the same reason `"var" x "byte"`'s
+  middle slot must. The result is that **a loop body holds exactly one
+  statement**: `for i := 0; i < n; i++ { a = b; c = d }` fails with "expected
+  '}'", and the empty body `{ }` fails too (there is no empty-statement
+  constructor for it to produce).
+
+  Both are legal Go and both are outside what this grammar parses, so they are
+  pinned as refusals in `Tests/Rejection.lean` rather than quietly left to be
+  found.
+
+  **Not reconcilable by renumbering.** Constraint 3 needs sequencing below 60
+  (or `var v byte` mis-parses); the body slot needs it at or above 60 (or a
+  two-statement body fails). Measured across (0,−1), (1,−1), (0,−2), (1,−2),
+  (2,−1) — all give exactly this failure and nothing else — and (0,0), (1,0),
+  (2,0), (2,1), (4,0), which trade it for 31 or 45 failures including the real
+  bodies. `(rightAssociative := true)` on the sequencing rule changes nothing.
+
+  A fix would need a third DSLean change: exempting a slot from the delimited
+  floor, or giving the `for` body its own sequencing rule. Neither is needed
+  here — **both bodies this slice must parse have single-statement loops**,
+  and both parse, which `Tests/GrammarStmt.lean` pins against Task 6's
+  hand-built fixtures. A later slice with a multi-statement loop body will
+  have to take that change, and should find this note rather than the
+  symptom.
+
+  **Consequence worth noting.** `stmtLevel = 0` is the rung `Precedence`
+  reserves for Go's `||`. The two cannot collide, because `GoBinOp` has no
+  logical connectives and `Tests/Rejection.lean` pins `a || b` as refused. If
+  a later slice adds `||`, it needs its own rung and these three constraints
+  re-checked, not a renumbering. -/
+
+/-- Statements: 0, the lowest rung the delimited `for` init slot accepts and
+    the highest at which an operand slot still takes a whole expression.
+    Pinned exactly by those two constraints; see the note above. -/
+def stmtLevel : Int := 0
+/-- Statement sequencing: below `stmtLevel` and below the delimited-slot
+    floor of 60. The loosest rule in the table. -/
+def seqLevel : Int := -1
+
 end Precedence
+
+/-! # Statement builders: why the targets are functions, not constructors
+
+  **The problem.** `GoStmt.assign`, `define`, `compound` and `varDecl` each
+  hold a `String`, not a `GoExpr`. But `identCast := GoExpr.var` makes a
+  parsed identifier elaborate to `GoExpr.var "x"`, so a rule written
+  `x "=" e <==> Go.GoStmt.assign x e` hands a `GoExpr` to a `String` slot and
+  fails with
+
+      Type mismatch when filling in blank 'x': expected to unify with ?m.1,
+      got GoExpr.var "y".
+
+  Three routes were measured. Two are unusable and the third is what this file
+  uses.
+
+  1. **The antiquot form**, `($nm) "=" e <==> Go.GoStmt.assign nm e`. Rejected
+     at DECLARATION: "Variables don't match. Got [e] on lefthand side and
+     [nm, e] on righthand side", because an antiquot contributes a BINDER name
+     and `checkVars` compares variable names. Nothing in the DSL can bridge
+     that.
+
+  2. **A patch to DSLean** making a blank whose expected type is `String`
+     receive the identifier's name rather than `identCast` applied to it. This
+     was written, built and measured to work — including that a non-identifier
+     reaching such a slot still failed to unify, so it was not unsound. It was
+     then **REVERTED**, because route 3 does the same job inside the DSL and a
+     fifth permanent change to a CC BY 4.0 file that nothing needs is cost
+     without benefit. Recorded in NOTES.md in case a later task needs it.
+
+  3. **A partial builder in the rule's target** — what is below. The rule's
+     slot stays a `GoExpr`, and the builder pattern-matches: a `.var x`
+     becomes the statement, and ANYTHING ELSE becomes `rejectStmt`, which
+     `evalStmts` refuses in every state.
+
+  **Why partial and not total.** A total `GoExpr → String` extractor was tried
+  first and is UNSOUND. With `nameOf (.var x) = x` and `nameOf _ = ""`, the
+  out-of-fragment `a + b = c` parses to `assign "" (var "c")` and `s[0] = c`
+  to the same — measured. That is out-of-fragment Go silently mistranslated,
+  the one outcome this project's spec forbids. Returning `List GoStmt` instead
+  of `String` is what makes the bad case expressible as a refusal.
+
+  As it happens the parser rejects most of these before the builder is
+  reached (`a + b = c` fails to unify, `s[0] = c` has its own `assignIdx`
+  rule), but the builders do not RELY on that: the refusal is in the AST, so
+  it holds however the parser's precedences move. `Tests/Rejection.lean`
+  checks both layers. -/
+
+/-- A statement the evaluator refuses unconditionally. The target for any
+    shape the grammar can parse but the fragment does not model.
+
+    `var x []byte` is the shape: Go's zero slice is `nil`, which the fragment
+    does not have, so `evalStmts` returns `GoPanic.typeError` for it in every
+    state. `Tests/SemanticsStmt.lean` pins that (Task 6) and
+    `Tests/Rejection.lean` re-pins it, so nothing here rests on a fact proved
+    only elsewhere. -/
+def rejectStmt : GoStmt := .varDecl "" (.slice .byte)
+
+/-- `x = e`, when `x` really is an identifier. -/
+def mkAssign : GoExpr → GoExpr → List GoStmt
+  | .var x, e => [.assign x e]
+  | _, _ => [rejectStmt]
+
+/-- `x := e`, when `x` really is an identifier. -/
+def mkDefine : GoExpr → GoExpr → List GoStmt
+  | .var x, e => [.define x e]
+  | _, _ => [rejectStmt]
+
+/-- `x op= e`, when `x` really is an identifier. -/
+def mkCompound (op : GoBinOp) : GoExpr → GoExpr → List GoStmt
+  | .var x, e => [.compound op x e]
+  | _, _ => [rejectStmt]
+
+/-- `var x T`, when `x` really is an identifier. -/
+def mkVarDecl (t : GoType) : GoExpr → List GoStmt
+  | .var x => [.varDecl x t]
+  | _ => [rejectStmt]
+
+/-! # Validating the `for` header
+
+  `GoStmt.forCount i bound body` models exactly Go's
+  `for i := 0; i < bound; i++ { body }`. The grammar cannot enforce that the
+  three occurrences of `i` agree, because DSLean rejects a repeated variable
+  name on a rule's left-hand side: `"for" i ":=" z ";" i "<" b ";" i "++" …`
+  fails at DECLARATION with "Variables don't match. Got
+  [body, i, bound, i, zero, i] on lefthand side and [i, bound, body] on
+  righthand side". (Measured; see NOTES.md.)
+
+  So the rule parses the three clauses generically — the init as a statement
+  list, the condition as an expression, the post variable as a name — and
+  `mkForCount` checks them. Anything that is not the counted loop becomes
+  `rejectStmt`, which `evalStmts` refuses unconditionally.
+
+  **Why a refusal rather than an approximation.** `for i := 0; i <= n; i++`
+  runs one more iteration than `forCount` models and `for i := 0; i < n; i--`
+  does not terminate where `forCount` does. Reading either as `forCount`
+  would be a silent disagreement with Go on an accepted program, which is the
+  one outcome the fragment must never produce. `Tests/Rejection.lean` pins
+  every near-miss header. -/
+
+/-- `for init ; cond ; post++ { body }` as a `forCount`, if and only if it
+    really is the counted loop: `init` is `i := 0`, `cond` is `i < bound` for
+    that same `i`, and `post` is that same `i`. Otherwise `rejectStmt`.
+
+    The `.lit 0` test is on the UNTYPED literal, which is what `0` parses to —
+    Go's `i := 0` gives `i` the type of `len(x)` (`int`) by inference, and
+    `forCount` binds the counter as `GoValue.i64` for exactly that reason
+    (Task 6's hand-off 1). A typed `i := int(0)` is therefore NOT this loop
+    and is refused; `constant_time.go` writes the untyped form. -/
+def mkForCount (init : List GoStmt) (cnd : GoExpr) (post : GoExpr)
+    (body : List GoStmt) : List GoStmt :=
+  match init, cnd, post with
+  | [.define i (.lit 0)], .bin .lt (.var j) bound, .var k =>
+      if i == j && i == k then [.forCount i bound body] else [rejectStmt]
+  | _, _, _ => [rejectStmt]
 
 end Go
 
@@ -245,3 +445,123 @@ external go (numberCast := Go.GoExpr.lit) (identCast := Go.GoExpr.var) where
   "int32" "(" e ")" <==> Go.GoExpr.conv .int32 e
   "int64" "(" e ")" <==> Go.GoExpr.conv .int64 e
   "int" "(" e ")" <==> Go.GoExpr.conv .int e
+
+  -- ## Statements (Task 8)
+  --
+  -- Every statement rule yields a SINGLETON `List GoStmt`, and the sequencing
+  -- rule at the bottom appends. So a statement list is flat, and a rule needs
+  -- no notion of "the rest of the block".
+  --
+  -- All of these sit at `stmtLevel`, above every expression level, so an
+  -- operand position accepts a whole expression. Sequencing sits at
+  -- `seqLevel`, one rung below, which is what makes the list flat rather than
+  -- right-nested; see the note in `Precedence`.
+  --
+  -- The assignment-target slots (`x` in `assign`, `define`, `compound`, and
+  -- the `varDecl` name) are `String`, not `GoExpr`, while `identCast` makes a
+  -- parsed identifier a `GoExpr.var`. The rules therefore target the PARTIAL
+  -- BUILDERS above — `Go.mkAssign` and friends — which pattern-match the
+  -- identifier out and send anything else to `Go.rejectStmt`. See the note
+  -- above `rejectStmt` for the two routes that do not work and for why the
+  -- builders return `List GoStmt` rather than `String`. No DSLean change was
+  -- needed.
+
+  -- `var x T`. One rule per scalar type in `GoType`; `slice` is absent
+  -- because Go's zero slice is `nil`, which the fragment does not have and
+  -- `evalStmts` refuses.
+  "var" x "byte" <==> Go.mkVarDecl .byte x     ; (precedence := stmtLevel)
+  "var" x "uint8" <==> Go.mkVarDecl .uint8 x   ; (precedence := stmtLevel)
+  "var" x "uint32" <==> Go.mkVarDecl .uint32 x ; (precedence := stmtLevel)
+  "var" x "uint64" <==> Go.mkVarDecl .uint64 x ; (precedence := stmtLevel)
+  "var" x "int32" <==> Go.mkVarDecl .int32 x   ; (precedence := stmtLevel)
+  "var" x "int64" <==> Go.mkVarDecl .int64 x   ; (precedence := stmtLevel)
+  "var" x "int" <==> Go.mkVarDecl .int x       ; (precedence := stmtLevel)
+
+  -- `x := e` and `x = e`. Distinct statements: `:=` declares (and shadows),
+  -- `=` updates in place and is refused on an undeclared name.
+  x ":=" e <==> Go.mkDefine x e ; (precedence := stmtLevel)
+  x "=" e <==> Go.mkAssign x e  ; (precedence := stmtLevel)
+
+  -- `x[i] = e` writes through the slice into the backing array. Its target is
+  -- a `GoExpr`, not a `String`, so an arbitrary expression is admissible here
+  -- in a way it is not on the left of a plain `=`.
+  s "[" i "]" "=" e <==> [Go.GoStmt.assignIdx s i e] ; (precedence := stmtLevel)
+
+  -- `x op= e`, one per compound operator Go actually spells. Go has no
+  -- compound COMPARISON, so `GoBinOp`'s six comparisons get no rule — which
+  -- is why `Tests/SemanticsStmt.lean`'s refusal of `.compound .lt` cannot
+  -- arise from source text.
+  x "|=" e <==> Go.mkCompound .or x e      ; (precedence := stmtLevel)
+  x "^=" e <==> Go.mkCompound .xor x e     ; (precedence := stmtLevel)
+  x "&=" e <==> Go.mkCompound .and x e     ; (precedence := stmtLevel)
+  x "&^=" e <==> Go.mkCompound .andNot x e ; (precedence := stmtLevel)
+  x "+=" e <==> Go.mkCompound .add x e     ; (precedence := stmtLevel)
+  x "-=" e <==> Go.mkCompound .sub x e     ; (precedence := stmtLevel)
+  x "*=" e <==> Go.mkCompound .mul x e     ; (precedence := stmtLevel)
+  x "<<=" e <==> Go.mkCompound .shl x e    ; (precedence := stmtLevel)
+  x ">>=" e <==> Go.mkCompound .shr x e    ; (precedence := stmtLevel)
+
+  -- `return e` and a bare `return`. The bare form must be declared AFTER the
+  -- valued one is irrelevant (declaration order carries no precedence), but
+  -- the two are told apart by whether an expression follows.
+  "return" e <==> [Go.GoStmt.ret e] ; (precedence := stmtLevel)
+  "return" <==> [Go.GoStmt.retVoid] ; (precedence := stmtLevel)
+
+  -- `if c { return e }` and `if c { panic("…") }`. These are GUARDS: control
+  -- either leaves the function or falls through. There is no `else` arm and
+  -- no general conditional, because `GoStmt` has neither — a plain `if` with
+  -- an ordinary body is outside the fragment and must fail, which
+  -- `Tests/Rejection.lean` pins.
+  "if" c "{" "return" e "}" <==> [Go.GoStmt.ifReturn c e] ; (precedence := stmtLevel)
+
+  -- The panic message is matched as fixed ATOMS, not as a string literal:
+  -- DSLean has no `str` leaf in an external category, and an atom may not
+  -- BEGIN with `"` (measured: `invalid atom`), though it may contain one. So
+  -- the one message `constant_time.go` panics with is spelled out, and any
+  -- other message fails to parse. That is the honest reading — `GoExpr` has
+  -- no string constructor, so the fragment genuinely admits this one panic
+  -- and no other. See NOTES.md.
+  "if" c "{" "panic" "(\"subtle:" "slices" "have" "different" "lengths\")" "}"
+    <==> [Go.GoStmt.ifPanic c "subtle: slices have different lengths"]
+    ; (precedence := stmtLevel)
+
+  -- `for init ; cond ; post++ { body }`. The three clauses are parsed
+  -- generically and checked by `Go.mkForCount`, because DSLean rejects a
+  -- repeated variable name on a left-hand side and so the parser cannot
+  -- require the three occurrences of the counter to agree. A header that is
+  -- not the counted loop becomes `Go.rejectStmt`, which `evalStmts` refuses.
+  -- See the note above `mkForCount`.
+  "for" init ";" cnd ";" post "++" "{" body "}"
+    <==> Go.mkForCount init cnd post body ; (precedence := stmtLevel)
+
+  -- Sequencing: the LOOSEST rule in the table, which is what makes a
+  -- statement list flat rather than right-nested.
+  --
+  -- **The separator is an explicit `;`, and it has to be.** Go's own grammar
+  -- terminates every statement with a semicolon and lets the scanner insert
+  -- it at a line break, so `a = b; c = d` is Go — but the gofmt'd stdlib file
+  -- writes newlines and omits the semicolons. The obvious rule for that is
+  -- bare juxtaposition, `a b <==> a ++ b`. It was written, and it is WRONG:
+  -- it makes the EXPRESSION grammar ambiguous.
+  --
+  -- Measured: with the juxtaposition rule, `1 - 2 ^ 3` acquires a second
+  -- reading — `1 - 2` as one item, then `^ 3` (unary bitwise NOT) as the
+  -- next — and elaboration fails with "Internal assertion failed: no
+  -- elaborator found for external syntax of kind 'choice'". 37 errors appear
+  -- in `Tests/GrammarExpr.lean`, including Review Focus 1's own guard. Every
+  -- one is a case where a binary operator at the start of an item could
+  -- instead be read as a unary one, so the ambiguity is structural and not a
+  -- precedence accident: it survives every `stmtLevel`/`seqLevel` pair tried
+  -- (0/−1, 0/−2, 1/−1, 2/−1, 0/−3, 0/−5, 0/−10, 13/−1 — all 37).
+  --
+  -- An ambiguous expression grammar is disqualifying. A newline atom is not
+  -- available either (`invalid atom`). So the separator is `;`, which leaves
+  -- Task 7's table untouched — checked, all of `Tests/GrammarExpr.lean`
+  -- passes — at the price that the input text must carry semicolons the
+  -- stdlib file does not. That is a REAL deviation and it is Task 9's
+  -- problem: see the note in `Tests/GrammarStmt.lean` and NOTES.md.
+  --
+  -- This is NOT a catch-all: both operands must themselves parse as statement
+  -- lists, so it admits nothing a statement rule does not already admit.
+  -- `Tests/Rejection.lean` depends on that.
+  a ";" b <==> (a ++ b : List Go.GoStmt) ; (precedence := seqLevel)
