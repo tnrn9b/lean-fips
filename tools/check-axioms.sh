@@ -65,6 +65,21 @@ ALLOW_NATIVE=(
   # accepting a native axiom and must be a reviewed, deliberate change.
 )
 
+# The ONLY axioms any theorem footprint may contain. This is an ALLOWLIST, and
+# it is enforced positively in `scan_axioms`: every name in every
+# `#print axioms` footprint must be one of these three (or a per-theorem native
+# axiom whose theorem ALLOW_NATIVE names). Without it the gate is a denylist
+# -- it refuses `sorryAx` and the native axioms and nothing else -- and a
+# hand-declared `axiom sboxIsCorrect : ...` used in a theorem would pass.
+#   propext, Quot.sound   what Lean's own `simp`/`rfl`/`decide` infrastructure
+#                         uses; unavoidable in practice and standard.
+#   Classical.choice      likewise (case-splitting on decidable-by-classical
+#                         props, `omega`, the `Nat`/`BitVec` library).
+# Anything else is a postulate the kernel cannot check. Adding a name here means
+# accepting an unchecked assumption into every theorem's footprint, and must be
+# a reviewed, deliberate change -- as with ALLOW_NATIVE.
+ALLOW_AXIOMS=(propext Classical.choice Quot.sound)
+
 THEOREMS=(
   "Go.Fips140.Subtle.constantTimeByteEq_spec"
   "Go.Fips140.Subtle.constantTimeByteEq_self"
@@ -411,6 +426,30 @@ scan_axioms() {
       fail "[$label] $thm carries a native axiom ($ax) and is not in ALLOW_NATIVE"
     fi
   done < <(echo "$out" | tr ',' '\n' | grep -o "[A-Za-z0-9_.?']*\._native\.[A-Za-z_]*\.ax[A-Za-z0-9_]*")
+
+  # The positive check. The three checks above each name something to refuse;
+  # this one names what to ACCEPT. Parse every `'T' depends on axioms: [a, b]`
+  # footprint and fail on any axiom outside ALLOW_AXIOMS. The names the checks
+  # above already reported (sorryAx, the Lean.* native pair, and a per-theorem
+  # `._native.` axiom) are skipped here so each problem is reported once, with
+  # the better message.
+  local line names a arr
+  while IFS= read -r line; do
+    [[ "$line" == *" depends on axioms: ["* ]] || continue
+    thm="${line%%\' depends on axioms*}"; thm="${thm#\'}"
+    names="${line#*axioms: \[}"; names="${names%\]*}"
+    IFS=',' read -r -a arr <<< "$names"
+    for a in ${arr[@]+"${arr[@]}"}; do
+      a="${a#"${a%%[![:space:]]*}"}"; a="${a%"${a##*[![:space:]]}"}"
+      [[ -z "$a" ]] && continue
+      case "$a" in
+        sorryAx|Lean.ofReduceBool|Lean.trustCompiler|*._native.*) continue ;;
+      esac
+      if ! in_list "$a" "${ALLOW_AXIOMS[@]}"; then
+        fail "[$label] $thm depends on axiom '$a', which is not in ALLOW_AXIOMS (${ALLOW_AXIOMS[*]})"
+      fi
+    done
+  done < <(echo "$out")
 }
 
 # Compare a gate list against the enumerated theorem set, both directions.
