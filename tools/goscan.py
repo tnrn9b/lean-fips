@@ -320,6 +320,12 @@ def _parse_func(toks, k):
     while j < len(toks):
         t = toks[j]
         if t.nl_before and toks[j - 1].ends_stmt:
+            if _is(t, b"{"):
+                raise GoScanError(
+                    "func %s at byte offset %d: its body's '{' at byte offset %d "
+                    "is on the line after the signature (not valid Go)"
+                    % (name.decode(), func_tok.start, t.start)
+                )
             return None, j  # newline ended the declaration: no body
         if _is(t, b";"):
             return None, j + 1
@@ -342,7 +348,17 @@ def _parse_func(toks, k):
                 t.end,
                 toks[close].start,
             )
-            return decl, close + 1
+            after = close + 1
+            if after < len(toks) and not (
+                toks[after].nl_before or _is(toks[after], b";")
+            ):
+                raise GoScanError(
+                    "func %s at byte offset %d: no newline or ';' after its body, "
+                    "found %r at byte offset %d"
+                    % (name.decode(), func_tok.start, toks[after].text.decode("utf-8", "replace"),
+                       toks[after].start)
+                )
+            return decl, after
         j += 1
     return None, j  # end of file: bodyless
 
@@ -370,5 +386,10 @@ def find_functions(src: bytes) -> list:
                 depth += 1
             elif t.text in _CLOSE:
                 depth -= 1
+                if depth < 0:
+                    raise GoScanError(
+                        "unmatched %r at byte offset %d"
+                        % (t.text.decode(), t.start)
+                    )
         k += 1
     return out

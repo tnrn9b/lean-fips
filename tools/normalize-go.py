@@ -174,10 +174,16 @@ def extract_body(text, name, source="the pinned source"):
         decls = goscan.find_functions(data)
     except goscan.GoScanError as e:
         sys.exit("normalize-go: %s: %s" % (source, e))
-    for d in decls:
-        if d.recv == "-" and d.name == name:
-            return data[d.body_start : d.body_end].decode("utf-8")
-    sys.exit("normalize-go: no func %s in %s" % (name, source))
+    found = [d for d in decls if d.recv == "-" and d.name == name]
+    if len(found) > 1:
+        sys.exit(
+            "normalize-go: %d top-level funcs named %s in %s (byte offsets %s)"
+            % (len(found), name, source, ", ".join(str(d.func_offset) for d in found))
+        )
+    if not found:
+        sys.exit("normalize-go: no func %s in %s" % (name, source))
+    d = found[0]
+    return data[d.body_start : d.body_end].decode("utf-8")
 
 
 def net_depth(line):
@@ -303,7 +309,10 @@ def mechanical(body):
     lines' own whitespace, not any statement's — so the documented three
     steps still describe what happens to the statements themselves.
     """
-    body = goscan.strip_comments(body.encode("utf-8")).decode("utf-8")
+    try:
+        body = goscan.strip_comments(body.encode("utf-8")).decode("utf-8")
+    except goscan.GoScanError as e:
+        sys.exit("normalize-go: mechanical: %s" % e)
     expanded = [ln.expandtabs(TAB_WIDTH) for ln in body.split("\n")]
     return "\n".join(insert_separators(dedent(trim_padding(expanded))))
 
@@ -702,6 +711,37 @@ def selftest_goscan(failures, expect):
     src = "// © ≤\nfunc f() {\n}\n".encode()
     expect("find_functions: func_offset is a byte offset",
            [x.func_offset for x in G.find_functions(src)], [src.index(b"func")])
+    expect("selftest_semicolon_decls",
+           funcs(b"func a() {}; func b() {}\n"), [("-", "a"), ("-", "b")])
+
+    def find_error(label, src, *fragments):
+        try:
+            G.find_functions(src)
+        except G.GoScanError as e:
+            for frag in fragments:
+                if frag not in str(e):
+                    failures.append("%s\n    message %r lacks %r" % (label, str(e), frag))
+            return
+        failures.append("%s\n    expected GoScanError, got a result" % label)
+
+    find_error("selftest_stray_close_brace", b"}\nfunc g() {}\n", "byte offset 0")
+    find_error("selftest_stray_close_brace: later", b"var x = 1\n)\nfunc g() {}\n",
+               "byte offset 10")
+    find_error("selftest_brace_on_next_line", b"func f()\n{\n}\n", "byte offset 9")
+    find_error("selftest_no_separator", b"func a() {} func b() {}\n", "byte offset 12")
+
+    def refuses(label, thunk):
+        try:
+            thunk()
+        except SystemExit:
+            return
+        failures.append("%s\n    expected a refusal (SystemExit), got a result" % label)
+
+    refuses("extract_body: two top-level functions with one name",
+            lambda: extract_body("func F() {\n}\nfunc F() {\n}\n", "F"))
+    refuses("mechanical: unterminated block comment",
+            lambda: mechanical("\n\ta := b /* oops\n"))
+
     try:
         G.find_functions(b"func f() {\n\tx\n")
     except G.GoScanError as e:
