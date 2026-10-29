@@ -180,7 +180,8 @@ header carried verbatim). TWISTED-lean is on Lean 4.33.0; this project is on
 4.35.0.
 
 `-- GOFIPS` changes to the library: **five**, one from Task 3 and four from
-Task 7. The Task 3 one is in `DSLean/ExternalToLean/Elaboration.lean`; the
+Task 7. Task 8 needed NONE — it wrote and measured a fifth, then reverted it
+once an in-DSL route was found; see "The statement grammar (Task 8)" below. The Task 3 one is in `DSLean/ExternalToLean/Elaboration.lean`; the
 Task 7 ones are described under "DSLean changes Task 7 needed" below. (`DSLean/Examples.lean`, which no
 build target compiles, also carries two `-- GOFIPS` spelling fixes: `ℤ` is
 Mathlib notation so it reads `Int`, and the two Mathlib-only linter options are
@@ -653,6 +654,128 @@ These atoms are scoped to the `go` category and do NOT become Lean keywords —
 checked, because `Prelude.lean` defines `uint32`, `int` and `byte` as abbrevs
 and a collision would have been fatal: `def probeU32 : uint32 := 7` and
 `def usesX (x y : Nat)` both still elaborate.
+
+## The statement grammar (Task 8)
+
+Same file, `GoFips140Lean/Go/Grammar.lean`; tests are `Tests/GrammarStmt.lean`
+and `Tests/Rejection.lean`. **No fifth DSLean patch was needed** — see below.
+
+### The `String`-slot problem, and why no patch
+
+`GoStmt.assign`, `define`, `compound` and `varDecl` each hold a `String`,
+while `identCast := GoExpr.var` makes a parsed identifier a `GoExpr`. So the
+obvious rule `x "=" e <==> Go.GoStmt.assign x e` fails:
+
+```
+Type mismatch when filling in blank 'x': expected to unify with ?m.1,
+got GoExpr.var "y".
+```
+
+Three routes measured:
+
+1. **Antiquot**, `($nm) "=" e <==> Go.GoStmt.assign nm e`. Rejected at
+   DECLARATION — "Variables don't match. Got [e] on lefthand side and [nm, e]
+   on righthand side" — because an antiquot contributes a binder name and
+   `checkVars` compares variable names. Confirms what Task 7's reviewer
+   found.
+2. **A DSLean patch** to `ExternalToLean/Main.lean`: in the `identCast`
+   branch, test `expectedType?` for `String` and return the bare name. Written,
+   built, and measured to work, INCLUDING that a non-identifier reaching such a
+   slot still failed to unify (so it was not unsound). Then **REVERTED**, because
+   route 3 does the same job inside the DSL. A fifth permanent change to a
+   CC BY 4.0 file that nothing needs is cost without benefit, by the same
+   reasoning Task 2 used to revert its patch. To re-apply: in the `.ident`
+   case of the `externalIdentKind` branch, before `return mkApp identCastFn …`,
+   add `if let some t := expectedType? then if (← instantiateMVars t).isConstOf ``String then return mkStrLit name.toString`.
+3. **Partial builders in the rule targets** — what the file uses.
+   `Go.mkAssign`, `mkDefine`, `mkCompound`, `mkVarDecl` take the `GoExpr`,
+   match `.var x` out, and send anything else to `Go.rejectStmt`
+   (`.varDecl "" (.slice .byte)`, which `evalStmts` refuses in every state —
+   Task 6 pinned that).
+
+**Why PARTIAL and not total.** A total `GoExpr → String` extractor
+(`nameOf (.var x) = x`, `nameOf _ = ""`) was tried first and is **unsound**:
+`a + b = c` and `s[0] = c` both parsed to `assign "" (var "c")` — measured.
+That is out-of-fragment Go silently mistranslated, which the spec forbids.
+Returning `List GoStmt` is what makes the bad case expressible as a refusal.
+`Tests/Rejection.lean` mutation-tests this: making `mkAssign` total again
+fails three named guards.
+
+### Sequencing must use an explicit `;`, not juxtaposition
+
+The gofmt'd stdlib file separates statements by newlines, so the natural rule
+is `a b <==> a ++ b`. **It makes the EXPRESSION grammar ambiguous and is
+unusable.** `1 - 2 ^ 3` gets a second reading (`1 - 2`, then unary `^ 3`) and
+elaboration dies with "no elaborator found for external syntax of kind
+'choice'". 37 guards in `Tests/GrammarExpr.lean` break, Review Focus 1's among
+them. Structural, not a precedence accident: identical at every
+`stmtLevel`/`seqLevel` pair tried (0/−1, 0/−2, 1/−1, 2/−1, 0/−3, 0/−5, 0/−10,
+13/−1). A newline atom is not available (`invalid atom`).
+
+So the rule is `a ";" b`. All of `Tests/GrammarExpr.lean` passes again.
+
+### Precedence: statements at the BOTTOM of the ladder
+
+`ExternalEquivalenceOptions.precedence` is an `Int`, so levels may be
+negative. `stmtLevel = 0`, `seqLevel = -1`, pinned exactly by three
+constraints (full derivation above `Go.Precedence.stmtLevel`):
+
+- `stmtLevel ≤ 0`, or an operand slot cannot take a whole expression
+  (statements at 14 demand 75; the loosest expression rule supplies 64, and
+  `a = q ^ r` fails).
+- `stmtLevel ≥ 0`, because the `for` init slot is delimited and takes the flat
+  60, refusing a node below it.
+- `seqLevel < 0`, or the sequencing rule fills `"var" x "byte"`'s middle slot
+  and `var v byte` mis-parses.
+
+### Three deviations from the stdlib text — Task 9 must resolve the first
+
+1. **Semicolons.** The input must separate statements with `;`. Legal Go
+   punctuation, but not in the file. **Task 9's "byte-identical to the stdlib
+   file" criterion cannot be met as things stand.** Either loosen it to a
+   stated transformation ("stdlib text with semicolons at statement ends and
+   tabs expanded") or add a newline-aware separator, which needs a DSLean
+   change.
+2. **Tabs.** Lean's tokeniser refuses a tab inside a string literal it parses
+   ("tabs are not allowed; please configure your editor to expand them"), and
+   the stdlib file indents with tabs. Pinned in `Tests/Rejection.lean`.
+3. **`ConstantTimeByteEq(v, 0)` is inlined**, since `GoExpr` has no call
+   constructor. Task 6's `compareBody` made the same substitution.
+
+### The AST matches Task 6's hand-built fixture exactly
+
+`ConstantTimeCompare`'s full body, parsed from source text, equals
+`Tests/SemanticsStmt.lean`'s `compareBody` constructor for constructor — two
+independent routes (a hand transliteration and a parse) agreeing. The parse
+also RUNS, reproducing Task 6's answers including Review Focus 4's empty-slice
+case. `ConstantTimeCopy`'s body matches `copyBody` minus its trailing
+`.retVoid`, which has no source text.
+
+### Known limitation: a loop body holds exactly one statement
+
+`for … { a; b }` and `for … { }` both fail to parse. The `for` body slot is
+delimited (flat 60) and so refuses the sequencing node, which constraint 3
+forces below 60. Not reconcilable by renumbering — the ten pairs measured are
+listed above `stmtLevel`. Costs this slice nothing (both real bodies have
+single-statement loops) and is pinned as a refusal in `Tests/Rejection.lean`.
+A later slice needing it will want a third DSLean change.
+
+### Other parser facts found, worth not re-deriving
+
+- A repeated variable name on a rule's left-hand side is rejected at
+  declaration, so the `for` rule cannot require its three occurrences of the
+  counter to agree. `Go.mkForCount` checks them instead, mapping a near-miss
+  header to `rejectStmt` — `i <= n` runs one more iteration than `forCount`
+  models, so approximating it would silently disagree with Go.
+- There is no `str` leaf in an external category, and an atom may not BEGIN
+  with `"` (though it may contain one: `lengths")` is valid, `"subtle:` is
+  not). So the `ifPanic` message is spelled as fixed atoms, and the fragment
+  admits that one panic message and no other.
+- A numeral atom (`"0"`) and a multi-token atom (`":= 0"`) are both
+  `invalid atom`.
+- Lean's identifier parser accepts a dot, so `s.field` parses as a single
+  `GoExpr.var "s.field"`. Not a field selection and not usable (no binding can
+  ever match), but the weakest refusal in the corpus; pinned explicitly.
 
 ### Known gap: `toExternal` does not handle numerals (affects Task 9 Step 4)
 
