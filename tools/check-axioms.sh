@@ -72,6 +72,23 @@ THEOREMS=(
   "Go.forCount_eq_foldl"
   "Go.iterate_pure_eq_foldl"
   "Go.forCount_pure_eq_foldl"
+  # Fix round 1: `loopBound bv = some n` already IMPLIES `n < 2 ^ 63`, so
+  # `forCount_eq_foldl` carrying no arithmetic hypothesis is redundancy rather
+  # than luck. In the gate because it is the justification for an absent
+  # hypothesis, which is exactly the kind of claim that should be checked.
+  "Go.loopBound_lt"
+  # Fix round 1: the plain-`foldl` reading's hypothesis used to be
+  # unsatisfiable for every real body. These are the two impossibility proofs
+  # and the REAL instance that replaced the vacuous one, so a regression to the
+  # `∀ s` form would show up here. They live in `Fips140/SubtleDerived.lean`
+  # and not in `Tests/` precisely so this gate can see them — it imports
+  # `GoFips140Lean` alone, and a theorem the gate cannot see is one whose axiom
+  # footprint nobody checks.
+  "Go.Fips140.Subtle.Derived.no_total_f_accBody"
+  "Go.Fips140.Subtle.Derived.no_total_f_cpyBody"
+  "Go.Fips140.Subtle.Derived.accT_accEnv"
+  "Go.Fips140.Subtle.Derived.accT_pure"
+  "Go.Fips140.Subtle.Derived.compare_pure_fold"
   # Task 10's re-pointing: the differential KAT, stated against the DERIVED
   # definitions rather than only against the transliterations in `Legacy`. This
   # is what makes the derived route the one the project's Go-agreement evidence

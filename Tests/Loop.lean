@@ -7,7 +7,7 @@
   runs an iteration, nothing has been shown. This file is the check that it is
   neither.
 
-  Three things are pinned:
+  Four things are pinned:
 
   1. **The theorem APPLIES to the two real loops.** `loopStep "i" accBody` is
      DEFINITIONALLY Task 9's own `accStep`, and `loopStep "i" cpyBody` is its
@@ -23,6 +23,12 @@
      index 1 and carries its value out; a body with a `panic` stops it at index
      2 with the message. These are the two cases a plain state-transformer fold
      would have silently excluded, so they are the ones worth pinning.
+
+  4. **The plain-`foldl` reading has a REAL instance.** Section 5 exercises
+     `compare_pure_fold` — the library's instance for
+     `ConstantTimeCompare`'s loop, with nothing left assumed beyond the two
+     side conditions Task 9's own bridges carry — and records why the EARLIER
+     version of that theorem had no real instance at all.
 
   SCOPE: functional correctness only. Nothing here is about timing.
 -/
@@ -118,7 +124,7 @@ theorem pan_loop_is_fold :
     (.ok (st0, .fallthrough))).isOk = false
 #guard (evalStmt st0 (.forCount "i" (.conv .int (.lit 5)) panBody)).isOk = false
 
-/-! ## Zero iterations
+/-! ## 4. Zero iterations
 
   Review Focus 4's empty case, through the fold: an empty slice gives
   `List.range 0 = []`, so the fold is the identity on its accumulator and the
@@ -140,25 +146,84 @@ theorem empty_loop_is_fold :
     (.ok ({ env := accEnv x0 x0 0, store := twoStore x0 x0 }, .fallthrough))).toOption.map
     (fun p => p.1.env.lookup "v")) = some (some (GoValue.u8 0))
 
-/-! ## The plain-`foldl` reading
+/-! ## 5. The plain-`foldl` reading, and its REAL instance
 
-  `forCount_pure_eq_foldl` is the literal shape of success criterion 3 — a
-  `List.foldl` of a state transformer over `List.range n`, with no `Except` and
-  no `Flow` wrapper — and it applies to the compare loop, whose body neither
-  returns nor panics. The transformer is read off `accStep`, which is where
-  `accStep_eq` does the work. -/
+  ### FIX ROUND 1: this section used to be VACUOUS
 
-/-- The compare loop's body as a plain state transformer, on in-range inputs.
-    Stated as a hypothesis-carrying instance rather than proved here: the
-    content is `accStep_eq`, which Task 9 proved, and this file's job is to
-    show `forCount_pure_eq_foldl` accepts it. -/
-theorem compare_pure_fold (f : Nat → State → State)
-    (hf : ∀ k s, loopStep "i" accBody k s = .ok (f k s, .fallthrough)) :
+  **It used to contain a theorem that constrained nothing, placed under a
+  header promising to exclude exactly that.** It read
+
+  ```lean
+  theorem compare_pure_fold (f : Nat → State → State)
+      (hf : ∀ k s, loopStep "i" accBody k s = .ok (f k s, .fallthrough)) : …
+  ```
+
+  and `hf` is **unsatisfiable**: step `accBody` in a state with no `x`/`y`
+  bindings and the index lookup fails, so the step is `.error .typeError` and
+  no total `f` exists. The prose that went with it claimed
+  `forCount_pure_eq_foldl` "applies to the compare loop", which was false, and
+  the task report suggested each caller supply "its own `accStep_eq`-style
+  lemma", which cannot work either — `accStep_eq` is stated at `accEnv x y acc`
+  and never for all states, which is precisely the information the `∀ s`
+  hypothesis was pretending not to need.
+
+  `Go/Loop.lean`'s `forCount_pure_eq_foldl` now takes its purity hypothesis
+  RELATIVE to an invariant and an index bound, and there is a genuine instance
+  of it for `ConstantTimeCompare` with nothing left assumed.
+
+  ### The instance lives in the LIBRARY, not here
+
+  `Fips140/SubtleDerived.lean` holds `no_total_f_accBody`,
+  `no_total_f_cpyBody`, `accT`, `AccShape`, `accT_accEnv`, `accT_pure` and
+  `compare_pure_fold`, and all five theorems are in `tools/check-axioms.sh`.
+  That placement is deliberate: **the axiom gate imports `GoFips140Lean`
+  alone**, so a theorem in `Tests/` is one whose axiom footprint nobody
+  checks — and the whole point of this round was that an unchecked claim had
+  gone wrong. Re-proving them here would be a second copy that could drift, so
+  this section exercises the library's versions instead. -/
+
+/-- The impossibility really is about the embedded bodies and not a quirk of
+    how it was stated: re-derived here from the library theorem. -/
+theorem no_pure_f_for_compare :
+    ¬ ∃ f : Nat → State → State,
+      ∀ k s, loopStep "i" accBody k s = .ok (f k s, .fallthrough) :=
+  Go.Fips140.Subtle.Derived.no_total_f_accBody
+
+/-- And for the copy loop. -/
+theorem no_pure_f_for_copy :
+    ¬ ∃ f : Nat → State → State,
+      ∀ k s, loopStep "i" cpyBody k s = .ok (f k s, .fallthrough) :=
+  Go.Fips140.Subtle.Derived.no_total_f_cpyBody
+
+/-- The library's `compare_pure_fold`, instantiated at the concrete 3-byte
+    case, so the plain-`foldl` reading is exercised on real data and not only
+    quantified over. -/
+theorem compare_pure_fold_x3 :
     evalStmt { env := accEnv x3 y3 0, store := twoStore x3 y3 }
       (.forCount "i" (.len (.var "x")) accBody)
-    = .ok ((List.range 3).foldl (fun s k => f k s)
+    = .ok ((List.range 3).foldl (fun s k => accT x3 y3 k s)
         { env := accEnv x3 y3 0, store := twoStore x3 y3 }, .fallthrough) :=
-  forCount_pure_eq_foldl _ "i" (.len (.var "x")) accBody (GoValue.i64 3) 3 f
-    rfl rfl rfl hf
+  compare_pure_fold x3 y3 rfl (by decide) 0
+
+-- NOT vacuous: the plain fold reaches `v = 7`, the same answer the wrapped
+-- fold and the loop itself give in section 2. If the three disagreed, one of
+-- them would be about a different loop.
+#guard (((List.range 3).foldl (fun s k => accT x3 y3 k s)
+    { env := accEnv x3 y3 0, store := twoStore x3 y3 }).env.lookup "v")
+  = some (GoValue.u8 7)
+
+-- The empty case through the plain fold too: zero iterations, `v` untouched.
+#guard (((List.range 0).foldl (fun s k => accT x0 x0 k s)
+    { env := accEnv x0 x0 0, store := twoStore x0 x0 }).env.lookup "v")
+  = some (GoValue.u8 0)
+
+/-! ## 6. `hn` already implies the `< 2 ^ 63` bound
+
+  `loopBound_lt` is fix round 1's other addition: `forCount_eq_foldl` needing
+  no arithmetic hypothesis is REDUNDANCY and not luck, because `hn` carries the
+  fact already. Instantiated here on a real bound. -/
+
+theorem bound_lt_instance : (3 : Nat) < 2 ^ 63 :=
+  loopBound_lt (GoValue.i64 3) 3 rfl
 
 end Tests.Loop

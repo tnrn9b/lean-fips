@@ -42,12 +42,13 @@
   that silently excluded every body with a `return` in it — which includes
   `ConstantTimeCompare`'s sibling guards and anything the fragment grows next.
   `iterate_pure_eq_foldl` at the end of this file is the plain-`foldl` reading,
-  stated for the return-free bodies where it is actually true.
+  stated for the return-free bodies where it is actually true — relative to an
+  invariant, for the reason that section's header gives.
 
   ## WHAT HYPOTHESES THIS THEOREM CARRIES, AND WHY NOT MORE
 
-  `forCount_eq_foldl` carries exactly the two side conditions `forCount`'s own
-  rule imposes, and no arithmetic bound:
+  `forCount_eq_foldl` carries exactly the three side conditions `forCount`'s
+  own rule imposes, and no arithmetic bound:
 
   * `loopBoundSafe i bound body` — the bound-evaluated-once guard. Without it
     `forCount` refuses the loop outright, so there is no fold to equate it to.
@@ -65,6 +66,13 @@
   the body does with a wrapped counter it does the same way in the loop and in
   the fold. Adding the bound here would be stating a restriction the proof
   does not need, which is its own kind of dishonesty.
+
+  **Fix round 1 strengthened this from "not needed" to "redundant".**
+  `loopBound_lt` below proves `loopBound bv = some n → n < 2 ^ 63`
+  outright — `loopBound` goes through `Int64.toInt`, whose range is
+  `[-2^63, 2^63)`, with the negative case clamped to `0` — so `hn` ALREADY
+  IMPLIES the bound. A `< 2 ^ 63` hypothesis would not merely go unused; it
+  would be derivable from a hypothesis already present.
 
   ## SCOPE
 
@@ -241,6 +249,36 @@ theorem forCount_iterate (st : State) (i : String) (bound : GoExpr)
   rw [hn]
   rfl
 
+/-- **A `loopBound` is always below `2 ^ 63`**, so `forCount_eq_foldl`'s `hn`
+    ALREADY IMPLIES the bound that Task 9's two loop bridges carry explicitly.
+
+    Added in fix round 1, from the reviewer's own observation. It is strictly
+    stronger than this file's header argument: the header says the proof never
+    reads the counter and so does not NEED the bound, which is true but leaves
+    open that the bound might be independent information worth stating anyway.
+    It is not — `loopBound` goes through `Int64.toInt`, whose range is
+    `[-2^63, 2^63)`, and the negative case is clamped to `0`. So a
+    `< 2 ^ 63` hypothesis here would be REDUNDANT rather than merely unused,
+    which is a better reason to leave it out.
+
+    This does NOT make Task 9's bridges' bounds redundant: theirs are on
+    `x.size`, an `Array` size with no `loopBound` in sight, and they feed
+    `count_i`, which does read the counter back. -/
+theorem loopBound_lt : ∀ (bv : GoValue) (n : Nat), loopBound bv = some n → n < 2 ^ 63
+  | .i64 v, n, h => by
+      have hv : (if v.toInt < 0 then 0 else v.toInt.toNat) = n :=
+        Option.some_inj.mp h
+      have hb := v.toInt_lt
+      by_cases hneg : v.toInt < 0
+      · rw [ite_eq_left hneg] at hv; omega
+      · rw [ite_eq_right hneg] at hv; omega
+  | .u8 _, _, h => by simp [loopBound] at h
+  | .u32 _, _, h => by simp [loopBound] at h
+  | .u64 _, _, h => by simp [loopBound] at h
+  | .i32 _, _, h => by simp [loopBound] at h
+  | .sl _, _, h => by simp [loopBound] at h
+  | .bool _, _, h => by simp [loopBound] at h
+
 /-- **SUCCESS CRITERION 3.** Running `forCount i bound body` — Go's
     `for i := 0; i < bound; i++ { body }` — equals folding the body's state
     transformer over `List.range bound`.
@@ -250,9 +288,11 @@ theorem forCount_iterate (st : State) (i : String) (bound : GoExpr)
     is one iteration (counter binding, body, scope restoration) and `stepFold`
     threads it with the loop's own two stops, a `return` and a panic.
 
-    The hypotheses are `forCount`'s own two side conditions and nothing more;
-    in particular there is NO `< 2 ^ 63` bound, and this file's header says
-    why that is honest rather than lucky. -/
+    The hypotheses are `forCount`'s own three side conditions and nothing
+    more; in particular there is NO `< 2 ^ 63` bound, and this file's header
+    says why that is honest rather than lucky. `loopBound_lt` below makes the
+    point sharper than the header's argument does: `hn` already IMPLIES the
+    bound, so adding it would be redundant and not merely unused. -/
 theorem forCount_eq_foldl (st : State) (i : String) (bound : GoExpr)
     (body : List GoStmt) (bv : GoValue) (n : Nat)
     (hsafe : loopBoundSafe i bound body = true)
@@ -266,47 +306,104 @@ theorem forCount_eq_foldl (st : State) (i : String) (bound : GoExpr)
 /-! ## The plain-`foldl` reading, for the bodies where it holds
 
   `forCount_eq_foldl` folds over `Except GoPanic (State × Flow)` because a Go
-  body can `return` or panic. For a body that does NEITHER — a pure state
-  transformer, which is what `ConstantTimeCompare`'s and `ConstantTimeCopy`'s
-  loop bodies are — the `Except` and the `Flow` both fall away and the loop is
-  a `List.foldl` of that transformer over the index range, with no wrapper at
-  all. That is the shape the phrase "folding the body's state transformer over
-  `List.range bound`" most directly describes, so it is stated here too rather
-  than left as a consequence a reader has to extract.
+  body can `return` or panic. For a body that does NEITHER the `Except` and the
+  `Flow` both fall away and the loop is a `List.foldl` of a plain state
+  transformer over the index range, with no wrapper at all. That is the shape
+  the phrase "folding the body's state transformer over `List.range bound`"
+  most directly describes, so it is stated here too rather than left as a
+  consequence a reader has to extract.
 
-  It is a SPECIALISATION and not a weakening: it is about a step of the
-  restricted form, not about a restricted range of `n`. -/
+  ### FIX ROUND 1: the hypothesis has to be RELATIVE TO AN INVARIANT
 
-/-- A return-free, panic-free iteration folds with no wrapper. -/
-theorem iterate_pure_eq_foldl (f : Nat → State → State) :
-    ∀ (n k : Nat) (st : State),
-      iterate (fun j s => .ok (f j s, .fallthrough)) k n st
+  **An earlier version of this section was wrong in a way worth recording,
+  because the wrong version looks like the right one.** It asked for
+
+      hpure : ∀ k s, loopStep i body k s = .ok (f k s, .fallthrough)
+
+  quantified over ALL states, and claimed that is "what both embedded loop
+  bodies are". **It is unsatisfiable for both of them, and for every other
+  real body.** Step either one in a state with no `x`/`y` bindings and the
+  index lookup fails, so the step is `.error .typeError`:
+
+      loopStep "i" accBody 0 ⟨[], _⟩ = .error .typeError   -- by rfl
+      loopStep "i" cpyBody 0 ⟨[], _⟩ = .error .typeError   -- by rfl
+
+  so no total `f : Nat → State → State` exists and the hypothesis can only be
+  discharged by a body total in every state — the empty body. A theorem with an
+  unsatisfiable hypothesis constrains nothing, and one offered as the literal
+  reading of a success criterion had better constrain something.
+  `Tests/Loop.lean` pins both impossibilities (`no_total_f_accBody`,
+  `no_total_f_cpyBody`) so the mistake cannot be made again silently.
+
+  The fix is to ask for purity WHERE THE LOOP ACTUALLY RUNS, which needs two
+  things the `∀ s` version threw away:
+
+  * a STATE PREDICATE `P` the step PRESERVES — for the embedded loops, "the
+    environment is `accEnv x y acc` for some accumulator and the store is
+    `twoStore x y`". The loop starts in such a state and `accStep_eq` says each
+    iteration lands in another one. Note `accStep_eq` itself is stated only at
+    `accEnv x y acc`, never for all states, which is the same information the
+    `∀ s` hypothesis was pretending not to need.
+  * an INDEX BOUND `bnd`, because `x[i]` is in range only for `i < x.size`.
+    Past the end the step refuses, exactly as Go would panic.
+
+  `forCount_pure_eq_foldl` below carries both, and
+  `Tests/Loop.lean`'s `compare_pure_fold` is a REAL instance of it for
+  `ConstantTimeCompare`'s loop with no hypotheses left over — which is what
+  makes this a theorem about the development rather than about the empty body.
+
+  It is a SPECIALISATION and not a weakening: it restricts the SHAPE OF THE
+  STEP, not the range of `n`. -/
+
+/-- A return-free, panic-free iteration folds with no wrapper.
+
+    `P` is an invariant the step preserves and `bnd` bounds the indices on
+    which it is pure; the conclusion needs the state to satisfy `P` and the
+    whole window `[k, k+n)` to sit below `bnd`. See this section's header on
+    why both are necessary rather than decoration. -/
+theorem iterate_pure_eq_foldl (step : Nat → State → Except GoPanic (State × Flow))
+    (f : Nat → State → State) (P : State → Prop) (bnd : Nat)
+    (hstep : ∀ j s, j < bnd → P s →
+      step j s = .ok (f j s, .fallthrough) ∧ P (f j s)) :
+    ∀ (n k : Nat) (st : State), P st → k + n ≤ bnd →
+      iterate step k n st
         = .ok ((List.range' k n).foldl (fun s j => f j s) st, .fallthrough) := by
   intro n
   induction n with
-  | zero => intro k st; rfl
+  | zero => intro k st _ _; rfl
   | succ m ih =>
-      intro k st
-      show iterate (fun j s => Except.ok (f j s, Flow.fallthrough)) (k + 1) m (f k st) = _
-      rw [ih (k + 1) (f k st)]
+      intro k st hP hle
+      obtain ⟨hs, hP'⟩ := hstep k st (by omega) hP
+      show (do match ← step k st with
+            | (st', .returned v) => Except.ok (st', Flow.returned v)
+            | (st', .fallthrough) => iterate step (k + 1) m st') = _
+      rw [hs]
+      show iterate step (k + 1) m (f k st) = _
+      rw [ih (k + 1) (f k st) hP' (by omega)]
       have hrange : List.range' k (m + 1) = k :: List.range' (k + 1) m := rfl
       rw [hrange]
       rfl
 
-/-- `forCount` on a return-free, panic-free body is `List.foldl` of that
-    body's state transformer over `List.range n`. The literal reading of
-    success criterion 3, for the bodies it applies to. -/
+/-- **`forCount` on a return-free, panic-free body is `List.foldl` of that
+    body's state transformer over `List.range n`.** The literal reading of
+    success criterion 3, for the bodies it applies to.
+
+    `hpure` is relative to an invariant `P` and to the iteration count `n`
+    itself as the index bound, which is what makes it DISCHARGEABLE for a real
+    loop: see `Tests/Loop.lean`'s `compare_pure_fold`, an instance for
+    `ConstantTimeCompare` with nothing left assumed. The earlier `∀ s` form was
+    unsatisfiable for every real body; this section's header has the detail. -/
 theorem forCount_pure_eq_foldl (st : State) (i : String) (bound : GoExpr)
     (body : List GoStmt) (bv : GoValue) (n : Nat) (f : Nat → State → State)
+    (P : State → Prop)
     (hsafe : loopBoundSafe i bound body = true)
     (hbv : evalExpr st bound = some bv) (hn : loopBound bv = some n)
-    (hpure : ∀ k s, loopStep i body k s = .ok (f k s, .fallthrough)) :
+    (hP : P st)
+    (hpure : ∀ j s, j < n → P s →
+      loopStep i body j s = .ok (f j s, .fallthrough) ∧ P (f j s)) :
     evalStmt st (.forCount i bound body)
       = .ok ((List.range n).foldl (fun s k => f k s) st, .fallthrough) := by
-  rw [forCount_iterate st i bound body bv n hsafe hbv hn]
-  have hstep : loopStep i body = fun j s => Except.ok (f j s, Flow.fallthrough) := by
-    funext j s; exact hpure j s
-  rw [hstep, List.range_eq_range']
-  exact iterate_pure_eq_foldl f n 0 st
+  rw [forCount_iterate st i bound body bv n hsafe hbv hn, List.range_eq_range']
+  exact iterate_pure_eq_foldl (loopStep i body) f P n hpure n 0 st hP (by omega)
 
 end Go

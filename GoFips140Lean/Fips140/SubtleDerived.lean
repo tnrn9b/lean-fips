@@ -72,6 +72,7 @@
 import GoFips140Lean.Fips140.Subtle
 import GoFips140Lean.Fips140.SubtleSrc
 import GoFips140Lean.Fips140.SubtleKAT
+import GoFips140Lean.Go.Loop
 
 namespace Go.Fips140.Subtle.Derived
 
@@ -1255,5 +1256,127 @@ theorem copy_derived_kat (v : Int64 × Array UInt8 × Array UInt8 × Array UInt8
   unfold copyKat at hk
   rw [dite_eq_left hs.1] at hk
   rw [hk]
+
+/-! ## The plain-`foldl` reading of the loop, for `ConstantTimeCompare`
+
+  **Added in Task 10's fix round 1, and the reason it is HERE and not in
+  `Tests/` is that the axiom gate imports `GoFips140Lean` alone.** A theorem
+  the gate cannot see is a theorem whose axiom footprint nobody checks, and
+  these four carry the development's only instance of
+  `Go.forCount_pure_eq_foldl` — the literal reading of spec success criterion
+  3, a `List.foldl` of a state transformer over `List.range n` with no `Except`
+  and no `Flow` wrapper.
+
+  ### Why the first version of that theorem had NO instance
+
+  `forCount_pure_eq_foldl` originally asked for
+
+      hpure : ∀ k s, loopStep i body k s = .ok (f k s, .fallthrough)
+
+  quantified over ALL states, and the docs claimed that is "what both embedded
+  loop bodies are". **It is unsatisfiable for both.** Step either body in a
+  state with no `x`/`y` bindings and the index lookup fails, so the step is
+  `.error .typeError` and no total `f` exists; `no_total_f_accBody` and
+  `no_total_f_cpyBody` below prove exactly that, so the error cannot recur
+  silently. Only a body total in every state — the empty body — could have
+  discharged it, and a theorem with an unsatisfiable hypothesis constrains
+  nothing.
+
+  The fix was to make the hypothesis RELATIVE: purity on the states the loop
+  actually visits (`AccShape`) at the indices it actually uses (`j < x.size`).
+  Both come straight from `accStep_eq`, which is itself stated at
+  `accEnv x y acc` and never for all states — the same information the `∀ s`
+  form was pretending not to need.
+
+  ## SCOPE
+
+  Functional correctness only. Nothing here says anything about timing. -/
+
+/-- No total state transformer agrees with the compare loop's step everywhere,
+    so the `∀ s` form of `forCount_pure_eq_foldl`'s hypothesis was
+    unsatisfiable. -/
+theorem no_total_f_accBody : ¬ ∃ f : Nat → State → State,
+    ∀ k s, loopStep "i" accBody k s = .ok (f k s, .fallthrough) := by
+  intro ⟨f, hf⟩
+  have h := hf 0 { env := [], store := { arrays := fun _ => #[] } }
+  rw [show loopStep "i" accBody 0 { env := [], store := { arrays := fun _ => #[] } }
+      = Except.error GoPanic.typeError from rfl] at h
+  simp at h
+
+/-- The same for the copy loop's step, so the defect was not specific to one
+    body. -/
+theorem no_total_f_cpyBody : ¬ ∃ f : Nat → State → State,
+    ∀ k s, loopStep "i" cpyBody k s = .ok (f k s, .fallthrough) := by
+  intro ⟨f, hf⟩
+  have h := hf 0 { env := [], store := { arrays := fun _ => #[] } }
+  rw [show loopStep "i" cpyBody 0 { env := [], store := { arrays := fun _ => #[] } }
+      = Except.error GoPanic.typeError from rfl] at h
+  simp at h
+
+/-- The compare loop's body as a TOTAL state transformer: OR `x[j] ^^^ y[j]`
+    into whatever `v` holds, and leave an other-shaped state alone. Total
+    because `forCount_pure_eq_foldl` asks for a `Nat → State → State`;
+    `AccShape` is what confines it to the states where it means what it says. -/
+def accT (x y : Array UInt8) (j : Nat) (s : State) : State :=
+  match s.env with
+  | ("v", GoValue.u8 a) :: rest =>
+      { s with env := ("v", GoValue.u8 (a ||| (x[j]! ^^^ y[j]!))) :: rest }
+  | _ => s
+
+/-- The invariant `accStep_eq` actually preserves: the environment is
+    `accEnv x y acc` for SOME accumulator, and the store is `twoStore x y`.
+    This is the predicate the `∀ s` hypothesis was missing. -/
+def AccShape (x y : Array UInt8) (s : State) : Prop :=
+  ∃ acc : UInt8, s = { env := accEnv x y acc, store := twoStore x y }
+
+/-- On an `accEnv`-shaped state, `accT` is exactly `accStep`'s effect. -/
+theorem accT_accEnv (x y : Array UInt8) (acc : UInt8) (j : Nat)
+    (hjx : j < x.size) (hjy : j < y.size) :
+    accT x y j { env := accEnv x y acc, store := twoStore x y }
+      = { env := accEnv x y (acc ||| (x[j] ^^^ y[j])), store := twoStore x y } := by
+  show { (⟨accEnv x y acc, twoStore x y⟩ : State) with
+         env := ("v", GoValue.u8 (acc ||| (x[j]! ^^^ y[j]!))) :: (argEnv x y) } = _
+  simp [accEnv, getElem!_pos, hjx, hjy]
+
+/-- **The discharge.** `accStep_eq` gives both halves of
+    `forCount_pure_eq_foldl`'s `hpure` at once: the step is pure on an
+    `AccShape` state at an in-range index, and the result is `AccShape` again.
+    This is what the earlier `∀ s` form could never have had. -/
+theorem accT_pure (x y : Array UInt8) (hxy : x.size = y.size)
+    (h63 : x.size < 2 ^ 63) :
+    ∀ j s, j < x.size → AccShape x y s →
+      loopStep "i" accBody j s = .ok (accT x y j s, .fallthrough)
+      ∧ AccShape x y (accT x y j s) := by
+  intro j s hj ⟨acc, hs⟩
+  subst hs
+  have hjy : j < y.size := by omega
+  have hj63 : j < 2 ^ 63 := by omega
+  rw [show loopStep "i" accBody = accStep from rfl]
+  rw [accStep_eq x y acc j hj hjy hj63, accT_accEnv x y acc j hj hjy]
+  exact ⟨rfl, ⟨acc ||| (x[j] ^^^ y[j]), rfl⟩⟩
+
+/-- **A REAL instance of the plain-`foldl` reading of success criterion 3**, for
+    `ConstantTimeCompare`'s loop: `forCount` equals `List.foldl` of the body's
+    state transformer over `List.range x.size`, with no `Except` and no `Flow`
+    wrapper anywhere.
+
+    The only hypotheses are the two this file's own loop bridges already carry
+    — equal lengths and `x.size < 2 ^ 63` — and the `hpure` obligation is
+    DISCHARGED by `accT_pure` rather than assumed. Nothing is left over, which
+    is what makes this the instance the first version of the theorem did not
+    have. -/
+theorem compare_pure_fold (x y : Array UInt8) (hxy : x.size = y.size)
+    (h63 : x.size < 2 ^ 63) (acc : UInt8) :
+    evalStmt { env := accEnv x y acc, store := twoStore x y }
+      (.forCount "i" (.len (.var "x")) accBody)
+    = .ok ((List.range x.size).foldl (fun s k => accT x y k s)
+        { env := accEnv x y acc, store := twoStore x y }, .fallthrough) := by
+  have hb : loopBound (GoValue.i64 (Int64.ofNat x.size)) = some x.size := by
+    show (some (if (Int64.ofNat x.size).toInt < 0 then 0
+          else (Int64.ofNat x.size).toInt.toNat)) = _
+    rw [Int64.toInt_ofNat_of_lt h63]; simp; omega
+  exact forCount_pure_eq_foldl _ "i" (.len (.var "x")) accBody
+    (GoValue.i64 (Int64.ofNat x.size)) x.size (accT x y) (AccShape x y)
+    rfl rfl hb ⟨acc, rfl⟩ (accT_pure x y hxy h63)
 
 end Go.Fips140.Subtle.Derived

@@ -1355,8 +1355,10 @@ exit rather than merely resembling it.
 Folding a plain `State → State` transformer instead would have been a strictly
 weaker claim that silently excluded every body with a `return` in it.
 `forCount_pure_eq_foldl` is that plain-`List.foldl` reading — no `Except`, no
-`Flow` — stated for the return-free, panic-free bodies where it is actually
-true, which is what both embedded loop bodies are.
+`Flow` — stated for return-free, panic-free bodies, **relative to a state
+invariant**. See the fix-round-1 entry below: the first version of it quantified
+purity over all states and was unsatisfiable for every real body, this sentence
+included a false claim about the embedded loops, and both are now corrected.
 
 ### Three near-misses that do NOT close, so the statement is load-bearing
 
@@ -1456,3 +1458,129 @@ Step 5's mutation test, re-run after the definitions changed shape:
   it). `select_derived_kat`'s predicate evaluates to `false` on the mutated
   list and `true` on the real one. **The derived-side KAT is live, not
   accidentally vacuous.**
+
+### FIX ROUND 1: the companion theorem's hypothesis was unsatisfiable
+
+**`forCount_eq_foldl` survived review; its companion did not.** The reviewer
+verified the centrepiece independently — hypotheses are exactly `forCount`'s own
+three, `iterate_eq_foldl` and `iterate_eq_foldl_range` depend on no axioms, the
+`rfl` identification in `forCount_iterate` closes the drift hole, and both
+short-circuits are proved absorbing rather than assumed. Success criterion 3 was
+never at risk. The defect was confined to the plain-`foldl` companion, and it is
+worth recording in full because **the wrong version looks exactly like the right
+one**.
+
+#### What was wrong
+
+`forCount_pure_eq_foldl` asked for
+
+```lean
+hpure : ∀ k s, loopStep i body k s = .ok (f k s, .fallthrough)
+```
+
+quantified over **all** states. Three places — the theorem's own section header,
+this file, and the task report — claimed it was "stated for the return-free,
+panic-free bodies where it actually holds, which is what both embedded loop
+bodies are".
+
+**That is false for both bodies, and for every other real one.** Step either in
+a state with no `x`/`y` bindings and the index lookup fails:
+
+```lean
+loopStep "i" accBody 0 ⟨[], _⟩ = .error .typeError   -- by rfl
+loopStep "i" cpyBody 0 ⟨[], _⟩ = .error .typeError   -- by rfl
+```
+
+so no total `f : Nat → State → State` exists. Only a body total in every state
+— the empty body — could have discharged it. A theorem with an unsatisfiable
+hypothesis constrains nothing, and one advertised as the literal reading of a
+success criterion had better constrain something.
+
+Worse, `Tests/Loop.lean`'s `compare_pure_fold` was an instance of that
+hypothesis, **placed as the check that ruled vacuity out**, under a header that
+set out to exclude exactly this failure mode. The report's §8 suggestion that
+"each caller supplies its own `accStep_eq`-style lemma" could not have worked
+either: `accStep_eq` is stated at `accEnv x y acc`, never for all states, which
+is precisely the information the `∀ s` form was pretending not to need.
+
+#### The fix: purity RELATIVE to an invariant
+
+`forCount_pure_eq_foldl` now takes
+
+```lean
+(P : State → Prop) (hP : P st)
+(hpure : ∀ j s, j < n → P s →
+  loopStep i body j s = .ok (f j s, .fallthrough) ∧ P (f j s))
+```
+
+— purity where the loop actually runs, which needs the two things the `∀ s`
+version threw away: a **state predicate the step preserves**, and an **index
+bound**, because `x[i]` is in range only for `i < x.size`.
+
+`Fips140/SubtleDerived.lean` now carries a **real instance** for
+`ConstantTimeCompare`:
+
+| name | role |
+|---|---|
+| `accT` | the loop body as a total `Nat → State → State` |
+| `AccShape x y s` | `∃ acc, s = ⟨accEnv x y acc, twoStore x y⟩` — the invariant `accStep_eq` preserves |
+| `accT_accEnv` | on an `accEnv`-shaped state, `accT` is `accStep`'s effect |
+| `accT_pure` | **the discharge** — `accStep_eq` gives purity and invariant preservation at once |
+| `compare_pure_fold` | the instance: `forCount` = `List.foldl` over `List.range x.size`, **nothing left assumed** beyond the two side conditions the existing loop bridges already carry |
+
+Non-vacuity is checked three ways over the same 3-byte case: the loop, the
+wrapped fold and the **plain** fold all reach `v = 7`. If they disagreed, one of
+them would be about a different loop.
+
+#### The two impossibilities are now CHECKED, not commented
+
+`no_total_f_accBody` and `no_total_f_cpyBody` prove the `∀ s` form
+unsatisfiable for both embedded bodies. They are theorems rather than prose
+precisely because the original error was a confident comment, so a regression to
+the `∀ s` form now fails a proof rather than reading plausibly.
+
+#### Why these live in the LIBRARY and not in `Tests/`
+
+They were drafted in `Tests/Loop.lean` and moved to
+`Fips140/SubtleDerived.lean`, because **`tools/check-axioms.sh` builds
+`.build/AxiomCheck.lean` with `import GoFips140Lean` alone**. A theorem under
+`Tests/` is invisible to the gate, so its axiom footprint is checked by nobody —
+and the whole point of this round was that an unchecked claim had gone wrong.
+Putting them where the gate can see them was the consistent move. `Tests/Loop.lean`
+now exercises the library's versions rather than re-proving them, so there is no
+second copy to drift.
+
+#### `hn` already IMPLIES the `< 2 ^ 63` bound
+
+The reviewer also proved something stronger than the original argument for the
+absent arithmetic hypothesis. `loopBound_lt` is now in the development:
+
+```lean
+theorem loopBound_lt : ∀ (bv : GoValue) (n : Nat), loopBound bv = some n → n < 2 ^ 63
+```
+
+`loopBound` goes through `Int64.toInt`, whose range is `[-2^63, 2^63)`, with the
+negative case clamped to `0`. So `forCount_eq_foldl`'s `hn` carries the bound
+already: a `< 2 ^ 63` hypothesis there would be **redundant**, not merely
+unused, which is a better reason to leave it out than "the proof does not read
+the counter". This does **not** make Task 9's bridges' bounds redundant — theirs
+are on `x.size`, an `Array` size with no `loopBound` in sight, and they feed
+`count_i`, which does read the counter back.
+
+#### Also corrected
+
+* The file header and `forCount_eq_foldl`'s docstring said the theorem "carries
+  exactly the two side conditions" while listing three. Now says three.
+* The task report's Mutation C was described as "the derived side, isolated"
+  when it perturbs the **vector list**, i.e. the predicate's sensitivity to
+  expected values. The genuine derived-side perturbation — corrupting the Go
+  **source text** and re-deriving through `fromExternal go … → runFn` — is the
+  one the reviewer ran, and the report now attributes it correctly rather than
+  claiming the stronger check.
+
+#### Recorded, not fixed
+
+`forCount_eq_foldl` is used by nothing in `GoFips140Lean/`, so its liveness
+rests on `Tests/Loop.lean` and on the `compare_pure_fold` instance. The
+controller judged that acceptable for a criterion-3 deliverable rather than
+refactoring the existing loop bridges onto it mid-plan.
