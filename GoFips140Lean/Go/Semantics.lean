@@ -493,4 +493,475 @@ def evalExpr (st : State) : GoExpr → Option GoValue
           min2Val av (← coerceLit n av)
       | none, none => do min2Val (← evalExpr st a) (← evalExpr st b)
 
+/-! # Statements
+
+  Everything below this point is Task 6's: statement execution, the counted
+  loop, and `runFn`. The expression layer above is unchanged.
+
+  ## Two channels, not one
+
+  `evalExpr` returns `Option GoValue` and has no way to say "the Go program
+  panicked" as distinct from "this expression is outside the fragment". The
+  statement layer does have that distinction, because `ifPanic` models a
+  literal `panic(...)` call in the Go source, and a panic is MODELLED
+  BEHAVIOUR here rather than a precondition: `ConstantTimeCopy` of two
+  slices of different lengths has a defined result, namely a panic, and the
+  model says so.
+
+  So `GoPanic` is used with a fixed reading:
+
+  * `GoPanic.msg s` — the Go source executed `panic(s)`. This is the only
+    thing that produces it, and it is produced by nothing else.
+  * `GoPanic.typeError` — the fragment refuses the program. Either an
+    expression returned `none` (ill-typed, or outside the fragment), or a
+    statement rule below refused. It is deliberately NOT subdivided: an
+    out-of-bounds index, for instance, is a genuine Go run-time panic, but
+    `evalExpr` already collapses it to `none` when it appears in an
+    expression, so reporting it as a message panic when it appears as an
+    assignment target would make the same Go fault report two different ways
+    depending on where it sat. One reading, consistently.
+
+  A caller that sees `.ok` is therefore entitled to the same guarantee Task 5
+  established for `some`: the Go program ran to completion, and the value is
+  what Go would have produced.
+
+  ## Variable scoping
+
+  `State.env` is an association list searched front-to-back, so a `define`
+  prepends and shadows. Three rules follow, and each is a decision:
+
+  * `define x e` (Go `x := e`) always prepends. It declares a new variable
+    even when `x` is already bound, which is Go's block-scoping behaviour.
+  * `assign x e` (Go `x = e`) updates the FIRST binding of `x` in place and
+    FAILS if there is none. Go rejects an assignment to an undeclared
+    variable at compile time, so refusing here catches a transliteration that
+    dropped a declaration, rather than silently creating a variable.
+  * `compound op x e` (Go `x op= e`) is defined as `assign x (bin op (var x)
+    e)`. Desugaring rather than reimplementing means the literal-coercion
+    rule applies to `v |= 1` exactly as it does to `v = v | 1`; there is no
+    second copy of that rule to drift. Go evaluates the left operand once,
+    which is automatic here because `var x` is a pure lookup. -/
+
+/-- How control left a statement. `returned none` is a `return` with no
+    value, which is NOT the same as `fallthrough`: it stops the statement
+    list. `evalStmts` collapses the two, because at a function boundary both
+    mean "no value was produced"; the distinction only matters while a
+    statement list is still being walked, which is where `Flow` lives. -/
+inductive Flow where
+  | fallthrough
+  | returned (v : Option GoValue)
+  deriving DecidableEq, Repr
+
+/-- Lift `evalExpr`'s refusal into the statement layer's panic channel. See
+    the note above on why every refusal is `typeError`. -/
+def reqVal {α : Type} : Option α → Except GoPanic α
+  | some a => .ok a
+  | none => .error .typeError
+
+/-- The Go zero value of a declared type, as `var x T` produces.
+
+    `slice` is REFUSED rather than given an empty slice header. Go's zero
+    value for a slice is `nil`, and the fragment has no `nil`: the nearest
+    representable thing, `SliceRef.mk 0 0 0`, is a genuine zero-length slice
+    over backing array 0, which `binVal`'s structural slice equality would
+    then report as equal to a real empty slice over that array. Refusing keeps
+    the model from quietly inventing a value Go does not have. `var x []byte`
+    does not appear in the Go source this development embeds. -/
+def zeroVal : GoType → Option GoValue
+  | .byte | .uint8 => some (.u8 0)
+  | .uint32 => some (.u32 0)
+  | .uint64 => some (.u64 0)
+  | .int32 => some (.i32 0)
+  | .int64 | .int => some (.i64 0)
+  | .slice _ => none
+
+/-- Do two values have the same Go type? Compares the `GoValue` constructor
+    only, so two slice headers of different lengths are the same type —
+    which is right, since `[]byte` is one Go type. -/
+def sameKind : GoValue → GoValue → Bool
+  | .u8 _, .u8 _ | .u32 _, .u32 _ | .u64 _, .u64 _
+  | .i32 _, .i32 _ | .i64 _, .i64 _
+  | .sl _, .sl _ | .bool _, .bool _ => true
+  | _, _ => false
+
+/-- Update the first binding of `x` to `v`, or `none` if `x` is not bound or
+    if `v` does not have the type `x` already has.
+
+    **The type check is load-bearing.** Go's `x = e` requires `e` to have
+    `x`'s type, and without the check a `compound` desugaring would fabricate
+    a value of the wrong type into a declared variable: `v <= 1` evaluates to
+    `GoValue.bool` (Task 5: comparisons yield bools), so `compound .lt "v" e`
+    on a `uint8` `v` would quietly rebind `v` to a bool. Go has no `<=`
+    assignment operator, so that cannot arise from real source — but a
+    grammar bug could emit it, and the model must refuse rather than change a
+    variable's type mid-function.
+
+    LENGTH-PRESERVING, which the loop's scope restoration below relies on. -/
+def envSet : List (String × GoValue) → String → GoValue →
+    Option (List (String × GoValue))
+  | [], _, _ => none
+  | (y, w) :: rest, x, v =>
+      if y == x then (if sameKind w v then some ((y, v) :: rest) else none)
+      else (envSet rest x v).map (fun rest' => (y, w) :: rest')
+
+/-! ## The loop bound and its type
+
+  **This is hand-off 1 from Task 5, and it determines the loop's shape.**
+
+  `len(x)` evaluates to `GoValue.i64`, because Go's `len` has type `int` and
+  `int` is `int64` on a 64-bit target (Prelude A1). The Go source writes
+
+      for i := 0; i < len(x); i++
+
+  in which `i` is an untyped constant `0` taking its type from the comparison
+  against `len(x)`, i.e. `int`. So Go's loop counter here IS an `int`, and
+  `forCount` binds it as `GoValue.i64`. Binding it as `i32` would make
+  `i < len(x)` ill-typed — `binVal` requires both operands to carry the same
+  `GoValue` constructor — and the body's `x[i]` would still work, because an
+  index is read as a bare `Nat`. The failure would therefore show up only in
+  a comparison, which is exactly the kind of near-miss worth being explicit
+  about rather than patching `evalExpr` to tolerate.
+
+  The bound is accordingly required to be an `int` too. A `uint32` bound is
+  refused, not coerced, because `i < bound` in Go requires `bound` to have
+  `i`'s type. This is not pedantry: it is what stops a transliteration from
+  acquiring a silently different counter type. -/
+
+/-- The iteration count of `for i := 0; i < bound; i++`, from the bound's
+    already-evaluated value.
+
+    Requires an `int` (`GoValue.i64`): see the note above. A NEGATIVE bound
+    gives zero iterations rather than a refusal, because that is what Go
+    does — `i := 0` already fails `i < bound` on the first test. `len` is
+    never negative, so this arm is reachable only from a hand-written bound. -/
+def loopBound : GoValue → Option Nat
+  | .i64 v => some (if v.toInt < 0 then 0 else v.toInt.toNat)
+  | _ => none
+
+/-- The variables a Go expression reads. Used to protect the
+    bound-evaluated-once assumption; see `evalStmt`'s `forCount` case. -/
+def GoExpr.vars : GoExpr → List String
+  | .lit _ => []
+  | .var x => [x]
+  | .bnot e | .neg e | .conv _ e | .len e => e.vars
+  | .bin _ l r => l.vars ++ r.vars
+  | .index s i => s.vars ++ i.vars
+  | .min2 a b => a.vars ++ b.vars
+
+/-! ### Which variables a statement list can REBIND
+
+  `GoStmt.assigned` collects the targets of `assign` and `compound` — the two
+  statements that change what an already-bound name means — recursing into
+  nested loop bodies.
+
+  It deliberately does NOT collect:
+
+  * `define` targets. `x := e` inside a loop body introduces a
+    block-scoped variable that shadows, which is Go's own behaviour, and the
+    scope restoration at the end of each iteration discards it. It cannot
+    change the outer binding.
+  * `assignIdx` targets. `x[i] = v` writes through a slice into the backing
+    array. It changes the slice's CONTENTS and not its header, so `len(x)` is
+    unaffected — which matters, because `ConstantTimeCopy`'s body does
+    exactly this to the slice its own loop is bounded by. Collecting it would
+    refuse the one function this task exists to support.
+  * a nested loop's own counter name. That counter is a fresh binding inside
+    the nested loop, so it cannot mutate an outer variable of the same name.
+    An `assign` to that name from inside the nested body IS collected,
+    conservatively, because this analysis does not track shadowing; the
+    result is a refusal rather than a wrong answer. -/
+
+mutual
+
+/-- The variables this statement can rebind. See the note above. -/
+def GoStmt.assigned : GoStmt → List String
+  | .varDecl _ _ => []
+  | .define _ _ => []
+  | .assign x _ => [x]
+  | .assignIdx _ _ _ => []
+  | .compound _ x _ => [x]
+  | .ifReturn _ _ => []
+  | .ifPanic _ _ => []
+  | .forCount _ _ body => GoStmt.assignedList body
+  | .ret _ => []
+  | .retVoid => []
+
+/-- `GoStmt.assigned` over a statement list. -/
+def GoStmt.assignedList : List GoStmt → List String
+  | [] => []
+  | s :: rest => s.assigned ++ GoStmt.assignedList rest
+
+end
+
+/-- Drop the bindings a loop iteration introduced, keeping the last
+    `outerLen` entries. Correct because `define` only ever PREPENDS and
+    `envSet` is length-preserving, so an iteration's env is exactly its
+    new bindings in front of the outer env with any in-place updates
+    applied. Updates to outer variables therefore survive the iteration
+    and the iteration's own declarations do not. -/
+def scopeOut (outerLen : Nat) (env : List (String × GoValue)) :
+    List (String × GoValue) :=
+  env.drop (env.length - outerLen)
+
+/-! ## Termination
+
+  **The counted loop is the only thing in this file that is not obviously
+  terminating, and it is made structural rather than well-founded.**
+
+  The naive shape — a mutual group of `evalStmt`, `evalStmtList` and a loop
+  function recursing on `Nat` fuel — is not structurally recursive on any one
+  argument: the loop function recurses on its fuel while also calling
+  `evalStmtList` on the loop body, and no single argument decreases in both
+  calls. That shape needs a lexicographic `termination_by (sizeOf body, fuel)`.
+
+  It is avoided by lifting the `Nat` recursion OUT of the mutual group.
+  `iterate` below is a plain structural recursion on its own `Nat`, is defined
+  before the group, and knows nothing about statements: it is parameterised by
+  the step to run. `evalStmt`'s `forCount` case then hands it a step that
+  calls `evalStmtList body`, where `body` is a direct subterm of the
+  `forCount` statement being matched. So the mutual group recurses
+  structurally on `GoStmt`/`List GoStmt` alone, `iterate` recurses
+  structurally on `Nat` alone, and neither needs `termination_by`, `partial`,
+  or a fuel argument that could run out.
+
+  The fuel is exactly the bound, so it never runs out: there is no "out of
+  fuel" result, and `evalStmts` has no third outcome to be silent about. -/
+
+/-- Run `step` `n` times from state `st`, threading the state and passing the
+    iteration index, which starts at `k`. Stops early on a `return`; a panic
+    propagates through the `Except`.
+
+    Structurally recursive on `n`. Deliberately generic in `step`, so that the
+    statement evaluator below stays structurally recursive on syntax alone —
+    see the note above. -/
+def iterate (step : Nat → State → Except GoPanic (State × Flow))
+    (k : Nat) : Nat → State → Except GoPanic (State × Flow)
+  | 0, st => .ok (st, .fallthrough)
+  | n + 1, st => do
+      match ← step k st with
+      | (st', .returned v) => .ok (st', .returned v)
+      | (st', .fallthrough) => iterate step (k + 1) n st'
+
+/-! ## The statement evaluator
+
+  ### `forCount` evaluates its bound ONCE, before the loop
+
+  `forCount i bound body` is Go's `for i := 0; i < bound; i++ { body }`. Go
+  re-evaluates `i < bound` on every iteration; this model evaluates `bound`
+  once and runs the body that many times. THE TWO AGREE ONLY WHEN THE BODY
+  CANNOT CHANGE `bound`'s VALUE, and that is a real assumption, not a
+  formality — for `for i := 0; i < len(x); i++`, re-slicing `x` inside the
+  body would change `len(x)` mid-loop and Go would respect the change while
+  this model would not.
+
+  **The assumption is enforced, not just documented.** Before the bound is
+  evaluated, `forCount` statically refuses a body that could rebind:
+
+  * any variable the bound expression reads (`bound.vars`), or
+  * the loop counter `i` itself, since an assignment to `i` means the loop is
+    no longer the counted loop `forCount` claims to model.
+
+  "Rebind" is `GoStmt.assignedList` — the targets of `assign` and `compound`,
+  recursing into nested loop bodies. The two things it deliberately does not
+  count are documented at its definition: a `define`, which introduces a
+  block-scoped shadow that is discarded at the end of the iteration and
+  cannot reach the outer binding; and an `assignIdx`, which writes THROUGH a
+  slice into its backing array and so changes the slice's contents without
+  changing its header, leaving `len` untouched. The second is not a loophole
+  but the point: `ConstantTimeCopy`'s body writes `x[i]` while its own loop is
+  bounded by `len(x)`, and `len(x)` genuinely does not change.
+
+  Because the fragment has no re-slicing, no append, no function calls and no
+  pointers, rebinding is the ONLY way a body could move a bound, so refusing
+  it closes the hole rather than narrowing it. If a later task adds any of
+  those constructs, this guard is where the assumption must be re-examined;
+  `GoStmt.assigned` is written as a total match over every constructor so that
+  adding one forces a decision here.
+
+  ### The counter's type is `int`
+
+  `i` is bound to `GoValue.i64` at each iteration, because Go's `i := 0`
+  against `i < len(x)` makes `i` an `int`, and `len` is `int`. See the note
+  above `loopBound`.
+
+  ### Scope
+
+  `i` and anything the body `define`s are scoped to the iteration: the
+  environment is cut back to its pre-iteration length after each one, so a
+  `define` cannot leak out and `i` is not visible after the loop. Assignments
+  to variables declared outside the loop DO survive — which is the whole point
+  of `ConstantTimeCompare`'s accumulator `v`. -/
+
+mutual
+
+/-- Execute one Go statement. `Flow` says whether control fell through or
+    returned; `Except GoPanic` carries a `panic(...)` from the Go source
+    (`.msg`) and the fragment's refusals (`.typeError`) as described at the
+    top of this section. -/
+def evalStmt (st : State) : GoStmt → Except GoPanic (State × Flow)
+  -- `var x T`: Go's zero value for `T`. A slice type is refused; see `zeroVal`.
+  | .varDecl x t => do
+      let v ← reqVal (zeroVal t)
+      .ok ({ st with env := (x, v) :: st.env }, .fallthrough)
+  -- `x := e`: a new binding, shadowing any existing `x`, as Go's `:=` does.
+  | .define x e => do
+      let v ← reqVal (evalExpr st e)
+      .ok ({ st with env := (x, v) :: st.env }, .fallthrough)
+  -- `x = e`: update in place; refused if `x` is not already bound, which Go
+  -- rejects at compile time.
+  | .assign x e => do
+      let v ← reqVal (evalExpr st e)
+      let env ← reqVal (envSet st.env x v)
+      .ok ({ st with env := env }, .fallthrough)
+  -- `x op= e`, desugared to `x = x op e` AT THE EXPRESSION LEVEL rather than
+  -- by re-entering `evalStmt`, so the literal-coercion rule applies exactly
+  -- as it would to the spelled-out assignment and there is no second copy of
+  -- it. Go evaluates the left operand once; `.var x` is a pure lookup, so
+  -- that is automatic.
+  | .compound op x e => do
+      let v ← reqVal (evalExpr st (.bin op (.var x) e))
+      let env ← reqVal (envSet st.env x v)
+      .ok ({ st with env := env }, .fallthrough)
+  -- `s[i] = e`: a write THROUGH the slice into its backing array, so it is
+  -- visible through every other slice over that array. This is what makes
+  -- aliasing observable (Review Focus item 5, Task 11). Only `byte` elements
+  -- exist in the fragment. An out-of-range index is refused rather than
+  -- fabricated, matching `evalExpr`'s treatment of a read.
+  | .assignIdx s i e => do
+      let sv ← reqVal (evalExpr st s)
+      let n ← reqVal (natOperand i (evalExpr st i))
+      let v ← reqVal (evalExpr st e)
+      match sv, v with
+      | .sl r, .u8 b =>
+          let arr := st.store.arrays r.base
+          if n < r.len then
+            if h : r.off + n < arr.size then
+              let arr' := arr.set (r.off + n) b h
+              .ok ({ st with
+                     store := { arrays := fun j =>
+                       if j = r.base then arr' else st.store.arrays j } },
+                   .fallthrough)
+            else .error .typeError
+          else .error .typeError
+      | _, _ => .error .typeError
+  -- `if c { return e }`. The condition must be a `bool`: Go has no truthiness,
+  -- and Task 5's comparisons already yield `GoValue.bool`. A numeric condition
+  -- is an error, NOT a falsy value.
+  | .ifReturn c e => do
+      match ← reqVal (evalExpr st c) with
+      | .bool true => do
+          let v ← reqVal (evalExpr st e)
+          .ok (st, .returned (some v))
+      | .bool false => .ok (st, .fallthrough)
+      | _ => .error .typeError
+  -- `if c { panic(msg) }`. A true condition is `Except.error (.msg msg)` and
+  -- never a return value: the panic is MODELLED behaviour, so a caller can
+  -- prove what the Go function does on a length mismatch instead of having to
+  -- assume it never happens.
+  | .ifPanic c msg => do
+      match ← reqVal (evalExpr st c) with
+      | .bool true => .error (.msg msg)
+      | .bool false => .ok (st, .fallthrough)
+      | _ => .error .typeError
+  | .forCount i bound body =>
+      -- The bound-evaluated-once guard. Static, and checked BEFORE the bound
+      -- is evaluated, so a body that could move the bound is refused whatever
+      -- the state. See the note above.
+      let moved := GoStmt.assignedList body
+      if moved.any (fun y => bound.vars.contains y || y == i) then
+        .error .typeError
+      else do
+        let bv ← reqVal (evalExpr st bound)
+        let n ← reqVal (loopBound bv)
+        iterate (fun k stk => do
+            let stIn : State :=
+              { stk with env := (i, GoValue.i64 (Int64.ofNat k)) :: stk.env }
+            let (stOut, fl) ← evalStmtList stIn body
+            -- Cut the iteration's own bindings, `i` included, back off.
+            .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl))
+          0 n st
+  | .ret e => do
+      let v ← reqVal (evalExpr st e)
+      .ok (st, .returned (some v))
+  | .retVoid => .ok (st, .returned none)
+
+/-- Execute statements in order, stopping at the first `return`. A panic
+    propagates and nothing after it runs. -/
+def evalStmtList (st : State) : List GoStmt → Except GoPanic (State × Flow)
+  | [] => .ok (st, .fallthrough)
+  | s :: rest => do
+      match ← evalStmt st s with
+      | (st', .returned v) => .ok (st', .returned v)
+      | (st', .fallthrough) => evalStmtList st' rest
+
+end
+
+/-- Run a statement list and report the value it returned, if any.
+
+    `none` means control reached the end of the list without returning, OR
+    that it hit a bare `return`. Those are the same thing at a function
+    boundary — neither produces a value — so `Flow`'s distinction between them
+    is collapsed here and does not leak into the interface. -/
+def evalStmts (st : State) (ss : List GoStmt) :
+    Except GoPanic (State × Option GoValue) := do
+  match ← evalStmtList st ss with
+  | (st', .fallthrough) => .ok (st', none)
+  | (st', .returned v) => .ok (st', v)
+
+/-! ## `runFn`
+
+  ### Arity and type mismatches
+
+  `runFn body params args store` binds `params` to `args` positionally and
+  runs `body`.
+
+  * **Arity mismatch** — `params` and `args` of different lengths — is
+    `Except.error .typeError`. Go rejects a wrong-arity call at compile time,
+    so there is no run-time behaviour to model and the honest result is a
+    refusal. Padding with zero values or dropping extra arguments would both
+    produce a `.ok` for a program Go does not accept, which is the one thing
+    the fragment must never do.
+  * **Duplicate parameter names** are also `.error .typeError`. Go rejects
+    them; allowing them here would silently make the second binding
+    unreachable, since the environment is searched front-to-back.
+  * **A type mismatch has nothing to check against, and that is deliberate.**
+    The interface takes `params : List String` — names only, no declared
+    types — so `runFn` cannot compare an argument's type to a parameter's.
+    Rather than invent a declared-types argument that Task 9 would have to
+    supply from the parsed signature, an argument is bound AT THE TYPE OF THE
+    VALUE PASSED, and a mismatch surfaces where it becomes observable: the
+    first operator applied to it refuses, and `reqVal` turns that into
+    `.error .typeError`. For example `runFn compareBody ["x","y"] [i64 0, …]`
+    fails at `len(x)` rather than at the call boundary. The failure is
+    reported, just not localised — which is a real cost, so it is stated here
+    rather than left for a reader to discover. If a later task wants the
+    localised version, the fix is a `List (String × GoType)` parameter list
+    checked against `zeroVal`'s type map, not a sentinel here. -/
+
+/-- Bind parameter names to argument values positionally. `none` on an arity
+    mismatch; see the note above. -/
+def bindParams : List String → List GoValue → Option (List (String × GoValue))
+  | [], [] => some []
+  | p :: ps, a :: as => (bindParams ps as).map (fun rest => (p, a) :: rest)
+  | _, _ => none
+
+/-- Are all these names distinct? Used to refuse duplicate parameter names. -/
+def allDistinct : List String → Bool
+  | [] => true
+  | x :: rest => !rest.contains x && allDistinct rest
+
+/-- Apply a Go function body to arguments: bind the named parameters, run the
+    body over `store`, and report the returned value and the final store.
+
+    This is the entry point Task 9 applies to parsed functions. The returned
+    `Option GoValue` is `none` for a void function (`ConstantTimeCopy`), whose
+    whole effect is in the store. -/
+def runFn (body : List GoStmt) (params : List String) (args : List GoValue)
+    (store : Store) : Except GoPanic (Option GoValue × Store) := do
+  if !allDistinct params then .error .typeError
+  else do
+    let env ← reqVal (bindParams params args)
+    let (st', v) ← evalStmts { env := env, store := store } body
+    .ok (v, st'.store)
+
 end Go

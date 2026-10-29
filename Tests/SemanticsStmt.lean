@@ -1,0 +1,811 @@
+import GoFips140Lean.Go.Semantics
+
+/-! # Statement semantics (Task 6)
+
+`evalStmts` runs a statement list; `runFn` binds named parameters and runs a
+function body. Both have a panic channel (`Except GoPanic`) that `evalExpr`
+does not, so the three things that distinguish statements from expressions are
+pinned here: sequencing (a taken `return` stops the list), panics (`ifPanic`
+is an `Except.error`, never a return value), and the counted loop.
+
+Every section below states what it pins. -/
+
+open Go
+
+/-! ## Comparing results
+
+  `Store` is function-valued, so it has no `DecidableEq` and a result
+  containing one cannot be `#guard`ed directly. The brief's Step 1 writes
+
+      #guard runFn compareBody ["x", "y"] [emptySlice, emptySlice] store0
+        = .ok (some (GoValue.i64 1), store0)
+
+  which does not elaborate for that reason. The projections below recover the
+  decidable parts: the returned value, the panic, the final environment, and
+  one backing array at a time. `none` from `retOf` means "panicked", which the
+  companion `panOf` then names, so no case is silently conflated. -/
+
+/-- The value a `runFn` returned, or `none` if it panicked. The inner `Option`
+    is the function's own result: `some none` is a void return. -/
+def retOf (r : Except GoPanic (Option GoValue × Store)) : Option (Option GoValue) :=
+  match r with
+  | .ok (v, _) => some v
+  | .error _ => none
+
+/-- The panic a `runFn` raised, if it raised one. -/
+def panOf (r : Except GoPanic (Option GoValue × Store)) : Option GoPanic :=
+  match r with
+  | .ok _ => none
+  | .error p => some p
+
+/-- Backing array `b` after a `runFn`, or `none` if it panicked. -/
+def arrOf (r : Except GoPanic (Option GoValue × Store)) (b : Nat) : Option (Array UInt8) :=
+  match r with
+  | .ok (_, s) => some (s.arrays b)
+  | .error _ => none
+
+/-- The value an `evalStmts` returned, or `none` if it panicked. -/
+def sRetOf (r : Except GoPanic (State × Option GoValue)) : Option (Option GoValue) :=
+  match r with
+  | .ok (_, v) => some v
+  | .error _ => none
+
+/-- The panic an `evalStmts` raised, if it raised one. -/
+def sPanOf (r : Except GoPanic (State × Option GoValue)) : Option GoPanic :=
+  match r with
+  | .ok _ => none
+  | .error p => some p
+
+/-- The environment after an `evalStmts`, or `none` if it panicked. -/
+def sEnvOf (r : Except GoPanic (State × Option GoValue)) :
+    Option (List (String × GoValue)) :=
+  match r with
+  | .ok (st, _) => some st.env
+  | .error _ => none
+
+/-- Backing array `b` after an `evalStmts`. -/
+def sArrOf (r : Except GoPanic (State × Option GoValue)) (b : Nat) : Option (Array UInt8) :=
+  match r with
+  | .ok (st, _) => some (st.store.arrays b)
+  | .error _ => none
+
+/-- Which way control left a statement list, at the `Flow` level that
+    `evalStmts` collapses. -/
+def flowOf (r : Except GoPanic (State × Flow)) : Option Flow :=
+  match r with
+  | .ok (_, fl) => some fl
+  | .error _ => none
+
+/-! ## Fixtures
+
+  Array 0 is `#[1,2,3,4]`, array 1 is an identical copy, array 2 is
+  `#[9,9,9,9]`, array 3 is `#[1,2,9,4]` (differs from array 0 at index 2).
+  Every other array is empty. -/
+
+def store0 : Store :=
+  { arrays := fun i =>
+      if i = 0 then #[1, 2, 3, 4]
+      else if i = 1 then #[1, 2, 3, 4]
+      else if i = 2 then #[9, 9, 9, 9]
+      else if i = 3 then #[1, 2, 9, 4]
+      else #[] }
+
+/-- A zero-length slice. Review Focus item 4's subject. -/
+def emptySlice : GoValue := .sl ⟨0, 0, 0⟩
+/-- A second zero-length slice, over a different backing array. -/
+def emptySlice' : GoValue := .sl ⟨2, 0, 0⟩
+def oneByte : GoValue := .sl ⟨0, 0, 1⟩
+def oneByte' : GoValue := .sl ⟨1, 0, 1⟩
+def oneByteNe : GoValue := .sl ⟨2, 0, 1⟩
+def fullA : GoValue := .sl ⟨0, 0, 4⟩
+def fullB : GoValue := .sl ⟨1, 0, 4⟩
+def fullC : GoValue := .sl ⟨2, 0, 4⟩
+def fullD : GoValue := .sl ⟨3, 0, 4⟩
+def shortSlice : GoValue := .sl ⟨0, 0, 2⟩
+def longSlice : GoValue := .sl ⟨1, 0, 4⟩
+def one : GoValue := .i64 1
+def zero : GoValue := .i64 0
+
+/-- The empty state over `store0`. -/
+def est : State := { env := [], store := store0 }
+
+/-! ## The embedded bodies
+
+  `ConstantTimeCompare` and `ConstantTimeCopy` from
+  `crypto/internal/fips140/subtle/constant_time.go`, as statement lists.
+  `GoExpr` has no call constructor, so `ConstantTimeByteEq(v, 0)` is inlined
+  as its own body `int((uint32(v^0) - 1) >> 31)`, which Task 5 pinned.
+
+  The loop counter in both is Go's `int` (`i := 0` with `len(x)` as the
+  bound), so `forCount` binds it as `GoValue.i64`. -/
+
+/-- ```go
+    func ConstantTimeCompare(x, y []byte) int {
+        if len(x) != len(y) { return 0 }
+        var v byte
+        for i := 0; i < len(x); i++ { v |= x[i] ^ y[i] }
+        return ConstantTimeByteEq(v, 0)
+    }
+    ``` -/
+def compareBody : List GoStmt :=
+  [ .ifReturn (.bin .ne (.len (.var "x")) (.len (.var "y"))) (.conv .int (.lit 0))
+  , .varDecl "v" .byte
+  , .forCount "i" (.len (.var "x"))
+      [ .compound .or "v"
+          (.bin .xor (.index (.var "x") (.var "i")) (.index (.var "y") (.var "i"))) ]
+  , .ret (.conv .int
+      (.bin .shr
+        (.bin .sub (.conv .uint32 (.bin .xor (.var "v") (.lit 0))) (.lit 1))
+        (.lit 31))) ]
+
+/-- ```go
+    func ConstantTimeCopy(v int, x, y []byte) {
+        if len(x) != len(y) { panic("subtle: slices have different lengths") }
+        xmask := byte(v - 1)
+        ymask := byte(^(v - 1))
+        for i := 0; i < len(x); i++ { x[i] = x[i]&xmask | y[i]&ymask }
+    }
+    ``` -/
+def copyBody : List GoStmt :=
+  [ .ifPanic (.bin .ne (.len (.var "x")) (.len (.var "y")))
+      "subtle: slices have different lengths"
+  , .define "xmask" (.conv .byte (.bin .sub (.var "v") (.lit 1)))
+  , .define "ymask" (.conv .byte (.bnot (.bin .sub (.var "v") (.lit 1))))
+  , .forCount "i" (.len (.var "x"))
+      [ .assignIdx (.var "x") (.var "i")
+          (.bin .or
+            (.bin .and (.index (.var "x") (.var "i")) (.var "xmask"))
+            (.bin .and (.index (.var "y") (.var "i")) (.var "ymask"))) ]
+  , .retVoid ]
+
+/-! ## The brief's two checks
+
+  Adapted as described under "Comparing results": the value component is
+  compared, and the store is compared array by array where it matters. -/
+
+-- Review Focus 4: a loop bounded by len of an empty slice runs zero
+-- iterations, and ConstantTimeCompare of two empty slices is 1.
+#guard retOf (runFn compareBody ["x", "y"] [emptySlice, emptySlice] store0)
+  = some (some (GoValue.i64 1))
+-- ... and the store is untouched, which is the other half of `= (…, store0)`.
+#guard arrOf (runFn compareBody ["x", "y"] [emptySlice, emptySlice] store0) 0
+  = some #[1, 2, 3, 4]
+
+-- ifPanic with a true condition yields an error, not a return value.
+#guard retOf (runFn copyBody ["v", "x", "y"] [one, shortSlice, longSlice] store0) = none
+#guard panOf (runFn copyBody ["v", "x", "y"] [one, shortSlice, longSlice] store0)
+  = some (GoPanic.msg "subtle: slices have different lengths")
+
+/-! ### The empty case is genuinely exercised, not short-circuited
+
+  Review Focus item 4 asks that the empty case not pass by accident. It does
+  not: with `x` and `y` empty, a loop that ran even ONE iteration would
+  evaluate `x[0]`, which `evalExpr` refuses out of bounds, and `runFn` would
+  be `.error .typeError` rather than `.ok (some 1)`. So the `some (some 1)`
+  above can only come from zero iterations.
+
+  The guards below make that reasoning checkable rather than asserted: the
+  same loop over the same store with a NON-empty slice does run, and `x[0]`
+  is reachable, so the refusal in the empty case is about the count and not
+  about the store being unusable. -/
+
+-- One element, equal: the loop runs once and the answer is still 1.
+#guard retOf (runFn compareBody ["x", "y"] [oneByte, oneByte'] store0)
+  = some (some (GoValue.i64 1))
+-- One element, unequal (1 vs 9): the loop runs once and the answer is 0.
+#guard retOf (runFn compareBody ["x", "y"] [oneByte, oneByteNe] store0)
+  = some (some (GoValue.i64 0))
+-- Four elements, equal.
+#guard retOf (runFn compareBody ["x", "y"] [fullA, fullB] store0)
+  = some (some (GoValue.i64 1))
+-- Four elements differing only at index 2: caught, so every iteration ran.
+#guard retOf (runFn compareBody ["x", "y"] [fullA, fullD] store0)
+  = some (some (GoValue.i64 0))
+-- Length mismatch: the `ifReturn` guard fires and returns 0 WITHOUT panicking.
+#guard retOf (runFn compareBody ["x", "y"] [shortSlice, longSlice] store0)
+  = some (some (GoValue.i64 0))
+#guard panOf (runFn compareBody ["x", "y"] [shortSlice, longSlice] store0) = none
+-- An empty slice against a non-empty one is a length mismatch, so 0 — NOT 1.
+-- This is the case that would be wrong if the empty-slice answer came from
+-- the length guard being skipped rather than from the loop not running.
+#guard retOf (runFn compareBody ["x", "y"] [emptySlice, oneByte] store0)
+  = some (some (GoValue.i64 0))
+-- Two empty slices over DIFFERENT backing arrays: still 1. The answer depends
+-- on the lengths and the (vacuous) loop, not on which array is behind them.
+#guard retOf (runFn compareBody ["x", "y"] [emptySlice, emptySlice'] store0)
+  = some (some (GoValue.i64 1))
+
+/-! ### A zero-bound loop in isolation
+
+  Stripped of `ConstantTimeCompare`, so the zero-iteration behaviour is
+  pinned on its own: the body is a statement that WOULD fail if it ran. -/
+
+-- The body indexes an empty slice, so it cannot run. Bound 0 ⇒ it does not.
+#guard sRetOf (evalStmts { env := [("e", emptySlice), ("v", .u8 0)], store := store0 }
+    [ .forCount "i" (.len (.var "e"))
+        [ .compound .or "v" (.index (.var "e") (.var "i")) ] ])
+  = some none
+-- `v` is untouched, confirming zero iterations rather than a swallowed error.
+#guard sEnvOf (evalStmts { env := [("e", emptySlice), ("v", .u8 0)], store := store0 }
+    [ .forCount "i" (.len (.var "e"))
+        [ .compound .or "v" (.index (.var "e") (.var "i")) ] ])
+  = some [("e", emptySlice), ("v", GoValue.u8 0)]
+-- The same loop over a length-1 slice DOES run, and fails nothing: proof the
+-- body is well-formed and the zero-iteration result above is about the count.
+#guard sEnvOf (evalStmts { env := [("e", oneByte), ("v", .u8 0)], store := store0 }
+    [ .forCount "i" (.len (.var "e"))
+        [ .compound .or "v" (.index (.var "e") (.var "i")) ] ])
+  = some [("e", oneByte), ("v", GoValue.u8 1)]
+-- A literal zero bound, with a body that would be refused if it ran.
+#guard sRetOf (evalStmts est
+    [ .forCount "i" (.conv .int (.lit 0)) [ .ret (.var "undeclared") ] ])
+  = some none
+-- Bound 1 with that same body: the body DOES run and the refusal surfaces.
+#guard sPanOf (evalStmts est
+    [ .forCount "i" (.conv .int (.lit 1)) [ .ret (.var "undeclared") ] ])
+  = some GoPanic.typeError
+
+/-! ## `ConstantTimeCopy`: the store, and `ifPanic`
+
+  Go's own doc: "ConstantTimeCopy copies the contents of y into x iff v == 1."
+  So `v = 1` COPIES (`x` becomes `y`) and `v = 0` keeps `x`. The masks are
+  `xmask = byte(v-1)` and `ymask = byte(^(v-1))`, so at `v = 1` they are
+  `0x00` and `0xFF` — `x[i]&0 | y[i]&0xFF` is `y[i]`. Checked by evaluating
+  the two mask expressions directly, because the polarity is easy to get
+  backwards from the names alone.
+
+  Array 0 is `#[1,2,3,4]` and array 2 is `#[9,9,9,9]`. -/
+
+-- v = 1: x is overwritten with y, which is Go's "copies y into x iff v == 1".
+#guard arrOf (runFn copyBody ["v", "x", "y"] [one, fullA, fullC] store0) 0
+  = some #[9, 9, 9, 9]
+-- v = 0: x is kept.
+#guard arrOf (runFn copyBody ["v", "x", "y"] [zero, fullA, fullC] store0) 0
+  = some #[1, 2, 3, 4]
+-- The masks themselves, pinned so the polarity above is not taken on trust.
+#guard evalExpr { env := [("v", .i64 1)], store := store0 }
+    (.conv .byte (.bin .sub (.var "v") (.lit 1))) = some (GoValue.u8 0)
+#guard evalExpr { env := [("v", .i64 1)], store := store0 }
+    (.conv .byte (.bnot (.bin .sub (.var "v") (.lit 1)))) = some (GoValue.u8 255)
+#guard evalExpr { env := [("v", .i64 0)], store := store0 }
+    (.conv .byte (.bin .sub (.var "v") (.lit 1))) = some (GoValue.u8 255)
+#guard evalExpr { env := [("v", .i64 0)], store := store0 }
+    (.conv .byte (.bnot (.bin .sub (.var "v") (.lit 1)))) = some (GoValue.u8 0)
+-- y is never written, whichever way the selection goes.
+#guard arrOf (runFn copyBody ["v", "x", "y"] [one, fullA, fullC] store0) 2
+  = some #[9, 9, 9, 9]
+-- A void function returns no value, and that is `some none`, not a panic.
+#guard retOf (runFn copyBody ["v", "x", "y"] [zero, fullA, fullC] store0) = some none
+-- Review Focus 4 for the copy: empty slices mean zero iterations, no panic,
+-- and an untouched store.
+#guard retOf (runFn copyBody ["v", "x", "y"] [zero, emptySlice, emptySlice] store0)
+  = some none
+#guard arrOf (runFn copyBody ["v", "x", "y"] [zero, emptySlice, emptySlice] store0) 0
+  = some #[1, 2, 3, 4]
+-- `off` is respected: a window over elements 1..2 writes only those.
+#guard arrOf (runFn copyBody ["v", "x", "y"]
+    [one, .sl ⟨0, 1, 2⟩, .sl ⟨2, 1, 2⟩] store0) 0
+  = some #[1, 9, 9, 4]
+
+/-! ### `ifPanic` is an error, never a return value
+
+  A panic is modelled behaviour: the model says what the Go function DOES on a
+  length mismatch, rather than assuming the case away. Both directions of the
+  mismatch are pinned, and the panic is checked to carry the Go source's own
+  message so a caller can tell this panic from any other. -/
+
+#guard panOf (runFn copyBody ["v", "x", "y"] [one, longSlice, shortSlice] store0)
+  = some (GoPanic.msg "subtle: slices have different lengths")
+-- Nothing after the panic runs: the store is NOT the post-loop store, and the
+-- result carries no value at all.
+#guard arrOf (runFn copyBody ["v", "x", "y"] [one, shortSlice, longSlice] store0) 0
+  = none
+-- An empty slice against a non-empty one panics, rather than copying nothing.
+#guard panOf (runFn copyBody ["v", "x", "y"] [zero, emptySlice, oneByte] store0)
+  = some (GoPanic.msg "subtle: slices have different lengths")
+-- A false `ifPanic` condition simply falls through.
+#guard sRetOf (evalStmts est [ .ifPanic (.bin .eq (.conv .int (.lit 0)) (.conv .int (.lit 1))) "no" ])
+  = some none
+#guard sPanOf (evalStmts est [ .ifPanic (.bin .eq (.conv .int (.lit 0)) (.conv .int (.lit 1))) "no" ])
+  = none
+-- The message is carried verbatim, so two different panics are distinguishable.
+#guard sPanOf (evalStmts est
+    [ .ifPanic (.bin .eq (.conv .int (.lit 1)) (.conv .int (.lit 1))) "first" ])
+  = some (GoPanic.msg "first")
+#guard sPanOf (evalStmts est
+    [ .ifPanic (.bin .eq (.conv .int (.lit 1)) (.conv .int (.lit 1))) "second" ])
+  = some (GoPanic.msg "second")
+-- A panic is NOT a typeError: the two channels are distinguishable, so a
+-- caller can tell "the Go program panicked" from "the fragment refuses this".
+#guard sPanOf (evalStmts est
+    [ .ifPanic (.bin .eq (.conv .int (.lit 1)) (.conv .int (.lit 1))) "boom" ])
+  ≠ some GoPanic.typeError
+
+/-! ## Conditions must be `bool`
+
+  Go has no truthiness. Task 5's comparisons yield `GoValue.bool`, so a
+  numeric condition means the transliteration is wrong, and that is an error
+  rather than a falsy value — which is the dangerous reading, because a
+  numeric-as-falsy would silently skip a guard. -/
+
+#guard sPanOf (evalStmts est [ .ifReturn (.conv .int (.lit 0)) (.conv .int (.lit 7)) ])
+  = some GoPanic.typeError
+#guard sPanOf (evalStmts est [ .ifReturn (.conv .int (.lit 1)) (.conv .int (.lit 7)) ])
+  = some GoPanic.typeError
+#guard sPanOf (evalStmts est [ .ifPanic (.conv .int (.lit 1)) "m" ])
+  = some GoPanic.typeError
+#guard sPanOf (evalStmts { env := [("s", fullA)], store := store0 }
+    [ .ifReturn (.var "s") (.conv .int (.lit 7)) ]) = some GoPanic.typeError
+-- An ill-typed condition is refused too, rather than treated as false.
+#guard sPanOf (evalStmts est [ .ifReturn (.lit 1) (.conv .int (.lit 7)) ])
+  = some GoPanic.typeError
+-- A genuine bool works both ways.
+#guard sRetOf (evalStmts { env := [("b", .bool true)], store := store0 }
+    [ .ifReturn (.var "b") (.conv .int (.lit 7)) ]) = some (some (GoValue.i64 7))
+#guard sRetOf (evalStmts { env := [("b", .bool false)], store := store0 }
+    [ .ifReturn (.var "b") (.conv .int (.lit 7)) ]) = some none
+
+/-! ## Sequencing
+
+  Statements run in order; the first `return` stops the list and nothing after
+  it runs. A panic propagates and nothing after it runs either. -/
+
+#guard sRetOf (evalStmts est
+    [ .define "a" (.conv .int (.lit 1))
+    , .ret (.var "a")
+    , .ret (.conv .int (.lit 99)) ]) = some (some (GoValue.i64 1))
+-- A statement after the return does not run: a refusal there is not reached.
+#guard sPanOf (evalStmts est
+    [ .ret (.conv .int (.lit 1)), .ret (.var "undeclared") ]) = none
+-- Nor does a statement after a panic.
+#guard sPanOf (evalStmts est
+    [ .ifPanic (.bin .eq (.conv .int (.lit 1)) (.conv .int (.lit 1))) "stop"
+    , .ret (.var "undeclared") ]) = some (GoPanic.msg "stop")
+-- An empty list falls through with no value and changes nothing.
+#guard sRetOf (evalStmts est []) = some none
+#guard sEnvOf (evalStmts est []) = some []
+-- `retVoid` stops the list and produces no value — the same `none` as falling
+-- off the end, which is what `evalStmts` collapsing `Flow` means.
+#guard sRetOf (evalStmts est [ .retVoid, .ret (.conv .int (.lit 9)) ]) = some none
+-- Earlier statements' effects survive into later ones.
+#guard sRetOf (evalStmts est
+    [ .define "a" (.conv .int (.lit 2))
+    , .define "b" (.bin .mul (.var "a") (.conv .int (.lit 3)))
+    , .ret (.var "b") ]) = some (some (GoValue.i64 6))
+
+/-! ## `varDecl`, `define`, `assign`, `compound` -/
+
+-- `var x T` is T's zero value, at each scalar type.
+#guard sRetOf (evalStmts est [ .varDecl "z" .byte, .ret (.var "z") ])
+  = some (some (GoValue.u8 0))
+#guard sRetOf (evalStmts est [ .varDecl "z" .uint8, .ret (.var "z") ])
+  = some (some (GoValue.u8 0))
+#guard sRetOf (evalStmts est [ .varDecl "z" .uint32, .ret (.var "z") ])
+  = some (some (GoValue.u32 0))
+#guard sRetOf (evalStmts est [ .varDecl "z" .uint64, .ret (.var "z") ])
+  = some (some (GoValue.u64 0))
+#guard sRetOf (evalStmts est [ .varDecl "z" .int32, .ret (.var "z") ])
+  = some (some (GoValue.i32 0))
+#guard sRetOf (evalStmts est [ .varDecl "z" .int64, .ret (.var "z") ])
+  = some (some (GoValue.i64 0))
+#guard sRetOf (evalStmts est [ .varDecl "z" .int, .ret (.var "z") ])
+  = some (some (GoValue.i64 0))
+-- `var x []byte` is refused: Go's zero slice is `nil`, which the fragment
+-- does not have, and a zero-length header over array 0 is not the same thing.
+#guard sPanOf (evalStmts est [ .varDecl "z" (.slice .byte) ])
+  = some GoPanic.typeError
+
+-- `x := e` prepends, so it shadows rather than overwriting, as Go's `:=` does
+-- in a new block. The outer binding is still there underneath.
+#guard sEnvOf (evalStmts { env := [("a", .i64 1)], store := store0 }
+    [ .define "a" (.conv .int (.lit 2)) ])
+  = some [("a", GoValue.i64 2), ("a", GoValue.i64 1)]
+#guard sRetOf (evalStmts { env := [("a", .i64 1)], store := store0 }
+    [ .define "a" (.conv .int (.lit 2)), .ret (.var "a") ])
+  = some (some (GoValue.i64 2))
+
+-- `x = e` updates in place: the list does not grow.
+#guard sEnvOf (evalStmts { env := [("a", .i64 1), ("b", .i64 5)], store := store0 }
+    [ .assign "a" (.conv .int (.lit 2)) ])
+  = some [("a", GoValue.i64 2), ("b", GoValue.i64 5)]
+-- ... and reaches a binding that is not first.
+#guard sEnvOf (evalStmts { env := [("a", .i64 1), ("b", .i64 5)], store := store0 }
+    [ .assign "b" (.conv .int (.lit 9)) ])
+  = some [("a", GoValue.i64 1), ("b", GoValue.i64 9)]
+-- `x = e` on an undeclared `x` is REFUSED, not a declaration. Go rejects it
+-- at compile time, so a transliteration that dropped the declaration fails
+-- loudly instead of acquiring a variable.
+#guard sPanOf (evalStmts est [ .assign "nope" (.conv .int (.lit 1)) ])
+  = some GoPanic.typeError
+-- An ill-typed right-hand side is refused before the environment changes.
+#guard sPanOf (evalStmts { env := [("a", .i64 1)], store := store0 }
+    [ .assign "a" (.lit 2) ]) = some GoPanic.typeError
+
+-- `x op= e` is `x = x op e`, so the literal-coercion rule applies to the
+-- literal exactly as it would spelled out: `v` types it.
+#guard sRetOf (evalStmts { env := [("v", .u8 8)], store := store0 }
+    [ .compound .or "v" (.lit 1), .ret (.var "v") ]) = some (some (GoValue.u8 9))
+#guard sRetOf (evalStmts { env := [("v", .u8 8)], store := store0 }
+    [ .compound .add "v" (.lit 1), .ret (.var "v") ]) = some (some (GoValue.u8 9))
+#guard sRetOf (evalStmts { env := [("v", .u8 255)], store := store0 }
+    [ .compound .xor "v" (.lit 255), .ret (.var "v") ]) = some (some (GoValue.u8 0))
+-- The same coercion REFUSALS apply, so there is demonstrably no second copy
+-- of the rule: 300 is not a `uint8`.
+#guard sPanOf (evalStmts { env := [("v", .u8 8)], store := store0 }
+    [ .compound .add "v" (.lit 300) ]) = some GoPanic.typeError
+-- A compound assignment to an undeclared variable is refused.
+#guard sPanOf (evalStmts est [ .compound .or "v" (.lit 1) ])
+  = some GoPanic.typeError
+-- A compound COMPARISON is refused: `v <= e` is not an assignable value of
+-- `v`'s type. Go has no `<=` assignment operator, so this cannot arise from
+-- real source, but the desugaring must not fabricate a bool into `v`.
+-- Refused by `envSet`'s type check, which this is the reason for.
+#guard sPanOf (evalStmts { env := [("v", .u8 8)], store := store0 }
+    [ .compound .lt "v" (.lit 1) ]) = some GoPanic.typeError
+#guard sPanOf (evalStmts { env := [("v", .u8 8)], store := store0 }
+    [ .compound .eq "v" (.lit 8) ]) = some GoPanic.typeError
+
+/-! ### `assign` cannot change a variable's type
+
+  Go's `x = e` requires `e` to have `x`'s type. `envSet` checks it, so a
+  declared variable keeps its type for the whole function. Without the check,
+  the `compound` desugaring above would quietly rebind a `uint8` to a bool. -/
+
+#guard sPanOf (evalStmts { env := [("v", .u8 8)], store := store0 }
+    [ .assign "v" (.conv .int (.lit 1)) ]) = some GoPanic.typeError
+#guard sPanOf (evalStmts { env := [("v", .u8 8), ("b", .bool true)], store := store0 }
+    [ .assign "v" (.var "b") ]) = some GoPanic.typeError
+#guard sPanOf (evalStmts { env := [("v", .i64 8), ("s", fullA)], store := store0 }
+    [ .assign "v" (.var "s") ]) = some GoPanic.typeError
+-- Same type goes through, at the shadowed binding's type too: `assign` hits
+-- the FIRST `a`, which is the `uint8` one, so an `int` value is refused even
+-- though a later `a` would accept it.
+#guard sRetOf (evalStmts { env := [("v", .u8 8)], store := store0 }
+    [ .assign "v" (.conv .byte (.lit 1)), .ret (.var "v") ])
+  = some (some (GoValue.u8 1))
+#guard sPanOf (evalStmts { env := [("a", .u8 1), ("a", .i64 2)], store := store0 }
+    [ .assign "a" (.conv .int (.lit 5)) ]) = some GoPanic.typeError
+-- A slice variable may be reassigned to another slice: `[]byte` is one type,
+-- whatever the header's length. (Inside a loop bounded by it, the static
+-- guard refuses this — see the loop section — but the rule itself permits it.)
+#guard sEnvOf (evalStmts { env := [("x", fullA), ("y", shortSlice)], store := store0 }
+    [ .assign "x" (.var "y") ])
+  = some [("x", shortSlice), ("y", shortSlice)]
+
+/-! ## `assignIdx` writes through the slice
+
+  `x[i] = v` writes into the BACKING ARRAY, so the write is visible through
+  every other slice over that array. That is what makes aliasing observable
+  (Review Focus item 5, Task 11's subject); it is pinned here because the
+  statement layer is where the write happens. -/
+
+#guard sArrOf (evalStmts { env := [("x", fullA)], store := store0 }
+    [ .assignIdx (.var "x") (.conv .int (.lit 0)) (.conv .byte (.lit 77)) ]) 0
+  = some #[77, 2, 3, 4]
+-- `off` is added to the index, so a window writes the right element.
+#guard sArrOf (evalStmts { env := [("w", .sl ⟨0, 1, 2⟩)], store := store0 }
+    [ .assignIdx (.var "w") (.conv .int (.lit 0)) (.conv .byte (.lit 77)) ]) 0
+  = some #[1, 77, 3, 4]
+-- Other arrays are untouched.
+#guard sArrOf (evalStmts { env := [("x", fullA)], store := store0 }
+    [ .assignIdx (.var "x") (.conv .int (.lit 0)) (.conv .byte (.lit 77)) ]) 2
+  = some #[9, 9, 9, 9]
+-- ALIASING: two slices over array 0, a write through one is read through the
+-- other. This is the behaviour the hand-written embedding could not express.
+#guard sRetOf (evalStmts { env := [("x", fullA), ("y", fullA)], store := store0 }
+    [ .assignIdx (.var "x") (.conv .int (.lit 0)) (.conv .byte (.lit 77))
+    , .ret (.index (.var "y") (.conv .int (.lit 0))) ])
+  = some (some (GoValue.u8 77))
+-- A write past the slice's own `len` is refused, even where the backing array
+-- has the element — the same rule `evalExpr` applies to a read.
+#guard sPanOf (evalStmts { env := [("w", .sl ⟨0, 0, 2⟩)], store := store0 }
+    [ .assignIdx (.var "w") (.conv .int (.lit 2)) (.conv .byte (.lit 77)) ])
+  = some GoPanic.typeError
+-- A header overrunning its backing array: the write itself is refused.
+#guard sPanOf (evalStmts { env := [("b", .sl ⟨0, 0, 99⟩)], store := store0 }
+    [ .assignIdx (.var "b") (.conv .int (.lit 50)) (.conv .byte (.lit 77)) ])
+  = some GoPanic.typeError
+-- A non-byte right-hand side is refused: only `[]byte` exists in the fragment.
+#guard sPanOf (evalStmts { env := [("x", fullA)], store := store0 }
+    [ .assignIdx (.var "x") (.conv .int (.lit 0)) (.conv .int (.lit 77)) ])
+  = some GoPanic.typeError
+-- A non-slice target is refused.
+#guard sPanOf (evalStmts { env := [("a", .u32 1)], store := store0 }
+    [ .assignIdx (.var "a") (.conv .int (.lit 0)) (.conv .byte (.lit 77)) ])
+  = some GoPanic.typeError
+-- A negative index is refused (via `natOperand`), not wrapped.
+#guard sPanOf (evalStmts { env := [("x", fullA), ("n", .i32 (-1))], store := store0 }
+    [ .assignIdx (.var "x") (.var "n") (.conv .byte (.lit 77)) ])
+  = some GoPanic.typeError
+
+/-! ## The counted loop
+
+  `forCount i bound body` is `for i := 0; i < bound; i++ { body }`.
+  The counter is bound as `GoValue.i64` (Go's `int`) at each iteration — see
+  the implementation note, and hand-off 1 from Task 5: `len` is `int`, so a
+  counter of any other type would make `i < len(x)` ill-typed. -/
+
+-- The counter runs 0, 1, …, bound-1 and is an `int`, so it combines with
+-- `len` and with other `int`s. Accumulating it gives 0+1+2 = 3.
+#guard sRetOf (evalStmts { env := [("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 3)) [ .compound .add "acc" (.var "i") ]
+    , .ret (.var "acc") ]) = some (some (GoValue.i64 3))
+#guard sRetOf (evalStmts { env := [("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 5)) [ .compound .add "acc" (.var "i") ]
+    , .ret (.var "acc") ]) = some (some (GoValue.i64 10))
+-- The counter IS an `int64`: `i + int64` works...
+#guard sRetOf (evalStmts { env := [("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 1))
+        [ .assign "acc" (.bin .add (.var "i") (.conv .int64 (.lit 7))) ]
+    , .ret (.var "acc") ]) = some (some (GoValue.i64 7))
+-- ... and `i + int32` does NOT. This is hand-off 1 made visible: the counter
+-- is not an `int32`, and the fragment says so rather than coercing.
+#guard sPanOf (evalStmts { env := [("acc", .i32 0)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 1))
+        [ .assign "acc" (.bin .add (.var "i") (.conv .int32 (.lit 7))) ] ])
+  = some GoPanic.typeError
+-- `i < len(x)` is well-typed, which is the comparison the Go source writes.
+#guard sRetOf (evalStmts { env := [("x", fullA), ("acc", .bool false)], store := store0 }
+    [ .forCount "i" (.len (.var "x"))
+        [ .assign "acc" (.bin .lt (.var "i") (.len (.var "x"))) ]
+    , .ret (.var "acc") ]) = some (some (GoValue.bool true))
+
+-- The bound must be an `int`. A `uint32` bound is refused, not coerced:
+-- `i < bound` in Go requires `bound` to have `i`'s type.
+#guard sPanOf (evalStmts est [ .forCount "i" (.conv .uint32 (.lit 3)) [] ])
+  = some GoPanic.typeError
+#guard sPanOf (evalStmts est [ .forCount "i" (.conv .int32 (.lit 3)) [] ])
+  = some GoPanic.typeError
+#guard sPanOf (evalStmts est [ .forCount "i" (.conv .uint64 (.lit 3)) [] ])
+  = some GoPanic.typeError
+-- An untyped-literal bound is refused: `.lit` has no type (Task 5's rule).
+#guard sPanOf (evalStmts est [ .forCount "i" (.lit 3) [] ])
+  = some GoPanic.typeError
+-- A bool or slice bound is refused.
+#guard sPanOf (evalStmts { env := [("b", .bool true)], store := store0 }
+    [ .forCount "i" (.var "b") [] ]) = some GoPanic.typeError
+-- An ill-typed bound is refused.
+#guard sPanOf (evalStmts est [ .forCount "i" (.var "nope") [] ])
+  = some GoPanic.typeError
+
+-- A NEGATIVE bound is zero iterations, as Go's `i := 0; i < bound` is — not a
+-- refusal, and emphatically not a wrapped-around huge count.
+#guard sRetOf (evalStmts { env := [("acc", .i64 7)], store := store0 }
+    [ .forCount "i" (.neg (.conv .int (.lit 3)))
+        [ .compound .add "acc" (.conv .int (.lit 1)) ]
+    , .ret (.var "acc") ]) = some (some (GoValue.i64 7))
+-- Bound 0 likewise.
+#guard sRetOf (evalStmts { env := [("acc", .i64 7)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 0))
+        [ .compound .add "acc" (.conv .int (.lit 1)) ]
+    , .ret (.var "acc") ]) = some (some (GoValue.i64 7))
+
+-- A `return` inside the body leaves the loop AND the enclosing list: the
+-- statement after the loop does not run.
+#guard sRetOf (evalStmts { env := [("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 5))
+        [ .ifReturn (.bin .eq (.var "i") (.conv .int (.lit 2))) (.var "i") ]
+    , .ret (.conv .int (.lit 99)) ]) = some (some (GoValue.i64 2))
+-- ... and it stops at the right iteration, so the accumulator shows only two
+-- completed passes before it.
+#guard sRetOf (evalStmts { env := [("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 5))
+        [ .compound .add "acc" (.conv .int (.lit 1))
+        , .ifReturn (.bin .eq (.var "i") (.conv .int (.lit 2))) (.var "acc") ] ])
+  = some (some (GoValue.i64 3))
+-- A panic inside the body escapes the loop.
+#guard sPanOf (evalStmts est
+    [ .forCount "i" (.conv .int (.lit 5))
+        [ .ifPanic (.bin .eq (.var "i") (.conv .int (.lit 2))) "mid-loop" ] ])
+  = some (GoPanic.msg "mid-loop")
+-- A refusal inside the body escapes the loop as a typeError.
+#guard sPanOf (evalStmts est
+    [ .forCount "i" (.conv .int (.lit 2)) [ .assign "nope" (.var "i") ] ])
+  = some GoPanic.typeError
+-- An empty body is fine and changes nothing.
+#guard sEnvOf (evalStmts { env := [("a", .i64 1)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 3)) [] ])
+  = some [("a", GoValue.i64 1)]
+
+/-! ### Loop scope
+
+  `i` and anything the body `define`s are scoped to the iteration.
+  Assignments to variables declared OUTSIDE the loop survive — which is what
+  `ConstantTimeCompare`'s accumulator `v` relies on. -/
+
+-- `i` is not visible after the loop.
+#guard sPanOf (evalStmts est
+    [ .forCount "i" (.conv .int (.lit 3)) [], .ret (.var "i") ])
+  = some GoPanic.typeError
+#guard sEnvOf (evalStmts est [ .forCount "i" (.conv .int (.lit 3)) [] ])
+  = some []
+-- A `define` in the body does not leak, and does not accumulate one entry per
+-- iteration either.
+#guard sEnvOf (evalStmts est
+    [ .forCount "i" (.conv .int (.lit 3))
+        [ .define "tmp" (.conv .int (.lit 1)) ] ]) = some []
+#guard sPanOf (evalStmts est
+    [ .forCount "i" (.conv .int (.lit 3)) [ .define "tmp" (.conv .int (.lit 1)) ]
+    , .ret (.var "tmp") ]) = some GoPanic.typeError
+-- An outer variable ASSIGNED in the body keeps its new value after the loop,
+-- and the environment does not grow.
+#guard sEnvOf (evalStmts { env := [("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 3)) [ .compound .add "acc" (.var "i") ] ])
+  = some [("acc", GoValue.i64 3)]
+-- A body `define` that SHADOWS the counter does not corrupt the next
+-- iteration's counter: it is discarded with the rest of the iteration.
+#guard sRetOf (evalStmts { env := [("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 3))
+        [ .compound .add "acc" (.var "i")
+        , .define "i" (.conv .int (.lit 99)) ]
+    , .ret (.var "acc") ]) = some (some (GoValue.i64 3))
+-- Store writes in the body survive the loop; only the environment is scoped.
+#guard sArrOf (evalStmts { env := [("x", fullA)], store := store0 }
+    [ .forCount "i" (.len (.var "x"))
+        [ .assignIdx (.var "x") (.var "i") (.conv .byte (.lit 7)) ] ]) 0
+  = some #[7, 7, 7, 7]
+-- Nested loops: the inner counter shadows nothing of the outer one, and the
+-- outer counter is still correct after the inner loop finishes. 3 × 2 = 6.
+#guard sRetOf (evalStmts { env := [("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 3))
+        [ .forCount "j" (.conv .int (.lit 2))
+            [ .compound .add "acc" (.conv .int (.lit 1)) ] ]
+    , .ret (.var "acc") ]) = some (some (GoValue.i64 6))
+-- Nested, accumulating the OUTER counter from inside the inner loop:
+-- 2*(0+1+2) = 6. Wrong if the inner loop's scope restoration clobbered `i`.
+#guard sRetOf (evalStmts { env := [("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 3))
+        [ .forCount "j" (.conv .int (.lit 2)) [ .compound .add "acc" (.var "i") ] ]
+    , .ret (.var "acc") ]) = some (some (GoValue.i64 6))
+-- Nested, accumulating i*j over i<3, j<2: (0+0)+(0+1)+(0+2) = 3.
+#guard sRetOf (evalStmts { env := [("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 3))
+        [ .forCount "j" (.conv .int (.lit 2))
+            [ .compound .add "acc" (.bin .mul (.var "i") (.var "j")) ] ]
+    , .ret (.var "acc") ]) = some (some (GoValue.i64 3))
+
+/-! ### The bound is evaluated once, and the fragment protects that
+
+  `forCount` evaluates `bound` once. Go re-tests `i < bound` every iteration,
+  so the two agree only when the body cannot move the bound. The model does
+  not assume that — it REFUSES a body that could, statically, before the bound
+  is evaluated. The checks below pin both halves: the refusals, and the
+  `assignIdx` case that must NOT be refused because `ConstantTimeCopy` needs
+  it. -/
+
+-- A body that ASSIGNS a variable the bound reads is refused. `n` is the
+-- bound's variable, so `n = 0` inside the body could move the bound.
+#guard sPanOf (evalStmts { env := [("n", .i64 3), ("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.var "n") [ .assign "n" (.conv .int (.lit 0)) ] ])
+  = some GoPanic.typeError
+-- A compound assignment to it is refused too.
+#guard sPanOf (evalStmts { env := [("n", .i64 3)], store := store0 }
+    [ .forCount "i" (.var "n") [ .compound .add "n" (.conv .int (.lit 1)) ] ])
+  = some GoPanic.typeError
+-- The bound variable read under a `len`: still refused, because `len(x)` moves
+-- when `x` is rebound.
+#guard sPanOf (evalStmts { env := [("x", fullA), ("y", shortSlice)], store := store0 }
+    [ .forCount "i" (.len (.var "x")) [ .assign "x" (.var "y") ] ])
+  = some GoPanic.typeError
+-- Refused from inside a NESTED loop body too: the analysis recurses.
+#guard sPanOf (evalStmts { env := [("n", .i64 3)], store := store0 }
+    [ .forCount "i" (.var "n")
+        [ .forCount "j" (.conv .int (.lit 2))
+            [ .assign "n" (.conv .int (.lit 0)) ] ] ])
+  = some GoPanic.typeError
+-- Assigning the COUNTER is refused: the loop would no longer be the counted
+-- loop `forCount` claims to model.
+#guard sPanOf (evalStmts est
+    [ .forCount "i" (.conv .int (.lit 3)) [ .assign "i" (.conv .int (.lit 0)) ] ])
+  = some GoPanic.typeError
+#guard sPanOf (evalStmts { env := [("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.conv .int (.lit 3)) [ .compound .add "i" (.conv .int (.lit 1)) ] ])
+  = some GoPanic.typeError
+-- The guard is STATIC: it fires before the bound is evaluated, so it fires
+-- even when the bound is zero and the body would never have run.
+#guard sPanOf (evalStmts { env := [("n", .i64 0)], store := store0 }
+    [ .forCount "i" (.var "n") [ .assign "n" (.conv .int (.lit 5)) ] ])
+  = some GoPanic.typeError
+
+-- NOT refused: `assignIdx` through the bound slice. It writes into the backing
+-- array, so the slice HEADER and hence `len(x)` are unchanged. This is exactly
+-- `ConstantTimeCopy`'s body, so refusing it would break the one function this
+-- task exists to support.
+#guard sArrOf (evalStmts { env := [("x", fullA)], store := store0 }
+    [ .forCount "i" (.len (.var "x"))
+        [ .assignIdx (.var "x") (.var "i") (.conv .byte (.lit 5)) ] ]) 0
+  = some #[5, 5, 5, 5]
+-- NOT refused: a `define` that shadows the bound's variable. It is discarded
+-- at the end of the iteration and cannot reach the outer binding, so the
+-- bound genuinely does not move.
+#guard sRetOf (evalStmts { env := [("n", .i64 3), ("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.var "n")
+        [ .define "n" (.conv .int (.lit 0))
+        , .compound .add "acc" (.conv .int (.lit 1)) ]
+    , .ret (.var "acc") ]) = some (some (GoValue.i64 3))
+-- NOT refused: assigning a variable the bound does not read.
+#guard sRetOf (evalStmts { env := [("n", .i64 3), ("acc", .i64 0)], store := store0 }
+    [ .forCount "i" (.var "n") [ .compound .add "acc" (.conv .int (.lit 1)) ]
+    , .ret (.var "acc") ]) = some (some (GoValue.i64 3))
+
+/-! ## `runFn`
+
+  Binds named parameters to argument values positionally and runs the body.
+  Arity mismatch and duplicate names are refusals; a TYPE mismatch has nothing
+  to check against, because the interface carries names and not declared
+  types, so it surfaces at the first operator applied to the argument. Both
+  are pinned below. -/
+
+-- The happy path: parameters are bound in order, by position.
+#guard retOf (runFn [.ret (.var "a")] ["a", "b"] [.i64 1, .i64 2] store0)
+  = some (some (GoValue.i64 1))
+#guard retOf (runFn [.ret (.var "b")] ["a", "b"] [.i64 1, .i64 2] store0)
+  = some (some (GoValue.i64 2))
+-- Zero parameters.
+#guard retOf (runFn [.ret (.conv .int (.lit 5))] [] [] store0)
+  = some (some (GoValue.i64 5))
+-- A body that falls off the end returns no value.
+#guard retOf (runFn [] [] [] store0) = some none
+#guard retOf (runFn [.retVoid] [] [] store0) = some none
+-- The final store is returned, so a void function's effect is observable.
+#guard arrOf (runFn
+    [ .assignIdx (.var "x") (.conv .int (.lit 0)) (.conv .byte (.lit 42)) ]
+    ["x"] [fullA] store0) 0 = some #[42, 2, 3, 4]
+-- An unmodified store comes back unmodified.
+#guard arrOf (runFn [.retVoid] [] [] store0) 0 = some #[1, 2, 3, 4]
+
+-- ARITY MISMATCH is a refusal, in both directions. Go rejects a wrong-arity
+-- call at compile time, so there is no run-time behaviour to model; padding
+-- or dropping would produce `.ok` for a program Go does not accept.
+#guard panOf (runFn [.retVoid] ["a", "b"] [.i64 1] store0) = some GoPanic.typeError
+#guard panOf (runFn [.retVoid] ["a"] [.i64 1, .i64 2] store0) = some GoPanic.typeError
+#guard panOf (runFn [.retVoid] ["a"] [] store0) = some GoPanic.typeError
+#guard panOf (runFn [.retVoid] [] [.i64 1] store0) = some GoPanic.typeError
+-- Note the refusal is a typeError and NOT a panic message: an arity mismatch
+-- is the fragment refusing, not the Go program panicking.
+#guard retOf (runFn [.retVoid] ["a", "b"] [.i64 1] store0) = none
+
+-- DUPLICATE PARAMETER NAMES are refused. Go rejects them; allowing them would
+-- make the second binding silently unreachable, since the environment is
+-- searched front-to-back.
+#guard panOf (runFn [.ret (.var "a")] ["a", "a"] [.i64 1, .i64 2] store0)
+  = some GoPanic.typeError
+#guard panOf (runFn [.retVoid] ["x", "y", "x"] [fullA, fullB, fullC] store0)
+  = some GoPanic.typeError
+-- Distinct names of course go through.
+#guard retOf (runFn [.ret (.var "a")] ["a", "b", "c"] [.i64 1, .i64 2, .i64 3] store0)
+  = some (some (GoValue.i64 1))
+
+-- A TYPE MISMATCH surfaces at the first operator applied, not at the call
+-- boundary. `compareBody` wants `[]byte` arguments; given `int`s, it fails at
+-- `len(x)`. The failure is reported — just not localised to the parameter.
+#guard panOf (runFn compareBody ["x", "y"] [.i64 0, .i64 0] store0)
+  = some GoPanic.typeError
+#guard panOf (runFn copyBody ["v", "x", "y"] [fullA, fullA, fullB] store0)
+  = some GoPanic.typeError
+-- A body that never touches a wrongly-typed parameter SUCCEEDS, which is the
+-- flip side of not checking types at the boundary. Stated so the limitation
+-- is pinned rather than discovered later.
+#guard retOf (runFn [.ret (.var "a")] ["a", "b"] [.i64 1, .bool true] store0)
+  = some (some (GoValue.i64 1))
+
+-- A panic inside the body reaches `runFn`'s caller as an error, carrying the
+-- Go source's message.
+#guard panOf (runFn
+    [ .ifPanic (.bin .eq (.conv .int (.lit 1)) (.conv .int (.lit 1))) "from runFn" ]
+    [] [] store0) = some (GoPanic.msg "from runFn")
+
+/-! ## `evalStmts` collapses `Flow`
+
+  `Flow` distinguishes a bare `return` from falling off the end while a
+  statement list is being walked; at a function boundary both mean "no value",
+  so `evalStmts` reports `none` for each. The `Flow`-level behaviour is pinned
+  directly here so the collapse is visible rather than hidden. -/
+
+#guard flowOf (evalStmtList est []) = some Flow.fallthrough
+#guard flowOf (evalStmtList est [.retVoid]) = some (Flow.returned none)
+#guard flowOf (evalStmtList est [.ret (.conv .int (.lit 1))])
+  = some (Flow.returned (some (GoValue.i64 1)))
+-- Both collapse to `none` at the `evalStmts` boundary.
+#guard sRetOf (evalStmts est []) = some none
+#guard sRetOf (evalStmts est [.retVoid]) = some none
