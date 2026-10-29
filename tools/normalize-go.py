@@ -10,7 +10,7 @@ is not what this script would write now.
     tools/normalize-go.py --emit     # (re)generate SubtleSrc.lean
     tools/normalize-go.py --check    # fail if SubtleSrc.lean is stale
     tools/normalize-go.py --print    # show the three texts per function
-    tools/normalize-go.py --selftest # test the brace/quote scanner (CI runs it)
+    tools/normalize-go.py --selftest # test the scanner and normalizer (CI runs it)
 
 ## Three texts per function, and the difference between them
 
@@ -76,22 +76,26 @@ normalized form.
 
 ## What this normalizer REFUSES, and why
 
-`insert_separators` works on whole LINES. It tracks brace depth with a
-string-literal guard but understands neither Go comments nor raw (backquoted)
-strings, so `check_fragment_safe` refuses any body containing `//`, `/*` or a
-backtick. The three measured miscompiles are in that function's docstring; the
-raw-string one is the dangerous case, because it changes a string's VALUE and
-the result still parses. `constant_time.go` reaches none of them, but `xor.go`
-is a different file and Task 11 processes it, so this is an explicit refusal
-now rather than a silent miscompile later.
+Go source is read by `tools/goscan.py`, a tokenizer that understands comments,
+interpreted and raw strings and rune literals, and finds functions by token
+rather than by regex. Comments are STRIPPED before separators are inserted
+(`<name>GoSrc` still carries them: it is byte-exact).
+
+`insert_separators` still works on whole LINES, and a raw (backquoted) string
+can span lines and has its VALUE changed by an inserted `;` while the result
+still parses. So `check_fragment_safe` refuses any body containing one,
+naming the byte offset. Interpreted strings are fine (they cannot span
+lines). `constant_time.go` has no raw string; `xor.go` is a different file
+and Task 11 processes it, so this is an explicit refusal now rather than a
+silent miscompile later.
 """
 
 import argparse
 import hashlib
 import os
-import re
 import sys
 
+import goscan
 import manifest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -115,89 +119,37 @@ def read_pinned(pf, root):
 def check_fragment_safe(name, body):
     """Refuse a body this normalizer cannot separate correctly.
 
-    `insert_separators` works on whole LINES and tracks brace depth with a
-    string-literal guard only. It does NOT understand Go comments or raw
-    (backquoted) strings, so for a body containing either it appends `;` in
-    the wrong place. Measured on this very function before the guard existed:
+    `insert_separators` works on whole LINES. Comments are stripped before it
+    runs (see `mechanical`) and an interpreted string cannot span lines, so
+    neither can mislead it. A RAW (backquoted) string can: it may span lines,
+    and appending `;` inside one changes the string's VALUE while the result
+    still parses, which is a silent miscompile -- the one outcome this
+    project's spec forbids. Measured on the line-based pass before the
+    tokenizer existed:
 
-        mechanical("\\ta := b // why\\n\\tc = d")
-          -> 'a := b // why;\\nc = d'          -- `;` INSIDE a line comment
         mechanical("\\ts := `line1\\n    line2`\\n\\tc = d")
           -> 's := `line1;\\nline2`;\\nc = d'   -- `;` INJECTED INTO a raw string
-        mechanical("\\ta := b /* why\\n\\tmore */\\n\\tc = d")
-          -> 'a := b /* why;\\nmore */;\\nc = d'
 
-    The comment cases fail loudly at the grammar today (no rule matches `//`).
-    THE RAW-STRING CASE DOES NOT: it changes the string's VALUE and the result
-    still parses, which is a silent miscompile — the one outcome this project's
-    spec forbids.
-
-    `constant_time.go` reaches none of these: it has no comment and no raw
-    string inside any function body. But `xor.go` is a different file and
-    Task 11 processes it, so this refuses rather than waits to be found. The
-    fix, when a body needs one, is to teach `insert_separators` a real Go
-    scanner — not to relax this guard.
+    So a body containing one is refused, naming the offset. `constant_time.go`
+    has none. The fix, when a body needs one, is to teach `insert_separators`
+    about raw strings, not to relax this guard.
     """
-    for needle, what in (("//", "a line comment"),
-                         ("/*", "a block comment"),
-                         ("`", "a raw (backquoted) string")):
-        if needle in body:
-            sys.exit(
-                "normalize-go: %s's body contains %s (%r).\n"
-                "  insert_separators works on whole lines and does not understand "
-                "Go comments or raw strings,\n"
-                "  so it would append ';' inside one. The raw-string case changes a "
-                "VALUE and still parses,\n"
-                "  which is a silent miscompile. Refusing rather than guessing.\n"
-                "  To support this body, give insert_separators a real Go scanner."
-                % (name, what, needle)
-            )
-
-
-# A Go rune literal: one character or one escape between single quotes. Escapes
-# are the single-character ones (`\a \b \f \n \r \t \v \\ \'`), octal `\ooo`,
-# and `\xhh`, `\uhhhh`, `\Uhhhhhhhh`. The pattern is deliberately STRICT: a `'`
-# that does not start one of these is not skipped over, it is refused.
-_RUNE_LITERAL = re.compile(
-    r"'(?:[^'\\\n]|\\(?:[abfnrtv\\']|[0-7]{3}|x[0-9A-Fa-f]{2}"
-    r"|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}))'"
-)
-
-
-def rune_end(text, j, where):
-    """Index just past the rune literal that starts at `text[j] == "'"`.
-
-    LEDGER-580. `extract_body` and `net_depth` used to guard string literals
-    and nothing else, so `'{'` or `'}'` in a body moved the brace count and the
-    body was sliced at the wrong place -- the one failure in this pipeline that
-    returns WRONG BYTES SILENTLY, and one `--check` cannot see, because
-    `--check` re-runs this same generator and diffs. (`'"'` was the same bug
-    from the other side: it opened a string that never closed.)
-
-    A stray `'` is REFUSED, not skipped. This scanner still does not understand
-    comments, so an apostrophe in one (`// don't`) lands here; treating it as
-    the start of a rune literal that never ends would swallow braces just as
-    silently as the original bug. `check_fragment_safe` refuses comments for
-    the same reason, and the fix is the same: a real Go scanner, not a
-    laxer rule.
-    """
-    m = _RUNE_LITERAL.match(text, j)
-    if not m:
+    try:
+        goscan.refuse_literals(body.encode("utf-8"), "normalize-go: %s's body" % name)
+    except goscan.GoScanError as e:
         sys.exit(
-            "normalize-go: %s: a `'` at offset %d does not start a valid Go rune "
-            "literal (context %r).\n"
-            "  This scanner tracks rune literals but not comments; refusing rather "
-            "than guessing where the literal (or the comment) ends."
-            % (where, j, text[max(0, j - 12) : j + 12])
+            "%s\n  insert_separators works on whole lines and would append ';' "
+            "inside a raw string. Refusing rather than guessing." % e
         )
-    return m.end()
 
 
 def extract_body(text, name, source="the pinned source"):
     """The body of `func <name>(...)`, BYTE-EXACT, between its outermost braces.
 
-    Returns `text[i+1:j]` where `i` and `j` are the outermost `{` and `}` —
-    every byte between them and nothing else. **No stripping of any kind.**
+    The function is located by `goscan.find_functions`, which tokenizes the
+    file (comments, strings, raw strings and rune literals cannot hide or fake
+    a brace or a `func`). Returns every byte between the outermost `{` and `}`
+    and nothing else. **No stripping of any kind.**
 
     An earlier version ended with `if "\\n" not in body: body = body.strip()`
     and also dropped one leading and one trailing newline. That made the
@@ -213,73 +165,28 @@ def extract_body(text, name, source="the pinned source"):
     audit anchor a reviewer would take it for. The padding that used to be
     removed here is removed by `mechanical`'s own explicit steps instead, where
     it is visible and documented.
+
+    LEDGER-580 (a brace in a rune literal slicing the body at the wrong place,
+    silently) is fixed by the tokenizer, not by a rune special case.
     """
-    m = re.search(r"^func %s\(" % re.escape(name), text, re.M)
-    if not m:
-        sys.exit("normalize-go: no func %s in %s" % (name, source))
-    i = text.index("{", m.start())
-    depth = 0
-    in_str = False
-    esc = False
-    j = i
-    while j < len(text):
-        c = text[j]
-        if in_str:
-            if esc:
-                esc = False
-            elif c == "\\":
-                esc = True
-            elif c == '"':
-                in_str = False
-        elif c == '"':
-            in_str = True
-        elif c == "'":
-            # A rune literal (`'{'`, `'}'`, `'"'`, `'\''`) is skipped whole, so
-            # a brace or quote inside one neither changes the depth nor opens a
-            # string. See rune_end (LEDGER-580).
-            j = rune_end(text, j, name)
-            continue
-        elif c == "{":
-            depth += 1
-        elif c == "}":
-            depth -= 1
-            if depth == 0:
-                break
-        j += 1
-    if depth != 0:
-        sys.exit("normalize-go: unbalanced braces in %s" % name)
-    # Every byte between the braces, and nothing else. See the docstring for
-    # why nothing is stripped here.
-    return text[i + 1 : j]
+    data = text.encode("utf-8")
+    try:
+        decls = goscan.find_functions(data)
+    except goscan.GoScanError as e:
+        sys.exit("normalize-go: %s: %s" % (source, e))
+    for d in decls:
+        if d.recv == "-" and d.name == name:
+            return data[d.body_start : d.body_end].decode("utf-8")
+    sys.exit("normalize-go: no func %s in %s" % (name, source))
 
 
 def net_depth(line):
-    """The brace delta of one line, ignoring braces inside string and rune
-    literals (the same two guards `extract_body` has; LEDGER-580)."""
-    d = 0
-    in_str = False
-    esc = False
-    k = 0
-    while k < len(line):
-        c = line[k]
-        if in_str:
-            if esc:
-                esc = False
-            elif c == "\\":
-                esc = True
-            elif c == '"':
-                in_str = False
-        elif c == '"':
-            in_str = True
-        elif c == "'":
-            k = rune_end(line, k, "net_depth")
-            continue
-        elif c == "{":
-            d += 1
-        elif c == "}":
-            d -= 1
-        k += 1
-    return d
+    """The brace delta of one line, ignoring braces inside comments and
+    string, raw-string and rune literals (LEDGER-580)."""
+    try:
+        return goscan.brace_depth_outside_literals(line.encode("utf-8"))
+    except goscan.GoScanError as e:
+        sys.exit("normalize-go: net_depth: %s" % e)
 
 
 def insert_separators(lines):
@@ -385,12 +292,18 @@ def trim_padding(lines):
 def mechanical(body):
     """Steps (a) tab expansion, (b) dedent, (c) separator insertion.
 
+    Comments are removed first (`goscan.strip_comments`), so no `;` can land
+    inside one and a comment never counts as a statement. Like `trim_padding`
+    this is housekeeping around the three steps, not a fourth one: a comment is
+    not part of the program's meaning.
+
     `trim_padding` runs between (a) and (b): it removes the brace lines'
     leftovers that `extract_body` deliberately no longer strips. It is not a
     fourth normalization step in its own right — it removes the `{` and `}`
     lines' own whitespace, not any statement's — so the documented three
     steps still describe what happens to the statements themselves.
     """
+    body = goscan.strip_comments(body.encode("utf-8")).decode("utf-8")
     expanded = [ln.expandtabs(TAB_WIDTH) for ln in body.split("\n")]
     return "\n".join(insert_separators(dedent(trim_padding(expanded))))
 
@@ -635,12 +548,33 @@ def selftest():
            insert_separators(["x := '{'", "y := '}'", "return x"]),
            ["x := '{';", "y := '}';", "return x"])
 
-    # A stray apostrophe (as in a comment) is refused, not skipped.
-    refuses("extract_body: apostrophe in a comment",
-            lambda: extract_body("func F() {\n\t// don't\n\treturn\n}\n", "F"))
+    # Comments are understood now, so an apostrophe or a brace in one is
+    # just comment text; a genuinely malformed rune literal is still refused.
+    expect("extract_body: apostrophe in a comment",
+           extract_body("func F() {\n\t// don't {\n\treturn\n}\n", "F"),
+           "\n\t// don't {\n\treturn\n")
     refuses("extract_body: unterminated rune literal",
             lambda: extract_body("func F() {\n\tx := 'ab'\n}\n", "F"))
+    expect("extract_body: a function located by find_functions, not by regex",
+           extract_body("func (t T) F() {\n\tbad\n}\nfunc F() {\n\tgood\n}\n", "F"),
+           "\n\tgood\n")
+    refuses("extract_body: a bodyless declaration is not a body",
+            lambda: extract_body("func F(p []byte)\n\nfunc G() {\n}\n", "F"))
 
+    # check_fragment_safe: raw strings refused (naming the offset), interpreted
+    # strings and comments allowed.
+    refuses("selftest_refuse_raw: check_fragment_safe",
+            lambda: check_fragment_safe("F", "\n\ts := `x`\n"))
+    check_fragment_safe("F", "\n\ts := \"x\" // c\n\t/* d */\n")
+
+    # mechanical strips comments BEFORE inserting separators.
+    expect("mechanical: line comment does not take the separator",
+           mechanical("\n\ta := b // why\n\tc = d\n"), "a := b;\nc = d")
+    expect("mechanical: multi-line block comment",
+           mechanical("\n\ta := b /* why\n\tmore */\n\tc = d\n"),
+           "a := b;\n\nc = d")
+
+    selftest_goscan(failures, expect)
     selftest_manifest(failures, expect)
 
     if failures:
@@ -650,6 +584,131 @@ def selftest():
         return 1
     print("normalize-go: selftest PASS")
     return 0
+
+
+def selftest_goscan(failures, expect):
+    """The tokenizer's regions, errors, comment stripping and function finder."""
+    G = goscan
+
+    def regions(src):
+        return [(r.kind, r.start, r.end) for r in G.scan_regions(src)]
+
+    def scan_error(label, src, offset, *fragments):
+        try:
+            G.scan_regions(src)
+        except G.GoScanError as e:
+            for frag in (str(offset),) + fragments:
+                if frag not in str(e):
+                    failures.append("%s\n    message %r lacks %r" % (label, str(e), frag))
+            return
+        failures.append("%s\n    expected GoScanError, got a result" % label)
+
+    def funcs(src):
+        return [(d.recv, d.name) for d in G.find_functions(src)]
+
+    expect("selftest_line_comment_brace", regions(b"x // {\ny"),
+           [("line_comment", 2, 6)])
+    expect("selftest_block_comment_brace", regions(b"x /* } */ y"),
+           [("block_comment", 2, 9)])
+    expect("selftest_string_brace", regions(b'x "{" y'), [("string", 2, 5)])
+    expect("selftest_raw_string_comment", regions(b"x `/* not a comment */` y"),
+           [("raw_string", 2, 23)])
+    expect("selftest_rune_brace", regions(b"x '{' y"), [("rune", 2, 5)])
+    expect("selftest_rune_escape", regions(b"x '\\'' y"), [("rune", 2, 6)])
+    expect("rune: multibyte", regions("'©'".encode()), [("rune", 0, 4)])
+    expect("string: escaped quote", regions(b'"a\\"{"'), [("string", 0, 6)])
+    scan_error("selftest_unterminated_block", b"ab /* x", 3, "block comment")
+    scan_error("selftest_unterminated_string", b'ab "x\n', 3, "string")
+    scan_error("selftest_unterminated_raw", b"ab `x", 3, "raw string")
+    scan_error("selftest_unterminated_rune", b"ab 'x", 3, "rune")
+    scan_error("rune: two characters", b"ab 'xy'", 3, "rune")
+
+    expect("selftest_strip_comments",
+           G.strip_comments(b"a // x\nb /* y */ c /* \n */ d"),
+           b"a \nb   c \n d")
+
+    text = "// ©\n\"x\"\n"
+    got = regions(text.encode())
+    expect("selftest_utf8_offsets", got, [("line_comment", 0, 5), ("string", 6, 9)])
+    expect("selftest_utf8_offsets: one more than the code-point index",
+           got[1][1], text.index('"x"') + 1)
+
+    expect("selftest_func_in_literal",
+           regions(b'var s = "func f() {"\n// func g() {\n'),
+           [("string", 8, 20), ("line_comment", 21, 34)])
+    expect("selftest_func_in_literal: no function found",
+           funcs(b'var s = "func f() {"\n// func g() {\nvar r = `func h() {`\n'), [])
+
+    crlf = b'a\r\n// c\r\nb "x"\r\n'
+    expect("selftest_crlf", regions(crlf),
+           [("line_comment", 3, 7), ("string", 11, 14)])
+    expect("selftest_crlf: strip keeps the CRLF",
+           G.strip_comments(crlf), b'a\r\n\r\nb "x"\r\n')
+
+    expect("brace_depth_outside_literals",
+           [G.brace_depth_outside_literals(s) for s in
+            (b"if x {", b"}", b"'{' // {", b'"{" /* { */', b"`{`", b"f({}, {)")],
+           [1, -1, 0, 0, 0, 1])
+
+    # selftest_refuse_raw / selftest_allow_interpreted (controller ruling D:
+    # only raw strings are refused; ConstantTimeCopy panics with a string).
+    try:
+        G.refuse_literals(b"a := 1\ns := `x`\n", "F")
+    except G.GoScanError as e:
+        for frag in ("F", "raw_string", "12"):
+            if frag not in str(e):
+                failures.append("selftest_refuse_raw\n    message %r lacks %r" % (str(e), frag))
+    else:
+        failures.append("selftest_refuse_raw\n    expected GoScanError, got none")
+    try:
+        G.refuse_literals(b'panic("subtle: slices have different lengths") // c\n', "F")
+    except G.GoScanError as e:
+        failures.append("selftest_allow_interpreted\n    raised %s" % e)
+
+    # find_functions.
+    src = ("package p\n\nfunc (p *Point[P]) Add(q *Point[P]) {\n\tx\n}\n").encode()
+    d = G.find_functions(src)
+    expect("find_functions: method with generic receiver",
+           [(x.recv, x.name, src[x.body_start:x.body_end], src[x.func_offset:x.func_offset + 4])
+            for x in d], [("Point", "Add", b"\n\tx\n", b"func")])
+    expect("find_functions: pointer and value receivers",
+           funcs(b"func (T) A() {}\nfunc (t *T) B() {}\nfunc C() {}\n"),
+           [("T", "A"), ("T", "B"), ("-", "C")])
+    src = b"func f(x struct{}) {\n\treturn\n}\n"
+    expect("find_functions: braces in the parameters",
+           [(x.name, src[x.body_start:x.body_end]) for x in G.find_functions(src)],
+           [("f", b"\n\treturn\n")])
+    src = (b"func f(h func() hash.Hash, x interface{}) struct{ a int } {\n"
+           b"\treturn struct{ a int }{}\n}\n")
+    expect("find_functions: braces in the signature's result",
+           [(x.name, src[x.body_start:x.body_end]) for x in G.find_functions(src)],
+           [("f", b"\n\treturn struct{ a int }{}\n")])
+    expect("find_functions: bodyless declarations are omitted",
+           funcs(b"//go:linkname foo bar\nfunc foo(p []byte)\n\nfunc g() {\n}\n"
+                 b"func h(x int) int\n"),
+           [("-", "g")])
+    src = b"func f[T any](x T) T {\n\treturn x\n}\nfunc New[H hash.Hash, K ~int](h func() H) *X[H] {}\n"
+    expect("find_functions: generic functions",
+           [(x.recv, x.name, src[x.body_start:x.body_end]) for x in G.find_functions(src)],
+           [("-", "f", b"\n\treturn x\n"), ("-", "New", b"")])
+    expect("find_functions: only top-level declarations",
+           funcs(b"var f = func() {\n\tfunc g() {}\n}\ntype F func()\n"
+                 b"var (\n\th = func() {}\n)\nfunc real() {\n\tx := func() {}\n}\n"),
+           [("-", "real")])
+    src = b'func f() {\n\ts := "}"\n\tr := \'}\'\n\t// }\n\t/* } */\n}\nfunc g() {}\n'
+    expect("find_functions: braces in literals and comments",
+           [(x.name, src[x.body_start:x.body_end]) for x in G.find_functions(src)],
+           [("f", b'\n\ts := "}"\n\tr := \'}\'\n\t// }\n\t/* } */\n'), ("g", b"")])
+    src = "// © ≤\nfunc f() {\n}\n".encode()
+    expect("find_functions: func_offset is a byte offset",
+           [x.func_offset for x in G.find_functions(src)], [src.index(b"func")])
+    try:
+        G.find_functions(b"func f() {\n\tx\n")
+    except G.GoScanError as e:
+        if "byte offset 0" not in str(e):
+            failures.append("find_functions: unterminated body message %r" % str(e))
+    else:
+        failures.append("find_functions: unterminated body\n    expected GoScanError")
 
 
 def selftest_manifest(failures, expect):
@@ -725,7 +784,7 @@ def main():
     g.add_argument("--check", action="store_true")
     g.add_argument("--print", action="store_true", dest="show")
     g.add_argument("--selftest", action="store_true",
-                   help="test the brace/quote scanner on synthetic Go text")
+                   help="test the Go scanner and normalizer on synthetic Go text")
     args = ap.parse_args()
 
     if args.selftest:
