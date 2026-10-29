@@ -106,8 +106,15 @@ the only slot the change applies to. No grammar rule is added or changed.
    The branch maps a `SelectorExpr` whose operand is an identifier to
    `(var "x.f")`, and still refuses any other selector. A Go identifier
    cannot contain a dot, so `(var "c.rounds")` from the oracle can only come
-   from a selector; the mapping loses no information. It gives
-   `c.rounds` no meaning: the evaluator refuses the AES loop (Evidence 6).
+   from a selector; the mapping loses no information. The mapping gives
+   `c.rounds` no meaning, but the evaluator does not refuse dotted names
+   either: it treats `c.rounds` as an ordinary variable name. On `6be9156`,
+   `c.f := uint32(3); return c.f` evaluates to `ok (u32 3)`, although Go
+   rejects that program; a read of an unbound `c.f` gives `typeError`
+   (Evidence 7). This is pre-existing on the kept grammar, not introduced by
+   the spike. The evaluator refuses the AES loop (Evidence 6), but the cause
+   of that refusal was not measured, so it is not evidence that the dotted
+   name is refused.
 2. **Pinned inputs** under `reference/go1.24.7/`, with a README entry.
 3. **Input generator** `tools/spike-loops.py`. It checks both shas, takes
    each function body with `tools/normalize-go.py`'s `extract_body`, cuts the
@@ -709,6 +716,67 @@ func main() {
 `p4` has `_ = s`, which the Lean program does not, because Go rejects an
 unused local; it does not affect the value returned.
 
+### 7. Dotted names on `6be9156`: an ordinary variable, not refused
+
+Run with the same script, from the repository root on
+`sdd/phase0-foundations` at `02df573`, against `6be9156` in a throwaway
+worktree outside the repository:
+
+```
+$ git worktree add --detach /tmp/spike7/base 6be9156 2>&1 | tail -1
+HEAD is now at 6be9156 Check every derived AST against go/parser
+$ cp -R .lake /tmp/spike7/base/ && cd /tmp/spike7/base
+$ lake build GoFips140Lean.Go.Grammar GoFips140Lean.Go.Semantics 2>&1 | tail -1
+Build completed successfully (23 jobs).
+$ cat /tmp/spike7/ev/Dotted.lean
+import GoFips140Lean.Go.Grammar
+import GoFips140Lean.Go.Semantics
+open Go
+def st0 : State := { env := [], store := { arrays := fun _ => #[] } }
+def outcome (r : Except GoPanic (State × Option GoValue)) : String :=
+  match r with
+  | .ok (_, some v) => s!"ok ({repr v})"
+  | .ok (_, none) => "ok (no value)"
+  | .error e => s!"error {repr e}"
+#eval (fromExternal go "c.f := uint32(3); return c.f" : List GoStmt)
+#eval outcome (evalStmts st0 (fromExternal go "c.f := uint32(3); return c.f"))
+#eval outcome (evalStmts st0 (fromExternal go "return c.f"))
+$ lake env lean /tmp/spike7/ev/Dotted.lean; echo "exit $?"
+[Go.GoStmt.define "c.f" (Go.GoExpr.conv (Go.GoType.uint32) (Go.GoExpr.lit 3)), Go.GoStmt.ret (Go.GoExpr.var "c.f")]
+"ok (Go.GoValue.u32 3)"
+"error Go.GoPanic.typeError"
+exit 0
+$ cd /Users/thomasreynolds/go-fips140-lean && git worktree remove --force /tmp/spike7/base && git worktree list && git status --short
+/Users/thomasreynolds/go-fips140-lean  02df573 [sdd/phase0-foundations]
+```
+
+The same program as Go, checked with the go1.24.13 toolchain:
+
+```
+$ cat /tmp/spike7/ev/dotted.go
+package p
+
+func F() uint32 {
+	c.f := uint32(3)
+	return c.f
+}
+$ gofmt -e /tmp/spike7/ev/dotted.go > /dev/null; echo "gofmt exit $?"
+gofmt exit 0
+$ (cd /tmp/spike7/ev && GOTOOLCHAIN=local GO111MODULE=off go vet dotted.go); echo "go vet exit $?"
+# command-line-arguments
+vet: ./dotted.go:4:2: undefined: c
+go vet exit 1
+```
+
+`c.f := uint32(3); return c.f` parses to a `define` of the name `"c.f"` and
+evaluates to `ok (u32 3)`. Go rejects this program: go/parser accepts its
+syntax (`gofmt -e` exits 0), and the type checker refuses it
+(`undefined: c`). A read of an unbound `c.f` gives `typeError`.
+So the evaluator treats a dotted name as an ordinary variable and refuses
+it only when it is unbound. This is pre-existing on the kept grammar
+(`6be9156`); the spike does not change it. The cause of the AES loop's
+`typeError` in Evidence 6 was not measured.
+
 ## Verdict
 
 **Feasible with the stated change.**
@@ -787,9 +855,15 @@ under review:
    selector constructor if the owning phase adds one. spike/calls added
    `GoExpr.sel` for callees only, and both spike/calls and
    spike/composite-literals note that a dotted name elsewhere parses to one
-   `var`. The two approaches must be reconciled into one. As on
-   `6be9156`, the grammar gives `c.rounds` no meaning of its own; the
-   evaluator refuses the AES loop.
+   `var`. The two approaches must be reconciled into one. **Dotted names
+   must be refused, or else become `sel`** (reconciled with spike (c)'s
+   `GoExpr.sel`). Today a dotted name is an ordinary variable to the
+   evaluator (measured on `6be9156`; the branch changes neither `identCast`
+   nor `Semantics.lean`): `c.f := uint32(3); return c.f`
+   evaluates to `ok (u32 3)` although Go rejects it, and only a read of an
+   unbound dotted name is refused, with `typeError` (Evidence 7). Add
+   rejection guards for both programs. The cause of the AES loop's
+   `typeError` was not measured.
 6. **What the inputs still need to evaluate.** Both inputs parse but
    `evalStmts` refuses both (Evidence 6). Running them needs typed loop
    bounds (`16` is untyped), a meaning for `c.rounds`, fixed-size arrays
@@ -805,3 +879,16 @@ under review:
    function bodies with `normalize-go.py`'s own functions. The owning phase
    should take whole bodies through `tools/manifest.toml` and
    `normalize-go.py --emit` instead.
+9. **Spike scaffolding that must not be carried over as is.** The `Spike`
+   library and the `print-spike-asts` executable, with their
+   `lakefile.toml` entries; `Spike/Loops.lean`, `Spike/PrintLoops.lean` and
+   `Spike/fragments.json`; and the `reference/go1.24.7/sha256block.go` and
+   `reference/go1.24.7/aes_generic.go` pins with their README entry. If the
+   owning phase needs the two files, it pins them through
+   `tools/manifest.toml` and its own sha check, under review.
+10. **The Evidence 6 evaluator checks as tests.** They exist only as
+    scratch files outside the repository (`/tmp/spike7/Eval.lean`,
+    `/tmp/spike7/ev/Expr.lean`). The adopting phase should add them to
+    `Tests/`: per-iteration `:=` shadowing in a multi-statement body (the
+    outer `x` is still 1 after the loop, as in Go), and expression items in
+    a body (`{ a + b; c = d }`, `{ c = d; a + b }`) being refused.
