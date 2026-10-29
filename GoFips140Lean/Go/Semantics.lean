@@ -8,11 +8,30 @@
   below, and every one of them has at least one `none` case that is a decision
   rather than an omission.
 
-  The Go-to-Lean correspondence for the operators and conversions themselves
-  lives in Go/Prelude.lean, which is the trusted surface. THIS FILE ADDS NO NEW
-  CORRESPONDENCE: `convVal` below is exactly Prelude's eight conversions plus
-  the five identity conversions, and the per-width operator records name only
-  the Lean operators that Prelude's assumptions (A2) and (A3) already cover.
+  TRUSTED SURFACE: THIS FILE AND Go/Prelude.lean, NOT PRELUDE ALONE. Prelude
+  holds the types, the eight conversions and assumptions (A1)-(A4); it declares
+  no operator. (A2) is about overflow of `+ - * / <<` and (A3) about `>>`, so
+  the following Go-to-Lean correspondences are made HERE, are not covered by
+  any Prelude assumption, and are trusted exactly as Prelude is (validated
+  empirically -- the KAT, and tools/goprobe-shift for the shifts -- and not
+  proved):
+    1. the bitwise operators `& | ^` and unary `^`, mapped to Lean's
+       `&&& ||| ^^^ ~~~` in the five `IntOps` records;
+    2. the comparison primitives `lt` and `eq` in the same records, including
+       that Lean's `Int32 <` and `Int64 <` are the SIGNED order and `UInt32 <`
+       (etc.) the UNSIGNED one, as Go's are;
+    3. `andNot`, Go's `&^`, as `a &&& ~~~b` (in `applyIntOp`);
+    4. `min2Val`, Go's builtin `min` on two operands;
+    5. `convVal`'s five identity conversions `T(x)` for `x : T`. Prelude names
+       eight conversions; the five identities are this file's. Two of them
+       (`int`/`int64` as one type, `byte`/`uint8` as one) re-encode (A1);
+    6. THE ENTIRE SHIFT MODEL, `shlVal` and `shrVal`. This is the place where
+       Lean DISAGREES with Go -- Go gives zero (or the sign bit) for a count at
+       or beyond the width, Lean reduces the count -- so it is the most
+       load-bearing correspondence in the development, and (A2)/(A3) say
+       nothing about it.
+  What this file does take from Prelude is the arithmetic: `add sub mul` rest
+  on (A2), and an in-range `>>` on (A3).
 
   The three decisions that are genuinely this file's own are documented at the
   point they are made:
@@ -260,7 +279,8 @@ def shrVal (x : GoValue) (k : Nat) : Option GoValue :=
 /-! ## Conversions
 
   `convVal` is EXACTLY Prelude's eight conversion rules plus the five identity
-  conversions `T(x)` where `x` already has type `T`. Every other
+  conversions `T(x)` where `x` already has type `T` (the identities are this
+  file's own correspondence; see the header, item 5). Every other
   source/target pair is `none`: the fragment admits only the conversions
   Prelude has pinned against the real toolchain, so an embedding that needs a
   new one must extend the trusted surface in Prelude.lean rather than acquire
@@ -334,7 +354,10 @@ def negVal : GoValue → Option GoValue
   i.e. `x & ^y`. Only `eq` and `lt` are primitive; the other four comparisons
   are derived from them, so a reviewer checks two orders per width rather than
   six. Equality is also defined on bools and on slice headers; ordering is
-  not, which matches Go (`<` is not defined on `bool` or on a slice). -/
+  not. Ordering matches Go (`<` is not defined on `bool` or on a slice).
+  Equality on bools matches Go too, but equality on slice headers is
+  STRONGER than Go allows -- Go permits comparing a slice only against `nil`
+  -- and is kept for the fragment's own aliasing reasoning (see `binVal`). -/
 
 /-- Apply `op` to two values of the same width, given that width's operator
     bundle. Shifts are not handled here; `binVal` routes them to `shlVal` and

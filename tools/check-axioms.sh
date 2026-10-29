@@ -13,6 +13,13 @@
 # the point is that adding to that list has to be a deliberate edit, reviewed,
 # rather than something that drifts in unnoticed.
 #
+# Two further checks stand beside the footprints. ALLOW_AXIOMS makes the check
+# positive: a footprint may contain propext, Classical.choice and Quot.sound and
+# nothing else, so a hand-declared `axiom` fails by name. And TRUSTED_SHA256
+# pins the two files where the Go-to-Lean correspondence is trusted
+# (Go/Prelude.lean and Go/Semantics.lean), so a change to either is a recorded,
+# reviewed act and not something that drifts.
+#
 # TWO LISTS, TWO CHECK FILES, ONE VERDICT.
 #   THEOREMS       the library (`import GoFips140Lean`).
 #   TEST_THEOREMS  the theorems declared under `Tests/` (a separate lean_lib,
@@ -497,6 +504,62 @@ check_modules() {
   fi
   echo "axiom gate: [library] modules: $(echo "$ondisk" | grep -c .) on disk, $(echo "$loaded" | grep -c .) loaded"
 }
+
+# ---------------------------------------------------------------------------
+# THE TRUSTED SURFACE IS PINNED. `Go/Prelude.lean` (the types, the conversions
+# and assumptions A1-A4) and `Go/Semantics.lean` (the operator records, the
+# shift rules, `andNot`, `min2Val` and `convVal`'s identities; see its header)
+# are where the Go-to-Lean correspondence is TRUSTED rather than proved. A
+# change to either can change what every theorem in the project means without
+# touching a single proof, and a freeze that is only a convention was broken
+# once already on this branch: `349babf` was a SOUNDNESS fix to `forCount`'s
+# bound guard, made to `Semantics.lean` after it was described as frozen.
+#
+# So the freeze is a ceremony, not a habit: the sha256 of each file is recorded
+# here, and any edit -- a comment included -- fails the gate until the new sha
+# is recorded in the same reviewed commit. A docstring-only change still costs
+# one line here; that is the price of the file being unable to move silently.
+#
+#   Prelude.lean    d6b5dcfa... unmodified since it was first added (8122ee2).
+#   Semantics.lean  823ba4e8... as of this branch's completion. Behaviourally
+#                   identical to 349babf (5172b56f...): the only change since is
+#                   header/docstring text (the trusted-surface list, and the
+#                   slice-equality remark).
+#
+# Format: "<sha256>  <path>", exactly `sha256sum` output.
+TRUSTED_SHA256=(
+  "d6b5dcfa754622a74ab5f0ace37fd930f5c7fec41c5c6db1f26e020e5e006fe1  GoFips140Lean/Go/Prelude.lean"
+  "823ba4e88f2688c2ff78a9dcd826a6d27a074035c09120bde0b46d215741e85d  GoFips140Lean/Go/Semantics.lean"
+)
+
+# sha256 of a file, with whichever tool this platform has (macOS ships
+# `shasum`, ubuntu-latest ships both).
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+check_trusted() {
+  local entry want path have
+  for entry in "${TRUSTED_SHA256[@]}"; do
+    want="${entry%%  *}"; path="${entry#*  }"
+    if [[ ! -f "$path" ]]; then
+      fail "[trusted] $path is missing"
+      continue
+    fi
+    have="$(sha256_of "$path")"
+    if [[ "$have" != "$want" ]]; then
+      fail "[trusted] $path has sha256 $have, recorded $want.
+    $path is part of the TRUSTED SURFACE. Changing it is a deliberate, reviewed
+    act: it can change what every theorem means without touching a proof.
+    If the change is intended, record the new sha256 in TRUSTED_SHA256 in
+    tools/check-axioms.sh in the same commit, and say in the commit message what
+    changed and why."
+    fi
+  done
+  echo "axiom gate: [trusted] ${#TRUSTED_SHA256[@]} trusted files checked against their recorded sha256"
+}
+check_trusted
 
 mkdir -p .build
 
