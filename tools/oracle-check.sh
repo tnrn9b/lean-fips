@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Compare the normalizer's own Go scanner with Go's parser, over every file in
+# the go1.24.7 purego tree plus every file the manifest pins.
+#
+# Usage: tools/oracle-check.sh bodies          GOROOT
+#        tools/oracle-check.sh mutation-bodies GOROOT
+#
+#   bodies           run `go-oracle bodies` and `normalize-go.py --bodies` over
+#                    the same files and diff. Any difference exits 1 and prints
+#                    the first 20 differing lines (each names file, offset and
+#                    function). Success prints
+#                    `oracle-check: bodies PASS (<n> functions)`.
+#   mutation-bodies  prove the comparison can fail. The unmutated run must pass;
+#                    then NORMALIZE_GO_MUTATE=bodies-off-by-one (every body_end
+#                    one too small) must make it exit 1 with differing lines.
+#                    Exits 0 only if the mutation is caught.
+#
+# Exit codes: 0 ok, 1 the producers disagree (or the mutation went unnoticed),
+# 2 the check could not run (bad arguments, wrong toolchain, build failure).
+# GOROOT must be go1.24.7 (see tools/purego-files.sh); a newer toolchain is
+# never allowed to switch in.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(dirname "$HERE")"
+
+if [[ $# -ne 2 ]]; then
+  echo "usage: tools/oracle-check.sh (bodies|mutation-bodies) GOROOT" >&2
+  exit 2
+fi
+MODE="$1"
+GR="$2"
+GO="$GR/bin/go"
+export GOROOT="$GR" GOTOOLCHAIN=local
+
+die() { echo "oracle-check: $*" >&2; exit 2; }
+
+[[ -x "$GO" ]] || die "no go binary at $GO"
+[[ "$(head -n 1 "$GR/VERSION" 2>/dev/null)" == "go1.24.7" ]] \
+  || die "$GR is not go1.24.7 (VERSION says '$(head -n 1 "$GR/VERSION" 2>/dev/null)')"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# The file list: the purego tree, then the manifest's pinned files.
+"$HERE/purego-files.sh" "$GR" > "$TMP/files.txt" || die "purego-files.sh failed"
+python3 - "$ROOT" >> "$TMP/files.txt" <<'PY' || die "cannot read the manifest"
+import os, sys
+root = sys.argv[1]
+sys.path.insert(0, os.path.join(root, "tools"))
+import manifest
+files = manifest.load_manifest(os.path.join(root, "tools", "manifest.toml"))
+manifest.verify_pins(files, root)
+for pf in files:
+    print(os.path.join(root, pf.path))
+PY
+FILES=()
+while IFS= read -r line; do FILES+=("$line"); done < "$TMP/files.txt"
+[[ ${#FILES[@]} -gt 0 ]] || die "empty file list"
+
+( cd "$HERE/go-oracle" && "$GO" build -o "$TMP/go-oracle" . ) || die "cannot build tools/go-oracle"
+"$TMP/go-oracle" bodies "${FILES[@]}" > "$TMP/oracle.txt" || die "go-oracle failed"
+
+# Run the normalizer side; prints the number of functions on success.
+# Usage: compare  (reads NORMALIZE_GO_MUTATE from the environment)
+compare() {
+  python3 "$ROOT/tools/normalize-go.py" --bodies "${FILES[@]}" > "$TMP/norm.txt" 2> "$TMP/norm.err" \
+    || { echo "oracle-check: normalize-go.py --bodies refused:" >&2; head -n 20 "$TMP/norm.err" >&2; return 1; }
+  if ! diff "$TMP/oracle.txt" "$TMP/norm.txt" > "$TMP/diff.txt"; then
+    echo "oracle-check: bodies FAIL: go-oracle (<) and normalize-go.py (>) disagree:" >&2
+    head -n 20 "$TMP/diff.txt" >&2
+    return 1
+  fi
+  wc -l < "$TMP/oracle.txt" | tr -d ' ' > "$TMP/count.txt"
+  return 0
+}
+
+case "$MODE" in
+  bodies)
+    if compare; then
+      echo "oracle-check: bodies PASS ($(cat "$TMP/count.txt") functions)"
+      exit 0
+    fi
+    exit 1
+    ;;
+  mutation-bodies)
+    compare || { echo "oracle-check: mutation-bodies: the unmutated run already fails" >&2; exit 1; }
+    if NORMALIZE_GO_MUTATE=bodies-off-by-one compare 2> "$TMP/mut.err"; then
+      echo "oracle-check: mutation-bodies FAIL: bodies-off-by-one went unnoticed" >&2
+      exit 1
+    fi
+    # It must fail because the producers disagree, not because something broke.
+    if ! grep -q 'bodies FAIL' "$TMP/mut.err"; then
+      echo "oracle-check: mutation-bodies FAIL: the mutated run failed for another reason:" >&2
+      head -n 20 "$TMP/mut.err" >&2
+      exit 1
+    fi
+    echo "oracle-check: mutation-bodies PASS (bodies-off-by-one caught: $(grep -c '^[<>]' "$TMP/diff.txt") differing lines)"
+    exit 0
+    ;;
+  *)
+    die "unknown mode '$MODE' (want bodies or mutation-bodies)"
+    ;;
+esac

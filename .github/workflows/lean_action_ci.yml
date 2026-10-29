@@ -31,6 +31,23 @@ jobs:
       - name: Self-test the normalizer's scanner
         run: python3 tools/normalize-go.py --selftest
 
+      # The normalizer's scanner is checked against Go's own parser. Go's
+      # toolchain is only a test oracle here; it never produces a derived
+      # definition. go1.24.7 is the version of record (tools/purego-files.sh
+      # also refuses any tree whose pinned sources differ). The first step
+      # compares every function body's byte range over the whole purego tree;
+      # the second proves that comparison can fail, by mutating the
+      # normalizer's side and requiring the run to be caught.
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.24.7'
+
+      - name: Oracle check - function bodies agree with go/parser
+        run: tools/oracle-check.sh bodies "$(go env GOROOT)"
+
+      - name: Oracle check - the comparison detects an off-by-one
+        run: tools/oracle-check.sh mutation-bodies "$(go env GOROOT)"
+
       # `test: true` runs `lake test`, which builds the `Tests` lean_lib and so
       # elaborates every file under `Tests/` — running every `#guard` and
       # `#guard_msgs` in them.

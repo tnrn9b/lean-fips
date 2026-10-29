@@ -7,8 +7,23 @@ Every problem is a `ManifestError` that names the entry and the key at fault.
 
 import hashlib
 import os
-import tomllib
+import sys
 from dataclasses import dataclass
+
+
+def require_python(version_info):
+    """Refuse a Python without tomllib (added in 3.11), saying why."""
+    if tuple(version_info[:2]) < (3, 11):
+        raise SystemExit(
+            "manifest.py needs Python 3.11 or newer (for tomllib); this is "
+            "Python %s. Run it with python3.11 or later."
+            % ".".join(str(v) for v in version_info[:3])
+        )
+
+
+require_python(sys.version_info)
+
+import tomllib  # noqa: E402  (after the version check, so the error is ours)
 
 
 class ManifestError(Exception):
@@ -56,6 +71,27 @@ def _get(table, key, typ, where, required=True, default=None):
     return val
 
 
+def _no_unknown_keys(table, allowed, where, table_name):
+    for key in table:
+        if key not in allowed:
+            raise ManifestError(
+                "%s: unknown key %r in table %s (allowed: %s)"
+                % (where, key, table_name, ", ".join(sorted(allowed)))
+            )
+
+
+def _tables(table, key, where, required=True):
+    """The list of tables under `key`; every element must itself be a table."""
+    val = _get(table, key, list, where, required=required, default=[])
+    for k, el in enumerate(val):
+        if not isinstance(el, dict):
+            raise ManifestError(
+                "%s %s[%d]: must be a table, got %s"
+                % (where, key, k, type(el).__name__)
+            )
+    return val
+
+
 def _string_list(table, key, where):
     val = _get(table, key, list, where)
     if not all(isinstance(v, str) for v in val):
@@ -64,6 +100,8 @@ def _string_list(table, key, where):
 
 
 def _rewrite(table, where):
+    _no_unknown_keys(table, {"tag", "needle", "replacement", "why"}, where,
+                     "[[file.function.rewrite]]")
     return Rewrite(
         tag=_get(table, "tag", str, where),
         needle=_get(table, "needle", str, where),
@@ -75,9 +113,11 @@ def _rewrite(table, where):
 def _function(table, where):
     name = _get(table, "name", str, where)
     where = "%s (%s)" % (where, name)
+    _no_unknown_keys(table, {"name", "prefix", "params", "rewrite"}, where,
+                     "[[file.function]]")
     rewrites = [
         _rewrite(r, "%s rewrite[%d]" % (where, k))
-        for k, r in enumerate(_get(table, "rewrite", list, where, required=False, default=[]))
+        for k, r in enumerate(_tables(table, "rewrite", where, required=False))
     ]
     return Function(
         name=name,
@@ -91,13 +131,30 @@ def _file(table, index):
     where = "file[%d]" % index
     path = _get(table, "path", str, where)
     where = "%s (%s)" % (where, path)
+    _no_unknown_keys(
+        table,
+        {"path", "sha256", "package", "out", "lean_module", "lean_namespace", "function"},
+        where, "[[file]]",
+    )
     functions = [
         _function(fn, "%s function[%d]" % (where, k))
-        for k, fn in enumerate(_get(table, "function", list, where, required=False, default=[]))
+        for k, fn in enumerate(_tables(table, "function", where, required=False))
     ]
     out = _get(table, "out", str, where, required=False)
     if functions and out is None:
         raise ManifestError("%s: has functions but no 'out' to emit them to" % where)
+    if out is not None:
+        for key in ("lean_module", "lean_namespace"):
+            if key not in table:
+                raise ManifestError(
+                    "%s: has 'out' (%s) but no %r; a derived file needs both "
+                    "lean_module and lean_namespace" % (where, out, key)
+                )
+    seen = set()
+    for fn in functions:
+        if fn.name in seen:
+            raise ManifestError("%s: duplicate function %r" % (where, fn.name))
+        seen.add(fn.name)
     return PinnedFile(
         path=path,
         sha256=_get(table, "sha256", str, where),
@@ -115,8 +172,20 @@ def load_manifest(path: str) -> list[PinnedFile]:
             data = tomllib.load(f)
     except (OSError, tomllib.TOMLDecodeError) as e:
         raise ManifestError("%s: cannot load manifest: %s" % (path, e))
-    tables = _get(data, "file", list, path)
-    return [_file(t, k) for k, t in enumerate(tables)]
+    _no_unknown_keys(data, {"file"}, path, "top level")
+    tables = _tables(data, "file", path)
+    files = [_file(t, k) for k, t in enumerate(tables)]
+    owner = {}
+    for pf in files:
+        for fn in pf.functions:
+            if fn.prefix in owner:
+                raise ManifestError(
+                    "duplicate Lean prefix %r: %s (%s) and %s (%s) would define "
+                    "the same names" % (fn.prefix, owner[fn.prefix][0],
+                                        owner[fn.prefix][1], pf.path, fn.name)
+                )
+            owner[fn.prefix] = (pf.path, fn.name)
+    return files
 
 
 def verify_pins(files: list[PinnedFile], root: str) -> None:

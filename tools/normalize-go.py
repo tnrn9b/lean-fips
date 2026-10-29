@@ -317,15 +317,17 @@ def mechanical(body):
     return "\n".join(insert_separators(dedent(trim_padding(expanded))))
 
 
-def fragment(fn, src):
-    """Apply the function's manifest rewrites, one at a time, exactly once each."""
+def fragment(fn, src, path):
+    """Apply the function's manifest rewrites, one at a time, exactly once each.
+
+    `path` is the pinned file, so a failure names file, function and tag."""
     out = src
     applied = []
     for rw in fn.rewrites:
         if out.count(rw.needle) != 1:
             sys.exit(
-                "normalize-go: rewrite %r for %s matched %d times, expected 1"
-                % (rw.tag, fn.name, out.count(rw.needle))
+                "normalize-go: %s: rewrite %r for %s matched %d times, expected 1"
+                % (path, rw.tag, fn.name, out.count(rw.needle))
             )
         out = out.replace(rw.needle, rw.replacement)
         applied.append(rw.tag)
@@ -419,8 +421,8 @@ FOOTER = "end %s\n"
 
 
 def emit(pf, records):
-    if pf.lean_namespace is None:
-        sys.exit("normalize-go: %s has an 'out' but no 'lean_namespace'" % pf.path)
+    # manifest.load_manifest guarantees a derived file has lean_module and
+    # lean_namespace; nothing is checked late here.
     go_file = "%s/%s" % (pf.package, os.path.basename(pf.path))
     out = [HEADER % (go_file, pf.sha256, pf.lean_namespace)]
     for name, prefix, params, go_src, src, frag, applied in records:
@@ -498,9 +500,51 @@ def build(pf, root):
         # it. See check_fragment_safe for the three measured miscompiles.
         check_fragment_safe(fn.name, go_src)
         src = mechanical(go_src)
-        frag, applied = fragment(fn, src)
+        frag, applied = fragment(fn, src, pf.path)
         records.append((fn.name, fn.prefix, fn.params, go_src, src, frag, applied))
     return records
+
+
+BODIES_MUTATIONS = ("bodies-off-by-one",)
+
+
+def bodies_records(path, data):
+    """The `--bodies` lines for one file's bytes: one per top-level function
+    with a body, in source order (see tools/go-oracle/main.go for the format).
+
+    Built on `goscan.find_functions` and nothing else. Honours the test-only
+    NORMALIZE_GO_MUTATE=bodies-off-by-one (every body_end minus one), which
+    `tools/oracle-check.sh mutation-bodies` uses to prove the comparison can
+    fail."""
+    mutate = os.environ.get("NORMALIZE_GO_MUTATE")
+    if mutate and mutate not in BODIES_MUTATIONS:
+        sys.exit("normalize-go: unknown NORMALIZE_GO_MUTATE=%r (known: %s)"
+                 % (mutate, ", ".join(BODIES_MUTATIONS)))
+    try:
+        decls = goscan.find_functions(data)
+    except goscan.GoScanError as e:
+        sys.exit("normalize-go: %s: %s" % (path, e))
+    out = []
+    for d in decls:
+        end = d.body_end - 1 if mutate == "bodies-off-by-one" else d.body_end
+        out.append("%s\t%d\t%s\t%s\t%d\t%d"
+                   % (path, d.func_offset, d.recv, d.name, d.body_start, end))
+    return out
+
+
+def bodies_mode(paths):
+    """`--bodies FILE...`: print the records for every file, files sorted."""
+    if len(set(paths)) != len(paths):
+        sys.exit("normalize-go: --bodies: a file was given more than once")
+    for path in sorted(paths):
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError as e:
+            sys.exit("normalize-go: %s" % e)
+        for line in bodies_records(path, data):
+            print(line)
+    return 0
 
 
 def selftest():
@@ -791,18 +835,99 @@ def selftest_manifest(failures, expect):
                mf.ManifestError, "a.go", wrong, actual)
 
         # selftest_manifest_missing_function
-        src_sha = hashlib.sha256(open(
-            os.path.join(ROOT, "reference", "go1.24.7", "constant_time.go"), "rb"
-        ).read()).hexdigest()
+        with open(os.path.join(ROOT, "reference", "go1.24.7", "constant_time.go"), "rb") as sf:
+            src_sha = hashlib.sha256(sf.read()).hexdigest()
         p = write(d, "nofn.toml",
                   '[[file]]\npath = "reference/go1.24.7/constant_time.go"\n'
                   'sha256 = "%s"\npackage = "subtle"\nout = "x.lean"\n'
+                  'lean_module = "M"\nlean_namespace = "N"\n'
                   '[[file.function]]\nname = "ConstantTimeNope"\nprefix = "nope"\n'
                   'params = []\n' % src_sha)
         files = mf.load_manifest(p)
         raises("selftest_manifest_missing_function",
                lambda: build(files[0], ROOT), SystemExit,
                "ConstantTimeNope", "reference/go1.24.7/constant_time.go")
+
+        # Ruling F: loader strictness. Each asserts the error text.
+        def toml_err(label, text, *fragments):
+            p = write(d, "f.toml", text)
+            raises(label, lambda: mf.load_manifest(p), mf.ManifestError, *fragments)
+
+        head = ('[[file]]\npath = "a.go"\nsha256 = "%s"\npackage = "subtle"\n' % actual)
+        fn = '[[file.function]]\nname = "%s"\nprefix = "%s"\nparams = []\n'
+        toml_err("selftest_manifest_unknown_key: file",
+                 head + 'shaa = "x"\n', "unknown key 'shaa'", "[[file]]", "a.go")
+        toml_err("selftest_manifest_unknown_key: function",
+                 head + 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
+                 + fn % ("A", "a") + 'parms = []\n',
+                 "unknown key 'parms'", "[[file.function]]", "(A)")
+        toml_err("selftest_manifest_unknown_key: rewrite",
+                 head + 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
+                 + fn % ("A", "a") + '[[file.function.rewrite]]\ntag = "t"\nneedle = "n"\n'
+                 'replacement = "r"\nwhy = "w"\nwhy_not = "x"\n',
+                 "unknown key 'why_not'", "[[file.function.rewrite]]", "rewrite[0]")
+        toml_err("selftest_manifest_unknown_key: top level",
+                 head + '[extra]\nx = 1\n', "unknown key 'extra'", "top level")
+        toml_err("selftest_manifest_non_table: file",
+                 'file = [1]\n', "file[0]", "must be a table", "int")
+        toml_err("selftest_manifest_non_table: function",
+                 head + 'function = ["A"]\n', "function[0]", "must be a table", "str")
+        toml_err("selftest_manifest_non_table: rewrite",
+                 head + 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
+                 + fn % ("A", "a") + 'rewrite = [3]\n', "rewrite[0]", "must be a table")
+        toml_err("selftest_manifest_out_needs_module",
+                 head + 'out = "x.lean"\nlean_namespace = "N"\n',
+                 "a.go", "has 'out'", "lean_module")
+        toml_err("selftest_manifest_out_needs_namespace",
+                 head + 'out = "x.lean"\nlean_module = "M"\n',
+                 "a.go", "has 'out'", "lean_namespace")
+        toml_err("selftest_manifest_duplicate_function",
+                 head + 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
+                 + fn % ("A", "a") + fn % ("A", "b"),
+                 "a.go", "duplicate function 'A'")
+        toml_err("selftest_manifest_duplicate_prefix",
+                 head + 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
+                 + fn % ("A", "p") + '[[file]]\npath = "b.go"\nsha256 = "%s"\n'
+                 'package = "subtle"\nout = "y.lean"\nlean_module = "M2"\n'
+                 'lean_namespace = "N2"\n' % actual + fn % ("B", "p"),
+                 "duplicate Lean prefix 'p'", "a.go", "b.go")
+
+    # manifest.py needs tomllib (Python 3.11+) and says so.
+    raises("selftest_manifest_python_version",
+           lambda: mf.require_python((3, 10, 9)), SystemExit,
+           "Python 3.11", "tomllib", "3.10.9")
+    mf.require_python((3, 11, 0))
+
+    # `fragment` names the file as well as the function and the tag.
+    rw = mf.Rewrite(tag="tagx", needle="zzz", replacement="y", why="w")
+    raises("selftest_fragment_names_file",
+           lambda: fragment(mf.Function("F", "f", [], [rw]), "abc", "dir/a.go"),
+           SystemExit, "dir/a.go", "F", "tagx", "matched 0 times")
+
+    # --bodies: the record format, and the test-only mutation.
+    src = "package p\n// ©\nfunc (p *Point[P]) Add() { x }\nfunc g(p []byte)\nfunc New[H any]() {}\n"
+    b = src.encode()
+    expect("selftest_bodies_records",
+           bodies_records("f.go", b),
+           ["f.go\t%d\tPoint\tAdd\t%d\t%d" % (b.index(b"func"), b.index(b"{ x") + 1, b.index(b"}")),
+            "f.go\t%d\t-\tNew\t%d\t%d" % (b.index(b"func New"), b.index(b"{}") + 1, b.index(b"{}") + 1)])
+    old = os.environ.get("NORMALIZE_GO_MUTATE")
+    try:
+        os.environ["NORMALIZE_GO_MUTATE"] = "bodies-off-by-one"
+        expect("selftest_bodies_mutation: body_end minus one",
+               [r.split("\t")[5] for r in bodies_records("f.go", b)],
+               [str(b.index(b"}") - 1), str(b.index(b"{}"))])
+        os.environ["NORMALIZE_GO_MUTATE"] = "nonsense"
+        raises("selftest_bodies_mutation: unknown value is refused",
+               lambda: bodies_records("f.go", b), SystemExit, "nonsense")
+    finally:
+        if old is None:
+            os.environ.pop("NORMALIZE_GO_MUTATE", None)
+        else:
+            os.environ["NORMALIZE_GO_MUTATE"] = old
+    raises("selftest_bodies_refuses_malformed",
+           lambda: bodies_records("bad.go", b"func f() {\n"), SystemExit,
+           "bad.go", "byte offset 0")
 
     # selftest_manifest_roundtrip
     files = mf.load_manifest(os.path.join(ROOT, "tools", "manifest.toml"))
@@ -825,8 +950,13 @@ def main():
     g.add_argument("--print", action="store_true", dest="show")
     g.add_argument("--selftest", action="store_true",
                    help="test the Go scanner and normalizer on synthetic Go text")
+    g.add_argument("--bodies", nargs="+", metavar="FILE",
+                   help="print every function body's byte range, for "
+                        "tools/oracle-check.sh to compare with go/parser")
     args = ap.parse_args()
 
+    if args.bodies:
+        return bodies_mode(args.bodies)
     if args.selftest:
         return selftest()
 

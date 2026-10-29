@@ -16,33 +16,17 @@ SRC="$GR/src/crypto/internal/fips140"
 OUT="$HERE/out"
 export GOROOT="$GR" GOTOOLCHAIN=local   # never let a newer go switch toolchains under us
 
-# The same pins tools/gen-kat.sh enforces: the version of record is identified
-# by the bytes of its sources, not by `go version`.
-PIN_CT="2ff54c8bc9a2c9279df784a255a64d32d298c16d714deedd0457726487fa7aed"
-PIN_XOR="7ee3aa840d46884e788f1fa42fc9d276dd8272fc44f9df3f57bf6467291f13c0"
-sha256_of() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
-  else shasum -a 256 "$1" | cut -d' ' -f1; fi
-}
-have_ct="$(sha256_of "$SRC/subtle/constant_time.go")"
-have_xor="$(sha256_of "$SRC/subtle/xor.go")"
-if [[ "$have_ct" != "$PIN_CT" || "$have_xor" != "$PIN_XOR" ]]; then
-  echo "fips-inventory: $GR is not the version of record (go1.24.7)." >&2
-  echo "  subtle/constant_time.go  have $have_ct" >&2
-  echo "                           want $PIN_CT" >&2
-  echo "  subtle/xor.go            have $have_xor" >&2
-  echo "                           want $PIN_XOR" >&2
-  echo "Pass the GOROOT of a go1.24.7 toolchain as the first argument." >&2
-  exit 1
-fi
+# The version of record is identified by the bytes of its sources, not by
+# `go version`: tools/purego-files.sh checks both pins below and exits 1
+# naming the shas if they differ.
 
 mkdir -p "$OUT"
 
-# The file set: the purego build for linux/amd64, minus the checktest helper.
-for p in $("$GO" list crypto/internal/fips140/...); do
-  GOOS=linux GOARCH=amd64 "$GO" list -tags purego \
-    -f '{{range .GoFiles}}{{$.ImportPath}}/{{.}}{{"\n"}}{{end}}' "$p"
-done | sed 's|^crypto/internal/||' | grep -v checktest | grep . > "$OUT/purego-files.txt"
+# The file set: the purego build for linux/amd64, minus the checktest helper
+# (tools/purego-files.sh, which also enforces the pins). Paths here are
+# relative to crypto/internal/.
+"$HERE/../purego-files.sh" "$GR" > "$OUT/purego-abs.txt"
+sed "s|^$GR/src/crypto/internal/||" "$OUT/purego-abs.txt" > "$OUT/purego-files.txt"
 
 ( cd "$HERE" && "$GO" run . "$SRC" ) > "$OUT/inv.json"
 ( cd "$HERE" && "$GO" run globals.go "$GR/src/crypto/internal/" "$OUT/purego-files.txt" ) > "$OUT/globals.tsv"

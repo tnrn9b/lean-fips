@@ -1,0 +1,4 @@
+tools/oracle-fixtures/bodyless.go	171	-	h	185	195
+tools/oracle-fixtures/generics.go	107	Point	Add	154	164
+tools/oracle-fixtures/generics.go	167	-	New	198	210
+tools/oracle-fixtures/sig_braces.go	95	-	f	154	180
