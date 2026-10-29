@@ -20,9 +20,18 @@
 
   ## The three strings per function
 
-  * `<name>GoSrc` — the function body, byte-exact from the pinned file, tabs
-    included (carried as `\t`, since a raw tab cannot appear in a Lean string
-    literal).
+  * `<name>GoSrc` — the function body, BYTE-EXACT from the pinned file: every
+    byte between the outermost braces, so a block body carries the newline
+    after `{` and the indentation before `}`, and the one-line
+    `ConstantTimeSelect` carries the spaces inside `{ ... }`. Tabs and
+    newlines are carried as `\t` and `\n`, since a raw tab cannot appear in a
+    Lean string literal.
+
+    **This is the audit anchor** for the global constraint that embedded Go
+    text be byte-identical to the stdlib file, so it really is the bytes and
+    not a tidied version of them. `GoSrc ≠ Src` for ALL SIX functions, which
+    the guards below assert: the mechanical pass acts on every body, because
+    every body is either tab-indented or brace-padded.
   * `<name>Src` — after MECHANICAL normalization, which is three steps:
     tabs expanded to four spaces; the common leading indentation removed; and
     `;` inserted as a SEPARATOR between consecutive statements at the same
@@ -52,7 +61,7 @@ namespace Go.Fips140.Subtle.Src
 
 /-- `ConstantTimeCompare`'s body, byte-exact from the pinned file. -/
 def compareGoSrc : String :=
-  "\tif len(x) != len(y) {\n\t\treturn 0\n\t}\n\n\tvar v byte\n\n\tfor i := 0; i < len(x); i++ {\n\t\tv |= x[i] ^ y[i]\n\t}\n\n\treturn ConstantTimeByteEq(v, 0)"
+  "\n\tif len(x) != len(y) {\n\t\treturn 0\n\t}\n\n\tvar v byte\n\n\tfor i := 0; i < len(x); i++ {\n\t\tv |= x[i] ^ y[i]\n\t}\n\n\treturn ConstantTimeByteEq(v, 0)\n"
 
 /-- `ConstantTimeCompare`'s body after mechanical normalization (tab expansion, `;`
     separators). -/
@@ -72,6 +81,11 @@ def compareAst : List Go.GoStmt :=
 -- `ConstantTimeCompare` DOES deviate: the rewrites above are real substitutions.
 #guard compareFragment ≠ compareSrc
 
+-- The byte-exact text is NOT the normalized text: the mechanical
+-- pass acts on every body in the file. This is what makes `compareGoSrc`
+-- an audit anchor rather than a restatement of `compareSrc`.
+#guard compareGoSrc ≠ compareSrc
+
 /-- The parameter names `runFn` binds, in Go's order. -/
 def compareParams : List String := ["x", "y"]
 
@@ -79,7 +93,7 @@ def compareParams : List String := ["x", "y"]
 
 /-- `ConstantTimeSelect`'s body, byte-exact from the pinned file. -/
 def selectGoSrc : String :=
-  "return ^(v-1)&x | (v-1)&y"
+  " return ^(v-1)&x | (v-1)&y "
 
 /-- `ConstantTimeSelect`'s body after mechanical normalization (tab expansion, `;`
     separators). -/
@@ -98,6 +112,11 @@ def selectAst : List Go.GoStmt :=
 -- `ConstantTimeSelect` is the mechanically normalized text and nothing more.
 #guard selectFragment = selectSrc
 
+-- The byte-exact text is NOT the normalized text: the mechanical
+-- pass acts on every body in the file. This is what makes `selectGoSrc`
+-- an audit anchor rather than a restatement of `selectSrc`.
+#guard selectGoSrc ≠ selectSrc
+
 /-- The parameter names `runFn` binds, in Go's order. -/
 def selectParams : List String := ["v", "x", "y"]
 
@@ -105,7 +124,7 @@ def selectParams : List String := ["v", "x", "y"]
 
 /-- `ConstantTimeByteEq`'s body, byte-exact from the pinned file. -/
 def byteEqGoSrc : String :=
-  "return int((uint32(x^y) - 1) >> 31)"
+  "\n\treturn int((uint32(x^y) - 1) >> 31)\n"
 
 /-- `ConstantTimeByteEq`'s body after mechanical normalization (tab expansion, `;`
     separators). -/
@@ -124,6 +143,11 @@ def byteEqAst : List Go.GoStmt :=
 -- `ConstantTimeByteEq` is the mechanically normalized text and nothing more.
 #guard byteEqFragment = byteEqSrc
 
+-- The byte-exact text is NOT the normalized text: the mechanical
+-- pass acts on every body in the file. This is what makes `byteEqGoSrc`
+-- an audit anchor rather than a restatement of `byteEqSrc`.
+#guard byteEqGoSrc ≠ byteEqSrc
+
 /-- The parameter names `runFn` binds, in Go's order. -/
 def byteEqParams : List String := ["x", "y"]
 
@@ -131,7 +155,7 @@ def byteEqParams : List String := ["x", "y"]
 
 /-- `ConstantTimeEq`'s body, byte-exact from the pinned file. -/
 def eqGoSrc : String :=
-  "return int((uint64(uint32(x^y)) - 1) >> 63)"
+  "\n\treturn int((uint64(uint32(x^y)) - 1) >> 63)\n"
 
 /-- `ConstantTimeEq`'s body after mechanical normalization (tab expansion, `;`
     separators). -/
@@ -150,6 +174,11 @@ def eqAst : List Go.GoStmt :=
 -- `ConstantTimeEq` is the mechanically normalized text and nothing more.
 #guard eqFragment = eqSrc
 
+-- The byte-exact text is NOT the normalized text: the mechanical
+-- pass acts on every body in the file. This is what makes `eqGoSrc`
+-- an audit anchor rather than a restatement of `eqSrc`.
+#guard eqGoSrc ≠ eqSrc
+
 /-- The parameter names `runFn` binds, in Go's order. -/
 def eqParams : List String := ["x", "y"]
 
@@ -157,7 +186,7 @@ def eqParams : List String := ["x", "y"]
 
 /-- `ConstantTimeCopy`'s body, byte-exact from the pinned file. -/
 def copyGoSrc : String :=
-  "\tif len(x) != len(y) {\n\t\tpanic(\"subtle: slices have different lengths\")\n\t}\n\n\txmask := byte(v - 1)\n\tymask := byte(^(v - 1))\n\tfor i := 0; i < len(x); i++ {\n\t\tx[i] = x[i]&xmask | y[i]&ymask\n\t}"
+  "\n\tif len(x) != len(y) {\n\t\tpanic(\"subtle: slices have different lengths\")\n\t}\n\n\txmask := byte(v - 1)\n\tymask := byte(^(v - 1))\n\tfor i := 0; i < len(x); i++ {\n\t\tx[i] = x[i]&xmask | y[i]&ymask\n\t}\n"
 
 /-- `ConstantTimeCopy`'s body after mechanical normalization (tab expansion, `;`
     separators). -/
@@ -176,6 +205,11 @@ def copyAst : List Go.GoStmt :=
 -- `ConstantTimeCopy` is the mechanically normalized text and nothing more.
 #guard copyFragment = copySrc
 
+-- The byte-exact text is NOT the normalized text: the mechanical
+-- pass acts on every body in the file. This is what makes `copyGoSrc`
+-- an audit anchor rather than a restatement of `copySrc`.
+#guard copyGoSrc ≠ copySrc
+
 /-- The parameter names `runFn` binds, in Go's order. -/
 def copyParams : List String := ["v", "x", "y"]
 
@@ -183,7 +217,7 @@ def copyParams : List String := ["v", "x", "y"]
 
 /-- `ConstantTimeLessOrEq`'s body, byte-exact from the pinned file. -/
 def lessOrEqGoSrc : String :=
-  "\tx32 := int32(x)\n\ty32 := int32(y)\n\treturn int(((x32 - y32 - 1) >> 31) & 1)"
+  "\n\tx32 := int32(x)\n\ty32 := int32(y)\n\treturn int(((x32 - y32 - 1) >> 31) & 1)\n"
 
 /-- `ConstantTimeLessOrEq`'s body after mechanical normalization (tab expansion, `;`
     separators). -/
@@ -201,6 +235,11 @@ def lessOrEqAst : List Go.GoStmt :=
 
 -- `ConstantTimeLessOrEq` is the mechanically normalized text and nothing more.
 #guard lessOrEqFragment = lessOrEqSrc
+
+-- The byte-exact text is NOT the normalized text: the mechanical
+-- pass acts on every body in the file. This is what makes `lessOrEqGoSrc`
+-- an audit anchor rather than a restatement of `lessOrEqSrc`.
+#guard lessOrEqGoSrc ≠ lessOrEqSrc
 
 /-- The parameter names `runFn` binds, in Go's order. -/
 def lessOrEqParams : List String := ["x", "y"]

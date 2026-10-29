@@ -1024,11 +1024,83 @@ halves were verified by tampering: a hand edit to the generated file makes
 `--check` print a diff and exit 1, and an appended comment in the pinned source
 makes it report the sha mismatch and refuse to re-baseline.
 
+### `GoSrc` is the audit anchor, so it really is the bytes
+
+`GoSrc` is **every byte between a function's outermost braces** — the newline
+after `{`, the tab indentation, and the indentation before `}` all included.
+It is the only artefact in the development that advertises byte-exactness
+against the global constraint "Go source text embedded in Lean must be
+byte-identical to the stdlib file", so it has to be what a reviewer would take
+it for.
+
+**Fix round 1 corrected this.** `extract_body` used to end with
+
+```python
+if body.startswith("\n"): body = body[1:]
+if body.endswith("\n"):   body = body[:-1]
+if "\n" not in body:      body = body.strip()
+```
+
+which made the advertised byte-exactness **false for all six functions**, not
+the three first reported:
+
+| function | true bytes | was stored |
+|---|---|---|
+| `byteEq` | `'\n\treturn int((uint32(x^y) - 1) >> 31)\n'` | `'return int((uint32(x^y) - 1) >> 31)'` |
+| `eq` | `'\n\treturn int((uint64(uint32(x^y)) - 1) >> 63)\n'` | `'return int((uint64(uint32(x^y)) - 1) >> 63)'` |
+| `select` | `' return ^(v-1)&x | (v-1)&y '` | `'return ^(v-1)&x | (v-1)&y'` |
+| `compare`, `copy`, `lessOrEq` | leading `\n`, trailing `\n` | both dropped |
+
+Worse, it removed **the very tab that the dedent step exists to remove**, which
+made `Tests/Derived.lean`'s `byteEqGoSrc = byteEqSrc` and `eqGoSrc = eqSrc`
+**tautologies that asserted nothing** — they compared a string with itself. The
+accompanying comment called `byteEq` and `eq` "one-line bodies", which is
+false: both are `func … {` / tab / `return …` / `}` across three lines.
+`ConstantTimeSelect` is the only genuine one-liner in the file.
+
+The padding is now removed by `trim_padding`, a **named step inside
+`mechanical`** where it is visible, and `extract_body` strips nothing.
+`GoSrc ≠ Src` holds for all six, which the generated file now `#guard`s per
+function and `Tests/Derived.lean` restates with the per-body reason. Verified
+surgical: of the 24 generated definitions, exactly the six `GoSrc` strings
+changed and all 18 `Src`/`Fragment`/`Ast` definitions are byte-identical to
+before. Not a soundness defect — `Src`, `Fragment`, `Ast` and the sha256 gate
+were all correct throughout — but the one artefact claiming byte-exactness was
+not delivering it.
+
+Mutation E (reintroduce the strip, rebuild) now fails three generated guards
+and takes `lake test` to exit 1, so the claim is machine-enforced rather than
+documented.
+
+### What the normalizer REFUSES
+
+`insert_separators` works on whole LINES and understands neither Go comments
+nor raw (backquoted) strings, so `check_fragment_safe` **refuses** any body
+containing `//`, `/*` or a backtick. Measured on the normalizer before the
+guard existed:
+
+```
+mechanical("\ta := b // why\n\tc = d")
+  -> 'a := b // why;\nc = d'            -- `;` INSIDE a line comment
+mechanical("\ts := `line1\n    line2`\n\tc = d")
+  -> 's := `line1;\nline2`;\nc = d'     -- `;` INJECTED INTO a raw string
+mechanical("\ta := b /* why */\n\tc = d")
+  -> 'a := b /* why;\nmore */;\nc = d'
+```
+
+The comment cases fail loudly at the grammar today — no rule matches `//`.
+**The raw-string case does not:** it changes a string's VALUE and the result
+still parses, which is a silent miscompile, the one outcome this project's spec
+forbids. `constant_time.go` reaches none of these, but `xor.go` is a different
+file and Task 11 processes it, so this is an explicit refusal now rather than a
+silent miscompile later. The fix, when a body needs one, is to give
+`insert_separators` a real Go scanner — not to relax the guard.
+
 ### Three strings per function, and the only function that deviates
 
-`SubtleSrc.lean` carries `GoSrc` (byte-exact, tabs as `\t`), `Src`
-(mechanically normalized) and `Fragment` (after the per-function rewrites), and
-`#guard`s which functions have `Fragment = Src`. **Five of six do.**
+`SubtleSrc.lean` carries `GoSrc` (byte-exact), `Src` (mechanically normalized)
+and `Fragment` (after the per-function rewrites), and `#guard`s which functions
+have `Fragment = Src`. **Five of six do.**
 
 `ConstantTimeCompare` alone needs two rewrites, and neither is mechanical:
 

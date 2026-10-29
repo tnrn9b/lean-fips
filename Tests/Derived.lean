@@ -254,12 +254,51 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
 #guard copyFragment = copySrc
 #guard lessOrEqFragment = lessOrEqSrc
 
--- The byte-exact text still has its tabs, which is what the dedent and
--- tab-expansion steps remove. Checked on the two block bodies.
+/-! ### The byte-exact text is NOT the normalized text, for any of the six
+
+  `GoSrc` is every byte between a function's outermost braces — the audit
+  anchor for the global constraint that embedded Go text be byte-identical to
+  the stdlib file. So `GoSrc ≠ Src` for **all six** functions, and the
+  mechanical pass is doing something to every body:
+
+  | function | what the mechanical pass removes |
+  |---|---|
+  | `ConstantTimeCompare` | brace padding, then a tab of indentation per line |
+  | `ConstantTimeCopy` | the same |
+  | `ConstantTimeLessOrEq` | the same |
+  | `ConstantTimeByteEq` | brace padding, then **one tab** — it is a tab-indented BLOCK body, not a one-liner |
+  | `ConstantTimeEq` | the same |
+  | `ConstantTimeSelect` | the spaces inside `{ return … }` — the only genuine one-liner in the file |
+
+  **An earlier version of this file asserted `byteEqGoSrc = byteEqSrc` and
+  `eqGoSrc = eqSrc`, and those were tautologies.** `extract_body` stripped the
+  padding before storing `GoSrc`, so it had already removed the very tab that
+  the dedent step exists to remove, and the two guards compared a string with
+  itself. They also carried a comment calling `byteEq` and `eq` "one-line
+  bodies", which they are not — both are `func … {` / tab / `return …` /
+  `}` across three lines. Fixed in the normalizer rather than restated here:
+  `GoSrc` is now the real bytes, and these guards say the thing worth saying. -/
+
 #guard compareGoSrc ≠ compareSrc
 #guard copyGoSrc ≠ copySrc
--- The three one-line bodies need no mechanical change at all, so for them the
--- byte-exact text IS the normalized text.
-#guard selectGoSrc = selectSrc
-#guard byteEqGoSrc = byteEqSrc
-#guard eqGoSrc = eqSrc
+#guard lessOrEqGoSrc ≠ lessOrEqSrc
+#guard byteEqGoSrc ≠ byteEqSrc
+#guard eqGoSrc ≠ eqSrc
+#guard selectGoSrc ≠ selectSrc
+
+-- And the tabs really are there in the byte-exact text, for the five
+-- tab-indented bodies. `ConstantTimeSelect` is the one body with no tab: Go
+-- writes it on the `func` line, so its padding is spaces.
+#guard "\n\t".isPrefixOf compareGoSrc = true
+#guard "\n\t".isPrefixOf byteEqGoSrc = true
+#guard "\n\t".isPrefixOf eqGoSrc = true
+#guard "\n\t".isPrefixOf copyGoSrc = true
+#guard "\n\t".isPrefixOf lessOrEqGoSrc = true
+#guard selectGoSrc.contains '\t' = false
+-- A block body's `GoSrc` starts with the newline after `{` and ends with the
+-- indentation before `}`; that padding is what `trim_padding` removes, and it
+-- is present here because `GoSrc` is not tidied.
+#guard "\n".isPrefixOf compareGoSrc = true
+#guard "\n".isPrefixOf byteEqGoSrc = true
+-- The one-liner is padded with spaces instead.
+#guard " ".isPrefixOf selectGoSrc = true

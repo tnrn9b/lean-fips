@@ -13,9 +13,19 @@ is not what this script would write now.
 
 ## Three texts per function, and the difference between them
 
-1. `GoSrc` — the function body, BYTE-EXACT from the pinned file, tabs and all.
-   Carried into Lean with `\\t` escapes so the Lean `String` really is the
-   file's bytes; a raw tab cannot appear in a Lean string literal.
+1. `GoSrc` — the function body, BYTE-EXACT from the pinned file: every byte
+   between the outermost braces, tabs and surrounding newlines and all.
+   Carried into Lean with `\\t` and `\\n` escapes so the Lean `String` really
+   is the file's bytes; a raw tab cannot appear in a Lean string literal.
+
+   **This is the audit anchor.** It is the only artefact in the development
+   that advertises byte-exactness against the global constraint "Go source
+   text embedded in Lean must be byte-identical to the stdlib file", so it has
+   to actually be the bytes. An earlier version stripped the padding here and
+   the claim was false for all six functions; worse, it removed the very tab
+   that the dedent step exists to remove, which made the `GoSrc = Src` guards
+   in `Tests/Derived.lean` tautologies. The padding is now removed by
+   `trim_padding`, a named step inside `mechanical`, where it is visible.
 
 2. `Src` — `GoSrc` after MECHANICAL NORMALIZATION, which is exactly three
    steps and nothing else:
@@ -62,6 +72,17 @@ is not what this script would write now.
 
 The sha256 gate is taken against the ORIGINAL pinned file, never against a
 normalized form.
+
+## What this normalizer REFUSES, and why
+
+`insert_separators` works on whole LINES. It tracks brace depth with a
+string-literal guard but understands neither Go comments nor raw (backquoted)
+strings, so `check_fragment_safe` refuses any body containing `//`, `/*` or a
+backtick. The three measured miscompiles are in that function's docstring; the
+raw-string one is the dangerous case, because it changes a string's VALUE and
+the result still parses. `constant_time.go` reaches none of them, but `xor.go`
+is a different file and Task 11 processes it, so this is an explicit refusal
+now rather than a silent miscompile later.
 """
 
 import argparse
@@ -131,12 +152,68 @@ def read_pinned():
     return raw.decode("utf-8")
 
 
-def extract_body(text, name):
-    """The body of `func <name>(...)`, byte-exact, between its outermost braces.
+def check_fragment_safe(name, body):
+    """Refuse a body this normalizer cannot separate correctly.
 
-    Returns the text strictly inside `{` ... `}` with one leading and one
-    trailing newline stripped when present, so a one-line function body comes
-    back without padding and a block body comes back without the brace lines.
+    `insert_separators` works on whole LINES and tracks brace depth with a
+    string-literal guard only. It does NOT understand Go comments or raw
+    (backquoted) strings, so for a body containing either it appends `;` in
+    the wrong place. Measured on this very function before the guard existed:
+
+        mechanical("\\ta := b // why\\n\\tc = d")
+          -> 'a := b // why;\\nc = d'          -- `;` INSIDE a line comment
+        mechanical("\\ts := `line1\\n    line2`\\n\\tc = d")
+          -> 's := `line1;\\nline2`;\\nc = d'   -- `;` INJECTED INTO a raw string
+        mechanical("\\ta := b /* why\\n\\tmore */\\n\\tc = d")
+          -> 'a := b /* why;\\nmore */;\\nc = d'
+
+    The comment cases fail loudly at the grammar today (no rule matches `//`).
+    THE RAW-STRING CASE DOES NOT: it changes the string's VALUE and the result
+    still parses, which is a silent miscompile — the one outcome this project's
+    spec forbids.
+
+    `constant_time.go` reaches none of these: it has no comment and no raw
+    string inside any function body. But `xor.go` is a different file and
+    Task 11 processes it, so this refuses rather than waits to be found. The
+    fix, when a body needs one, is to teach `insert_separators` a real Go
+    scanner — not to relax this guard.
+    """
+    for needle, what in (("//", "a line comment"),
+                         ("/*", "a block comment"),
+                         ("`", "a raw (backquoted) string")):
+        if needle in body:
+            sys.exit(
+                "normalize-go: %s's body contains %s (%r).\n"
+                "  insert_separators works on whole lines and does not understand "
+                "Go comments or raw strings,\n"
+                "  so it would append ';' inside one. The raw-string case changes a "
+                "VALUE and still parses,\n"
+                "  which is a silent miscompile. Refusing rather than guessing.\n"
+                "  To support this body, give insert_separators a real Go scanner."
+                % (name, what, needle)
+            )
+
+
+def extract_body(text, name):
+    """The body of `func <name>(...)`, BYTE-EXACT, between its outermost braces.
+
+    Returns `text[i+1:j]` where `i` and `j` are the outermost `{` and `}` —
+    every byte between them and nothing else. **No stripping of any kind.**
+
+    An earlier version ended with `if "\\n" not in body: body = body.strip()`
+    and also dropped one leading and one trailing newline. That made the
+    advertised byte-exactness false for all six functions: `ConstantTimeByteEq`
+    came back as `'return int(...)'` where the file holds
+    `'\\n\\treturn int(...)\\n'`, and `ConstantTimeSelect` lost the spaces in
+    `'{ return ... }'`. Worse, it removed the very tab that the dedent step
+    exists to remove, which made the `GoSrc = Src` guards in
+    `Tests/Derived.lean` tautologies that asserted nothing.
+
+    `GoSrc` is the only artefact in the development that advertises
+    byte-exactness against the global constraint, so it has to actually be the
+    audit anchor a reviewer would take it for. The padding that used to be
+    removed here is removed by `mechanical`'s own explicit steps instead, where
+    it is visible and documented.
     """
     m = re.search(r"^func %s\(" % re.escape(name), text, re.M)
     if not m:
@@ -166,15 +243,9 @@ def extract_body(text, name):
         j += 1
     if depth != 0:
         sys.exit("normalize-go: unbalanced braces in %s" % name)
-    body = text[i + 1 : j]
-    if body.startswith("\n"):
-        body = body[1:]
-    if body.endswith("\n"):
-        body = body[:-1]
-    # A one-line body (`{ return ... }`) comes back with surrounding spaces.
-    if "\n" not in body:
-        body = body.strip()
-    return body
+    # Every byte between the braces, and nothing else. See the docstring for
+    # why nothing is stripped here.
+    return text[i + 1 : j]
 
 
 def net_depth(line):
@@ -273,10 +344,43 @@ def dedent(lines):
     return [ln[cut:] if ln.strip() else ln for ln in lines]
 
 
+def trim_padding(lines):
+    """Drop the brace lines' leftovers and any trailing whitespace.
+
+    `extract_body` now returns every byte between the braces, so a block body
+    arrives with a leading empty line (the newline after `{`) and a trailing
+    empty line (the indentation before `}`), and a one-line body arrives with
+    the spaces inside `{ ... }`. This removes exactly that padding:
+
+      * leading and trailing BLANK lines, which belong to the braces and not
+        to any statement — interior blank lines are kept, since `dedent` and
+        `insert_separators` both rely on them being where the source put them;
+      * trailing whitespace on each line, which is what strips the one-line
+        body's closing space.
+
+    It used to happen implicitly inside `extract_body`, which made `GoSrc`'s
+    advertised byte-exactness false. It is here instead, as a named step, so
+    `GoSrc` is the real bytes and the padding removal is visible.
+    """
+    out = [ln.rstrip() for ln in lines]
+    while out and out[0] == "":
+        out.pop(0)
+    while out and out[-1] == "":
+        out.pop()
+    return out
+
+
 def mechanical(body):
-    """Steps (a) tab expansion, (b) dedent, (c) separator insertion."""
+    """Steps (a) tab expansion, (b) dedent, (c) separator insertion.
+
+    `trim_padding` runs between (a) and (b): it removes the brace lines'
+    leftovers that `extract_body` deliberately no longer strips. It is not a
+    fourth normalization step in its own right — it removes the `{` and `}`
+    lines' own whitespace, not any statement's — so the documented three
+    steps still describe what happens to the statements themselves.
+    """
     expanded = [ln.expandtabs(TAB_WIDTH) for ln in body.split("\n")]
-    return "\n".join(insert_separators(dedent(expanded)))
+    return "\n".join(insert_separators(dedent(trim_padding(expanded))))
 
 
 def fragment(name, src):
@@ -340,9 +444,18 @@ HEADER = '''/-
 
   ## The three strings per function
 
-  * `<name>GoSrc` — the function body, byte-exact from the pinned file, tabs
-    included (carried as `\\t`, since a raw tab cannot appear in a Lean string
-    literal).
+  * `<name>GoSrc` — the function body, BYTE-EXACT from the pinned file: every
+    byte between the outermost braces, so a block body carries the newline
+    after `{` and the indentation before `}`, and the one-line
+    `ConstantTimeSelect` carries the spaces inside `{ ... }`. Tabs and
+    newlines are carried as `\\t` and `\\n`, since a raw tab cannot appear in a
+    Lean string literal.
+
+    **This is the audit anchor** for the global constraint that embedded Go
+    text be byte-identical to the stdlib file, so it really is the bytes and
+    not a tidied version of them. `GoSrc ≠ Src` for ALL SIX functions, which
+    the guards below assert: the mechanical pass acts on every body, because
+    every body is either tab-indented or brace-padded.
   * `<name>Src` — after MECHANICAL normalization, which is three steps:
     tabs expanded to four spaces; the common leading indentation removed; and
     `;` inserted as a SEPARATOR between consecutive statements at the same
@@ -418,6 +531,16 @@ def emit(records):
             )
             out.append("#guard %sFragment = %sSrc" % (prefix, prefix))
         out.append("")
+        out.append(
+            "-- The byte-exact text is NOT the normalized text: the mechanical"
+        )
+        out.append(
+            "-- pass acts on every body in the file. This is what makes `%sGoSrc`"
+            % prefix
+        )
+        out.append("-- an audit anchor rather than a restatement of `%sSrc`." % prefix)
+        out.append("#guard %sGoSrc ≠ %sSrc" % (prefix, prefix))
+        out.append("")
         out.append("/-- The parameter names `runFn` binds, in Go's order. -/")
         out.append(
             "def %sParams : List String := [%s]"
@@ -433,6 +556,9 @@ def build():
     records = []
     for name, prefix, params in FUNCTIONS:
         go_src = extract_body(text, name)
+        # Refuse a body the separator pass cannot handle, BEFORE normalizing
+        # it. See check_fragment_safe for the three measured miscompiles.
+        check_fragment_safe(name, go_src)
         src = mechanical(go_src)
         frag, applied = fragment(name, src)
         records.append((name, prefix, params, go_src, src, frag, applied))
