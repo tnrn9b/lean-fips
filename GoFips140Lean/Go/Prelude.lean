@@ -6,8 +6,12 @@
   be reviewed against the Go spec one line at a time, rather than relying on
   Lean's notation happening to agree with Go's.
 
-  Each rule was checked empirically against go1.24.7/darwin-arm64 and
-  linux-amd64 before being written down; see tools/goprobe.
+  The rules are checked empirically by tools/goprobe-shift. Platforms
+  actually probed: the cases present in the probe at the time of this edit
+  (including every case behind (A5)) were run on go1.24.7 linux/amd64. They
+  were not re-run on darwin-arm64 at go1.24.7; the earlier darwin-arm64 run
+  was on a different Go release (see the probe's "Last run" line). The probe
+  does not cover every case of A1-A4; its header says which it does.
 
   TRUSTED ASSUMPTIONS
   (A1) Target is a 64-bit platform, so Go `int` and `uint` are 64 bits.
@@ -20,11 +24,22 @@
        operands; Lean's `>>>` on IntN/UIntN agrees.
   (A4) Conversions between integer types truncate or extend according to the
        SOURCE type's signedness, then reinterpret into the target.
+  (A5) For a nonzero divisor, Go's `/` and `%` on each fragment integer type
+       (int, int32, uint, uint16, uint32, uint64, ...) agree with Lean's `/`
+       and `%` on the corresponding IntN/UIntN: division truncates toward
+       zero, the remainder takes the sign of the dividend, and for the most
+       negative value MinInt, `MinInt / -1 = MinInt` and `MinInt % -1 = 0`
+       (no panic, per the Go spec). A zero divisor panics in Go; that case is
+       not stated here and is the concern of Go/Semantics.lean.
+       Probed: int and int32 for all four sign combinations and the MinInt
+       pair, plus uint32 `/`, uint16 `%` and uint `/` on small values.
 
   NOT MODELLED HERE: goroutines, channels, interfaces, defer/panic/recover,
-  aliasing, the heap. The fragment is pure, total, first-order functions over
-  fixed-width integers and immutable arrays. Functions that fall outside it
-  must not be embedded with this prelude.
+  and the heap. Aliasing and the heap are modelled outside this file, by the
+  slice store in Go/Value.lean (slice headers over a store), which is where
+  aliased slices are given a meaning. The integer rules below remain pure,
+  total and first-order, over fixed-width integers. Functions that fall
+  outside the fragment must not be embedded with this prelude.
 -/
 
 namespace Go
@@ -34,12 +49,19 @@ namespace Go
 /-- Go `uint8` / `byte`. -/
 abbrev byte   := UInt8
 abbrev uint8  := UInt8
+abbrev uint16 := UInt16
 abbrev uint32 := UInt32
 abbrev uint64 := UInt64
 abbrev int32  := Int32
 
+/-- Go `bool`. -/
+abbrev bool   := Bool
+
 /-- Go `int` on a 64-bit platform. See (A1). -/
 abbrev int    := Int64
+
+/-- Go `uint` on a 64-bit platform. See (A1). -/
+abbrev uint   := UInt64
 
 /-- Go `[]byte`. The fragment has no aliasing, so an immutable array is a
     faithful model; see the note on `constantTimeCopy`. -/

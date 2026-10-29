@@ -4,11 +4,10 @@
 // Tests/SemanticsExpr.lean is read off a real toolchain here rather than taken
 // from Lean or from memory.
 //
-// IT IS ALSO THE PROBE FOR GoFips140Lean/Go/Prelude.lean's A1-A4. Prelude's
-// header cites a probe at `tools/goprobe`; no such directory exists in this
-// tree. Prelude is frozen (its sha256 is checked by tools/check-axioms.sh), so
-// that stale pointer is recorded in NOTES.md rather than edited. This program
-// is what actually exists. What it does and does not cover of A1-A4:
+// IT IS ALSO THE PROBE FOR GoFips140Lean/Go/Prelude.lean's A1-A5. Prelude's
+// header cites this program. (It once cited `tools/goprobe`, which does not
+// exist; that citation was corrected when Prelude was edited for A5.) A5, the
+// `/` and `%` cases, is check3 below. What it does and does not cover of A1-A4:
 //   * A1 (64-bit int): indirectly only, e.g. int(uint32(0xFFFFFFFF)) is
 //     4294967295, not -1. It does not print unsafe.Sizeof(int(0)).
 //   * A2 (signed wrap): negation (-int32(min)), left shift (int32(5) << 31) and
@@ -35,10 +34,11 @@
 // "fix" the probe into a program that no longer tests anything.
 //
 // Run: cd tools/goprobe-shift && go run .
-// Last run: go1.27.3 darwin/arm64, 2026-10-28. Output is quoted in the
-// comments of Tests/SemanticsExpr.lean. That is NOT go1.24.7, the version of
-// record, and not linux-amd64, the other platform Prelude claims; re-run it on
-// go1.24.7 before treating it as evidence about the version of record.
+// Last run: go1.24.7 linux/amd64 (x86_64), 2026-10-29, with GOTOOLCHAIN=local.
+// This covers the whole program, including check3 (A5), whose values are
+// pinned by Tests/Prelude.lean. The earlier run, quoted in the comments of
+// Tests/SemanticsExpr.lean, was go1.27.3 darwin/arm64 on 2026-10-28. The
+// program has NOT been re-run on darwin/arm64 at go1.24.7.
 package main
 
 import "fmt"
@@ -97,6 +97,7 @@ func main() {
 	fmt.Println("uint32(int32(-1)) =", uint32(i32neg))
 	fmt.Println("int(uint32(0xFFFFFFFF)) =", int(uint32(0xFFFFFFFF)))
 	check2()
+	check3()
 }
 
 
@@ -143,4 +144,35 @@ func check2() {
 	fmt.Println("uint64(5) << 1 =", uint64(5)<<uint(1))
 	fmt.Println("uint32(5) >> 5 =", uint32(5)>>uint(5))
 	fmt.Println("uint64(5) >> 1 =", uint64(5)>>uint(1))
+}
+
+// check3 probes Prelude's (A5): `/` and `%` with a nonzero divisor. The
+// operands are variables, not constants, so the compiler cannot fold or reject
+// them (a constant `MinInt / -1` is a compile-time overflow error in Go).
+func check3() {
+	fmt.Println("-- round 3: / and % --")
+	var in7, ip7, imin, im1, i2, in2 int = -7, 7, -9223372036854775808, -1, 2, -2
+	fmt.Println("int(-7) / 2 =", in7/i2)
+	fmt.Println("int(-7) % 2 =", in7%i2)
+	fmt.Println("int(7) / -2 =", ip7/in2)
+	fmt.Println("int(7) % -2 =", ip7%in2)
+	fmt.Println("int(MinInt) / -1 =", imin/im1)
+	fmt.Println("int(MinInt) % -1 =", imin%im1)
+
+	var jn7, jp7, jmin, jm1, j2, jn2 int32 = -7, 7, -2147483648, -1, 2, -2
+	fmt.Println("int32(-7) / 2 =", jn7/j2)
+	fmt.Println("int32(-7) % 2 =", jn7%j2)
+	fmt.Println("int32(7) / -2 =", jp7/jn2)
+	fmt.Println("int32(7) % -2 =", jp7%jn2)
+	fmt.Println("int32(MinInt) / -1 =", jmin/jm1)
+	fmt.Println("int32(MinInt) % -1 =", jmin%jm1)
+
+	var u32seven, u32two uint32 = 7, 2
+	fmt.Println("uint32(7) / 2 =", u32seven/u32two)
+	var u16seven, u16four uint16 = 7, 4
+	fmt.Println("uint16(7) % 4 =", u16seven%u16four)
+	var useven, utwo uint = 7, 2
+	fmt.Println("uint(7) / 2 =", useven/utwo)
+	var tr, fl bool = true, false
+	fmt.Println("bool(true) && !false =", tr && !fl)
 }

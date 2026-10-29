@@ -34,8 +34,9 @@ is a third lean_lib that the gate never enumerates; that is sound only because
 DSLean declares no named theorem today, so the first one added there would be
 ungated. Extending the gate is part of adding it.
 
-Constraints that bind everything: `Go/Prelude.lean` is frozen and has never been
-modified. `Go/Semantics.lean` is frozen **as of this branch's completion**, not
+Constraints that bind everything: `Go/Prelude.lean` was frozen and unmodified
+until Phase 0 Task 8, which changed it once (aliases, A5, corrected citation;
+new sha recorded in the gate). `Go/Semantics.lean` is frozen **as of this branch's completion**, not
 unmodified: it was changed three times behaviourally after it was written (plus
 a docstring-only change in the final review fix round), and `349babf` was a
 SOUNDNESS fix, and the most consequential semantic change on the branch.
@@ -132,9 +133,9 @@ discovering them.
   "Refused" is enforced: out-of-fragment text fails to parse or evaluates to
   `none`, and `Tests/Rejection.lean` is the corpus that pins it.
 - **The Go↔Lean correspondence is trusted at `Go/Prelude.lean` (types,
-  conversions, assumptions A1-A4: 64-bit `int`, wrapping signed arithmetic,
-  arithmetic/logical `>>`) AND at `Go/Semantics.lean`'s operator records and
-  shift rules.** It is not one file. Prelude declares no operator, and
+  conversions, assumptions A1-A5: 64-bit `int`, wrapping signed arithmetic,
+  arithmetic/logical `>>`, conversions, `/` and `%`) AND at
+  `Go/Semantics.lean`'s operator records and shift rules.** It is not one file. Prelude declares no operator, and
   Semantics makes these correspondences with no Prelude assumption behind them:
   the bitwise operators and the comparison primitives in the five `IntOps`
   records (including that `Int32 <` is the signed order and `UInt32 <` the
@@ -143,26 +144,32 @@ discovering them.
   (`shlVal`, `shrVal`), which is where Lean disagrees with Go at or beyond the
   operand width and so the most load-bearing correspondence in the
   development. The header of `Semantics.lean` lists these. Both files are
-  frozen as of this branch's completion and pinned by sha256 in the gate.
-  They are checked *empirically* against the real stdlib (the KAT, and the
-  probe below) and not proved. Prelude's header still says aliasing and the
-  heap are "NOT MODELLED"; that predates the store model in `Go/Value.lean` and
-  is left alone because the file is frozen. The store model is what
-  `Derived.copy_alias_*` and `XORBytes` use.
-  - **Prelude's probe citation is stale.** Its header says each rule "was
-    checked empirically ... see tools/goprobe". No such directory exists.
-    The probe that does is `tools/goprobe-shift` (its header now says it is
-    the surviving probe for A1-A4). It covers A3 fully; A2 for negation, left
-    shift and unsigned subtraction but not signed `+ - *` overflow; A4 for all
-    eight conversions, though `int(uint64)` is only ever fed 0 or 1, so the sign
-    reinterpretation a large `uint64` would exercise is untested; and A1 only
-    indirectly. It
-    was last run on **go1.27.3 darwin/arm64**, not the go1.24.7 version of
-    record and not the `linux-amd64` platform Prelude also claims. The citation
-    is not corrected in Prelude because Prelude is frozen; the correction is
-    deferred to the coverage-extension work, where Prelude has to be edited for
-    new packages anyway and the unfreeze can be done once, deliberately (new sha
-    recorded in the gate). Until then this note is the correction.
+  pinned by sha256 in the gate. They are checked *empirically* against the
+  real stdlib (the KAT, and the probe below) and not proved. The store model in
+  `Go/Value.lean` is what `Derived.copy_alias_*` and `XORBytes` use, and
+  Prelude's header now says so.
+  - **Prelude's probe citation is resolved (Phase 0, Task 8).** Prelude's
+    header used to say each rule "was checked empirically ... see
+    tools/goprobe", a directory that does not exist. Prelude was edited once,
+    deliberately (new sha recorded in the gate), and now cites
+    `tools/goprobe-shift`, adds the `uint`, `uint16` and `bool` aliases, and
+    adds assumption **(A5)**: for a nonzero divisor Go's `/` and `%` agree with
+    Lean's on the corresponding `IntN`/`UIntN` (truncation toward zero, the
+    remainder taking the dividend's sign, `MinInt / -1 = MinInt`,
+    `MinInt % -1 = 0`). A zero divisor panics in Go and is left to
+    `Semantics.lean`. Its "NOT MODELLED" paragraph now points at the store
+    model in `Go/Value.lean` for aliasing and the heap. A5 is pinned by
+    `Tests/Prelude.lean`, whose values are read off `tools/goprobe-shift`.
+  - **What the probe covers.** A3 fully; A5 (`check3`) for `int` and `int32`
+    in all four sign cases and the `MinInt` pair, plus `uint32 /`, `uint16 %`
+    and `uint /` on small values; A2 for negation, left shift and unsigned
+    subtraction but not signed `+ - *` overflow; A4 for all eight conversions,
+    though `int(uint64)` is only ever fed 0 or 1, so the sign reinterpretation
+    a large `uint64` would exercise is untested; and A1 only indirectly.
+  - **Where it was run.** The whole probe, including `check3`, was run on
+    **go1.24.7 linux/amd64** (x86_64) on 2026-10-29. It was not re-run on
+    darwin/arm64 at go1.24.7; the earlier darwin/arm64 run (quoted in
+    `Tests/SemanticsExpr.lean`) was go1.27.3, and Prelude's header says so.
 - **Aliasing is modelled only as far as the store model goes**: slice headers
   `(base, off, len)` over function-valued backing arrays. It says what the
   *model* does on aliased input (sequential writes into shared memory, which is
@@ -463,7 +470,7 @@ GoFips140Lean.lean                   root module; every library module must be
                                      arrives via Go/Grammar). The gate's rule is
                                      REACHABILITY: an unreachable file is
                                      invisible to the enumeration and fails it
-GoFips140Lean/Go/Prelude.lean        trusted Go↔Lean correspondence — FROZEN
+GoFips140Lean/Go/Prelude.lean        trusted Go↔Lean correspondence (sha-pinned)
 GoFips140Lean/Go/Syntax.lean         GoExpr / GoStmt abstract syntax
 GoFips140Lean/Go/Value.lean          GoValue, SliceRef, Store, State
 GoFips140Lean/Go/Semantics.lean      the evaluator (partial by design); also TRUSTED
