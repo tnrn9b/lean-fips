@@ -152,13 +152,20 @@ separate workstream.
    `Compare` needs a small induction (fold of ORs of XORs is zero iff the
    lists agree elementwise); `LessOrEq` needs the documented-domain
    hypothesis carried explicitly.
-3. The sha256 staleness check can't run on this machine (no Go toolchain);
-   it belongs in whatever CI has one.
+3. The sha256 staleness check belongs in whatever CI has a Go toolchain.
+   (Correction, Task 8 fix round: this machine DOES have one — go1.27.3 at
+   `/opt/homebrew/bin/go` — so the earlier "no Go toolchain here" note was
+   wrong. It was used to verify the semicolon-separator normalization under
+   `go build`, `go vet` and a differential test. Note the KAT vectors were
+   generated against go1.24.7, so running `tools/gen-kat.sh` with this
+   newer toolchain would regenerate them against a different stdlib and
+   change the recorded hash; that is a deliberate decision, not a cleanup.)
 
 ## Layout
 
 ```
 GoFips140Lean/Go/Prelude.lean        trusted Go↔Lean correspondence
+GoFips140Lean/Go/StmtBuilders.lean   targets of the statement rules, + containsReject
 GoFips140Lean/Go/Decide.lean         kernel-checked decision procedures
 GoFips140Lean/Go/Idioms.lean         reusable branch-free idiom lemmas
 GoFips140Lean/Fips140/Subtle.lean    embedding + specs
@@ -728,19 +735,128 @@ constraints (full derivation above `Go.Precedence.stmtLevel`):
 - `seqLevel < 0`, or the sequencing rule fills `"var" x "byte"`'s middle slot
   and `var v byte` mis-parses.
 
-### Three deviations from the stdlib text — Task 9 must resolve the first
+### Four constraints on the input text
 
-1. **Semicolons.** The input must separate statements with `;`. Legal Go
-   punctuation, but not in the file. **Task 9's "byte-identical to the stdlib
-   file" criterion cannot be met as things stand.** Either loosen it to a
-   stated transformation ("stdlib text with semicolons at statement ends and
-   tabs expanded") or add a newline-aware separator, which needs a DSLean
-   change.
+The first three are deviations from the stdlib text; the fourth is a limit on
+what can be embedded at all. All four bind Task 9.
+
+1. **Semicolons, as SEPARATORS.** A `;` goes between consecutive statements at
+   the same nesting level — never before a closing `}`, never after the final
+   statement. See the controller ruling below, which is the normalization
+   Task 9 applies.
 2. **Tabs.** Lean's tokeniser refuses a tab inside a string literal it parses
    ("tabs are not allowed; please configure your editor to expand them"), and
    the stdlib file indents with tabs. Pinned in `Tests/Rejection.lean`.
 3. **`ConstantTimeByteEq(v, 0)` is inlined**, since `GoExpr` has no call
    constructor. Task 6's `compareBody` made the same substitution.
+4. **A loop body holds exactly one statement and cannot be empty.** Ordinary
+   Go that this grammar does not parse; see the section of its own below. It
+   costs this slice nothing but it constrains what Task 9 can embed.
+
+### CONTROLLER RULING: the Task 9 input normalization
+
+Task 9's input is the stdlib source under a normalization of **exactly two
+steps**:
+
+- insert `;` as a **separator** between consecutive statements at the same
+  nesting level — never before a closing `}`, never after the final
+  statement;
+- expand tabs.
+
+Conditions: the normalization must be **checked-in code that is applied**,
+not a hand transcription, and the **sha256 check stays against the ORIGINAL
+stdlib file**.
+
+**The justification is NOT "this is Go's own lexer rule".** An earlier
+version of this ruling said that, and it is wrong. Go's automatic semicolon
+insertion puts a semicolon at every statement end, INCLUDING the last in a
+block, and this grammar rejects exactly those positions. Measured:
+
+| text | result |
+|---|---|
+| `a = b; c = d;` (trailing) | `some (unexpected end of input)` |
+| `for i := 0; i < n; i++ { v = q; }` (before `}`) | `some (expected '}')` |
+| `if a < b { return int(0); }` (before `}`) | `some (expected '}')` |
+
+A normalizer written to "apply Go's ASI" would fail on every block in the
+file. All three are pinned as refusals in `Tests/Rejection.lean` so the
+mistake cannot be made silently.
+
+**The real justification is that both forms are legal Go and mean the same
+thing**, verified with a Go toolchain (go1.27.3) rather than argued:
+
+```
+$ go build ./...   # separator-form ConstantTimeCompare body
+BUILD: clean
+$ go vet ./...
+VET: clean
+$ go test ./...    # differential, 6 input pairs vs the stdlib form
+ok  	gochk	0.244s
+$ gofmt -d a.go    # emits a diff REMOVING those semicolons
+```
+
+`gofmt` treating them as redundant is the same fact from the other side: they
+are surplus punctuation, not a change of meaning.
+
+### `rejectStmt` is refused WHEN EXECUTED — `containsReject` closes the gap
+
+An earlier draft of these notes said `rejectStmt` is "refused in every state".
+That is too strong, and the difference matters. `evalStmt` refuses it only
+when it REACHES it, so a `rejectStmt` in a position control never visits is
+not refused at all: the program runs to a clean answer with a mistranslated
+statement sitting in its AST.
+
+Four positions measured, every one ACCEPTING:
+
+| text | result |
+|---|---|
+| `for i := 0; i < len(e); i++ { a + b = c }`, `e` empty | `.ok`, no value |
+| `return int(7); a + b = c` | `.ok`, `some (i64 7)` |
+| a `ConstantTimeCompare` shape with `a + b = c` after the length guard, called with mismatched lengths | `.ok`, `some (i64 0)` |
+| `for … { for j := 0; j <= n; j++ { a = b } }`, outer empty | `.ok`, no value |
+
+The third is the dangerous one: a plausible answer, from a body the fragment
+does not model, with nothing in the result to signal it. Note the same body
+is faithful or not depending on its ARGUMENTS — with equal lengths control
+does reach the bad statement and it is refused — which is why a run-time
+check is the wrong instrument.
+
+`Go.containsReject` / `containsRejectList` (`Go/StmtBuilders.lean`) is a
+decidable predicate over the whole statement tree, recursing into `forCount`
+bodies. It is asserted ALONGSIDE a parse rather than after running it.
+
+**Task 9 must assert `containsReject ast = false` beside each embedded body.**
+A body whose unreachable corner is out of fragment is not a faithful
+embedding even where the reachable part agrees with Go. The two bodies this
+slice embeds are both clean, checked in `Tests/GrammarStmt.lean`.
+
+The predicate matches the EXACT sentinel `varDecl "" (slice byte)`, not
+slice-typed declarations generally — a broader test would also flag a genuine
+`var s []byte`, which the fragment refuses on its own terms and which is not
+a mistranslation. Both near misses are pinned `false` so the sentinel stays
+unique.
+
+### `lake test` now runs the test files, and CI runs `lake test`
+
+Before Task 8's fix round `Tests/` was in no lake target and CI ran only
+`lake build`, so **nothing executed the rejection corpus**. Measured: a
+deliberately broken `Tests/Rejection.lean` left `lake build` at exit 0 while
+the file's own guards were never elaborated. A corpus nothing runs is no
+evidence for spec criterion 2.
+
+`lakefile.toml` now has a `Tests` `lean_lib` with `globs = ["Tests.+"]` and
+`testDriver = "Tests"`, so `lake test` builds it and elaborates every file
+under `Tests/`, running every `#guard` and `#guard_msgs`.
+`.github/workflows/lean_action_ci.yml` passes `test: true` to
+`leanprover/lean-action@v1`, a documented input that takes precedence over
+its auto-config.
+
+Verified by mutation: with one guard in `Tests/Rejection.lean` broken,
+`lake test` exits 1 ("Some required targets logged failures: Tests.Rejection")
+while `lake build` still exits 0 — which is both the proof the gate works and
+a restatement of why it was needed. Restored after.
+
+Adding a file to `Tests/` needs no lakefile edit; the glob picks it up.
 
 ### The AST matches Task 6's hand-built fixture exactly
 
