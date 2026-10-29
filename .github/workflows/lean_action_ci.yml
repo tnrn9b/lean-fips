@@ -24,6 +24,13 @@ jobs:
       - name: Check the generated Go source text is current
         run: python3 tools/normalize-go.py --check
 
+      # `--check` cannot catch a bug in the generator itself: it re-runs the
+      # same generator and diffs, so a mis-sliced body reproduces identically
+      # and `--check` passes. `--selftest` exercises the brace/quote scanner on
+      # synthetic Go text (LEDGER-580: a rune literal holding a brace).
+      - name: Self-test the normalizer's scanner
+        run: python3 tools/normalize-go.py --selftest
+
       # `test: true` runs `lake test`, which builds the `Tests` lean_lib and so
       # elaborates every file under `Tests/` — running every `#guard` and
       # `#guard_msgs` in them.

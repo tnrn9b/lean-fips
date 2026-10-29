@@ -10,6 +10,7 @@ is not what this script would write now.
     tools/normalize-go.py --emit     # (re)generate SubtleSrc.lean
     tools/normalize-go.py --check    # fail if SubtleSrc.lean is stale
     tools/normalize-go.py --print    # show the three texts per function
+    tools/normalize-go.py --selftest # test the brace/quote scanner (CI runs it)
 
 ## Three texts per function, and the difference between them
 
@@ -194,6 +195,45 @@ def check_fragment_safe(name, body):
             )
 
 
+# A Go rune literal: one character or one escape between single quotes. Escapes
+# are the single-character ones (`\a \b \f \n \r \t \v \\ \'`), octal `\ooo`,
+# and `\xhh`, `\uhhhh`, `\Uhhhhhhhh`. The pattern is deliberately STRICT: a `'`
+# that does not start one of these is not skipped over, it is refused.
+_RUNE_LITERAL = re.compile(
+    r"'(?:[^'\\\n]|\\(?:[abfnrtv\\']|[0-7]{3}|x[0-9A-Fa-f]{2}"
+    r"|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}))'"
+)
+
+
+def rune_end(text, j, where):
+    """Index just past the rune literal that starts at `text[j] == "'"`.
+
+    LEDGER-580. `extract_body` and `net_depth` used to guard string literals
+    and nothing else, so `'{'` or `'}'` in a body moved the brace count and the
+    body was sliced at the wrong place -- the one failure in this pipeline that
+    returns WRONG BYTES SILENTLY, and one `--check` cannot see, because
+    `--check` re-runs this same generator and diffs. (`'"'` was the same bug
+    from the other side: it opened a string that never closed.)
+
+    A stray `'` is REFUSED, not skipped. This scanner still does not understand
+    comments, so an apostrophe in one (`// don't`) lands here; treating it as
+    the start of a rune literal that never ends would swallow braces just as
+    silently as the original bug. `check_fragment_safe` refuses comments for
+    the same reason, and the fix is the same: a real Go scanner, not a
+    laxer rule.
+    """
+    m = _RUNE_LITERAL.match(text, j)
+    if not m:
+        sys.exit(
+            "normalize-go: %s: a `'` at offset %d does not start a valid Go rune "
+            "literal (context %r).\n"
+            "  This scanner tracks rune literals but not comments; refusing rather "
+            "than guessing where the literal (or the comment) ends."
+            % (where, j, text[max(0, j - 12) : j + 12])
+        )
+    return m.end()
+
+
 def extract_body(text, name):
     """The body of `func <name>(...)`, BYTE-EXACT, between its outermost braces.
 
@@ -234,6 +274,12 @@ def extract_body(text, name):
                 in_str = False
         elif c == '"':
             in_str = True
+        elif c == "'":
+            # A rune literal (`'{'`, `'}'`, `'"'`, `'\''`) is skipped whole, so
+            # a brace or quote inside one neither changes the depth nor opens a
+            # string. See rune_end (LEDGER-580).
+            j = rune_end(text, j, name)
+            continue
         elif c == "{":
             depth += 1
         elif c == "}":
@@ -249,11 +295,14 @@ def extract_body(text, name):
 
 
 def net_depth(line):
-    """The brace delta of one line, ignoring braces inside string literals."""
+    """The brace delta of one line, ignoring braces inside string and rune
+    literals (the same two guards `extract_body` has; LEDGER-580)."""
     d = 0
     in_str = False
     esc = False
-    for c in line:
+    k = 0
+    while k < len(line):
+        c = line[k]
         if in_str:
             if esc:
                 esc = False
@@ -263,10 +312,14 @@ def net_depth(line):
                 in_str = False
         elif c == '"':
             in_str = True
+        elif c == "'":
+            k = rune_end(line, k, "net_depth")
+            continue
         elif c == "{":
             d += 1
         elif c == "}":
             d -= 1
+        k += 1
     return d
 
 
@@ -565,13 +618,87 @@ def build():
     return records
 
 
+def selftest():
+    """Tests for the scanner, on synthetic Go text (no pinned source needed).
+
+    They exist because NOTHING ELSE can catch a scanner bug: `--check`
+    re-runs the generator and diffs, so a mis-sliced body reproduces
+    identically and `--check` reports PASS. Run by CI before `--check`.
+    """
+    failures = []
+
+    def expect(label, got, want):
+        if got != want:
+            failures.append("%s\n    got  %r\n    want %r" % (label, got, want))
+
+    def refuses(label, thunk):
+        try:
+            thunk()
+        except SystemExit:
+            return
+        failures.append("%s\n    expected a refusal (SystemExit), got a result" % label)
+
+    # LEDGER-580: a body holding a rune literal that contains a brace.
+    # Before the fix the `'}'` closed the function early and the slice
+    # silently ended at `if c ==`.
+    brace_close = "func F(c byte) int {\n\tif c == '}' {\n\t\treturn 1\n\t}\n\treturn 0\n}\n"
+    expect("extract_body: rune '}' in a condition",
+           extract_body(brace_close, "F"),
+           "\n\tif c == '}' {\n\t\treturn 1\n\t}\n\treturn 0\n")
+    brace_open = "func F(c byte) int {\n\tx := '{'\n\treturn int(x)\n}\n"
+    expect("extract_body: rune '{' on its own line",
+           extract_body(brace_open, "F"), "\n\tx := '{'\n\treturn int(x)\n")
+    # A quote, an escaped quote, an escaped backslash and a numeric escape.
+    odd = ("func F() int {\n\ta := '\"'\n\tb := '\\''\n\tc := '\\\\'\n"
+           "\td := '\\x7d'\n\te := '\\u007d'\n\treturn '}' + '{'\n}\n")
+    expect("extract_body: '\"', '\\'', '\\\\', '\\x7d', '\\u007d', '}' '{'",
+           extract_body(odd, "F"),
+           "\n\ta := '\"'\n\tb := '\\''\n\tc := '\\\\'\n"
+           "\td := '\\x7d'\n\te := '\\u007d'\n\treturn '}' + '{'\n")
+    # String and rune guards must not interfere: a brace in a string, and a
+    # quote-looking rune next to a real string.
+    mixed = "func F() string {\n\ts := \"}'{\"\n\tr := '\"'\n\treturn s\n}\n"
+    expect("extract_body: string and rune literals together",
+           extract_body(mixed, "F"), "\n\ts := \"}'{\"\n\tr := '\"'\n\treturn s\n")
+
+    # net_depth is the same guard, per line.
+    expect("net_depth: '{' alone", net_depth("x := '{'"), 0)
+    expect("net_depth: '}' in an if header", net_depth("if c == '}' {"), 1)
+    expect("net_depth: '\"' does not open a string", net_depth("x := '\"' + y {"), 1)
+    expect("net_depth: both braces as runes", net_depth("f('{', '}')"), 0)
+
+    # ... and so insert_separators sees one statement per line, not a block.
+    expect("insert_separators: runes holding braces",
+           insert_separators(["x := '{'", "y := '}'", "return x"]),
+           ["x := '{';", "y := '}';", "return x"])
+
+    # A stray apostrophe (as in a comment) is refused, not skipped.
+    refuses("extract_body: apostrophe in a comment",
+            lambda: extract_body("func F() {\n\t// don't\n\treturn\n}\n", "F"))
+    refuses("extract_body: unterminated rune literal",
+            lambda: extract_body("func F() {\n\tx := 'ab'\n}\n", "F"))
+
+    if failures:
+        print("normalize-go: selftest FAIL")
+        for f in failures:
+            print("  " + f)
+        return 1
+    print("normalize-go: selftest PASS")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--emit", action="store_true")
     g.add_argument("--check", action="store_true")
     g.add_argument("--print", action="store_true", dest="show")
+    g.add_argument("--selftest", action="store_true",
+                   help="test the brace/quote scanner on synthetic Go text")
     args = ap.parse_args()
+
+    if args.selftest:
+        return selftest()
 
     records = build()
 
