@@ -38,6 +38,27 @@ THEOREMS=(
   "Go.Fips140.Subtle.KAT.lessOrEq_kat"
   "Go.Fips140.Subtle.KAT.compare_kat"
   "Go.Fips140.Subtle.KAT.copy_kat"
+  # Task 9's bridge theorems: the derived definitions agree with the
+  # hand-written transliterations now in Go.Fips140.Subtle.Legacy. These are
+  # the evidence that derivation reproduces the reviewed, KAT-tested
+  # embedding, so they belong in the gate alongside the specs and the KAT.
+  #
+  # The four scalar ones close by `rfl`. The two loop ones take an induction
+  # and so carry `Classical.choice` as well, from `omega` and from the
+  # `dite`/`ite` lemmas — standard, kernel-checked, and not a native axiom.
+  "Go.Fips140.Subtle.Derived.byteEq_derived_eq"
+  "Go.Fips140.Subtle.Derived.eq_derived_eq"
+  "Go.Fips140.Subtle.Derived.select_derived_eq"
+  "Go.Fips140.Subtle.Derived.lessOrEq_derived_eq"
+  "Go.Fips140.Subtle.Derived.compare_derived_eq"
+  "Go.Fips140.Subtle.Derived.compare_derived_eq_of_size"
+  "Go.Fips140.Subtle.Derived.compare_derived_eq_of_ne"
+  "Go.Fips140.Subtle.Derived.copy_derived_eq"
+  "Go.Fips140.Subtle.Derived.copy_panics_of_ne"
+  # The exact-AST assertions, in theorem form. These are the controller's
+  # replacement for the brief's `toExternal` round-trip; see Tests/Derived.lean.
+  "Go.Fips140.Subtle.Derived.compareAst_eq"
+  "Go.Fips140.Subtle.Derived.copyAst_eq"
 )
 
 mkdir -p .build

@@ -5,33 +5,56 @@ only** — Mathlib is not a dependency (see "Mathlib" below).
 
 ## Status
 
-First vertical slice: `subtle/constant_time.go`. Builds clean (24 jobs from a clean `.lake`, ~55s,
-almost all of it the one exhaustive `decide`), no `sorry`, no `bv_decide`,
-axiom gate passes with an **empty allowlist**, differential KAT passes.
+First vertical slice: `subtle/constant_time.go`. Builds clean (32 jobs, warning-free,
+almost all the time in the one exhaustive `decide`), no `sorry`, no `bv_decide`,
+axiom gate passes with an **empty allowlist** over 25 theorems, `lake test`
+green, differential KAT passes.
 
 Every theorem in the development reduces to the standard axioms.
 
-| Function | Embedded | Spec proved | Proof | Axioms | KAT |
-|---|---|---|---|---|---|
-| `ConstantTimeByteEq` | yes | full (equality indicator) | `decide`, exhaustive | clean | exhaustive |
-| `ConstantTimeEq` | yes | full (equality indicator) | hand proof | clean | 161 |
-| `ConstantTimeSelect` | yes | v=0 and v=1 | `simp` | clean | 98 |
-| `ConstantTimeLessOrEq` | yes | not yet | — | — | 116 |
-| `ConstantTimeCompare` | yes | not yet | — | — | 120 |
-| `ConstantTimeCopy` | yes | not yet | — | — | 40 |
-| `XORBytes` | no — needs the aliasing story | — | — | — | — |
+## Three different claims
 
-## Two different claims
-
-Worth keeping straight, because each catches what the other misses:
+Worth keeping straight, because each catches what the others miss:
 
 - `Subtle.lean` proves **the Lean model satisfies its specification**.
 - `SubtleKAT.lean` proves **the Lean model agrees with Go**.
+- `SubtleDerived.lean` proves **the model derived from the Go SOURCE TEXT
+  agrees with the hand-written transliteration** — two independent routes from
+  one file, reaching the same answer.
 
-A faithful model of the wrong function passes the second and fails the first.
-An unfaithful model of the right function passes the first and fails the
-second. Functions with no spec yet (`LessOrEq`, `Compare`, `Copy`) rest on
-the KAT alone.
+The third is what makes the transliteration auditable rather than trusted. It
+does not subsume the KAT: a grammar and a transliteration could agree with each
+other and both be wrong about Go. Nor does the KAT subsume it: the KAT checks
+the transliteration against Go on a finite vector set, while the bridges hold
+for all inputs (modulo the `< 2^63` size bound on the two loop bridges).
+
+| Function | Embedded | Derived | Spec proved | Proof | Axioms | KAT |
+|---|---|---|---|---|---|---|
+| `ConstantTimeByteEq` | yes | yes, `rfl` | full (equality indicator) | `decide`, exhaustive | clean | exhaustive |
+| `ConstantTimeEq` | yes | yes, `rfl` | full (equality indicator) | hand proof | clean | 161 |
+| `ConstantTimeSelect` | yes | yes, `rfl` | v=0 and v=1 | `simp` | clean | 98 |
+| `ConstantTimeLessOrEq` | yes | yes, `rfl` | not yet | — | — | 116 |
+| `ConstantTimeCompare` | yes | yes, induction | not yet | — | — | 120 |
+| `ConstantTimeCopy` | yes | yes, induction | not yet | — | — | 40 |
+| `XORBytes` | no — needs the aliasing story, and lives in `xor.go` | — | — | — | — | — |
+
+"Derived" means built from the Go source text by `tools/normalize-go.py` plus
+the `go` grammar plus `Go.runFn`, and bridged to the hand-written
+transliteration (now in `Go.Fips140.Subtle.Legacy`) by a `<name>_derived_eq`
+theorem. See "The derived definitions (Task 9)" below. The two loop bridges
+carry a `< 2^63` size hypothesis that is real rather than bookkeeping; that
+section says why.
+
+**`constant_time.go` has SIX functions, not seven.** The plan's prose says
+seven; the seventh name is `XORBytes`, which is in a different file. Nothing is
+missing.
+
+### How the first two interact
+
+A faithful model of the wrong function passes the KAT and fails the spec. An
+unfaithful model of the right function passes the spec and fails the KAT.
+Functions with no spec yet (`LessOrEq`, `Compare`, `Copy`) rest on the KAT and
+on the derivation bridge.
 
 ## The axiom story — resolved
 
@@ -168,13 +191,22 @@ GoFips140Lean/Go/Prelude.lean        trusted Go↔Lean correspondence
 GoFips140Lean/Go/StmtBuilders.lean   targets of the statement rules, + containsReject
 GoFips140Lean/Go/Decide.lean         kernel-checked decision procedures
 GoFips140Lean/Go/Idioms.lean         reusable branch-free idiom lemmas
-GoFips140Lean/Fips140/Subtle.lean    embedding + specs
+GoFips140Lean/Fips140/Subtle.lean    transliteration (namespace Legacy) + specs
+GoFips140Lean/Fips140/SubtleSrc.lean AUTO-GENERATED Go text + parses — do not hand-edit
+GoFips140Lean/Fips140/SubtleDerived.lean  derived definitions + the bridges
 GoFips140Lean/Fips140/SubtleKAT.lean AUTO-GENERATED vectors — do not hand-edit
+reference/go1.24.7/constant_time.go  the pinned source of record, sha256-gated
 tools/build-watcher.sh               same protocol as the other projects
 tools/check-axioms.sh                axiom gate; ALLOW_NATIVE is empty
+tools/normalize-go.py                generates SubtleSrc.lean; --check runs in CI
 tools/gen-kat.sh                     regenerates the vectors (needs a Go toolchain)
 tools/kat/zz_kat_gen_test.go         the generator, compiled inside the stdlib package
 ```
+
+**Two generated files, two generators, and neither is ever hand-edited.**
+`SubtleSrc.lean` comes from `tools/normalize-go.py --emit` and CI runs
+`--check`; `SubtleKAT.lean` comes from `tools/gen-kat.sh`, which needs a
+go1.24.7 toolchain. A hand edit to either is a defect by construction.
 
 Note: unlike TWISTED-lean, the lake project is at the repo root rather than
 under `lean/`, so the watcher's default action is `lake build` in place.
@@ -928,3 +960,267 @@ reproduce parentheses from source text. Task 9 Step 4's "returns the original
 source string" is therefore not achievable for any body containing
 parentheses — which includes `ConstantTimeByteEq`. Either loosen the criterion
 to "re-parses to the same AST", or make the paren rule non-identity.
+
+## The derived definitions (Task 9)
+
+Each of the six functions in `constant_time.go` is now derived from the Go
+source text and bridged to the hand-written transliteration. The route is:
+
+    reference/go1.24.7/constant_time.go   (pinned, sha256-gated)
+      → tools/normalize-go.py             (checked-in, APPLIED, CI-checked)
+      → GoFips140Lean/Fips140/SubtleSrc.lean   (GENERATED — never hand-edited)
+      → the `go` category                 (parse)
+      → Go.runFn                          (run)
+      → <name>_derived_eq                 (bridge to Go.Fips140.Subtle.Legacy)
+
+### Six functions, not seven
+
+The plan and every task brief say "the seven functions". `constant_time.go`
+contains **six**. The seventh name in the plan's prose is `XORBytes`, which
+lives in `xor.go`, not this file, and which the status table at the top of this
+document has recorded from the start as "no — needs the aliasing story" with
+Task 11 owning it. So the count in the plan is an error in the plan. Nothing is
+missing from `SubtleDerived.lean`.
+
+### The normalization is three steps, not two
+
+The controller's ruling named two mechanical steps: tab expansion and `;` as a
+separator. A **third** was needed and is in `tools/normalize-go.py` as step
+(b): **dedent**, removing the common leading indentation.
+
+It is forced by the parser, not a convenience. **Any leading whitespace at
+input position 0 is a syntax error, in BOTH the statement and the expression
+category.** Measured, everything else held fixed:
+
+| input | result |
+|---|---|
+| `"a := b;\n    c = d"` | parses |
+| `"    a := b;\n    c = d"` | `Syntax error in input: some (expected token)` |
+| `" a := b"` | same error |
+| `"\na := b"` | same error |
+| `" a + b"` (expression category) | same error |
+| `"a := b "` (TRAILING whitespace) | **parses** |
+
+So interior and trailing whitespace are fine and leading whitespace is not.
+Every body in the pinned file except the three one-liners is indented by a tab,
+so without this step five of six functions fail to parse. The step is
+whitespace-only and the grammar is otherwise whitespace-insensitive
+(`Tests/GrammarStmt.lean` pins that), so it cannot change a tree — but it is an
+addition to the ruling and is recorded as one rather than folded into "tab
+expansion".
+
+### The separator rule, restated
+
+`;` goes BETWEEN consecutive statements at the same nesting level — never
+before a closing `}`, never after a block's final statement. `insert_separators`
+in the normalizer implements exactly that, recursing into each compound
+statement's block so nesting is handled by one rule at every level. It is **not
+Go's ASI**, which terminates every statement including the last in a block;
+this grammar rejects precisely that, and Task 8 measured all three positions.
+
+The sha256 gate is on the ORIGINAL pinned file and is never recomputed over a
+normalized form, so normalizing cannot launder a source change past it. Both
+halves were verified by tampering: a hand edit to the generated file makes
+`--check` print a diff and exit 1, and an appended comment in the pinned source
+makes it report the sha mismatch and refuse to re-baseline.
+
+### Three strings per function, and the only function that deviates
+
+`SubtleSrc.lean` carries `GoSrc` (byte-exact, tabs as `\t`), `Src`
+(mechanically normalized) and `Fragment` (after the per-function rewrites), and
+`#guard`s which functions have `Fragment = Src`. **Five of six do.**
+
+`ConstantTimeCompare` alone needs two rewrites, and neither is mechanical:
+
+* **`inline-call`** — `ConstantTimeByteEq(v, 0)` becomes its own body, because
+  `GoExpr` has no call constructor. Task 6's `compareBody` fixture made the
+  identical substitution. **Discharged in Lean, not asserted:** `tail_eq`
+  proves the inlined tail computes `Legacy.constantTimeByteEq acc 0`, so if the
+  substituted body were wrong the compare bridge would not close. Checked by
+  mutation — changing the inlined shift from 31 to 30 breaks `tail_eq` and
+  `compare_derived_eq_of_size`.
+* **`typed-zero`** — `return 0` becomes `return int(0)`, because an untyped
+  constant has no type under the leaf-determined typing rule and `evalStmts`
+  refuses `.ret (.lit 0)`. Task 8 pinned both the parse and the refusal.
+
+### `toExternal` cannot round-trip, and the controller's ruling replaced Step 4
+
+The brief's Step 4 asked for `toExternal go <ast> = <src>`. It is not
+achievable. **Three independent causes**, the first two already diagnosed in
+"DSLean changes Task 7 needed" above and the third found in this task:
+
+1. **The numeral gap.** With `numberCast := GoExpr.lit` declared, a literal
+   elaborates to `GoExpr.lit 1` — an application, not a raw `Nat` — so
+   `toExternal`'s numeral test (`e.nat?.isSome || e.isRawNatLit`) is false, the
+   numeral route is skipped, and the term falls through and fails. Re-measured
+   in this task: `toExternal go (GoExpr.bin .add (.var "a") (.var "b"))` gives
+   `"a + b"`, while the same tree with `.lit 1` in place of `.var "b"` gives
+   `Performed no reduction!`. **Every real body contains a numeral**, so this
+   alone is fatal. A pre-existing upstream gap, byte-identical to upstream, not
+   a local regression; the fix would be the same shape as the `identCast`
+   inverse.
+2. **The identity paren rule.** `"(" e ")" <==> e` leaves parenthesisation with
+   no trace in the AST, so exact source text cannot be reproduced even with the
+   numeral route fixed.
+3. **Statement lists fail regardless of numerals.** New here:
+   `toExternal go ([GoStmt.assign "a" (.var "b")] : List GoStmt)` also gives
+   `Performed no reduction!`, with no numeral anywhere in the tree. The
+   statement rules target the partial BUILDERS (`Go.mkAssign` and friends,
+   `Go/StmtBuilders.lean`) rather than `GoStmt` constructors, and the reverse
+   direction cannot invert a function application. So the print direction is
+   unavailable for the statement fragment as a whole, not merely for trees
+   containing literals.
+
+Causes 1 and 3 are reportable upstream, **alongside the two Task 7 patches that
+look like upstream bugs** (the commented-out `prec + options.precedence` line,
+and the delimited-slot floor). Cause 2 is a design choice in this grammar, not
+a bug.
+
+**The replacement, which is what is implemented:**
+
+(a) An explicit EXACT-AST assertion per function — six `#guard`s in
+`Tests/Derived.lean` against spelled-out constructor trees, plus
+`compareAst_eq` and `copyAst_eq` as theorems in `SubtleDerived.lean` because
+the bridge proofs need them as rewrites. Two further guards check the generated
+text parses to the SAME trees as Task 8's hand-typed text and Task 6's
+hand-built fixtures, so the normalizer did not quietly move what the earlier
+tasks pinned.
+
+(b) `containsRejectList <ast> = false` for all six. **Load-bearing, not
+belt-and-braces:** Task 8 established that `containsReject` is opt-in and that
+out-of-fragment Go in an unreachable position — dead code after a `return`, a
+zero-iteration loop body — is otherwise ACCEPTED and runs to a clean, plausible
+answer. Without these six assertions Task 8's fix buys nothing.
+`Tests/Derived.lean` also checks the predicate is not vacuous, by finding a
+refusal planted in a zero-iteration loop body.
+
+(c) The differential KAT (Task 10) carries the Go-versus-model evidence.
+
+**What is lost, stated plainly rather than papered over.** The print-direction
+check would have caught **a rule that parses correctly and is non-injective** —
+two different Go texts mapping to one AST. Nothing in (a), (b) or (c) catches
+that. An exact-AST assertion fixes the tree the parser produces and says
+nothing about whether some other source text produces the same tree; the KAT
+compares the model against Go on the ONE text that was embedded. **The
+evidence here is not equivalent to what Step 4 asked for, it is weaker in that
+specific way.** The identity paren rule (cause 2) is itself an instance:
+`(a)` and `a` are two texts with one tree, and nothing in this task would
+notice.
+
+### How the bridge statements are shaped, given that `Store` has no `DecidableEq`
+
+`Go.Store` holds `arrays : Nat → Array UInt8` (the Task 4 decision that makes
+aliasing observable), so it has neither `DecidableEq` nor `Repr`, and the
+brief's Step 1 suggestion of `decide` cannot even be stated against one. Task 6
+hit this and restated its guards through projections; the same move is used
+here, decided before the statements were written rather than after they failed.
+
+* The five value-returning functions go through `valOf`, which projects the
+  returned `Option GoValue` and discards the store.
+* `ConstantTimeCopy` returns nothing — its whole effect is the write through
+  `x` — so `copy_derived_eq` goes through `arrOf`, which projects ONE backing
+  array by index. An `Array UInt8` does have `DecidableEq`.
+
+`decide` is used nowhere in the file. The four scalar bridges close by `rfl`,
+because `runFn` on a fully-applied parse is a closed computation. The two loop
+bridges take an induction.
+
+The problem reappears INSIDE one proof and is handled there rather than in a
+statement: `cpyStep_eq`'s updated store is a lambda, so the final step is
+`funext` on `Store.arrays` under `Store.mk.injEq`.
+
+### The `2^63` hypothesis on the two loop bridges is real
+
+`compare_derived_eq` and `copy_derived_eq` both carry `x.size < 2^63`. **Not
+slack a better proof would remove.** Go's loop counter here is an `int`, i.e.
+`int64` on a 64-bit target, so `forCount` binds it as `GoValue.i64`. At
+`k = 2^63` the counter's `Int64.ofNat k` is negative, and `countOf` returns
+`none` on a negative signed count by a deliberate Task 5 decision — so `x[i]`
+is refused and the model answers `.error .typeError` rather than indexing.
+
+So the model and the transliteration **genuinely disagree** for an array of
+2^63 or more bytes, and the hypothesis is where that is written down. It is
+unreachable in fact (2^63 bytes is 8 exabytes, and `Array.size` is bounded by
+`USize`), but dropping it would make the theorem false, not tidier. The same
+bound appears on `guard_ne`, for the companion reason that two distinct `Nat`s
+can collide under `Int64.ofNat` past 2^63.
+
+### Why the transliterations moved to `Legacy` rather than being deleted
+
+Task 10 makes the derived definitions authoritative. Deleting the
+transliterations at that point — or letting a derived definition take one of
+their names — would turn every bridge theorem into `rfl` and destroy the
+evidence it carries, **by a rename rather than by a decision**. So the six
+hand-written definitions are in `Go.Fips140.Subtle.Legacy` and every bridge
+names `Legacy.*` explicitly. An `export` keeps the unqualified names working,
+so the specs in `Subtle.lean`, the AUTO-GENERATED `SubtleKAT.lean` and the
+axiom gate's theorem list are untouched by the move. (Regenerating the KAT
+needs a go1.24.7 toolchain, which this machine does not have — it runs
+go1.27.3 — so not editing it was a constraint and not a preference.)
+
+### Mutation testing: four mutations, all caught
+
+Each was applied, built, and reverted.
+
+| mutation | caught by |
+|---|---|
+| A. `Legacy.constantTimeSelect` re-associated as C would (`&` looser than `|`) | `constantTimeSelect_one`/`_zero` in `Subtle.lean` |
+| B. `Legacy.constantTimeCopy`'s two masks swapped | `copy_derived_eq` **and** `copy_kat` |
+| C. the `inline-call` rewrite emitting `>> 30` instead of `>> 31` | `tail_eq` and `compare_derived_eq_of_size` |
+| D. `&` given `cmpLevel` in `Go/Grammar.lean`, i.e. C's precedence | **`select_derived_eq`**, plus the compare and copy bridges |
+
+D is the one worth naming: **Review Focus 1 now has a guard at the strongest
+point in the development.** `Tests/GrammarExpr.lean` checks that
+`^(v-1)&x | (v-1)&y` PARSES to the intended tree; `select_derived_eq` checks
+that the parsed tree COMPUTES what the reviewed transliteration computes, for
+all `v x y`. A precedence error that happened to produce a well-formed tree
+would survive the first and not the second.
+
+### What each function cost
+
+| function | bridge | proof |
+|---|---|---|
+| `ConstantTimeByteEq` | `byteEq_derived_eq` | `rfl` |
+| `ConstantTimeEq` | `eq_derived_eq` | `rfl` |
+| `ConstantTimeSelect` | `select_derived_eq` | `rfl` |
+| `ConstantTimeLessOrEq` | `lessOrEq_derived_eq` | `rfl` |
+| `ConstantTimeCompare` | `compare_derived_eq` | induction over `iterate`, then `foldFrom → zipWith/foldl` |
+| `ConstantTimeCopy` | `copy_derived_eq` | induction over `iterate` generalised over the ARRAY, then `partialCopy → Array.ofFn` pointwise |
+
+The four scalar ones were free: `runFn` on a closed parse computes, and `rfl`
+sees it. The two loop ones were the task's actual work.
+
+**`ConstantTimeCopy` was the one that fought back**, in three places:
+
+1. **The array changes every iteration**, so `iterate_cpy` has to generalise
+   over `a` as well as the index — unlike `iterate_acc`, where only the
+   accumulator moves. The slice LENGTH stays fixed, because `assignIdx` writes
+   contents and not headers, which is the same asymmetry `loopBoundSafe` relies
+   on to accept a `len` bound next to an `assignIdx` body.
+2. **`Array.ofFn` makes `rw` fail with "motive is not type correct"** every
+   time, because `getElem`'s in-bounds proof mentions the term being rewritten.
+   The fix was to state both element lemmas (`partialCopy_get?`,
+   `legacyCopy_get?`) through `getElem?`, which carries no proof obligation,
+   and close the array equality with `Array.ext_getElem?`. Three attempts via
+   `getElem`, `Array.ext` and `Array.ext'` all failed on this before the
+   `getElem?` route worked.
+3. **The store is a function**, so `cpyStep_eq` ends in `funext`.
+
+The mask polarity was checked and not reasoned about: `mask_polarity` pins
+`(xm 1, ym 1, xm 0, ym 0) = (0, 255, 255, 0)`, which is what makes `v = 1`
+copy `y` into `x` — opposite to what the names suggest, and the thing three of
+Task 6's own expectations had backwards.
+
+**The aliasing case is deliberately NOT bridged.** `twoStore` puts `x` in
+array 0 and `y` in array 1, so they do not alias. The hand-written
+`constantTimeCopy` is only a faithful model in that case (its own FAITHFULNESS
+CAVEAT), so a bridge over aliased slices would be comparing the derived
+definition against something already known to be wrong. Review Focus 5 and
+Task 11 own that case.
+
+`copy_panics_of_ne` has no counterpart on the hand-written side at all: that
+definition takes the length equality as a dependent argument, so it has no
+behaviour on a mismatch to compare against. The derived definition does — it
+panics, with the Go source's own message — and that asymmetry is the point:
+the model says what `ConstantTimeCopy` DOES on a length mismatch rather than
+assuming the case away.

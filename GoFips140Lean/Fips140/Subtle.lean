@@ -22,6 +22,31 @@ namespace Go.Fips140.Subtle
 
 open Go
 
+/-! ## The hand-written transliterations: `Legacy`
+
+  **Why these six definitions sit in a `Legacy` namespace.**
+
+  Task 9 derives each of them a second time, from the Go source text, and
+  bridges the two with a `<name>_derived_eq` theorem. Task 10 then makes the
+  DERIVED definition authoritative. If the transliteration were deleted at
+  that point, or if the derived definition simply took its name, every bridge
+  theorem would become `rfl` and the evidence it carries — that two
+  independent routes from the same Go source agree — would be destroyed
+  silently, by a rename rather than by a decision.
+
+  So the transliterations are kept, under their own namespace, and the bridge
+  theorems in `Fips140/SubtleDerived.lean` point at `Legacy.*` by name. They
+  are the reviewed, KAT-tested artefact that derivation is checked against.
+
+  **The `export` below is what keeps the existing names working.** The specs
+  in this file, `Fips140/SubtleKAT.lean` (AUTO-GENERATED — regenerating it
+  needs a go1.24.7 toolchain this machine does not have) and
+  `tools/check-axioms.sh` all name `Go.Fips140.Subtle.constantTime*`. `export`
+  makes each of those an alias for the `Legacy` definition, so the move is a
+  relocation of the definitions and not a rename of the interface. -/
+
+namespace Legacy
+
 /-- `func ConstantTimeByteEq(x, y uint8) int {`
     `  return int((uint32(x^y) - 1) >> 31)`
     `}` -/
@@ -68,6 +93,19 @@ def constantTimeCopy (v : int) (x y : slice byte) (_h : x.size = y.size) :
   let ymask := int_to_byte (~~~ (v - 1))
   Array.ofFn (n := x.size) fun i =>
     (x[i]! &&& xmask) ||| (y[i]! &&& ymask)
+
+end Legacy
+
+/-! ### The unqualified names
+
+  `Go.Fips140.Subtle.constantTimeByteEq` and the other five remain usable, as
+  aliases for the `Legacy` definitions. Everything downstream — the specs
+  below, the generated KAT, the axiom gate's theorem list — keeps working, and
+  the bridge theorems in `Fips140/SubtleDerived.lean` still name `Legacy.*`
+  explicitly so they cannot be collapsed by a later rename. -/
+
+export Legacy (constantTimeByteEq constantTimeEq constantTimeSelect
+  constantTimeLessOrEq constantTimeCompare constantTimeCopy)
 
 /-! ## Specifications -/
 
