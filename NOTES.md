@@ -1582,14 +1582,14 @@ would survive the first and not the second.
 | `ConstantTimeSelect` | `select_derived_eq` | `rfl` |
 | `ConstantTimeLessOrEq` | `lessOrEq_derived_eq` | `rfl` |
 | `ConstantTimeCompare` | `compare_derived_eq` | induction over `iterate`, then `foldFrom → zipWith/foldl` |
-| `ConstantTimeCopy` | `copy_derived_eq` | induction over `iterate` generalised over the ARRAY, then `partialCopy → Array.ofFn` pointwise |
+| `ConstantTimeCopy` | `copy_derived_eq` | induction over the loop's fold (originally over `iterate`; now the fold `forCount_eq_foldl` returns, see the last section) generalised over the ARRAY, then `partialCopy → Array.ofFn` pointwise |
 
 The four scalar ones were free: `runFn` on a closed parse computes, and `rfl`
 sees it. The two loop ones were the task's actual work.
 
 **`ConstantTimeCopy` was the one that fought back**, in three places:
 
-1. **The array changes every iteration**, so `iterate_cpy` has to generalise
+1. **The array changes every iteration**, so `iterate_cpy` (now `foldl_cpy`) has to generalise
    over `a` as well as the index — unlike `iterate_acc`, where only the
    accumulator moves. The slice LENGTH stays fixed, because `assignIdx` writes
    contents and not headers, which is the same asymmetry `loopBoundSafe` relies
@@ -1921,7 +1921,9 @@ cannot discharge a hypothesis about `Int64.ofNat`'s input.
 `forCount_eq_foldl` is used by nothing in `GoFips140Lean/`, so its liveness
 rests on `Tests/Loop.lean` and on the `compare_pure_fold` instance. The
 controller judged that acceptable for a criterion-3 deliverable rather than
-refactoring the existing loop bridges onto it mid-plan.
+refactoring the existing loop bridges onto it mid-plan. (Since closed for the
+copy loop: see "`ConstantTimeCopy`'s loop now goes through
+`forCount_eq_foldl`" at the end of this file.)
 
 ## Task 11 — the remaining specs, aliasing over the store model, and `XORBytes`
 
@@ -2196,3 +2198,34 @@ a writable GOROOT); its version guard is what protects the vectors.
   `lake build`; the `GoFips140Lean` lib got the same explicit `globs`.
 - `tools/gen-kat.sh` is bash, like `check-axioms.sh`.
 - `tools/gen-kat.sh` refuses a non-pinned stdlib (see "The KAT harness").
+
+## `ConstantTimeCopy`'s loop now goes through `forCount_eq_foldl` (Phase 0, Task 10)
+
+The general loop theorem now carries a real bridge. Until this change
+`forCount_eq_foldl` was used by nothing in `GoFips140Lean/`; its liveness
+rested on `Tests/Loop.lean` and the `compare_pure_fold` instance.
+
+* `cpy_loop` keeps its name and hypotheses. Its conclusion is now the fold
+  `(List.range x.size).foldl (stepFold cpyStep) (.ok (st, .fallthrough))`,
+  obtained by rewriting with `forCount_eq_foldl` after discharging its three
+  side conditions (`loopBoundSafe` and the bound's value by `rfl`, the
+  iteration count by `Int64.toInt_ofNat_of_lt`). The proof no longer restates
+  `Semantics.lean`'s `forCount` closure by hand; `cpyStep` and
+  `loopStep "i" cpyBody` are identified by `rfl`.
+* `iterate_cpy` is replaced by `foldl_cpy`, with the same hypotheses: folding
+  `stepFold cpyStep` over the window `List.range' k m` from the copy loop's
+  state yields `partialCopy v a y k m`. It is still an induction on `m`
+  generalised over the array and the index; each step falls through, so the
+  fold's panic and `return` stops never fire.
+* `copy_derived_eq` rewrites with `cpy_loop` and `List.range_eq_range'`, then
+  applies `foldl_cpy`. Its statement, and those of `copy_derived_kat` and
+  `constantTimeCopy_spec`, are unchanged.
+* The gate's library list changes by one removal (`iterate_cpy`) and one
+  replacement (`foldl_cpy`); the count stays at 117. `partialCopy_succ`
+  (used by `foldl_cpy` and `partialCopy_get?`), `partialCopy_get?` (used by
+  `copy_derived_eq`) and `partialCopy_size` stay. `partialCopy_size` is not
+  used by any proof, and was not before this change either; it is kept as a
+  stated property of `partialCopy`.
+
+`ConstantTimeCompare`'s bridge (`loop_eq`, `iterate_acc`) still goes through
+`iterate` directly; it was not in scope.

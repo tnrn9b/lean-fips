@@ -803,14 +803,19 @@ theorem partialCopy_succ (v : Int64) (a y : Array UInt8) (k m : Nat)
     else a) = _
   rw [dite_eq_left ⟨hka, hky⟩]
 
-/-- `m` iterations of the copy loop produce `partialCopy`. Induction on `m`,
+/-- Folding the copy loop's step over the index window `[k, k+m)` produces
+    `partialCopy`. This is the fold `forCount_eq_foldl` hands back (see
+    `cpy_loop`), related to the copy it computes. Induction on `m`,
     generalised over the ARRAY as well as the index — `a` changes every
     iteration, which is the difference from `iterate_acc`. The slice LENGTH
-    `n` stays fixed, because `assignIdx` writes contents and not headers. -/
-theorem iterate_cpy (v : Int64) (y : Array UInt8) (n : Nat) :
+    `n` stays fixed, because `assignIdx` writes contents and not headers.
+    Every step falls through, so `stepFold`'s two stops (a panic and a
+    `return`) never fire. -/
+theorem foldl_cpy (v : Int64) (y : Array UInt8) (n : Nat) :
     ∀ (m k : Nat) (a : Array UInt8), a.size = n → y.size = n →
       k + m ≤ n → k + m < 2 ^ 63 →
-      iterate cpyStep k m { env := cpyEnv v n, store := twoStore a y }
+      (List.range' k m).foldl (stepFold cpyStep)
+          (.ok ({ env := cpyEnv v n, store := twoStore a y }, .fallthrough))
         = .ok ({ env := cpyEnv v n,
                  store := twoStore (partialCopy v a y k m) y }, .fallthrough) := by
   intro m
@@ -823,13 +828,9 @@ theorem iterate_cpy (v : Int64) (y : Array UInt8) (n : Nat) :
       have h63k : k < 2 ^ 63 := by omega
       have hn : k < n := by omega
       have hoff : 0 + k < a.size := by omega
-      show (do match ← cpyStep k { env := cpyEnv v n, store := twoStore a y } with
-        | (st', .returned w) => .ok (st', Flow.returned w)
-        | (st', .fallthrough) => iterate cpyStep (k + 1) p st') = _
+      show (List.range' (k + 1) p).foldl (stepFold cpyStep)
+        (cpyStep k { env := cpyEnv v n, store := twoStore a y }) = _
       rw [cpyStep_eq v a y n k hka hky hn h63k hoff]
-      show iterate cpyStep (k + 1) p
-        { env := cpyEnv v n,
-          store := twoStore (a.set k ((a[k] &&& xm v) ||| (y[k] &&& ym v)) hka) y } = _
       rw [ih (k + 1) (a.set k ((a[k] &&& xm v) ||| (y[k] &&& ym v)) hka)
         (by simp [han]) hyn (by omega) (by omega)]
       rw [partialCopy_succ v a y k p hka hky]
@@ -983,37 +984,28 @@ theorem cpy_ymask (v : Int64) (x y : Array UInt8) (hxy : x.size = y.size) :
 /-- The copy loop, with `loopBoundSafe` discharged. **This is where the
     `assignIdx` exemption earns its keep**: the body writes `x[i]` while the
     loop is bounded by `len(x)`, and `loopBoundSafe` accepts it because `len`
-    reads the slice header rather than the store. `rfl` closes it. -/
+    reads the slice header rather than the store.
+
+    Carried through the general loop theorem `forCount_eq_foldl`: its three
+    side conditions are discharged here (`loopBoundSafe` and the bound's value
+    by `rfl`, the iteration count by `Int64.toInt_ofNat_of_lt`), and the
+    result is the fold of `cpyStep` over `List.range x.size`. `cpyStep` is
+    `loopStep "i" cpyBody` by definition, which the closing `rfl` checks. -/
 theorem cpy_loop (v : Int64) (x y : Array UInt8) (h63 : x.size < 2 ^ 63) :
     evalStmt { env := cpyEnv v x.size, store := twoStore x y }
       (.forCount "i" (.len (.var "x")) cpyBody)
-    = iterate cpyStep 0 x.size { env := cpyEnv v x.size, store := twoStore x y } := by
-  show (if !loopBoundSafe "i" (.len (.var "x")) cpyBody then .error GoPanic.typeError
-        else do
-          let bv ← reqVal (evalExpr { env := cpyEnv v x.size, store := twoStore x y }
-            (GoExpr.len (.var "x")))
-          let m ← reqVal (loopBound bv)
-          iterate (fun k stk => do
-              let stIn : State :=
-                { stk with env := ("i", GoValue.i64 (Int64.ofNat k)) :: stk.env }
-              let (stOut, fl) ← evalStmtList stIn cpyBody
-              .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl))
-            0 m { env := cpyEnv v x.size, store := twoStore x y }) = _
+    = (List.range x.size).foldl (stepFold cpyStep)
+        (.ok ({ env := cpyEnv v x.size, store := twoStore x y }, .fallthrough)) := by
   have hsafe : loopBoundSafe "i" (GoExpr.len (.var "x")) cpyBody = true := by rfl
-  rw [hsafe]
   have hlen : evalExpr { env := cpyEnv v x.size, store := twoStore x y }
       (GoExpr.len (.var "x")) = some (GoValue.i64 (Int64.ofNat x.size)) := by rfl
-  rw [hlen]
   have hb : loopBound (GoValue.i64 (Int64.ofNat x.size)) = some x.size := by
     show (some (if (Int64.ofNat x.size).toInt < 0 then 0
           else (Int64.ofNat x.size).toInt.toNat)) = _
     rw [Int64.toInt_ofNat_of_lt h63]
     simp
     omega
-  show (do
-      let m ← reqVal (loopBound (GoValue.i64 (Int64.ofNat x.size)))
-      iterate cpyStep 0 m { env := cpyEnv v x.size, store := twoStore x y }) = _
-  rw [hb]
+  rw [forCount_eq_foldl _ "i" (GoExpr.len (.var "x")) cpyBody _ x.size hsafe hlen hb]
   rfl
 
 /-- **`ConstantTimeCopy` derived = transliterated**, equal lengths. Compares
@@ -1032,8 +1024,8 @@ theorem copy_derived_eq (v : Int64) (x y : Array UInt8)
       (GoStmt.forCount "i" (.len (.var "x")) cpyBody)
       = .ok ({ env := cpyEnv v x.size,
                store := twoStore (partialCopy v x y 0 x.size) y }, .fallthrough) := by
-    rw [cpy_loop v x y h63]
-    exact iterate_cpy v y x.size x.size 0 x rfl hxy.symm (by omega) (by omega)
+    rw [cpy_loop v x y h63, List.range_eq_range']
+    exact foldl_cpy v y x.size x.size 0 x rfl hxy.symm (by omega) (by omega)
   rw [stmts_fallthrough _ _ _ _ hl]
   show some ((twoStore (partialCopy v x y 0 x.size) y).arrays 0) = _
   show some (partialCopy v x y 0 x.size) = _
@@ -1600,7 +1592,7 @@ theorem aliasStep_eq (v : Int64) (a : Array UInt8) (n k : Nat)
     exact Array.set_getElem_self hka
   · simp [hj, oneStore]
 
-/-- The whole aliased loop is a no-op, by induction. Unlike `iterate_cpy` the
+/-- The whole aliased loop is a no-op, by induction. Unlike `foldl_cpy` the
     array does NOT change across iterations, which is why this induction
     needs no generalisation over it. -/
 theorem iterate_alias (v : Int64) (a : Array UInt8) (n : Nat) (hn : n ≤ a.size)

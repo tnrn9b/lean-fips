@@ -331,7 +331,7 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.cpy_ymask"
   "Go.Fips140.Subtle.Derived.cpyRhs_eq"
   "Go.Fips140.Subtle.Derived.cpyStep_eq"
-  "Go.Fips140.Subtle.Derived.iterate_cpy"
+  "Go.Fips140.Subtle.Derived.foldl_cpy"
   "Go.Fips140.Subtle.Derived.cpy_loop"
   "Go.Fips140.Subtle.Derived.partialCopy_size"
   "Go.Fips140.Subtle.Derived.partialCopy_get?"
