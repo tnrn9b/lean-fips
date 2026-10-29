@@ -8,8 +8,9 @@ coverage roadmap.
 tools/fips-inventory/run.sh /path/to/go1.24.7    # GOROOT of the version of record
 ```
 
-It needs a **go1.24.7** toolchain and `python3`. The script checks the same two
-sha256 pins as `tools/gen-kat.sh` and refuses any other tree. A newer Go on
+It needs a **go1.24.7** toolchain and `python3`. The script identifies the tree by its
+`VERSION` line (exactly `go1.24.7`) and the same two sha256 pins as
+`tools/gen-kat.sh`, and refuses any other tree. A newer Go on
 `PATH` is not enough: go1.27.3's `constant_time.go` differs from the pin.
 
 ## What it does

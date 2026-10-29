@@ -5,9 +5,10 @@
 #
 # Usage: tools/purego-files.sh GOROOT
 #
-# GOROOT must be the version of record, go1.24.7. That is identified by the
-# bytes of two pinned sources, not by `go version`; if either differs this
-# exits 1 naming both shas. A newer toolchain is never allowed to switch in
+# GOROOT must be the version of record, go1.24.7, identified by the first line
+# of $GOROOT/VERSION (exactly go1.24.7) and by the bytes of two pinned sources.
+# A different VERSION line (or no VERSION file) exits 1 naming the version
+# found; if either pin differs this exits 1 naming both shas. A newer toolchain is never allowed to switch in
 # (GOTOOLCHAIN=local).
 set -euo pipefail
 
@@ -19,6 +20,19 @@ GR="$1"
 GO="$GR/bin/go"
 SRC="$GR/src/crypto/internal/fips140"
 export GOROOT="$GR" GOTOOLCHAIN=local
+
+# The tree is identified by its VERSION line AND the bytes of two pinned
+# sources. The VERSION check comes first, before any `go list`.
+want_version="go1.24.7"
+if [[ ! -r "$GR/VERSION" ]]; then
+  echo "purego-files: $GR/VERSION is missing; need $want_version." >&2
+  exit 1
+fi
+have_version="$(head -n 1 "$GR/VERSION")"
+if [[ "$have_version" != "$want_version" ]]; then
+  echo "purego-files: $GR is $have_version, not the version of record ($want_version)." >&2
+  exit 1
+fi
 
 PIN_CT="2ff54c8bc9a2c9279df784a255a64d32d298c16d714deedd0457726487fa7aed"
 PIN_XOR="7ee3aa840d46884e788f1fa42fc9d276dd8272fc44f9df3f57bf6467291f13c0"

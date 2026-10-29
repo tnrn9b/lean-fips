@@ -15,8 +15,8 @@
 #                    one too small) must make it exit 1 with differing lines.
 #                    Exits 0 only if the mutation is caught.
 #
-# Exit codes: 0 ok, 1 the producers disagree (or the mutation went unnoticed),
-# 2 the check could not run (bad arguments, wrong toolchain, build failure).
+# Exit codes: 0 ok, 1 the producers disagree, a pinned file differs from the
+# manifest, or the mutation went unnoticed, 2 the check could not run (bad arguments, wrong toolchain, build failure).
 # GOROOT must be go1.24.7 (see tools/purego-files.sh); a newer toolchain is
 # never allowed to switch in.
 set -uo pipefail
@@ -44,16 +44,27 @@ trap 'rm -rf "$TMP"' EXIT
 
 # The file list: the purego tree, then the manifest's pinned files.
 "$HERE/purego-files.sh" "$GR" > "$TMP/files.txt" || die "purego-files.sh failed"
-python3 - "$ROOT" >> "$TMP/files.txt" <<'PY' || die "cannot read the manifest"
+python3 - "$ROOT" >> "$TMP/files.txt" <<'PY'
 import os, sys
 root = sys.argv[1]
 sys.path.insert(0, os.path.join(root, "tools"))
 import manifest
-files = manifest.load_manifest(os.path.join(root, "tools", "manifest.toml"))
-manifest.verify_pins(files, root)
+try:
+    files = manifest.load_manifest(os.path.join(root, "tools", "manifest.toml"))
+except manifest.ManifestError as e:
+    sys.stderr.write("oracle-check: cannot load the manifest: %s\n" % e)
+    sys.exit(4)
+try:
+    manifest.verify_pins(files, root)
+except manifest.ManifestError as e:
+    sys.stderr.write("oracle-check: pinned file disagrees with the manifest: %s\n" % e)
+    sys.exit(3)
 for pf in files:
     print(os.path.join(root, pf.path))
 PY
+rc=$?
+if [[ $rc -eq 3 ]]; then exit 1; fi   # a pinned file differs: a disagreement
+[[ $rc -eq 0 ]] || die "cannot read or load the manifest"
 FILES=()
 while IFS= read -r line; do FILES+=("$line"); done < "$TMP/files.txt"
 [[ ${#FILES[@]} -gt 0 ]] || die "empty file list"
