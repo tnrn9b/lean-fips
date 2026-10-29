@@ -27,11 +27,25 @@
 # prints PASS — which is how 32 library theorems and ten `Tests/` ones went
 # unchecked for eleven tasks.
 #
+# The enumeration sees the modules REACHABLE from `GoFips140Lean.lean`, because
+# the library check file is `import GoFips140Lean`. A library module that
+# nothing in that closure imports (but, say, a `Tests/` file does) would be
+# built and elaborated yet invisible to the enumeration, so the library half
+# ALSO compares `find GoFips140Lean -name '*.lean'` with the modules the
+# environment actually loaded, and fails on any file on disk that is not in the
+# closure. The fix for such a failure is to import the module from
+# `GoFips140Lean.lean`.
+#
 # Written for bash (3.2+, so macOS's /bin/bash works) rather than zsh, because
 # CI runs it on ubuntu-latest, which does not ship zsh.
 #
 # Usage:  tools/check-axioms.sh
 set -u
+# Fixed collation. The gate lists are sorted with LC_ALL=C and compared with
+# `comm`, which honours LC_COLLATE: in a UTF-8 locale `Go.Idioms.*` and
+# `Go.foldl_*` swap order, `comm` complains the input is unsorted, and the
+# failure message can then name the wrong theorem.
+export LC_ALL=C
 cd "$(dirname "$0")/.." || exit 1
 export PATH="$HOME/.elan/bin:$PATH"
 
@@ -231,7 +245,8 @@ THEOREMS=(
   # up `Classical.choice`, and a native axiom in any of them would be invisible.
   #
   # The enumeration is now PART OF THE GATE (see "completeness" below), so the
-  # next unlisted theorem fails the gate instead of passing it. Grouped by the
+  # next unlisted theorem fails the gate instead of passing it (for every module
+  # reachable from the root; the module check covers the rest). Grouped by the
   # file that declares them.
   #
   # Go/Loop.lean: the two absorbing accumulators of the fold — a panic and a
@@ -358,8 +373,9 @@ EOF
 # Is $1 an element of the remaining arguments?
 in_list() { local w="$1"; shift; local x; for x in "$@"; do [[ "$x" == "$w" ]] && return 0; done; return 1; }
 
-# Sorted copy of the arguments, one per line.
-sorted() { printf '%s\n' "$@" | LC_ALL=C sort; }
+# Sorted, DEDUPLICATED copy of the arguments, one per line. Deduplicated so a
+# name listed twice cannot be mistaken for a stale entry.
+sorted() { printf '%s\n' "$@" | LC_ALL=C sort -u; }
 
 rc=0
 fail() { echo "axiom gate: FAIL — $*"; rc=1; }
@@ -408,7 +424,29 @@ check_complete() {
     fail "[$label] gate list names something that is not a named theorem here:"
     echo "$stale" | sed 's/^/    /'
   fi
-  echo "axiom gate: [$label] completeness: $(echo "$found" | grep -c .) theorems in the environment, $# in the list"
+  # A second signal that does not depend on `comm` or on collation at all:
+  # the COUNTS must agree.
+  local nfound nlisted
+  nfound="$(echo "$found" | grep -c .)"
+  nlisted="$(echo "$listed" | grep -c .)"
+  if [[ "$nfound" != "$nlisted" ]]; then
+    fail "[$label] count mismatch: $nfound theorems in the environment, $nlisted distinct names in the list"
+  fi
+  echo "axiom gate: [$label] completeness: $nfound theorems in the environment, $nlisted in the list"
+}
+
+# Every library module on disk must be one the library check file actually
+# loaded (see the header). $1 = the elaboration output.
+check_modules() {
+  local out="$1" ondisk loaded orphans
+  ondisk="$( { echo GoFips140Lean; find GoFips140Lean -name '*.lean' | sed 's|\.lean$||; s|/|.|g'; } | LC_ALL=C sort -u)"
+  loaded="$(echo "$out" | sed -n 's/^GATE-LIB-MODULE //p' | LC_ALL=C sort -u)"
+  orphans="$(comm -23 <(echo "$ondisk") <(echo "$loaded"))"
+  if [[ -n "$orphans" ]]; then
+    fail "[library] module(s) on disk but NOT reachable from GoFips140Lean.lean, so their theorems are invisible to the enumeration (import them there):"
+    echo "$orphans" | sed 's/^/    /'
+  fi
+  echo "axiom gate: [library] modules: $(echo "$ondisk" | grep -c .) on disk, $(echo "$loaded" | grep -c .) loaded"
 }
 
 mkdir -p .build
@@ -427,6 +465,13 @@ build_out="$(lake build GoFips140Lean Tests 2>&1)" || {
   echo "import GoFips140Lean"
   for t in "${THEOREMS[@]}"; do echo "#print axioms $t"; done
   emit_enum GoFips140Lean GATE-LIB-THM
+  cat <<'EOF'
+open Lean in
+#eval show CoreM Unit from do
+  for m in (← getEnv).header.moduleNames do
+    if (`GoFips140Lean).isPrefixOf m then
+      IO.println s!"GATE-LIB-MODULE {m}"
+EOF
 } > .build/AxiomCheck.lean
 
 echo
@@ -434,8 +479,9 @@ echo "axiom gate: === LIBRARY theorems (GoFips140Lean): checking ${#THEOREMS[@]}
 lib_out="$(lake env lean .build/AxiomCheck.lean 2>&1)" || {
   echo "axiom gate: FAILED to elaborate the library check file"; echo "$lib_out"; exit 1
 }
-echo "$lib_out" | grep -v '^GATE-LIB-THM'
+echo "$lib_out" | grep -v '^GATE-LIB-THM\|^GATE-LIB-MODULE'
 scan_axioms library "$lib_out"
+check_modules "$lib_out"
 check_complete library GATE-LIB-THM "$lib_out" "${THEOREMS[@]}"
 
 # --- Check file 2: the TESTS. One check file PER MODULE under Tests/. -------

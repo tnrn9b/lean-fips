@@ -31,7 +31,7 @@ frozen (unmodified); Mathlib-free; the version of record for Go source is
 
 | Function | Modelled | Spec theorem (what, and under which hypotheses) | KAT vectors |
 |---|---|---|---|
-| `ConstantTimeByteEq` | derived and hand-written, bridged by `rfl` | `constantTimeByteEq_spec`: equals the equality indicator on all 65536 pairs (`decide`) | exhaustive |
+| `ConstantTimeByteEq` | derived and hand-written, bridged by `rfl` | `constantTimeByteEq_spec`: equals the equality indicator on all 65536 pairs (`decide`) | 177 vectors, plus an exhaustive check on the Go side (`TestByteEqExhaustive`) |
 | `ConstantTimeEq` | derived and hand-written, bridged by `rfl` | `constantTimeEq_spec`: equals the equality indicator on all `int32` pairs (hand proof, borrow idiom) | 161 |
 | `ConstantTimeSelect` | derived and hand-written, bridged by `rfl` | `constantTimeSelect_one`, `_zero`. Nothing for other `v`: Go leaves it undefined | 98 |
 | `ConstantTimeLessOrEq` | derived and hand-written, bridged by `rfl` | `constantTimeLessOrEq_spec`: equals `≤`, **only for `0 ≤ x,y ≤ 2^31-1`**. `_outside_domain` proves the hypothesis cannot be dropped | 116 |
@@ -85,10 +85,8 @@ discovering them.
 - **Constant-time behaviour is out of scope, and nothing at this layer can
   establish it.** Constant-time is a property of the *emitted machine code*, not
   of Go source: the compiler rewrites control flow, lowers carry chains and
-  chooses instructions freely between releases (it has already changed the
-  lowering of carry chains in the fiat-generated field arithmetic in the same
-  Go module). A theorem
-  about a Lean model of the source cannot see any of that. Timing resistance
+  chooses instructions freely between releases. A theorem about a Lean model
+  of the source cannot see any of that. Timing resistance
   needs binary-level tooling and is a separate workstream. Every theorem here
   is functional correctness: *what value comes out*, never *how long it took to
   compute*. The names `ConstantTime*` are Go's, and say nothing about this
@@ -2013,6 +2011,24 @@ cannot be pointed at it by a name a list could hold. `example`, `#guard` and
 Banning named theorems under `Tests/` was considered and rejected: three of the
 ten carry real content and `Tests/Loop.lean` is their right home.
 
+**The enumeration only sees what the root module imports.** The library check
+file is `import GoFips140Lean`, so the library enumeration covers the modules
+reachable from `GoFips140Lean.lean`. A library module that nothing there imports
+— but that, say, a `Tests/` file does — was built and elaborated while invisible
+to both halves (the `Tests/` half filters on the `Tests` prefix); a reviewer
+demonstrated exactly that with a `GoFips140Lean/Go/Orphan.lean` and one extra
+import in `Tests/Loop.lean`, and the gate printed PASS. Two fixes: the library
+lib declares `globs = ["GoFips140Lean", "GoFips140Lean.+"]` in `lakefile.toml`
+so such a module is at least built, and the gate compares
+`find GoFips140Lean -name '*.lean'` with the modules the environment actually
+loaded and fails on any file the root does not reach (the fix is to import it
+from `GoFips140Lean.lean`).
+
+The gate also fixes `LC_ALL=C` (its `comm` inputs are C-sorted and `comm`
+honours the ambient collation, which can misname a theorem in a failure
+message), deduplicates the lists, and asserts that the counts agree as a second
+signal independent of `comm`.
+
 **Verified by trying to break it**, in a scratch copy of the tree outside the
 repository: removing one entry from `THEOREMS` makes the gate fail naming
 `Go.Idioms.and_zero_mask`; adding `theorem zz_gate_probe : True := trivial` to
@@ -2042,5 +2058,6 @@ a writable GOROOT); its version guard is what protects the vectors.
   into the first commit, and an ignore rule alone does not remove a tracked
   file.
 - `DSLean/Examples.lean`, previously in no build target, is compiled by
-  `lake build`.
+  `lake build`; the `GoFips140Lean` lib got the same explicit `globs`.
+- `tools/gen-kat.sh` is bash, like `check-axioms.sh`.
 - `tools/gen-kat.sh` refuses a non-pinned stdlib (see "The KAT harness").

@@ -3,8 +3,16 @@ version = "0.1.0"
 defaultTargets = ["GoFips140Lean", "DSLean"]
 testDriver = "Tests"
 
+# `globs` names every module under `GoFips140Lean/` explicitly. With the
+# default (the root module only), the library is whatever `GoFips140Lean.lean`
+# transitively imports, so a module nothing in that closure imports — but, say,
+# a `Tests/` file does — was built and elaborated while invisible to the axiom
+# gate's enumeration. With the glob such a module is built as part of the
+# library, and `tools/check-axioms.sh` additionally fails on any file under
+# `GoFips140Lean/` that the root does not reach.
 [[lean_lib]]
 name = "GoFips140Lean"
+globs = ["GoFips140Lean", "GoFips140Lean.+"]
 
 # DSLean imports Qq.Macro directly, so Qq is required explicitly. It is pinned
 # to an exact rev (not a branch) so the build is reproducible; the pin is

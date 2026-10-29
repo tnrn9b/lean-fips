@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Regenerate the differential KAT vectors.
 #
 # Requires a Go toolchain. The generator is compiled INSIDE the real
