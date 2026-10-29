@@ -7,10 +7,11 @@ open Lean Meta Tactic Elab Term Expr Command Qq
 
 
 /-- Set up an external parser category for a DSL with this name, and add some default elaborators that are a part of every DSL. -/
-def initializeExternalCategory (cat : TSyntax `ident) (checkInjective? : Bool) (checkSujective? : Bool) (castFn : Option Expr) : CommandElabM Unit := do
+-- GOFIPS: `identCastFn` threaded through; see `declareDefaultElaborators`.
+def initializeExternalCategory (cat : TSyntax `ident) (checkInjective? : Bool) (checkSujective? : Bool) (castFn : Option Expr) (identCastFn : Option Expr := none) : CommandElabM Unit := do
   elabCommand (← `(declare_syntax_cat $cat))
 
-  declareDefaultElaborators cat checkInjective? checkSujective? castFn
+  declareDefaultElaborators cat checkInjective? checkSujective? castFn identCastFn
 
 
 
@@ -60,6 +61,23 @@ partial def elabExternal (cat : Name) (input : Syntax) (expectedType? : Option E
   if depth > 1000 then throwError "Elaboration failed: exceeded maximum recursion depth while elaborating. There is likely an infinite loop in the specification for this DSL."
 
   -- logInfo m!"ElabExternal: expected type is {expectedType?}, input is {input}"
+
+  -- GOFIPS: the `identCast` route. Upstream has exactly one way to elaborate a
+  -- parsed identifier: as a Lean identifier resolved in the ambient local
+  -- context (the `.fvar` branch of `ExprPattern.unify`). When the DSL declares
+  -- an `identCast` function, a parsed identifier instead becomes that function
+  -- applied to the identifier's name as a `String`, so an external language
+  -- whose variable names are DATA can reach its own AST. Shaped on the `num`
+  -- branch immediately below, which does the same for numerals via
+  -- `numberCast`. No `identCast` declared means `identCastFn` is `none`, the
+  -- `postprocess` field is `none`, and this branch does not fire at all, so
+  -- every existing DSL keeps upstream behaviour exactly.
+  if input.getKind == (externalIdentKind (mkIdent cat)) then
+    if let some e ← liftCommandElabM <| getExternalEquivalence ⟨externalIdentKind (mkIdent cat)⟩ then
+      if let some identCastFn := e.postprocess then
+        match input.getArg 0 with
+        | .ident _ _ name _ => return mkApp identCastFn (mkStrLit name.toString)
+        | _ => throwError m!"Internal assertion failed: malformed ident syntax"
 
   if input.getKind == (externalNumKind (mkIdent cat)) then -- Hack: `num`s are processed separately since atoms don't play nice with numbers, so just manually translate them to `Nat`s
     match input.getArg 0 with

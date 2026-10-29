@@ -112,7 +112,15 @@ def declareExternalElaborator (kind : SyntaxNodeKind) (cat : Name) (patterns : A
 
 
 /-- Add default elaborators common to every DSL. TODO: Scientific notation. Also since `num parsing is weird, right now it automatically treats them as Nats. Might be nice to parameterize this. -/
-def declareDefaultElaborators (cat : Ident) (checkInjective? : Bool) (checkSurjective? : Bool) (castFn : Option Expr) : CommandElabM Unit := do
+-- GOFIPS: `identCastFn` is new. Upstream gives every DSL exactly one way to
+-- handle a parsed identifier: resolve it as a Lean identifier in the ambient
+-- local context (see the `.fvar` branch of `ExprPattern.unify`). A DSL whose
+-- identifiers are DATA — a Go variable name, which must become
+-- `GoExpr.var "x"` and not whatever Lean happens to have in scope under the
+-- name `x` — has no route at all. This mirrors the `castFn` (`numberCast`)
+-- parameter already present for numerals, whose own TODO above says
+-- "Might be nice to parameterize this".
+def declareDefaultElaborators (cat : Ident) (checkInjective? : Bool) (checkSurjective? : Bool) (castFn : Option Expr) (identCastFn : Option Expr := none) : CommandElabM Unit := do
   -- using a syntax quotation like `(syntax:1024 ident : $cat) errors for some reason; construct manually
   -- `(scoped syntax:1024 (name := kindNamePlaceholder) ident : catPlaceholder)
   let kindName := externalIdentKind cat
@@ -120,7 +128,9 @@ def declareDefaultElaborators (cat : Ident) (checkInjective? : Bool) (checkSurje
   elabCommand identSyntaxDecl -- identifiers are part of any DSL. How they are declared/managed is defined by the language in question.
 
   let pat ← liftTermElabM <| (Expr.fvar ⟨`ident⟩).toPattern #[] #[`ident]
-  addExternalEquivalence kindName cat.getId kindName pat #[.node default `Lean.Parser.Syntax.cat #[(mkIdent `ident), (Lean.Syntax.node default `null #[])]] checkInjective? checkSurjective?
+  -- GOFIPS: carry `identCastFn` as this equivalence's `postprocess`, exactly as
+  -- the numeral equivalence below carries `castFn`. `elabExternal` consumes it.
+  addExternalEquivalence kindName cat.getId kindName pat #[.node default `Lean.Parser.Syntax.cat #[(mkIdent `ident), (Lean.Syntax.node default `null #[])]] checkInjective? checkSurjective? (postprocess := identCastFn)
 
   let target : TSyntax `term := mkStrLit kindName.toString
   let attr ← `(attrInstance| $(mkIdent `external_elab):ident $(← mkIdentFromRef kindName):ident)

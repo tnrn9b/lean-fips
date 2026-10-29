@@ -313,6 +313,18 @@ partial def translateExpr (cat : Name) (patterns : Array ExternalEquivalence) (e
 
 
       if pat.stxNodeKind == (externalIdentKind (mkIdent cat)) then -- Special case: identifiers
+        -- GOFIPS: the reverse of the `identCast` route in `elabExternal`. When
+        -- the DSL declares an `identCast`, a parsed identifier elaborated to
+        -- `identCast "name"`, so going back the expression to recognise is that
+        -- application and the text to emit is the string it carries. Without an
+        -- `identCast` this is `none` and the upstream fvar case below runs
+        -- unchanged.
+        if let some identCastFn := pat.postprocess then
+          if let .app f a := e then
+            if ← isDefEqGuarded f identCastFn then
+              if let .lit (.strVal s) := a then
+                return s
+          continue
         if e.isFVar then
           match binderRenames.get? e.fvarId! with
           | some renamed => return renamed

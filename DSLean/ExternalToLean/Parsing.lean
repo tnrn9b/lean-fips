@@ -27,6 +27,23 @@ def addPrecedences (syntaxPatterns : Array Syntax) (options : ExternalEquivalenc
     | .node _ `Lean.Parser.Syntax.atom _ => true
     | _ => false
 
+  -- GOFIPS: a `cat` with an atom IMMEDIATELY BEFORE it and an atom IMMEDIATELY
+  -- AFTER it sits in a bracketed position — the subscript of `s "[" i "]"`, an
+  -- argument of `"min" "(" a "," b ")"`. Such a position is delimited by the
+  -- atoms on both sides, so it needs no precedence protection and should accept
+  -- ANY expression, exactly as Lean's own `"(" term ")"` takes `term` at
+  -- precedence 0. Upstream already recognises this for the whole pattern via
+  -- `startsWithAtom && hasSeparators`; that test misses a pattern whose FIRST
+  -- element is a cat, which is every infix and postfix rule. Without this, the
+  -- subscript of an index rule declared at `(precedence := k)` demands
+  -- `61 + k`, so `s[1 - 1]` fails to parse with "expected ']'" while `s[1]`
+  -- and `s[(1 - 1)]` succeed — a parenthesis requirement found nowhere in Go.
+  let isDelimited : Nat → Bool := fun i =>
+    let isAtomAt : Option Syntax → Bool := fun
+      | some (.node _ `Lean.Parser.Syntax.atom _) => true
+      | _ => false
+    i > 0 && isAtomAt syntaxPatterns[i - 1]? && isAtomAt syntaxPatterns[i + 1]?
+
   syntaxPatterns.zipIdx.map fun (p, i) =>
     match p with
     | .node info k args =>
@@ -35,13 +52,31 @@ def addPrecedences (syntaxPatterns : Array Syntax) (options : ExternalEquivalenc
         let catDecl := args[0]?.getD (mkIdent .anonymous |>.raw)
         if [.anonymous, `ident, `num, `str].contains catDecl.getId then -- Don't add precedences to things that don't like them
           p
+        else if isDelimited i then -- GOFIPS: bracketed position, accepts anything
+          let newArgs := args.push
+            (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.precedence #[(Lean.Syntax.atom default ":"), (Lean.Syntax.node default `num #[(Lean.Syntax.atom default "0")])])])
+          .node info k newArgs
         else
           let prec := if startsWithAtom && hasSeparators then (60:Int) else -- If it's nicely interspersed with atoms, just keep the precedences normal
             if !options.rightAssociative then -- If it's weird and (by default) left associative, then assign everything except the first to higher precedence, so that leading `Syntax.cat`s don't screw up other patterns
               if i == 0 then 60 else 61
             else
               if i == 0 then 61 else 60 -- If right associative, make it heterogenous the other way around
-          -- let prec := prec + options.precedence
+          -- GOFIPS: upstream has this line commented out, which pins every
+          -- ARGUMENT precedence at 60/61 while the node's own precedence
+          -- (line 126, `60 + options.precedence`) does move with
+          -- `options.precedence`. The consequence is that only TWO precedence
+          -- levels are reachable: any node at precedence > 61 satisfies every
+          -- other node's hardcoded right-argument requirement of 61, so a
+          -- looser operator can be absorbed as the right operand of a tighter
+          -- one. Measured: with `+` at `(precedence := 3)` and `*` at
+          -- `(precedence := 4)`, `1 * 2 + 3 * 4` parses as
+          -- `mul 1 (add 2 (mul 3 4))`. Go's expression grammar has five binary
+          -- levels, so two is not enough. Restoring the line makes the
+          -- argument precedences track the level (60+k on the left, 61+k on
+          -- the right), which is the standard precedence-climbing encoding and
+          -- which `ExternalEquivalenceOptions.precedence` plainly exists for.
+          let prec := prec + options.precedence
           let newArgs := args.push
             (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.precedence #[(Lean.Syntax.atom default ":"), (Lean.Syntax.node default `num #[(Lean.Syntax.atom default prec.toNat.repr)])])]) -- Add a precedence annotation to the end of the syntax pattern
           .node info k newArgs

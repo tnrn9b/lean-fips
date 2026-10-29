@@ -179,8 +179,9 @@ under `lean/`, so the watcher's default action is `lake build` in place.
 header carried verbatim). TWISTED-lean is on Lean 4.33.0; this project is on
 4.35.0.
 
-`-- GOFIPS` changes to the library: **exactly one**, in
-`DSLean/ExternalToLean/Elaboration.lean`. (`DSLean/Examples.lean`, which no
+`-- GOFIPS` changes to the library: **five**, one from Task 3 and four from
+Task 7. The Task 3 one is in `DSLean/ExternalToLean/Elaboration.lean`; the
+Task 7 ones are described under "DSLean changes Task 7 needed" below. (`DSLean/Examples.lean`, which no
 build target compiles, also carries two `-- GOFIPS` spelling fixes: `ℤ` is
 Mathlib notation so it reads `Int`, and the two Mathlib-only linter options are
 dropped. They matter only if someone runs the file by hand.) DSLean built unmodified on 4.35.0
@@ -392,3 +393,179 @@ load-bearing rather than vacuous.
 Note on running these: DSLean is **not** in `defaultTargets`, so a bare
 `lake build` does not compile it. Use `lake build DSLean`, and run test files
 with `lake env lean <file>`.
+
+## DSLean changes Task 7 needed
+
+Task 2 found the vendored tree sufficient for its gate and reverted the one
+patch it had tried. Task 7 is the first task to declare a real grammar, and it
+needed four `-- GOFIPS` changes. Each was found by measurement, each is
+load-bearing (verified by reverting it and watching a specific guard in
+`Tests/GrammarExpr.lean` fail), and none changes behaviour for a DSL that does
+not opt in.
+
+### 1. Argument precedences now track `options.precedence`
+
+`DSLean/ExternalToLean/Parsing.lean`, in `addPrecedences`. Upstream ships the
+line `let prec := prec + options.precedence` **commented out**, so a rule's own
+node precedence moves with `(precedence := k)` (line ~126,
+`let prec := 60 + options.precedence`) while its ARGUMENT precedences stay
+pinned at 60/61. Only two levels are then reachable: any node above 61 clears
+every other node's hardcoded right-argument requirement, so a looser operator
+gets absorbed as the right operand of a tighter one.
+
+Go's expression grammar has five binary levels, so two is not enough. The
+measured failure is exactly Review Focus item 1: with the line commented out,
+`^(v-1)&x | (v-1)&y` parses as `^((v-1) & (x | ((v-1)&y)))` — a single `bnot`
+at the root instead of an `or`, which is a different function and would have
+been a silently wrong model. Uncommenting the line gives the standard
+precedence-climbing encoding (60+k left, 61+k right) that the
+`ExternalEquivalenceOptions.precedence` field plainly exists for.
+
+Note the levels in `Go/Grammar.lean` are spaced by TWO, not one. A rule at `k`
+accepts a right operand at `k+1`, so adjacent levels one apart still let a
+looser operator through.
+
+### 2. A delimited argument accepts any expression
+
+Same file and function. A `cat` with an atom immediately before it AND an atom
+immediately after it is in a bracketed position: the subscript of
+`s "[" i "]"`, an argument of `"min" "(" a "," b ")"`. It is delimited on both
+sides, so it needs no precedence protection and should take an expression at
+precedence 0, exactly as Lean's own `"(" term ")"` does.
+
+Upstream recognises this case only through `startsWithAtom && hasSeparators`,
+which tests the whole pattern and so misses any pattern whose FIRST element is
+a cat — that is, every infix and every postfix rule. Consequence measured: with
+the index rule at `(precedence := 12)`, its subscript demanded precedence 73,
+so `s[1]` and `s[(1 - 1)]` parsed but `s[1 - 1]` failed with
+`Syntax error in input: some (expected ']')`. Go requires no such parenthesis.
+
+Lowering the index rule's own precedence is NOT a fix: at precedence 0 the
+subscript parses, but `^s[1]` then parses as `(^s)[1]` and `s[0] ^ s[1]` fails
+outright. The rule has to bind tightly while its subscript binds loosely, which
+is what this change expresses.
+
+### 3. `identCast`, so identifiers can be data
+
+`DSLean/Command.lean`, `ExternalToLean/Elaboration.lean`,
+`ExternalToLean/Main.lean`, `LeanToExternal/Main.lean`.
+
+Upstream gives a DSL exactly one way to elaborate a parsed identifier: resolve
+it as a LEAN identifier in the ambient local context (the `.fvar` branch of
+`ExprPattern.unify`). For a DSL whose identifiers are data this is wrong in
+both directions. `fromExternal go "x"` reported `Unknown identifier 'x'` unless
+Lean happened to have something named `x` in scope — and if it did, the parse
+silently picked that up instead of producing `GoExpr.var "x"`. A let-prelude
+(`let x : GoExpr := .var "x"` around each call) does work, and was measured to
+work, but it makes every parse site carry a binding per Go variable, puts the
+variable names in Lean's scope rather than in the string, trips the unused-
+variable linter, and cannot express the brief's mandated top-level `#guard`
+form at all. It also breaks `toExternal`, which Task 9 Step 4 needs.
+
+`(identCast := f)` makes a parsed identifier elaborate to `f "name"` instead.
+It mirrors the `(numberCast := f)` clause already present for numerals —
+whose own upstream TODO says "Might be nice to parameterize this" — and is
+carried the same way, through the equivalence's `postprocess` field.
+`LeanToExternal/Main.lean` gets the inverse so the round trip closes:
+recognise `identCast "name"` and emit `name`. A DSL that declares no
+`identCast` has `postprocess = none`, the new branch never fires, and
+behaviour is upstream's exactly; `Tests/DSLeanSmoke.lean`,
+`Tests/InductiveTarget.lean` and `DSLean/Examples.lean` all still pass.
+
+One parser detail: the two clauses could not be written as two adjacent
+optional groups, because both open with `(` and the parser commits on that
+token, so `(identCast := g)` alone failed with `unexpected token ')'`. They are
+factored into an `externalCastClause` category with the choice INSIDE the
+parens, which backtracks, and taken as `*` so either order works. Also note
+`numberCast` and `identCast` become reserved tokens once declared, so neither
+can be used as a Lean identifier inside `DSLean/Command.lean`.
+
+### 4. (not a patch) `external` must be declared at the TOP LEVEL
+
+Not a change to DSLean, but a constraint on its use, recorded here because it
+cost real time and is invisible from the source.
+
+`initializeExternalCategory` elaborates `declare_syntax_cat go` in whatever
+namespace is open, so inside `namespace Go` the parser category is registered
+as `Go.go` — while `declareExternal` and `parseExternal` are both handed
+`name.getId`, the bare `go`. The two never meet and EVERY input fails to parse,
+including from inside the namespace itself. The symptom is a bare
+`Syntax error in input: unexpected trailing characters ...` with no hint of the
+cause.
+
+So `Go/Grammar.lean` declares `external go` outside `namespace Go` and spells
+its targets `Go.GoExpr.…` in full. Tasks 8 and 9 must keep it there.
+
+### Re-applying on a future carry from upstream
+
+All four spots are marked `-- GOFIPS` with the reason inline. The expected diff
+against upstream is now:
+
+```
+diff -r ~/TWISTED-lean/lean/DSLean DSLean
+```
+
+showing `Command.lean`, `Examples.lean`, `ExternalToLean/Elaboration.lean`,
+`ExternalToLean/Main.lean`, `ExternalToLean/Parsing.lean` and
+`LeanToExternal/Main.lean`. `diff ~/TWISTED-lean/lean/DSLean.lean DSLean.lean`
+must still be empty.
+
+Changes 1 and 2 are arguably upstream bugs rather than local policy — one is a
+commented-out line that the surrounding code assumes is live, the other a case
+analysis that misses infix and postfix patterns — and are worth reporting
+upstream rather than carrying forever.
+
+## The expression grammar (Task 7)
+
+`GoFips140Lean/Go/Grammar.lean` holds the rule table; `Tests/GrammarExpr.lean`
+is its test. Two things in it are worth knowing before changing either.
+
+### Precedence is Go's, not Lean's and not C's
+
+Five binary levels, highest first: `* / % << >> & &^`, then `+ - | ^`, then the
+comparisons, then `&&`, then `||`. Two placements are where a C or Lean
+intuition gives the wrong tree, and both are pinned by a test:
+
+- `&` binds TIGHTER than `+`. So `a + b & c` is `a + (b & c)` in Go, where C
+  reads it as `(a + b) & c`.
+- `|` and `^` are at the SAME level as `+` and `-`, not below them. So
+  `a + b | c` is `(a + b) | c` by left association at one level, not by `+`
+  outranking `|`.
+
+The ladder lives in `Go.Precedence` as named `Nat`s and is applied with
+`(precedence := k)`. Declaration order carries no precedence in DSLean; it is
+the `k` values that do the work. `&&` and `||` have named rungs but no rules,
+because `GoBinOp` has no logical connectives. `/` and `%` are Go level 5 but
+absent from `GoBinOp`, so a body using them fails to parse — which is the
+intended behaviour.
+
+### Negative literals: `-T(n)`, never `T(-n)`
+
+Go has no negative literal — `int_lit` is unsigned and `-5` is a unary
+expression — so the grammar maps `-e` to `GoExpr.neg e` and nothing else. That
+is the faithful map, and combined with Task 5's literal-coercion rule it means
+the two spellings behave very differently, one of them silently:
+
+| text | parses to | evaluates to |
+|---|---|---|
+| `-int32(5)` | `neg (conv .int32 (lit 5))` | `-5` |
+| `int32(-5)` | `conv .int32 (neg (lit 5))` | **`none`** |
+| `-int32(2147483648)` | `neg (conv .int32 (lit 2147483648))` | **`none`** |
+| `int32(-int64(2147483648))` | `conv .int32 (neg (conv .int64 (lit …)))` | `-2147483648` |
+| `-int64(9223372036854775807) - int64(1)` | `bin .sub (neg …) (conv …)` | `int64` minimum |
+
+`T(-n)` fails because the inner `neg` has no sibling to type its literal, so
+the literal stays untyped (Review Focus 3: fail, do not default). `-T(n)` fails
+at a signed type's MINIMUM because `|min|` is one past the type's maximum and
+`coerceLit` rejects it before the negation applies. The minimum is still
+reachable, through a wider intermediate, as the last two rows show.
+
+Every row above is pinned in `Tests/GrammarExpr.lean` by EVALUATING the parse,
+not merely by parsing it. That is deliberate: a grammar that emits a shape
+which parses into a well-formed `GoExpr` and then evaluates to `none` is the
+failure mode worth hunting, because the AST looks fine on inspection and only
+turns into `none` downstream in Task 9.
+
+`constant_time.go` contains no negative literal at all — every `-` in it is
+binary — so nothing in the current slice depends on the awkward spellings. They
+are pinned so a later slice that needs one finds the rule written down.
