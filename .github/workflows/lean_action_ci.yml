@@ -11,6 +11,19 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+
+      # The embedded Go source text is GENERATED, never hand-written: Task 9's
+      # ruling is that the normalization must be checked-in code that is
+      # APPLIED. `--check` fails if GoFips140Lean/Fips140/SubtleSrc.lean is not
+      # what tools/normalize-go.py emits from the pinned source right now, and
+      # the script's own sha256 gate (on the ORIGINAL pinned file, not on any
+      # normalized form) fails if the pinned source has moved.
+      #
+      # This runs BEFORE the build, so a hand edit to the generated file is
+      # reported as what it is rather than as a mysterious proof failure.
+      - name: Check the generated Go source text is current
+        run: python3 tools/normalize-go.py --check
+
       # `test: true` runs `lake test`, which builds the `Tests` lean_lib and so
       # elaborates every file under `Tests/` — running every `#guard` and
       # `#guard_msgs` in them.
