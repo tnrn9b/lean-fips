@@ -24,6 +24,14 @@ theorems**. There is no `sorry`, no `bv_decide` and no `native_decide` in
 `GoFips140Lean/`. Every footprint the gate prints is a subset of
 `{propext, Classical.choice, Quot.sound}`.
 
+The gate enumerates the environment rather than trusting its own list, and
+fails on any named theorem that is in one and not the other, in either
+direction — a list is not a gate unless something proves it complete. Its
+coverage stops at two library roots, `GoFips140Lean/` and `Tests/`. `DSLean`
+is a third lean_lib that the gate never enumerates; that is sound only because
+DSLean declares no named theorem today, so the first one added there would be
+ungated. Extending the gate is part of adding it.
+
 Constraints that bind everything: `Go/Prelude.lean` and `Go/Semantics.lean` are
 frozen (unmodified); Mathlib-free; the version of record for Go source is
 **go1.24.7**; and the theorems are about **functional correctness only**

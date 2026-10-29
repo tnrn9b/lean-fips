@@ -36,6 +36,16 @@
 # closure. The fix for such a failure is to import the module from
 # `GoFips140Lean.lean`.
 #
+# WHAT THE GATE DOES NOT COVER. `DSLean` is a third lean_lib and the gate never
+# enumerates it. That is sound TODAY only because DSLean declares no named
+# theorem at all — it is elaboration machinery, and `grep -rE '^\s*(theorem|
+# lemma)\s' DSLean/` returns nothing. It is a latent hole, not a live one: the
+# first theorem added to DSLean is ungated and the gate still prints PASS.
+# Whoever adds it must extend this script with a third list and check file, the
+# same shape as the Tests half. The same applies to any new [[lean_lib]] — the
+# module check covers the GoFips140Lean/ subtree only, which is a real bound,
+# though adding a library root is a visible, reviewed lakefile edit.
+#
 # Written for bash (3.2+, so macOS's /bin/bash works) rather than zsh, because
 # CI runs it on ubuntu-latest, which does not ship zsh.
 #
