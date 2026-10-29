@@ -1386,8 +1386,10 @@ theorem compare_pure_fold (x y : Array UInt8) (hxy : x.size = y.size)
   **This section is the task's real content, and the reason the store model
   exists at all.**
 
-  `Fips140/Subtle.lean`'s four specs are stated over `Array UInt8`, where a
-  slice IS its contents. At that type "x and y alias" can only mean `x = y`,
+  `Fips140/Subtle.lean`'s two slice specs (`constantTimeCompare_spec` and
+  `constantTimeCopy_spec`) are stated over `Array UInt8`, where a slice IS its
+  contents. (The third spec there, `constantTimeLessOrEq_spec`, is over scalar
+  `int` and has no aliasing question.) At that type "x and y alias" can only mean `x = y`,
   so `Legacy.constantTimeCopy`'s FAITHFULNESS CAVEAT — "unsound if `x` and `y`
   alias, since the reads of `y[i]` would observe earlier writes to `x[i]`" —
   cannot be discharged there, only restated. Partial overlap cannot even be
@@ -2066,9 +2068,13 @@ instance (dst x y : SliceRef) : Decidable (ShortDst dst x y) := by
     of the documented behaviour, marked as such, and not a parse of anything.
 
     It is an ordinary `def`, not an `axiom` or `opaque`, and it is PARTIAL
-    outside its intended domain: `XORBytes.result #[1,2,3] #[0xFF] #[0] 3`
-    panics with `index out of bounds` from `getElem!`, because `cnt = 3`
-    exceeds `x.size`. The intended domain is `cnt = min x.size y.size` and
+    outside its intended domain. MEASURED with `#eval`: for
+    `XORBytes.result #[1,2,3] #[0xFF] #[0] 3` (`cnt = 3` exceeds `x.size`
+    and `y.size`) the interpreter prints `Error: index out of bounds` once per
+    out-of-range `getElem!` read (four times: `x[1]!`, `y[1]!`, `x[2]!`,
+    `y[2]!`), does NOT abort, and returns `#[255, 0, 0]`, the out-of-range
+    reads having yielded the default `0`. The result is therefore a value,
+    but a meaningless one, and the stderr noise is the only sign. The intended domain is `cnt = min x.size y.size` and
     `cnt ≤ dst.size`.
 
     The body IS the specification, and no theorem restates it. (A theorem that

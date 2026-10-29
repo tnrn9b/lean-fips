@@ -1287,8 +1287,10 @@ Task 6's own expectations had backwards.
 array 0 and `y` in array 1, so they do not alias. The hand-written
 `constantTimeCopy` is only a faithful model in that case (its own FAITHFULNESS
 CAVEAT), so a bridge over aliased slices would be comparing the derived
-definition against something already known to be wrong. Review Focus 5 and
-Task 11 own that case.
+definition against something already known to be wrong. That case is treated
+in `Fips140/SubtleDerived.lean`'s section "Review Focus 5: ALIASING, over the
+STORE MODEL" (headline: `copy_alias_self`, and the measured disagreement
+`copy_alias_backward_cascades`).
 
 `copy_panics_of_ne` has no counterpart on the hand-written side at all: that
 definition takes the length equality as a dependent argument, so it has no

@@ -124,8 +124,9 @@ THEOREMS=(
   "Go.Idioms.mask_recombine"
   "Go.Idioms.and_all_ones"
   "Go.Idioms.and_zero_mask"
-  # The specs the task owns, over `Array UInt8`: LessOrEq, Compare, Copy (the
-  # last with its `v = 0` and `v = 1` corollaries). XORBytes has none, on purpose.
+  # The specs the task owns: LessOrEq (over scalar `int`), Compare and Copy
+  # (over `Array UInt8`; Copy with its `v = 0` and `v = 1` corollaries).
+  # XORBytes has none, on purpose.
   "Go.Fips140.Subtle.constantTimeLessOrEq_spec"
   "Go.Fips140.Subtle.constantTimeCompare_spec"
   "Go.Fips140.Subtle.constantTimeCopy_spec"

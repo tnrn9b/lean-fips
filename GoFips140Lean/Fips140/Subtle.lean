@@ -467,9 +467,9 @@ theorem constantTimeCopy_empty (v : int) :
   **This is why the store-model statements in `Fips140/SubtleDerived.lean` are
   the real content of Review Focus 5** and these two theorems are its `Array`
   shadow. `Derived.copy_alias_self` is the store-model version of the first,
-  and `Derived.copy_alias_shift_disagrees` and
-  `Derived.copy_alias_backward_cascades` are the partial-overlap cases that
-  have no counterpart here. -/
+  and `Derived.copy_alias_shift_forward` and
+  `Derived.copy_alias_backward_cascades` are the two partial-overlap cases
+  (forward and backward shift) that have no counterpart here. -/
 
 /-- At a single `Array` VALUE, `constantTimeCopy` is the identity for EVERY
     `v`, with no `v = 0 ∨ v = 1` hypothesis: the two reads see one byte and
