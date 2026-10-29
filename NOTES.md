@@ -569,3 +569,39 @@ turns into `none` downstream in Task 9.
 `constant_time.go` contains no negative literal at all — every `-` in it is
 binary — so nothing in the current slice depends on the awkward spellings. They
 are pinned so a later slice that needs one finds the rule written down.
+
+### Known gap: `toExternal` does not handle numerals (affects Task 9 Step 4)
+
+`toExternal` now works for identifiers, through the `identCast` inverse added
+in Task 7. It still fails on any tree containing a numeral:
+
+```
+#eval toExternal go (Go.GoExpr.lit 1)
+  → Performed no reduction! started with GoExpr.lit 1, ...
+```
+
+This is a **pre-existing upstream gap**, not a Task 7 regression — the hunk is
+byte-identical to upstream:
+
+```lean
+if pat.stxNodeKind == (externalNumKind (mkIdent cat)) then
+  if e.nat?.isSome || e.isRawNatLit then
+    return (← PrettyPrinter.ppExpr e).pretty
+  else
+    continue
+```
+
+With `numberCast := GoExpr.lit` declared, a literal elaborates to
+`GoExpr.lit 1` — an application, not a raw `Nat` — so the test is false, the
+numeral route is skipped, and the expression falls through and fails. The
+reverse direction never learned about `numberCast`, the same way it had never
+learned about identifiers. The fix is the same shape as the `identCast`
+inverse: recognise `numberCast <lit>` and emit the numeral. Left unpatched
+because nothing in Task 7 needs it and it is Task 9 Step 4's own deliverable.
+
+Separately: `"(" e ")"` maps to a bare `e`, so parenthesisation leaves no
+trace in the AST. Even with the numeral route fixed, a round trip cannot
+reproduce parentheses from source text. Task 9 Step 4's "returns the original
+source string" is therefore not achievable for any body containing
+parentheses — which includes `ConstantTimeByteEq`. Either loosen the criterion
+to "re-parses to the same AST", or make the paren rule non-identity.
