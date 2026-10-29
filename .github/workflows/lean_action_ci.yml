@@ -11,4 +11,15 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+      # `test: true` runs `lake test`, which builds the `Tests` lean_lib and so
+      # elaborates every file under `Tests/` — running every `#guard` and
+      # `#guard_msgs` in them.
+      #
+      # This is load-bearing, not belt-and-braces. `lake build` does NOT run
+      # them: measured in Task 8's fix round, a deliberately broken
+      # `Tests/Rejection.lean` left `lake build` at exit 0 while `lake test`
+      # went to exit 1. The rejection corpus is the evidence for spec
+      # criterion 2, so without this line that evidence is never checked.
       - uses: leanprover/lean-action@v1
+        with:
+          test: true

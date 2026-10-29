@@ -1,6 +1,7 @@
 name = "go-fips140-lean"
 version = "0.1.0"
 defaultTargets = ["GoFips140Lean", "DSLean"]
+testDriver = "Tests"
 
 [[lean_lib]]
 name = "GoFips140Lean"
@@ -18,3 +19,18 @@ rev = "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
 # bidirectional translation between Lean terms and an external syntax.
 [[lean_lib]]
 name = "DSLean"
+
+# The test files. Before Task 8's fix round these were in NO lake target and
+# CI ran only `lake build`, so nothing executed them: a mutated, failing
+# `Tests/Rejection.lean` still let `lake build` exit 0. The rejection corpus
+# is the evidence for spec criterion 2 ("out-of-fragment Go is rejected, not
+# silently mistranslated"), so a corpus nothing runs is no evidence at all.
+#
+# `testDriver` makes `lake test` build this library, which elaborates every
+# file under `Tests/` and so runs every `#guard` and `#guard_msgs` in them.
+# CI runs `lake test` as well as `lake build`.
+#
+# Adding a file to `Tests/` is enough; `globs` picks it up with no edit here.
+[[lean_lib]]
+name = "Tests"
+globs = ["Tests.+"]
