@@ -9,30 +9,51 @@ headline check is the one the brief asks for: the full body of
 `compareBody` fixture Task 6 built by hand. Two independent routes to the same
 AST — one a transliteration, one a parse — and they agree exactly.
 
-## Three deviations from the stdlib text, all forced and all pinned
+## Four constraints on the input text, all forced and all pinned
 
-Read these before the checks, because each is a constraint on the Go text the
-fragment accepts rather than a detail of the test.
+Read these before the checks: each is a constraint on the Go text the
+fragment accepts, not a detail of the test. The first three are deviations
+from the stdlib text; the fourth is a limit on what can be embedded at all.
 
-**1. Statements are separated by `;`, not by newlines.** Go's own grammar
-terminates every statement with a semicolon and lets the scanner insert it at
-a line break; the gofmt'd stdlib file writes the newlines and omits the
-semicolons. So the semicolons here are legal Go punctuation, but they are not
-in the file.
+**1. Statements are separated by `;`.** A semicolon goes BETWEEN consecutive
+statements at the same nesting level — never before a closing `}`, never
+after the final statement. That exact rule, and not a looser one.
 
-The alternative was a bare juxtaposition rule, and it is unusable: it makes
-the EXPRESSION grammar ambiguous. `1 - 2 ^ 3` acquires a second reading —
-`1 - 2`, then unary `^ 3` — and 37 guards in `Tests/GrammarExpr.lean` break,
-Review Focus 1's own among them. The note on the sequencing rule in
-`Go/Grammar.lean` has the measurements. A newline atom is not available
-(`invalid atom`).
+**It is NOT Go's automatic semicolon insertion.** Go's ASI puts a semicolon at
+every statement end, including the last one in a block, and this grammar
+rejects precisely that. Measured, all three positions:
 
-**This is Task 9's problem, not a solved one.** Task 9's criterion is that the
-embedded source string be byte-identical to the stdlib file. It cannot be, as
-things stand. Either that criterion loosens to "the stdlib text with
-semicolons inserted at statement ends, and tabs expanded" — a stated,
-checkable transformation — or the grammar needs a newline-aware separator,
-which needs a DSLean change. Flagged in NOTES.md.
+| text | result |
+|---|---|
+| `a = b; c = d;` (trailing) | `some (unexpected end of input)` |
+| `for i := 0; i < n; i++ { v = q; }` (before `}`) | `some (expected '}')` |
+| `if a < b { return int(0); }` (before `}`) | `some (expected '}')` |
+
+So "apply Go's own lexer rule" is the wrong description of what Task 9 must
+do, and acting on it would fail on every block in the file.
+
+**The justification is not that it is Go's rule, but that both forms are
+legal Go and mean the same thing.** Checked directly with a Go toolchain
+(go1.27.3) rather than argued: the separator-form `ConstantTimeCompare` body
+compiles (`go build ./...` clean), passes `go vet ./...` clean, and a
+differential test over six input pairs — empty, equal, unequal, and a length
+mismatch — gives identical results to the stdlib form. `gofmt -d` on it emits
+a diff removing exactly those semicolons, which is the same fact from the
+other side: gofmt considers them redundant, not wrong.
+
+The separator was forced. A bare juxtaposition rule makes the EXPRESSION
+grammar ambiguous — `1 - 2 ^ 3` acquires a second reading, `1 - 2` then unary
+`^ 3`, and 37 guards in `Tests/GrammarExpr.lean` break, Review Focus 1's own
+among them. A newline atom is not available (`invalid atom`). The note on the
+sequencing rule in `Go/Grammar.lean` has the measurements.
+
+**For Task 9** this means the embedded source cannot be byte-identical to the
+stdlib file. The controller's ruling is that the input is the stdlib text
+under a normalization of exactly two steps — `;` as a separator between
+consecutive statements at the same nesting level, and tab expansion — with
+the normalization performed by checked-in code that is APPLIED rather than
+done by hand, and the sha256 check still taken against the ORIGINAL stdlib
+file. See NOTES.md.
 
 **2. Tabs cannot appear in the input.** Lean's tokeniser refuses a tab inside
 the string literal it is parsing ("tabs are not allowed; please configure your
@@ -43,6 +64,19 @@ uses spaces. `Tests/Rejection.lean` pins the refusal.
 constructor, so the call is replaced by its own body
 `int((uint32(v^0) - 1) >> 31)`. Task 6's `compareBody` made the same
 substitution for the same reason, so the two agree on it.
+
+**4. A loop body holds exactly one statement, and cannot be empty.** Not a
+deviation but a LIMIT: `for … { a; b }` and `for … { }` are ordinary Go and
+neither parses. A precedence conflict with no solution — the sequencing rule
+must sit below the delimited-slot floor of 60 or `var v byte` mis-parses,
+while the `for` body slot is delimited and will not accept a node below 60.
+Ten level pairs measured; see the note above `Go.Precedence.stmtLevel`, and
+the refusals in `Tests/Rejection.lean`.
+
+It costs this slice nothing — both bodies here have single-statement loops —
+but it is a second constraint on Task 9's input text and belongs next to the
+first three rather than buried under precedence. A later slice needing a
+multi-statement loop body will need a DSLean change.
 
 And one constraint that is not a deviation: `return 0` is spelled
 `return int(0)`, because a bare `.lit` has no type (Task 5's
@@ -117,12 +151,17 @@ def compareBodyHand : List GoStmt :=
   }
   ```
 
-  The text below is that body with the three deviations the header names and
-  nothing else. **The parse equals Task 6's hand-built fixture exactly** —
-  constructor for constructor, including the `.conv .int (.lit 0)` on the
-  guard's return and the inlined `ByteEq` tail. -/
+  The source text is parsed ONCE, into `compareParsed` below, and every check
+  in this section uses that. An earlier draft repeated the text at four call
+  sites in slightly different reflows, which is four chances for one of them
+  to drift away from the others unnoticed. `fromExternal` needs a literal
+  string, so the text cannot be lifted into a `def` and shared — but the
+  PARSE can, which gets the same protection. -/
 
-#guard (fromExternal go "if len(x) != len(y) {
+/-- `ConstantTimeCompare`'s body, parsed. The single source of truth for this
+    section; see the note above for why it is the parse and not the text. -/
+def compareParsed : List GoStmt :=
+  fromExternal go "if len(x) != len(y) {
         return int(0)
     };
 
@@ -132,8 +171,18 @@ def compareBodyHand : List GoStmt :=
         v |= x[i] ^ y[i]
     };
 
-    return int((uint32(v^0) - 1) >> 31)" : List GoStmt)
-  = compareBodyHand
+    return int((uint32(v^0) - 1) >> 31)"
+
+-- **The parse equals Task 6's hand-built fixture exactly** — constructor for
+-- constructor, including the `.conv .int (.lit 0)` on the guard's return and
+-- the inlined `ByteEq` tail. This is the brief's headline assertion.
+#guard compareParsed = compareBodyHand
+
+-- No `rejectStmt` anywhere in it, reachable or not. The AST equality above
+-- would catch one, but only because the fixture happens to be spelled out;
+-- this says it directly. See `Tests/Rejection.lean` for why an unreachable
+-- refusal is not caught by running the body.
+#guard Go.containsRejectList compareParsed = false
 
 /-! ### … and the parse RUNS, giving Task 6's answers
 
@@ -141,29 +190,14 @@ def compareBodyHand : List GoStmt :=
   results THROUGH the parsed body, so a tree that matched but behaved
   differently could not slip past. -/
 
-#guard tRet (runFn (fromExternal go "if len(x) != len(y) {
-        return int(0)
-    };
-
-    var v byte;
-
-    for i := 0; i < len(x); i++ {
-        v |= x[i] ^ y[i]
-    };
-
-    return int((uint32(v^0) - 1) >> 31)" : List GoStmt)
-    ["x", "y"] [tFullA, tFullB] tStore) = some (some (GoValue.i64 1))
+#guard tRet (runFn compareParsed ["x", "y"] [tFullA, tFullB] tStore)
+  = some (some (GoValue.i64 1))
 
 -- Review Focus 4, through the parse: two empty slices give 1, because the
 -- loop runs zero times. A loop that ran once would index `x[0]` and be
 -- refused, so this answer can only come from zero iterations.
-#guard tRet (runFn (fromExternal go "if len(x) != len(y) {
-        return int(0)
-    };
-    var v byte;
-    for i := 0; i < len(x); i++ { v |= x[i] ^ y[i] };
-    return int((uint32(v^0) - 1) >> 31)" : List GoStmt)
-    ["x", "y"] [tEmpty, tEmpty] tStore) = some (some (GoValue.i64 1))
+#guard tRet (runFn compareParsed ["x", "y"] [tEmpty, tEmpty] tStore)
+  = some (some (GoValue.i64 1))
 -- Unequal contents give 0.
 #guard tRet (runFn compareBodyHand ["x", "y"] [tFullA, tFullC] tStore)
   = some (some (GoValue.i64 0))
@@ -203,7 +237,10 @@ def copyBodyHandNoVoid : List GoStmt :=
             (.bin .and (.index (.var "x") (.var "i")) (.var "xmask"))
             (.bin .and (.index (.var "y") (.var "i")) (.var "ymask"))) ] ]
 
-#guard (fromExternal go "if len(x) != len(y) {
+/-- `ConstantTimeCopy`'s body, parsed. Parsed once for the same reason
+    `compareParsed` is. -/
+def copyParsed : List GoStmt :=
+  fromExternal go "if len(x) != len(y) {
         panic(\"subtle: slices have different lengths\")
     };
 
@@ -211,18 +248,14 @@ def copyBodyHandNoVoid : List GoStmt :=
     ymask := byte(^(v - 1));
     for i := 0; i < len(x); i++ {
         x[i] = x[i]&xmask | y[i]&ymask
-    }" : List GoStmt)
-  = copyBodyHandNoVoid
+    }"
 
--- The trailing `.retVoid` really is the only difference from Task 6's fixture.
-#guard (fromExternal go "if len(x) != len(y) {
-        panic(\"subtle: slices have different lengths\")
-    };
-    xmask := byte(v - 1);
-    ymask := byte(^(v - 1));
-    for i := 0; i < len(x); i++ { x[i] = x[i]&xmask | y[i]&ymask }" : List GoStmt)
-    ++ [GoStmt.retVoid]
-  = copyBodyHandNoVoid ++ [GoStmt.retVoid]
+#guard copyParsed = copyBodyHandNoVoid
+#guard Go.containsRejectList copyParsed = false
+
+-- The trailing `.retVoid` really is the only difference from Task 6's
+-- `copyBody`: append it and the two agree.
+#guard copyParsed ++ [GoStmt.retVoid] = copyBodyHandNoVoid ++ [GoStmt.retVoid]
 
 -- and it runs: Go's doc says "copies y into x iff v == 1".
 #guard tArr (runFn copyBodyHandNoVoid ["v", "x", "y"]

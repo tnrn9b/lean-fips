@@ -388,9 +388,9 @@ external go (numberCast := Go.GoExpr.lit) (identCast := Go.GoExpr.var) where
   x "<<=" e <==> Go.mkCompound .shl x e    ; (precedence := stmtLevel)
   x ">>=" e <==> Go.mkCompound .shr x e    ; (precedence := stmtLevel)
 
-  -- `return e` and a bare `return`. The bare form must be declared AFTER the
-  -- valued one is irrelevant (declaration order carries no precedence), but
-  -- the two are told apart by whether an expression follows.
+  -- `return e` and a bare `return`. Declaration order is irrelevant here, as
+  -- everywhere in this table — DSLean carries no precedence in it. The two
+  -- rules are told apart by whether an expression follows the atom.
   "return" e <==> [Go.GoStmt.ret e] ; (precedence := stmtLevel)
   "return" <==> [Go.GoStmt.retVoid] ; (precedence := stmtLevel)
 

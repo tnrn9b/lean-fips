@@ -50,7 +50,13 @@ namespace Go
   3. **A partial builder in the rule's target** — what is below. The rule's
      slot stays a `GoExpr`, and the builder pattern-matches: a `.var x`
      becomes the statement, and ANYTHING ELSE becomes `rejectStmt`, which
-     `evalStmts` refuses in every state.
+     `evalStmts` refuses WHEN EXECUTED.
+
+     "When executed" is the honest claim and not a hedge: a `rejectStmt` in a
+     position control never reaches — a zero-iteration loop body, dead code
+     after a `return` — is not refused at all. `containsReject`, at the foot
+     of this file, is what closes that gap, and it must be asserted rather
+     than assumed.
 
   **Why partial and not total.** A total `GoExpr → String` extractor was tried
   first and is UNSOUND. With `nameOf (.var x) = x` and `nameOf _ = ""`, the
@@ -65,14 +71,19 @@ namespace Go
   it holds however the parser's precedences move. `Tests/Rejection.lean`
   checks both layers. -/
 
-/-- A statement the evaluator refuses unconditionally. The target for any
-    shape the grammar can parse but the fragment does not model.
+/-- A statement the evaluator refuses WHENEVER IT EXECUTES ONE. The target for
+    any shape the grammar can parse but the fragment does not model.
 
     `var x []byte` is the shape: Go's zero slice is `nil`, which the fragment
     does not have, so `evalStmts` returns `GoPanic.typeError` for it in every
-    state. `Tests/SemanticsStmt.lean` pins that (Task 6) and
-    `Tests/Rejection.lean` re-pins it, so nothing here rests on a fact proved
-    only elsewhere. -/
+    state it is evaluated in. `Tests/SemanticsStmt.lean` pins that (Task 6)
+    and `Tests/Rejection.lean` re-pins it in three states, so nothing here
+    rests on a fact proved only elsewhere.
+
+    **It is not refused where control never goes.** A `rejectStmt` in a
+    zero-iteration loop body or after a `return` is simply never evaluated,
+    and the program yields a clean answer. Use `containsReject` to see those;
+    the note above it has the four measured positions. -/
 def rejectStmt : GoStmt := .varDecl "" (.slice .byte)
 
 /-- `x = e`, when `x` really is an identifier. -/
@@ -108,7 +119,8 @@ def mkVarDecl (t : GoType) : GoExpr → List GoStmt
   So the rule parses the three clauses generically — the init as a statement
   list, the condition as an expression, the post variable as a name — and
   `mkForCount` checks them. Anything that is not the counted loop becomes
-  `rejectStmt`, which `evalStmts` refuses unconditionally.
+  `rejectStmt`, which `evalStmts` refuses when executed — and which
+  `containsReject` finds whether executed or not.
 
   **Why a refusal rather than an approximation.** `for i := 0; i <= n; i++`
   runs one more iteration than `forCount` models and `for i := 0; i < n; i--`
@@ -132,4 +144,53 @@ def mkForCount (init : List GoStmt) (cnd : GoExpr) (post : GoExpr)
   | [.define i (.lit 0)], .bin .lt (.var j) bound, .var k =>
       if i == j && i == k then [.forCount i bound body] else [rejectStmt]
   | _, _, _ => [rejectStmt]
+
+/-! # Finding the refusals the evaluator would never reach
+
+  **The gap `rejectStmt` alone does not close.** `evalStmt` refuses
+  `rejectStmt` only when it REACHES it (`Semantics.lean`, the `.varDecl`
+  case via `zeroVal`). A refusal in a position control never visits is
+  therefore not a refusal at all: the program runs to a clean answer with a
+  mistranslated statement sitting in its AST.
+
+  Four such positions were measured, each accepting:
+
+  | text | result |
+  |---|---|
+  | `for i := 0; i < len(e); i++ { a + b = c }` with `e` empty | `.ok`, no value |
+  | `return int(7); a + b = c` | `.ok`, `some (i64 7)` |
+  | a `ConstantTimeCompare` shape with `a + b = c` after the length guard, called with mismatched lengths | `.ok`, `some (i64 0)` |
+  | `for i := 0; i < len(e); i++ { for j := 0; j <= n; j++ { a = b } }` with `e` empty | `.ok`, no value |
+
+  The third is the one that matters: a plausible answer, from a body the
+  fragment does not model, with nothing to signal it. That is the
+  silent-mistranslation outcome the spec exists to prevent, so the detection
+  cannot be left to evaluation.
+
+  `containsReject` is the remedy: a decidable predicate over the whole
+  statement tree, asserted ALONGSIDE a parse rather than after running it.
+  `Tests/Rejection.lean` pins all four positions with it.
+
+  **What this is and is not.** It is a check a caller must choose to run — it
+  does not change what `evalStmts` accepts. Task 9 should assert
+  `containsReject ast = false` next to each embedded body, because a body
+  whose unreachable corner is out of fragment is not a faithful embedding even
+  where the reachable part agrees with Go. -/
+
+mutual
+
+/-- Does this statement contain a `rejectStmt`, at any depth? Recurses into
+    `forCount` bodies, which is where an unreachable refusal most easily
+    hides. -/
+def containsReject : GoStmt → Bool
+  | .forCount _ _ body => containsRejectList body
+  | s => s == rejectStmt
+
+/-- `containsReject` over a statement list. -/
+def containsRejectList : List GoStmt → Bool
+  | [] => false
+  | s :: rest => containsReject s || containsRejectList rest
+
+end
+
 end Go

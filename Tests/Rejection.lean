@@ -29,8 +29,10 @@ The file labels each, because they are not interchangeable:
 1. **Rejected by the GRAMMAR.** No rule matches, so `fromExternal` throws at
    elaboration. These are the `#guard_msgs(error)` blocks.
 2. **Rejected by a BUILDER.** The text parses, but a builder sees a shape it
-   cannot model and yields `Go.rejectStmt`, which `evalStmts` refuses in every
-   state. Checked by evaluating.
+   cannot model and yields `Go.rejectStmt`, which `evalStmts` refuses WHEN
+   EXECUTED. Checked both by evaluating and, where control might not reach
+   the statement at all, by `Go.containsReject` — see the section on
+   unreachable refusals, which is where the weaker claim bites.
 3. **Rejected by the SEMANTICS.** The text parses into a well-formed AST that
    `evalExpr` / `evalStmts` then refuses on its own rules. Also checked by
    evaluating.
@@ -68,7 +70,16 @@ The messages are therefore load-bearing text, not decoration. A note on their
 shape: `parseExternal` reports an unconsumed tail as "unexpected trailing
 characters <tail>" and a mid-input failure as "some (expected '<token>')" —
 which one appears depends on how far the longest matching prefix reaches, so
-they are not uniform and are not meant to be. -/
+they are not uniform and are not meant to be.
+
+**If a toolchain bump makes many of these fail at once**, that is most likely
+Lean rewording elaborator messages en masse, and the expected text does need
+updating. Do NOT bulk-update first. Take a SAMPLE of the failures, confirm by
+hand (`#check` the snippet and read the output) that each still fails to
+parse and fails for the SAME reason, and only then update the text. Bulk
+updating first would silently convert a real regression — a snippet the
+grammar has started to accept — into a passing test, which is the one failure
+this file exists to prevent. -/
 
 open Go
 
@@ -200,8 +211,10 @@ def rRefused (ss : List GoStmt) : Bool :=
 #guard (fromExternal go "a + b := c" : List GoStmt) = [Go.rejectStmt]
 #guard (fromExternal go "a + b |= c" : List GoStmt) = [Go.rejectStmt]
 
--- `rejectStmt` really is refused in every state, so the checks above rest on
--- something solid rather than on a coincidence of `rLoopState`.
+-- `rejectStmt` really is refused in every state it is EXECUTED in, so the
+-- checks above rest on something solid rather than on a coincidence of
+-- `rLoopState`. (Where it is not executed it is not refused at all — the
+-- section on unreachable refusals, below, is about exactly that.)
 #guard (match evalStmts { env := [], store := rStore } [Go.rejectStmt] with
   | .error p => some p | .ok _ => none) = some GoPanic.typeError
 #guard (match evalStmts rLoopState [Go.rejectStmt] with
@@ -214,6 +227,172 @@ def rRefused (ss : List GoStmt) : Bool :=
 #guard (fromExternal go "x[i] = c" : List GoStmt)
   = [.assignIdx (.var "x") (.var "i") (.var "c")]
 #guard (fromExternal go "a = c" : List GoStmt) = [.assign "a" (.var "c")]
+
+/-! ## The refusals the evaluator never reaches — and `containsReject`
+
+  **The gap in class 2, and the sharpest finding of this task's review.**
+
+  `evalStmt` refuses `rejectStmt` only when it REACHES it. A `rejectStmt` in a
+  position control never visits is therefore not refused at all: the program
+  runs to a clean answer with a mistranslated statement sitting in its AST.
+  That is the silent-mistranslation outcome this whole file exists to prevent,
+  arriving by the one route the builders do not block.
+
+  Four positions, each measured ACCEPTING before `containsReject` existed.
+  Every one is checked twice below: that it is indeed accepted when run (so
+  the gap is real and not asserted), and that `containsReject` catches it
+  anyway (so there is a remedy).
+
+  **Task 9 must assert `containsReject ast = false` beside each embedded
+  body.** A body whose unreachable corner is out of fragment is not a faithful
+  embedding, even where the reachable part agrees with Go. -/
+
+def rEmptyState : State :=
+  { env := [("e", .sl ⟨0, 0, 0⟩), ("n", .i64 2), ("a", .u8 1), ("b", .u8 2)]
+  , store := rStore }
+
+/-- Did this statement list run to a clean `.ok`? The point of the four cases
+    below is that this is `true` where it should not be. -/
+def rAccepted (st : State) (ss : List GoStmt) : Bool :=
+  match evalStmts st ss with
+  | .ok _ => true
+  | .error _ => false
+
+/-! ### Position 1: a zero-iteration loop body
+
+  `e` is empty, so the body never runs and its `rejectStmt` is never seen. -/
+
+#guard (fromExternal go "for i := 0; i < len(e); i++ { a + b = c }" : List GoStmt)
+  = [.forCount "i" (.len (.var "e")) [Go.rejectStmt]]
+-- Accepted when run: the gap, demonstrated rather than asserted.
+#guard rAccepted rEmptyState (fromExternal go "for i := 0; i < len(e); i++ { a + b = c }")
+  = true
+-- Caught anyway. This is the check that must accompany a parse.
+#guard Go.containsRejectList (fromExternal go "for i := 0; i < len(e); i++ { a + b = c }")
+  = true
+
+/-! ### Position 2: dead code after a `return` -/
+
+#guard rAccepted rEmptyState (fromExternal go "return int(7); a + b = c") = true
+-- It even returns a plausible value.
+#guard (match evalStmts rEmptyState (fromExternal go "return int(7); a + b = c") with
+  | .ok (_, v) => v | .error _ => none) = some (GoValue.i64 7)
+#guard Go.containsRejectList (fromExternal go "return int(7); a + b = c") = true
+
+/-! ### Position 3: after a guard that fires — the one that matters
+
+  A `ConstantTimeCompare`-shaped body with an out-of-fragment statement after
+  the length guard. Called with mismatched lengths the guard fires, so the bad
+  statement is never reached, and the function returns a perfectly plausible
+  `0`. Nothing about the result says the body was not faithfully embedded.
+
+  This is the case that makes `containsReject` necessary rather than tidy. -/
+
+def rGuarded : List GoStmt :=
+  fromExternal go "if len(x) != len(y) { return int(0) };
+    a + b = c;
+    return int(1)"
+
+def rGuardStore : Store :=
+  { arrays := fun i => if i = 0 then #[1, 2, 3, 4] else if i = 1 then #[1, 2, 3, 4] else #[] }
+
+-- The mistranslated statement IS in the AST, in the middle.
+#guard rGuarded = [ .ifReturn (.bin .ne (.len (.var "x")) (.len (.var "y")))
+                      (.conv .int (.lit 0))
+                  , Go.rejectStmt
+                  , .ret (.conv .int (.lit 1)) ]
+-- Mismatched lengths: the guard fires, and the answer is a clean `0`.
+#guard (match runFn rGuarded ["x", "y"] [.sl ⟨0, 0, 2⟩, .sl ⟨1, 0, 4⟩] rGuardStore with
+  | .ok (v, _) => v | .error _ => none) = some (GoValue.i64 0)
+-- Equal lengths: control DOES reach it, and only then is it refused. So the
+-- same body is faithful or not depending on the arguments — which is why a
+-- run-time check is the wrong instrument.
+#guard (match runFn rGuarded ["x", "y"] [.sl ⟨0, 0, 4⟩, .sl ⟨1, 0, 4⟩] rGuardStore with
+  | .error p => some p | .ok _ => none) = some GoPanic.typeError
+-- `containsReject` does not care which: it looks at the tree.
+#guard Go.containsRejectList rGuarded = true
+
+/-! ### Position 4: a bad INNER `for` header in a zero-iteration outer loop
+
+  The inner header is `j <= n`, which is not `forCount`, so `mkForCount` gives
+  `rejectStmt`. The outer loop never runs, so it is never evaluated. This is
+  the case that requires `containsReject` to RECURSE into loop bodies. -/
+
+#guard rAccepted rEmptyState
+    (fromExternal go "for i := 0; i < len(e); i++ { for j := 0; j <= n; j++ { a = b } }")
+  = true
+#guard Go.containsRejectList
+    (fromExternal go "for i := 0; i < len(e); i++ { for j := 0; j <= n; j++ { a = b } }")
+  = true
+
+/-! ### `containsReject` itself
+
+  Pinned per shape, so a `GoStmt` constructor added without deciding its
+  recursion shows up here rather than as a silent `false`. -/
+
+#guard Go.containsReject Go.rejectStmt = true
+#guard Go.containsRejectList [] = false
+#guard Go.containsRejectList [.ret (.var "x")] = false
+#guard Go.containsRejectList [.assign "x" (.var "y")] = false
+#guard Go.containsRejectList [.define "x" (.var "y")] = false
+#guard Go.containsRejectList [.compound .or "x" (.var "y")] = false
+#guard Go.containsRejectList [.varDecl "x" .byte] = false
+#guard Go.containsRejectList [.ifReturn (.var "c") (.var "e")] = false
+#guard Go.containsRejectList [.ifPanic (.var "c") "m"] = false
+#guard Go.containsRejectList [.assignIdx (.var "x") (.lit 0) (.var "v")] = false
+#guard Go.containsRejectList [.retVoid] = false
+#guard Go.containsRejectList [.forCount "i" (.var "n") []] = false
+-- Found at the head, in the middle, and at the tail of a list.
+#guard Go.containsRejectList [Go.rejectStmt, .retVoid] = true
+#guard Go.containsRejectList [.retVoid, Go.rejectStmt, .retVoid] = true
+#guard Go.containsRejectList [.retVoid, Go.rejectStmt] = true
+-- Found at depth 1, 2 and 3 of nested loops.
+#guard Go.containsRejectList [.forCount "i" (.var "n") [Go.rejectStmt]] = true
+#guard Go.containsRejectList
+  [.forCount "i" (.var "n") [.forCount "j" (.var "m") [Go.rejectStmt]]] = true
+#guard Go.containsRejectList
+  [.forCount "i" (.var "n") [.forCount "j" (.var "m")
+    [.forCount "k" (.var "m") [Go.rejectStmt]]]] = true
+-- The predicate is about this EXACT sentinel — `varDecl "" (slice byte)` —
+-- and not about slice-typed declarations generally. Both near misses are
+-- `false`: the type matches but the name does not, and vice versa.
+--
+-- That is the right call but it is narrow, and worth saying why. A broader
+-- predicate ("any `varDecl` at a slice type") would also flag a genuine
+-- `var s []byte` in real Go source, which the fragment refuses on its own
+-- terms (Task 6) and which is NOT a mistranslation. Keeping the sentinel
+-- exact keeps `containsReject` answering one question: did a BUILDER give
+-- up here? The cost is that the sentinel must stay unique, which these two
+-- guards are what protect.
+#guard Go.containsRejectList [.varDecl "x" (.slice .byte)] = false  -- type, not name
+#guard Go.containsRejectList [.varDecl "" .byte] = false            -- name, not type
+#guard Go.containsRejectList [.varDecl "x" .int] = false
+#guard Go.containsRejectList [.varDecl "" (.slice .byte)] = true    -- both: the sentinel
+
+/-! ### The real bodies are clean
+
+  The point of the predicate, applied to what this slice actually embeds.
+  Both `ConstantTimeCompare` and `ConstantTimeCopy` parse with no `rejectStmt`
+  anywhere — so the two headline parses in `Tests/GrammarStmt.lean` are not
+  merely equal to Task 6's fixtures but free of unreachable refusals too. -/
+
+#guard Go.containsRejectList (fromExternal go "if len(x) != len(y) {
+        return int(0)
+    };
+    var v byte;
+    for i := 0; i < len(x); i++ {
+        v |= x[i] ^ y[i]
+    };
+    return int((uint32(v^0) - 1) >> 31)") = false
+
+#guard Go.containsRejectList (fromExternal go "if len(x) != len(y) {
+        panic(\"subtle: slices have different lengths\")
+    };
+    xmask := byte(v - 1);
+    ymask := byte(^(v - 1));
+    for i := 0; i < len(x); i++ {
+        x[i] = x[i]&xmask | y[i]&ymask
+    }") = false
 
 /-! ## Class 2: `s.field`, a dotted name
 
@@ -541,6 +720,37 @@ def rRefused (ss : List GoStmt) : Bool :=
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
 #check (fromExternal go "for i := 0; i < n; i++ { }" : List GoStmt)
+
+/-! ## Go's automatic semicolon insertion is NOT what this grammar accepts
+
+  Important enough to pin, because getting it wrong is the natural mistake.
+  The sequencing rule takes `;` as a SEPARATOR between consecutive statements
+  at the same nesting level. Go's ASI instead puts a semicolon at every
+  statement END — including the last in a block — and all three of those
+  positions are refused here.
+
+  So a Task 9 normalizer written as "apply Go's own lexer rule" would fail on
+  every block in the file. The rule it must apply is the separator one. The
+  header of `Tests/GrammarStmt.lean` states it, with the evidence that both
+  forms are legal Go and mean the same thing (`go build`, `go vet` and a
+  differential test, all clean). -/
+
+/-- error: Syntax error in input: some (unexpected end of input) -/
+#guard_msgs(error) in
+#check (fromExternal go "a = b; c = d;" : List GoStmt)
+
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go "for i := 0; i < n; i++ { v = q; }" : List GoStmt)
+
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go "if a < b { return int(0); }" : List GoStmt)
+
+-- The separator form, which MUST keep working — otherwise the refusals above
+-- would just mean the sequencing rule was broken.
+#guard (fromExternal go "a = b; c = d" : List GoStmt)
+  = [.assign "a" (.var "b"), .assign "c" (.var "d")]
 
 /-! ## Tabs
 
