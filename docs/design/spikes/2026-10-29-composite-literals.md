@@ -110,12 +110,28 @@ DSLean (vendored), two changes:
    follows:
    - A rule option `header : Bool`. With `header := true`, every category
      slot before the rule's first `"{"` atom is parsed with `{` forbidden.
-   - Every other delimited slot (an atom on each side, the same test the
-     earlier DSLean change uses for precedence) is parsed with
-     `withoutForbidden`. This gives Go's rule that parentheses, brackets,
-     argument lists and composite braces lift the header restriction. When
-     nothing is forbidden, `withoutForbidden` has no effect, so a rule table
-     that never sets `header` parses exactly as before.
+   - Every other delimited slot is parsed with `withoutForbidden`. The test
+     is the one the earlier DSLean change uses for precedence: any
+     non-leading category slot with an atom on each side, **whatever the
+     atoms are**. It does not check that the atoms are a bracket pair. So
+     besides the slots Go's rule covers (inside parentheses, brackets,
+     argument lists and composite braces), it also resets slots such as the
+     name in `"var" x "byte"`, the key slots `"{" k ":"` and `"," k ":"`,
+     and `min`'s `"(" a ","` and `"," b ")"`. When nothing is forbidden,
+     `withoutForbidden` has no effect, so a rule table that never sets
+     `header` parses exactly as before.
+   - The wider reset is harmless on this branch. The expression rules
+     reachable from a header slot are the operators, `(…)`, `x[…]`, `len`,
+     `min`, the conversions, the composite rules and `&`. The only slots
+     among them whose atoms are not a bracket pair are `min`'s two
+     arguments and the composite keys and values, and all of these already
+     sit inside parentheses or braces, where Go lifts the restriction too.
+     The statement rules the `for` init slot can reach add `"var" x T`,
+     whose slot `mkVarDecl` accepts only as an identifier. The review of
+     the spike probed these positions and found no divergence from
+     go/parser. A future rule with a slot between two non-bracket atoms
+     that is reachable from a header would lift the restriction there,
+     with no error; see rebuild item 1.
    - A rule option `resetForbidden : Bool`, which parses the whole rule with
      `withoutForbidden`. The `[N]uint64{…}` rules use it, because Go accepts
      an array-typed literal inside a header.
@@ -591,7 +607,12 @@ review:
    (`addForbiddenScopes`, `wrapInAlias`, and the `initialize` block that
    registers `withForbiddenLBrace` with its formatter and parenthesizer
    aliases). The note in `Go/Grammar.lean` and `NOTES.md` should describe
-   the mechanism, and that `withoutForbidden` now wraps every delimited slot.
+   the mechanism. **Restrict the `withoutForbidden` reset to slots inside a
+   bracket pair** (`(`…`)`, `[`…`]`, `{`…`}`, including slots separated by
+   `,` within one), rather than every slot with an atom on each side, as on
+   the branch. Without that, a future rule with a slot between two
+   non-bracket atoms, reachable from a header, would lift the header
+   restriction there with no error.
 2. **DSLean change 2, numerals**: `Syntax.decodeNatLitVal?` in
    `elabExternal`'s `num` branch. Also on spike/calls's list.
 3. **Legacy octal literals**: `017` is 15 in Go and 17 here, before and
