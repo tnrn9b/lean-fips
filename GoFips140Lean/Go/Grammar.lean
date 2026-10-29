@@ -418,7 +418,8 @@ external go (numberCast := Go.GoExpr.lit) (identCast := Go.GoExpr.var) where
   -- generically and checked by `Go.mkForCount`, because DSLean rejects a
   -- repeated variable name on a left-hand side and so the parser cannot
   -- require the three occurrences of the counter to agree. A header that is
-  -- not the counted loop becomes `Go.rejectStmt`, which `evalStmts` refuses.
+  -- not the counted loop becomes `Go.rejectStmt`, which `evalStmts` refuses
+  -- WHEN EXECUTED.
   -- See the note above `mkForCount` in `Go/StmtBuilders.lean`.
   "for" init ";" cnd ";" post "++" "{" body "}"
     <==> Go.mkForCount init cnd post body ; (precedence := stmtLevel)

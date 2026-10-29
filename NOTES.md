@@ -22,7 +22,9 @@ passes, `tools/normalize-go.py --check` passes, and the axiom gate passes with
 an **empty `ALLOW_NATIVE`** over **117 library theorems and 10 `Tests/`
 theorems**. There is no `sorry`, no `bv_decide` and no `native_decide` in
 `GoFips140Lean/`. Every footprint the gate prints is a subset of
-`{propext, Classical.choice, Quot.sound}`.
+`{propext, Classical.choice, Quot.sound}`, and since the final review that is
+ENFORCED (`ALLOW_AXIOMS` in the gate) and no longer true merely because no
+`axiom` declaration happens to exist.
 
 The gate enumerates the environment rather than trusting its own list, and
 fails on any named theorem that is in one and not the other, in either
@@ -32,8 +34,23 @@ is a third lean_lib that the gate never enumerates; that is sound only because
 DSLean declares no named theorem today, so the first one added there would be
 ungated. Extending the gate is part of adding it.
 
-Constraints that bind everything: `Go/Prelude.lean` and `Go/Semantics.lean` are
-frozen (unmodified); Mathlib-free; the version of record for Go source is
+Constraints that bind everything: `Go/Prelude.lean` is frozen and has never been
+modified. `Go/Semantics.lean` is frozen **as of this branch's completion**, not
+unmodified: it was changed three times after it was written, and `349babf` was a
+SOUNDNESS fix, and the most consequential semantic change on the branch.
+`forCount`'s bound guard checked only whether the body REBOUND a name the bound
+reads; it did not see that a body can also move a bound through the store. With
+a bound such as `int(uint32(x[0]))` and a body that writes `x[0] = …`, the model
+accepted the loop and ran three iterations where Go runs one -- a silent
+disagreement on an accepted program. The guard now refuses a loop whose bound
+reads a backing array while its body writes one (`loopBoundSafe`, in
+`Go/Analysis.lean`); a `len` bound is untouched because `len` reads the slice
+header, so `ConstantTimeCopy` still passes. (The other post-creation changes
+were `09e1b6d`, which added statement semantics, and `3a4db0f`, which split
+static analysis out into `Go/Analysis.lean`. The latest change is the
+docstring-only one made in the final review fix round.) Both files are now pinned by sha256 in `tools/check-axioms.sh`, so
+changing either is a recorded, reviewed act and not a convention. Also:
+Mathlib-free; the version of record for Go source is
 **go1.24.7**; and the theorems are about **functional correctness only**
 (see "What this does not cover").
 
@@ -113,13 +130,36 @@ discovering them.
   multi-statement or empty body, floats, strings, goroutines, the heap.
   "Refused" is enforced: out-of-fragment text fails to parse or evaluates to
   `none`, and `Tests/Rejection.lean` is the corpus that pins it.
-- **The Go↔Lean correspondence is trusted at `Go/Prelude.lean`** (assumptions
-  A1-A4: 64-bit `int`, wrapping signed arithmetic, arithmetic/logical `>>`,
-  conversion rules). That file is frozen. It is checked *empirically* against
-  the real stdlib by the KAT, and not proved. Its header still says aliasing and
-  the heap are "NOT MODELLED"; that predates the store model in `Go/Value.lean`
-  and is left alone because the file is frozen. The store model is what
+- **The Go↔Lean correspondence is trusted at `Go/Prelude.lean` (types,
+  conversions, assumptions A1-A4: 64-bit `int`, wrapping signed arithmetic,
+  arithmetic/logical `>>`) AND at `Go/Semantics.lean`'s operator records and
+  shift rules.** It is not one file. Prelude declares no operator, and
+  Semantics makes these correspondences with no Prelude assumption behind them:
+  the bitwise operators and the comparison primitives in the five `IntOps`
+  records (including that `Int32 <` is the signed order and `UInt32 <` the
+  unsigned one), `andNot` (`&^`), `min2Val`, `convVal`'s five identity
+  conversions (two of which re-encode A1), and the whole shift model
+  (`shlVal`, `shrVal`), which is where Lean disagrees with Go at or beyond the
+  operand width and so the most load-bearing correspondence in the
+  development. The header of `Semantics.lean` lists these. Both files are
+  frozen as of this branch's completion and pinned by sha256 in the gate.
+  They are checked *empirically* against the real stdlib (the KAT, and the
+  probe below) and not proved. Prelude's header still says aliasing and the
+  heap are "NOT MODELLED"; that predates the store model in `Go/Value.lean` and
+  is left alone because the file is frozen. The store model is what
   `Derived.copy_alias_*` and `XORBytes` use.
+  - **Prelude's probe citation is stale.** Its header says each rule "was
+    checked empirically ... see tools/goprobe". No such directory exists.
+    The probe that does is `tools/goprobe-shift` (its header now says it is
+    the surviving probe for A1-A4). It covers A3 fully; A2 for negation, left
+    shift and unsigned subtraction but not signed `+ - *` overflow; A4 for seven
+    of the eight conversions (not `int(uint64)`); and A1 only indirectly. It
+    was last run on **go1.27.3 darwin/arm64**, not the go1.24.7 version of
+    record and not the `linux-amd64` platform Prelude also claims. The citation
+    is not corrected in Prelude because Prelude is frozen; the correction is
+    deferred to the coverage-extension work, where Prelude has to be edited for
+    new packages anyway and the unfreeze can be done once, deliberately (new sha
+    recorded in the gate). Until then this note is the correction.
 - **Aliasing is modelled only as far as the store model goes**: slice headers
   `(base, off, len)` over function-valued backing arrays. It says what the
   *model* does on aliased input (sequential writes into shared memory, which is
@@ -332,7 +372,9 @@ its `constant_time.go` is a different file (`00dedee2…`), and without the guar
 the script silently regenerated the vectors against it. (An earlier version of
 this note said the hash "stops matching" and the vectors "are stale"; nothing
 enforced that. The sha gate that exists elsewhere, `normalize-go.py --check`,
-guards the *derived text*, not the KAT.) The check is on the file's sha rather
+guards the *derived text*, not the KAT. The generator and the generated
+`SubtleKAT.lean` header carried the same false sentence for a while longer and
+were corrected in the final review round, to point at this guard.) The check is on the file's sha rather
 than `go version` because the file is what the derivation consumes. The pins
 in the script are themselves cross-checked against `reference/go1.24.7/`, so
 editing only the script cannot move them. Regeneration therefore needs a
@@ -412,13 +454,17 @@ the KAT is enforced by `tools/gen-kat.sh`, no longer a note about CI.)
 ## Layout
 
 ```
-GoFips140Lean.lean                   root module; imports every library module
-                                     (a new library file must be imported here
-                                     or nothing builds, checks or gates it)
+GoFips140Lean.lean                   root module; every library module must be
+                                     reachable from it (imported here directly
+                                     or through another module; Go/StmtBuilders
+                                     arrives via Go/Grammar). The gate's rule is
+                                     REACHABILITY: an unreachable file is
+                                     invisible to the enumeration and fails it
 GoFips140Lean/Go/Prelude.lean        trusted Go↔Lean correspondence — FROZEN
 GoFips140Lean/Go/Syntax.lean         GoExpr / GoStmt abstract syntax
 GoFips140Lean/Go/Value.lean          GoValue, SliceRef, Store, State
-GoFips140Lean/Go/Semantics.lean      the evaluator (partial by design) — FROZEN
+GoFips140Lean/Go/Semantics.lean      the evaluator (partial by design); also TRUSTED
+                                     (operators, shifts); frozen as of branch end
 GoFips140Lean/Go/Analysis.lean       static analyses over the AST (loop-bound safety)
 GoFips140Lean/Go/Loop.lean           forCount = fold over List.range (success criterion 3)
 GoFips140Lean/Go/Grammar.lean        the `external go` rule table
@@ -1951,10 +1997,20 @@ atoms. The `inline-call` rewrite that handled `ConstantTimeByteEq(v, 0)` cannot
 help: `alias.InexactOverlap` needs pointer comparison and `xorBytes` is
 per-architecture assembly.
 
-A fifth hazard did not fire and is recorded as unfixed: `extract_body`'s brace
-matcher guards string literals but not rune literals, so a body containing `'{'`
-would still miscompile. `XORBytes` has none. "Did not fire on this input" is not
-"cannot fire".
+A fifth hazard did not fire on this input: `extract_body`'s brace matcher
+guarded string literals but not rune literals, so a body containing `'{'` or
+`'}'` would have been mis-sliced -- the one failure in the pipeline that returns
+WRONG BYTES SILENTLY, and one `--check` cannot see (it re-runs the same
+generator and diffs, so the bug reproduces identically). "Did not fire on this
+input" is not "cannot fire", and it was **fixed in the final review round**
+(LEDGER-580): `extract_body` and `net_depth` now skip a rune literal whole, and
+`tools/normalize-go.py --selftest` (run by CI before `--check`) exercises it on
+synthetic Go text. Measured, on `func F(c byte) int { if c == '}' { return 1 };
+return 0 }`: the previous scanner returned `"\n\tif c == '"` with no error; the
+new one returns the whole body. A stray `'` that is not a valid rune literal --
+as in a comment, `// don't`, since the scanner still does not understand
+comments -- is refused loudly rather than guessed at. Comments and raw strings
+remain the coverage-extension work.
 
 So what is stated is the Go *contract*, not the body: the length rule, the
 aliasing precondition (modelled on `alias.InexactOverlap`'s own go1.24.7 body,
@@ -1988,6 +2044,24 @@ Each footprint is refused if it contains `sorryAx`, or a native axiom
 on this toolchain `native_decide` mints the latter, not `Lean.ofReduceBool`)
 unless the theorem is in `ALLOW_NATIVE`, which is **empty**. The script builds
 `GoFips140Lean` and `Tests` first, so it never checks stale `.olean`s.
+
+Those are three DENYLIST checks, and for most of this branch they were all the
+gate had, while its header claimed it "fails if anything outside the allowed set
+appears". It did not: a hand-declared `axiom` used in a theorem gave the
+footprint `[propext, <the axiom>, Quot.sound]` and the gate passed (the final
+review demonstrated it with a harness). The claim was true of the tree only
+because no `axiom` declaration existed, not because anything enforced it. The
+gate now also checks POSITIVELY: every name in every footprint must be in
+`ALLOW_AXIOMS` (`propext`, `Classical.choice`, `Quot.sound`), or be a
+per-theorem native axiom of a theorem in `ALLOW_NATIVE`. The three denylist
+checks stay, for their more specific messages.
+
+It also pins the trusted surface: the sha256 of `Go/Prelude.lean` and
+`Go/Semantics.lean` is recorded in `TRUSTED_SHA256`, and any edit to either
+fails the gate until the new sha is recorded in the same commit. The failure
+message says that changing a trusted file is a deliberate, reviewed act. That
+turns "frozen" from a convention into a ceremony: the convention had already
+been broken once, by `349babf`, a soundness fix to `Semantics.lean`.
 
 ### A list is not a gate unless it is complete
 
@@ -2038,7 +2112,10 @@ message), deduplicates the lists, and asserts that the counts agree as a second
 signal independent of `comm`.
 
 **Verified by trying to break it**, in a scratch copy of the tree outside the
-repository: removing one entry from `THEOREMS` makes the gate fail naming
+repository: declaring `axiom zz_cheat : (1 : Nat) = 1` and a theorem using it
+(`Go.zz_cheat_thm`) makes the gate fail with `Go.zz_cheat_thm depends on axiom
+'zz_cheat', which is not in ALLOW_AXIOMS`, where the previous gate printed PASS
+on the identical tree; removing one entry from `THEOREMS` makes the gate fail naming
 `Go.Idioms.and_zero_mask`; adding `theorem zz_gate_probe : True := trivial` to
 `Tests/Loop.lean` makes it fail naming `zz_gate_probe`; and reintroducing
 `bv_decide` on `constantTimeEq_self` makes it fail with
@@ -2053,7 +2130,7 @@ The script is bash, not zsh, because CI runs it on `ubuntu-latest`.
 ### What CI runs
 
 `.github/workflows/lean_action_ci.yml`, in order: `python3 tools/normalize-go.py
---check`; `lean-action` with `test: true` (so `lake build` *and* `lake test`);
+--check`; `python3 tools/normalize-go.py --selftest`; `lean-action` with `test: true` (so `lake build` *and* `lake test`);
 `tools/check-axioms.sh`. The `test: true` is load-bearing: `lake build` does not
 elaborate `Tests/`, and a deliberately broken `Tests/Rejection.lean` leaves
 `lake build` at exit 0 while `lake test` fails. Before Task 12 CI never ran the

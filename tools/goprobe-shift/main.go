@@ -1,16 +1,40 @@
-// goprobe-shift pins the Go-side values that GoFips140Lean/Go/Semantics.lean
-// models, in the same spirit as the probe Go/Prelude.lean cites: every
-// expected value in Tests/SemanticsExpr.lean is read off a real toolchain
-// here rather than taken from Lean or from memory.
+// goprobe-shift is the SURVIVING empirical probe for the Go-side claims the
+// Lean development trusts. It pins the Go-side values that
+// GoFips140Lean/Go/Semantics.lean models: every expected value in
+// Tests/SemanticsExpr.lean is read off a real toolchain here rather than taken
+// from Lean or from memory.
 //
-// The cases that matter are the ones where Lean DISAGREES with Go: a shift at
-// or beyond the operand width. Lean's `>>>` reduces the count modulo the
+// IT IS ALSO THE PROBE FOR GoFips140Lean/Go/Prelude.lean's A1-A4. Prelude's
+// header cites a probe at `tools/goprobe`; no such directory exists in this
+// tree. Prelude is frozen (its sha256 is checked by tools/check-axioms.sh), so
+// that stale pointer is recorded in NOTES.md rather than edited. This program
+// is what actually exists. What it does and does not cover of A1-A4:
+//   * A1 (64-bit int): indirectly only, e.g. int(uint32(0xFFFFFFFF)) is
+//     4294967295, not -1. It does not print unsafe.Sizeof(int(0)).
+//   * A2 (signed wrap): negation (-int32(min)), left shift (int32(5) << 31) and
+//     unsigned subtraction wrap. It has NO case for signed + - * overflow.
+//   * A3 (>>): arithmetic on signed, logical on unsigned, in range and at or
+//     beyond the width.
+//   * A4 (conversions): seven of Prelude's eight. `int(uint64)` (u64_to_int)
+//     has no case here.
+//
+// The cases that matter most are the ones where Lean DISAGREES with Go: a shift
+// at or beyond the operand width. Lean's `>>>` reduces the count modulo the
 // width; Go treats the shift as repeated single-bit shifts, so an unsigned
 // right shift goes to zero and a signed one saturates to the sign bit.
 //
+// THE TWO `go vet` WARNINGS ("u64max (64 bits) too small for shift of 100",
+// "i64neg (64 bits) too small for shift of 100") ARE DELIBERATE, and so is
+// the file not being gofmt-clean (one extra blank line before check2). The
+// oversized shifts are the point of the probe: vet is flagging exactly the
+// behaviour being measured. No Go CI exists to explain this, so: do not
+// "fix" the probe into a program that no longer tests anything.
+//
 // Run: cd tools/goprobe-shift && go run .
 // Last run: go1.27.3 darwin/arm64, 2026-10-28. Output is quoted in the
-// comments of Tests/SemanticsExpr.lean.
+// comments of Tests/SemanticsExpr.lean. That is NOT go1.24.7, the version of
+// record, and not linux-amd64, the other platform Prelude claims; re-run it on
+// go1.24.7 before treating it as evidence about the version of record.
 package main
 
 import "fmt"

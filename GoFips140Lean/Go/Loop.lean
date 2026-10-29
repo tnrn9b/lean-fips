@@ -270,9 +270,13 @@ theorem forCount_iterate (st : State) (i : String) (bound : GoExpr)
     (`x.size < 2 ^ 63` and the `k < 2 ^ 63` they induct to) constrain the INPUT
     of `Int64.ofNat`: they say the `Nat` index may be turned INTO a counter
     without wrapping negative, which is what `count_i` needs in order to read it
-    back. Those bridges never go through `loopBound` at all — the bound they
-    carry is on an `Array` size — so a fact about `loopBound`'s output cannot
-    discharge a hypothesis about `Int64.ofNat`'s input. -/
+    back. `loopBound` IS in sight in those bridges (`loop_eq` computes
+    `loopBound (Int64.ofNat x.size) = some x.size`), so the point is not that
+    it is absent but which side of it a bound sits on. For `x.size ≥ 2 ^ 63`,
+    `Int64.ofNat x.size` wraps, `loopBound` of the wrapped value returns SOME
+    OTHER `n` (still below `2 ^ 63`, as this theorem says), and the equation
+    `… = some x.size` is false. A fact about `loopBound`'s output cannot rule
+    that out; only a bound on the input can. -/
 theorem loopBound_lt : ∀ (bv : GoValue) (n : Nat), loopBound bv = some n → n < 2 ^ 63
   | .i64 v, n, h => by
       have hv : (if v.toInt < 0 then 0 else v.toInt.toNat) = n :=

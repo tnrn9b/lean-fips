@@ -1,1 +1,51 @@
 # go-fips140-lean
+
+A Lean 4 embedding of Go's FIPS 140 `crypto/internal/fips140/subtle` package,
+with machine-checked functional-correctness theorems about it.
+
+Six functions are modelled from the Go source text (`ConstantTimeByteEq`, `Eq`,
+`Select`, `LessOrEq`, `Compare`, `Copy`) and agree, by proof, with an
+independent hand-written model; both are checked against the real standard
+library by a differential known-answer test. `XORBytes` is **declared, not
+modelled**: only its contract is stated. The theorems are about functional
+correctness only; constant-time behaviour is out of scope.
+
+The Go version of record is **go1.24.7**. The pinned source this project models
+is in `reference/go1.24.7/`; nothing is read from a live Go toolchain.
+
+Lean 4.35.0 (`lean-toolchain`), core only, no Mathlib.
+
+## Where to read
+
+- `NOTES.md` is the place to start: what is covered, what is not, what is
+  derived versus hand-written versus declared, and the trusted surface.
+  Read "Status" and "What this does not cover" before relying on anything.
+- `reference/go1.24.7/` holds the pinned Go source and its sha256s.
+- `tools/check-axioms.sh` is the axiom gate (see below).
+- `docs/design/` holds the design spec and the implementation plan.
+
+## Build, test, check
+
+    lake build                                # the library, DSLean, and what they depend on
+    lake test                                 # elaborates Tests/ (its #guards are the tests)
+    python3 tools/normalize-go.py --check     # the generated Go source text is current
+    python3 tools/normalize-go.py --selftest  # the normalizer's scanner
+    tools/check-axioms.sh                     # the axiom gate
+
+`lake build` does not run the tests; `lake test` does. CI runs all of these
+(`.github/workflows/lean_action_ci.yml`).
+
+The axiom gate prints the axiom footprint of every named theorem and fails if any
+depends on something outside `propext`, `Classical.choice` and `Quot.sound`, on
+`sorry`, or on a native-code axiom (`bv_decide`, `native_decide`). It also fails
+if a named theorem exists that is not on its list, so the list cannot silently
+go stale, and it checks the sha256 of the two trusted files (`Go/Prelude.lean`
+and `Go/Semantics.lean`).
+
+`tools/gen-kat.sh` regenerates the known-answer vectors. It needs a go1.24.7
+toolchain with a writable GOROOT and refuses any other stdlib.
+
+## Licence
+
+`DSLean/` is vendored from TWISTED-lean under CC BY 4.0; see
+`DSLean/LICENSE.md`.

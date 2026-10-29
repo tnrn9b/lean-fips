@@ -1,7 +1,38 @@
 # Deriving the Go embedding from source with DSLean
 
 Date: 2026-10-28
-Status: approved, not yet implemented
+Status: implemented, with three controller amendments (below). The body of
+this document is the design AS APPROVED and has not been rewritten; where it
+disagrees with the amendments, the amendments and `NOTES.md` are what shipped.
+
+## Amendments
+
+Recorded after implementation. Each is a controller ruling made when the design
+met the code, and each names the `NOTES.md` section that gives the measurements.
+
+1. **`Legacy` is retained as a second route.** Success criterion 1 says no
+   embedding definition in `Fips140/` is written by hand. Six hand
+   transliterations do ship, in namespace `Legacy`, on purpose: the derived
+   definitions are authoritative, and every bridge theorem proves a derived
+   definition equal to the `Legacy` one, so deleting or renaming the
+   transliterations would turn each bridge into `rfl` and discard the evidence
+   it carries. Beyond them, `XORBytes.result` is a hand-written, DECLARED
+   definition (marked `-- GOFIPS`), not derived. See "Why the transliterations
+   moved to `Legacy` rather than being deleted" and "CONTROLLER RULING HELD:
+   'make the derived definitions authoritative' is not a rename".
+2. **`XORBytes` is declared, not modelled.** Success criterion 5 says its
+   exclusion is "resolved rather than documented". Its aliasing half IS
+   resolved (by measurement, over the store model). The `XORBytes` half is
+   documented at length and explicitly NOT resolved: the body is outside the
+   fragment four times over, so there is no derived definition and no theorem
+   says it does anything. See "`XORBytes` is declared, not modelled" and
+   "`XORBytes`: the assessment behind 'declared, not modelled'".
+3. **The round-trip test is replaced.** `toExternal` cannot invert the
+   statement rules, so "Round-trip" under Testing was not delivered. It is
+   replaced by an exact-AST assertion per function, a rejection corpus, and the
+   differential KAT. This is weaker in one stated way: it cannot catch a rule
+   that parses correctly but non-injectively. See "`toExternal` cannot
+   round-trip, and the controller's ruling replaced Step 4".
 
 ## Why
 
@@ -24,14 +55,16 @@ text, using DSLean.
 1. No *embedding* definition in `Fips140/` is written by hand; each function's
    body is derived from the verbatim Go source of the function it models.
    Specifications, lemmas and proofs remain hand-written — they are claims
-   about the model, not the model itself.
+   about the model, not the model itself. *(See Amendment 1: `Legacy` ships
+   by ruling.)*
 2. Go outside the declared fragment is **rejected**, not silently
    mistranslated.
 3. The loop→fold correspondence is a proved theorem, not a declared rule.
 4. The existing specs, KAT and axiom gate continue to pass against the
    derived definitions.
 5. `ConstantTimeCopy`'s aliasing caveat and `XORBytes`' exclusion are resolved
-   rather than documented.
+   rather than documented. *(See Amendment 2: only the aliasing half
+   was resolved.)*
 
 ### Constraints
 
@@ -174,7 +207,7 @@ package demands it.
 - **Differential KAT.** Unchanged in form, regenerated against the derived
   definitions. Remains mutation-tested in both directions.
 - **Round-trip.** For the bijective subset, `toExternal` of a parsed function
-  returns the original source text.
+  returns the original source text. *(Not delivered; replaced. See Amendment 3.)*
 - **Rejection corpus.** Out-of-fragment Go snippets that must fail to parse.
   This is what enforces success criterion 2; without it that criterion is an
   intention rather than a property.

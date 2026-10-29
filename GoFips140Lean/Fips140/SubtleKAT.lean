@@ -19,8 +19,10 @@
     sha256       2ff54c8bc9a2c9279df784a255a64d32d298c16d714deedd0457726487fa7aed
     seed         20261028 (math/rand, deterministic)
 
-  Regenerate with tools/gen-kat.sh. If the sha256 above no longer matches the
-  toolchain's source, the vectors are stale and the gate should fail.
+  Regenerate with tools/gen-kat.sh. That script's version guard refuses to run
+  against a stdlib whose constant_time.go or xor.go sha256 differs from the
+  pinned one, so the vectors cannot be silently regenerated against another Go
+  release. Nothing re-checks them after the fact: the guard is the protection.
 -/
 import GoFips140Lean.Fips140.Subtle
 

@@ -542,7 +542,13 @@ theorem loop_eq (x y : Array UInt8) (acc : UInt8) (h63 : x.size < 2 ^ 63) :
 
 /-- The tail `return int((uint32(v^0) - 1) >> 31)` is exactly the inlined
     `ConstantTimeByteEq(v, 0)` — which is the `inline-call` fragment rewrite
-    discharged IN LEAN rather than taken on trust from the generator. -/
+    discharged IN LEAN rather than taken on trust from the generator.
+
+    The right-hand side is `byteEqDerived acc 0`, the DERIVED
+    `ConstantTimeByteEq` evaluated at `(acc, 0)`, so this statement says the
+    inlined tail equals the function it replaced as Go-derived text, with no
+    hand-written definition anywhere in it. (It used to be stated against
+    `Legacy.constantTimeByteEq`; `byteEq_derived_eq` turns this into that.) -/
 theorem tail_eq (x y : Array UInt8) (acc : UInt8) :
     evalStmt { env := accEnv x y acc, store := twoStore x y }
       (.ret (.conv .int
@@ -550,7 +556,7 @@ theorem tail_eq (x y : Array UInt8) (acc : UInt8) :
           (.bin .sub (.conv .uint32 (.bin .xor (.var "v") (.lit 0))) (.lit 1))
           (.lit 31))))
     = .ok ({ env := accEnv x y acc, store := twoStore x y },
-           .returned (some (.i64 (Legacy.constantTimeByteEq acc 0)))) := by
+           .returned (byteEqDerived acc 0)) := by
   rfl
 
 /-- **`ConstantTimeCompare` derived = transliterated**, equal lengths. -/

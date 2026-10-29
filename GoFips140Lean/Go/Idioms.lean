@@ -73,8 +73,9 @@ theorem sub_one_shiftRight_31 (d : Int32) :
     ((d >>> (31 : Int32)) &&& 1) = if d.toInt < 0 then 1 else 0 := by
   rw [← Int32.toBitVec_inj, Int32.toBitVec_and, Int32.toBitVec_shiftRight,
     ← BitVec.toNat_inj, BitVec.toNat_and, BitVec.toNat_sshiftRight']
-  -- The shift count is an `Int32`; `smod 32` is Lean's modelling of Go's
-  -- shift-count reduction, and at 31 it is the identity.
+  -- The shift count is an `Int32`; `smod 32` is Lean's own count reduction,
+  -- which at 31 is the identity. (Go has NO shift-count reduction: its
+  -- out-of-range behaviour is handled in `shrVal`, not here.)
   have h31 : ((31 : Int32).toBitVec.smod 32).toNat = 31 := by decide
   rw [h31]
   have hmsb : d.toBitVec.msb = decide (d.toBitVec.toInt < 0) := BitVec.msb_eq_toInt
