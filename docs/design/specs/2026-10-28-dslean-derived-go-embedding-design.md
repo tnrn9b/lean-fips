@@ -1,7 +1,7 @@
 # Deriving the Go embedding from source with DSLean
 
 Date: 2026-10-28
-Status: implemented, with three controller amendments (below). The body of
+Status: implemented, with four controller amendments (below). The body of
 this document is the design AS APPROVED and has not been rewritten; where it
 disagrees with the amendments, the amendments and `NOTES.md` are what shipped.
 
@@ -33,6 +33,18 @@ met the code, and each names the `NOTES.md` section that gives the measurements.
    differential KAT. This is weaker in one stated way: it cannot catch a rule
    that parses correctly but non-injectively. See "`toExternal` cannot
    round-trip, and the controller's ruling replaced Step 4".
+4. **Native tactics are allowed for theorems listed by name (Decision 2,
+   2026-10-29).** This design's statements that the proofs reduce to the
+   standard axioms, that the axiom gate runs with an empty allowlist, and (in the
+   plan) that `GoFips140Lean/` has no `bv_decide`, describe the tree as shipped,
+   not a standing rule. `bv_decide` and `native_decide` are now allowed for a
+   theorem listed in `ALLOW_NATIVE` in `tools/check-axioms.sh`. Such a theorem
+   rests on Lean's compiler as well as its kernel, which is why it must be
+   named. `ALLOW_NATIVE` stays empty in Phase 0. The gate also now counts
+   definitions marked `GOFIPS: declared` against `DECLARED_COUNT` (1, for
+   `XORBytes.result`) and fails if a theorem names one. See
+   `2026-10-29-phase0-foundations-design.md`, "Decision 2 in the documents" and
+   "Declared definitions are counted", and `NOTES.md`, "The axiom story".
 
 ## Why
 
@@ -212,6 +224,7 @@ package demands it.
   This is what enforces success criterion 2; without it that criterion is an
   intention rather than a property.
 - **Axiom gate.** Extended to the new theorems, allowlist stays empty.
+  *(Allowlist-stays-empty held at ship time; see Amendment 4.)*
 
 ## Remaining specs
 

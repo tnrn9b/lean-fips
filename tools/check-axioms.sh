@@ -1,24 +1,31 @@
 #!/usr/bin/env bash
 # Axiom gate.
 #
-# `bv_decide` is not axiom-free: it discharges its SAT certificate via
-# nativeEqTrue, which mints a per-theorem `..._native.bv_decide.ax_*` axiom
-# and moves the LRAT check out of the kernel into compiled code. A theorem
-# carrying that axiom is checked by less than it looks like. `native_decide`
-# is the same trade by another route and is refused too.
+# POLICY (Decision 2). Native tactics (`bv_decide`, `native_decide`) are
+# allowed for a theorem that is listed by name in ALLOW_NATIVE below, and for
+# no other. `bv_decide` is not axiom-free: it discharges its SAT certificate
+# via nativeEqTrue, which mints a per-theorem `..._native.bv_decide.ax_*` axiom
+# and moves the LRAT check out of the kernel into compiled code. `native_decide`
+# is the same trade by another route. A theorem carrying such an axiom rests on
+# Lean's compiler as well as its kernel, so it is checked by less than it looks
+# like; that is why each one must be named. ALLOW_NATIVE is empty in Phase 0.
 #
 # This script prints the axiom footprint of every named theorem in the project
-# and fails if anything outside the allowed set appears. Theorems that are
-# knowingly allowed to carry the native axiom are listed in ALLOW_NATIVE below;
-# the point is that adding to that list has to be a deliberate edit, reviewed,
-# rather than something that drifts in unnoticed.
+# and fails if anything outside the allowed set appears: a footprint may hold
+# propext, Classical.choice and Quot.sound, plus the native axiom of a theorem
+# named in ALLOW_NATIVE. Adding to ALLOW_NATIVE has to be a deliberate edit,
+# reviewed, rather than something that drifts in unnoticed.
 #
-# Two further checks stand beside the footprints. ALLOW_AXIOMS makes the check
+# Three further checks stand beside the footprints. ALLOW_AXIOMS makes the check
 # positive: a footprint may contain propext, Classical.choice and Quot.sound and
-# nothing else, so a hand-declared `axiom` fails by name. And TRUSTED_SHA256
-# pins the two files where the Go-to-Lean correspondence is trusted
-# (Go/Prelude.lean and Go/Semantics.lean), so a change to either is a recorded,
-# reviewed act and not something that drifts.
+# nothing else (bar a listed native axiom), so a hand-declared `axiom` fails by
+# name. TRUSTED_SHA256 pins the two files where the Go-to-Lean correspondence is
+# trusted (Go/Prelude.lean and Go/Semantics.lean), so a change to either is a
+# recorded, reviewed act and not something that drifts. And the [declared]
+# check counts the definitions marked `GOFIPS: declared` (a body written by hand
+# from documented behaviour, not derived from Go source) against DECLARED_COUNT
+# and fails if any theorem's statement names one: a theorem about a declared
+# definition would look like evidence about the Go code and is not.
 #
 # TWO LISTS, TWO CHECK FILES, ONE VERDICT.
 #   THEOREMS       the library (`import GoFips140Lean`).
@@ -66,11 +73,17 @@ export LC_ALL=C
 cd "$(dirname "$0")/.." || exit 1
 export PATH="$HOME/.elan/bin:$PATH"
 
-# Theorems permitted to depend on a native bv_decide axiom.
+# Theorems permitted to depend on a native axiom (`bv_decide`, `native_decide`).
+# Such a theorem rests on Lean's compiler as well as its kernel.
 ALLOW_NATIVE=(
-  # empty: every theorem is now kernel-checked. Adding an entry here means
-  # accepting a native axiom and must be a reviewed, deliberate change.
+  # empty in Phase 0: every theorem is kernel-checked. Adding an entry here
+  # means accepting a native axiom for that theorem and must be a reviewed,
+  # deliberate change.
 )
+
+# The number of definitions whose docstring contains `GOFIPS: declared`. Today
+# that is `XORBytes.result` alone. Changing the number is a reviewed act.
+DECLARED_COUNT=1
 
 # The ONLY axioms any theorem footprint may contain. This is an ALLOWLIST, and
 # it is enforced positively in `scan_axioms`: every name in every
@@ -343,7 +356,7 @@ THEOREMS=(
 # The ruling was to close it two ways, and both are needed:
 #   1. CHECK today's ten: this list is `#print axioms`'d from a second check
 #      file that imports the Tests modules, against the same rules as the
-#      library (no sorryAx, no native axiom, ALLOW_NATIVE empty).
+#      library (no sorryAx; a native axiom only for a theorem named in ALLOW_NATIVE).
 #   2. CLOSE it against recurrence: the Tests check file also ENUMERATES every
 #      named theorem in the elaborated `Tests.*` modules and fails if one is
 #      missing from this list. Half 1 alone would check today's ten and
@@ -505,9 +518,33 @@ check_modules() {
   echo "axiom gate: [library] modules: $(echo "$ondisk" | grep -c .) on disk, $(echo "$loaded" | grep -c .) loaded"
 }
 
+# The [declared] check. A declared definition (docstring contains
+# `GOFIPS: declared`) is a body written by hand from documented behaviour, not
+# derived from Go source. Two things are checked: their number equals
+# DECLARED_COUNT, so a new one is a reviewed edit; and no theorem's statement
+# mentions one, since a theorem about it unfolds a hand-written body and says
+# nothing about the Go code. $1 = the library elaboration output.
+check_declared() {
+  local out="$1" decl uses n
+  decl="$(echo "$out" | sed -n 's/^GATE-DECLARED //p' | LC_ALL=C sort -u)"
+  uses="$(echo "$out" | sed -n 's/^GATE-DECLARED-USE //p' | LC_ALL=C sort -u)"
+  n="$(echo "$decl" | grep -c .)"
+  if [[ "$n" != "$DECLARED_COUNT" ]]; then
+    fail "[declared] $n declared definition(s), expected DECLARED_COUNT=$DECLARED_COUNT:"
+    echo "$decl" | sed 's/^/    /'
+  fi
+  if [[ -n "$uses" ]]; then
+    fail "[declared] theorem(s) name a declared definition in their statement:"
+    echo "$uses" | sed 's/^\([^ ]*\) \(.*\)$/    theorem \1 names declared definition \2/'
+  fi
+  if [[ "$n" == "$DECLARED_COUNT" && -z "$uses" ]]; then
+    echo "axiom gate: [declared] $n declared definition, named by no theorem"
+  fi
+}
+
 # ---------------------------------------------------------------------------
 # THE TRUSTED SURFACE IS PINNED. `Go/Prelude.lean` (the types, the conversions
-# and assumptions A1-A4) and `Go/Semantics.lean` (the operator records, the
+# and assumptions A1-A5) and `Go/Semantics.lean` (the operator records, the
 # shift rules, `andNot`, `min2Val` and `convVal`'s identities; see its header)
 # are where the Go-to-Lean correspondence is TRUSTED rather than proved. A
 # change to either can change what every theorem in the project means without
@@ -527,7 +564,7 @@ check_modules() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
-#   Semantics.lean  823ba4e8... as of this branch's completion. Behaviourally
+#   Semantics.lean  360ad512... as of this branch's completion. Behaviourally
 #                   identical to 349babf (5172b56f...): the only change since is
 #                   header/docstring text (the trusted-surface list, and the
 #                   slice-equality remark).
@@ -590,6 +627,31 @@ open Lean in
     if (`GoFips140Lean).isPrefixOf m then
       IO.println s!"GATE-LIB-MODULE {m}"
 EOF
+  # The [declared] data: every constant from a GoFips140Lean module whose
+  # docstring contains the marker, and every (theorem, declared constant) pair
+  # where the theorem's TYPE mentions the constant. Read from the environment,
+  # so it does not depend on how either is spelled in the source.
+  cat <<'EOF'
+open Lean in
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let mut decl : Array Name := #[]
+  for (n, _) in env.constants.map₁.toList do
+    if let some i := env.getModuleIdxFor? n then
+      if (`GoFips140Lean).isPrefixOf env.header.moduleNames[i.toNat]! then
+        if let some d ← findDocString? env n then
+          if (d.splitOn "GOFIPS: declared").length > 1 then
+            decl := decl.push n
+  for n in decl do
+    IO.println s!"GATE-DECLARED {n}"
+  for (n, ci) in env.constants.map₁.toList do
+    if let .thmInfo _ := ci then
+      if let some i := env.getModuleIdxFor? n then
+        if (`GoFips140Lean).isPrefixOf env.header.moduleNames[i.toNat]! then
+          for c in ci.type.getUsedConstants do
+            if decl.contains c then
+              IO.println s!"GATE-DECLARED-USE {(privateToUserName? n).getD n} {c}"
+EOF
 } > .build/AxiomCheck.lean
 
 echo
@@ -597,9 +659,10 @@ echo "axiom gate: === LIBRARY theorems (GoFips140Lean): checking ${#THEOREMS[@]}
 lib_out="$(lake env lean .build/AxiomCheck.lean 2>&1)" || {
   echo "axiom gate: FAILED to elaborate the library check file"; echo "$lib_out"; exit 1
 }
-echo "$lib_out" | grep -v '^GATE-LIB-THM\|^GATE-LIB-MODULE'
+echo "$lib_out" | grep -v '^GATE-LIB-THM\|^GATE-LIB-MODULE\|^GATE-DECLARED'
 scan_axioms library "$lib_out"
 check_modules "$lib_out"
+check_declared "$lib_out"
 check_complete library GATE-LIB-THM "$lib_out" "${THEOREMS[@]}"
 
 # --- Check file 2: the TESTS. One check file PER MODULE under Tests/. -------

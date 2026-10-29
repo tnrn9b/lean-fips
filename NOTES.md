@@ -20,11 +20,15 @@ read it before relying on anything said about `XORBytes`.
 `lake build` and `lake test` are green and warning-free, the differential KAT
 passes, `tools/normalize-go.py --check` passes, and the axiom gate passes with
 an **empty `ALLOW_NATIVE`** over **117 library theorems and 10 `Tests/`
-theorems**. There is no `sorry`, no `bv_decide` and no `native_decide` in
-`GoFips140Lean/`. Every footprint the gate prints is a subset of
-`{propext, Classical.choice, Quot.sound}`, and since the final review that is
-ENFORCED (`ALLOW_AXIOMS` in the gate) and no longer true merely because no
-`axiom` declaration happens to exist.
+theorems**. At present there is no `sorry`, no `bv_decide` and no
+`native_decide` in `GoFips140Lean/`, so every footprint the gate prints is a
+subset of `{propext, Classical.choice, Quot.sound}`. That is a fact about
+today's tree, not the rule: native tactics are allowed for a theorem listed by
+name in `ALLOW_NATIVE` (Decision 2, below). What the gate enforces is
+`ALLOW_AXIOMS` plus that list, and since the final review that is ENFORCED and
+no longer true merely because no `axiom` declaration happens to exist. It also
+counts the definitions marked `GOFIPS: declared` (see "Declared definitions are
+counted").
 
 The gate enumerates the environment rather than trusting its own list, and
 fails on any named theorem that is in one and not the other, in either
@@ -326,7 +330,8 @@ a per-theorem `..._native.bv_decide.ax_*` axiom and moving the LRAT check out
 of the kernel into compiled code. There is no kernel-checked mode to switch
 on — it is how the tactic works.
 
-It has been removed from the development entirely. Two replacements:
+It was removed from the development entirely (as of the Task 12 tree; see
+"Decision 2" below for the policy that now applies). Two replacements:
 
 1. **Small domains → `decide`.** Lean core has
    `BitVec.instDecidableForallBitVec` but no `Decidable` forall for `UInt8`.
@@ -347,6 +352,15 @@ It has been removed from the development entirely. Two replacements:
 Adding an entry means accepting a native axiom and has to be a deliberate,
 reviewed edit. See "The axiom gate and CI" below for how the gate is built and
 what it covers.
+
+**Decision 2 (2026-10-29): native tactics are allowed, by name.** `bv_decide`
+and `native_decide` may be used for a theorem that is listed in `ALLOW_NATIVE`
+in `tools/check-axioms.sh`, and for no other. Such a theorem rests on Lean's
+compiler as well as its kernel, which is why each one is named: the set stays
+visible and countable, and adding to it is a reviewed edit. `ALLOW_NATIVE`
+stays empty in Phase 0, because nothing in Phase 0 needs it. The gate's
+mechanism is unchanged; only the policy text changed. The 2026-10-28 design
+records this as Amendment 4, and the 2026-10-29 design gives the reasoning.
 
 **Gate regression-tested.** Reintroducing `bv_decide` on `constantTimeEq_self`
 makes the gate fail with the right message. Note that testing it on
@@ -1945,8 +1959,9 @@ structure, different content (arithmetic against logical shift; "is it
 negative?" against "was it zero?"; no hypothesis against a required one).
 
 `mask_recombine` (`(a &&& m) ||| (a &&& ~~~m) = a`) is closed by `decide` over
-all 2^16 pairs, about 27 s of kernel time, rather than a sub-second `bv_decide`. That trade is **deliberate**: `bv_decide` would put a native axiom in the
-`copy_alias_self` chain, and the gate exists to refuse exactly that.
+all 2^16 pairs, about 27 s of kernel time, rather than a sub-second `bv_decide`. That trade was **deliberate**: `bv_decide` would put a native axiom in the
+`copy_alias_self` chain, and under Decision 2 that would need `copy_alias_self` and the
+theorems above it to be listed in `ALLOW_NATIVE`. It was not worth it for a 27 s proof.
 
 ### Aliasing is stated over the store model because it cannot be stated over `Array`
 
@@ -2058,7 +2073,7 @@ library and which are `Tests/`.
 Each footprint is refused if it contains `sorryAx`, or a native axiom
 (`<thm>._native.bv_decide.ax_*` and `<thm>._native.native_decide.ax_*` — measured:
 on this toolchain `native_decide` mints the latter, not `Lean.ofReduceBool`)
-unless the theorem is in `ALLOW_NATIVE`, which is **empty**. The script builds
+unless the theorem is in `ALLOW_NATIVE`, which is **empty** in Phase 0. The script builds
 `GoFips140Lean` and `Tests` first, so it never checks stale `.olean`s.
 
 Those are three DENYLIST checks, and for most of this branch they were all the
@@ -2078,6 +2093,20 @@ fails the gate until the new sha is recorded in the same commit. The failure
 message says that changing a trusted file is a deliberate, reviewed act. That
 turns "frozen" from a convention into a ceremony: the convention had already
 been broken once, by `349babf`, a soundness fix to `Semantics.lean`.
+
+### Declared definitions are counted
+
+A declared definition is a constant from a `GoFips140Lean` module whose
+docstring contains `GOFIPS: declared`: a body written by hand from documented
+behaviour, not derived from Go source. Today there is one, `XORBytes.result`.
+The library check file reads them from the elaborated environment, and the gate
+fails in two cases. If their number differs from `DECLARED_COUNT` (1), it names
+the constants, so a new declared definition is a reviewed edit. If any theorem's
+statement mentions one, it names the theorem and the constant, because a
+theorem about a declared definition unfolds a hand-written body and says nothing
+about the Go code. On success it prints
+`axiom gate: [declared] 1 declared definition, named by no theorem`. The check
+looks at the theorem's type, not its proof, and covers library theorems only.
 
 ### A list is not a gate unless it is complete
 

@@ -10,9 +10,11 @@
   nothing about timing. Constant-time behaviour is a property of emitted
   machine code, not of Go source, and is out of scope for this file.
 
-  PROOF POLICY: no `bv_decide` anywhere in this file, so every theorem below
-  reduces to the standard axioms. Small domains go to `decide`; the rest to
-  hand proofs over the idiom lemmas in Go/Idioms.lean.
+  PROOF STYLE: no native tactic (`bv_decide`, `native_decide`) is used in this
+  file, so every theorem below reduces to `propext`, `Classical.choice` and
+  `Quot.sound`. A native-tactic proof would need an `ALLOW_NATIVE` entry. Small
+  domains go to `decide`; the rest to hand proofs over the idiom lemmas in
+  Go/Idioms.lean.
 -/
 import GoFips140Lean.Go.Prelude
 import GoFips140Lean.Go.Decide

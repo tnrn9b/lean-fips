@@ -8,11 +8,12 @@
   same shapes appear in subtle, bigmod, nistec and mlkem, so the lemmas are
   proved once here rather than per call site.
 
-  All proofs are kernel-checked: no `bv_decide`, hence no native axiom.
+  All proofs here are kernel-checked: none uses `bv_decide` or `native_decide`,
+  so none carries a native axiom and none needs an `ALLOW_NATIVE` entry.
 
   `Go/Decide.lean` is imported for `instDecidableForallUInt8`, which is what
   lets `mask_recombine` below be closed by plain `decide` over 2^16 cases
-  instead of by `bv_decide` and its native axiom.
+  instead of by `bv_decide`, which would add a native axiom.
 -/
 import GoFips140Lean.Go.Decide
 

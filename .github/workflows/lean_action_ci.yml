@@ -76,15 +76,17 @@ jobs:
         run: tools/oracle-check.sh mutation-asts
 
       # The axiom gate. Without this step CI never looked at axiom footprints
-      # at all: a `bv_decide` (or `sorry`) reintroduced into a proof would have
+      # at all: a `bv_decide` (or `sorry`) slipped into a proof would have
       # gone green, and the gate is the only thing that notices.
       #
       # It runs AFTER the build because it elaborates against the built
       # modules (it also rebuilds, which is a no-op here). It checks the
       # library theorem list and the `Tests/` theorem list, and fails if
       # either list is not exactly the set of named theorems that exists, so
-      # an unlisted theorem fails CI rather than passing it. `ALLOW_NATIVE` is
-      # empty by policy; see the script.
+      # an unlisted theorem fails CI rather than passing it. A native-tactic
+      # theorem passes only if `ALLOW_NATIVE` names it, and `ALLOW_NATIVE` is
+      # empty in Phase 0. The gate also counts `GOFIPS: declared` definitions;
+      # see the script.
       #
       # `lean-action` puts `lake` on PATH. The script is bash and needs
       # nothing else.

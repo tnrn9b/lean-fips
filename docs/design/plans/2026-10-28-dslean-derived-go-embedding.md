@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Lean toolchain is `leanprover/lean4:v4.35.0`. If `lean-toolchain` is bumped, any pinned dependency rev must be bumped in the same commit.
-- `tools/check-axioms.sh` must pass with `ALLOW_NATIVE` **empty** after every task. No `bv_decide` in `GoFips140Lean/`.
+- `tools/check-axioms.sh` must pass with `ALLOW_NATIVE` **empty** after every task. No `bv_decide` in `GoFips140Lean/`. *(Superseded by Decision 2: native tactics are allowed for theorems listed in `ALLOW_NATIVE`; see Amendment 4 of the design.)*
 - No `sorry` in `GoFips140Lean/`.
 - Mathlib must not be imported by `GoFips140Lean/` or `DSLean/` after Task 3. A Mathlib-free build is a requirement, not a preference.
 - DSLean is CC BY 4.0 (Rowney, Ahuja, Avigad, Welleck, FMCAD 2026; doi:10.5281/zenodo.22145618). `DSLean/LICENSE.md` and the attribution header must be carried verbatim. Local modifications are marked `-- GOFIPS`, mirroring TWISTED's `-- TWISTED` convention.

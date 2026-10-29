@@ -38,11 +38,16 @@ Lean 4.35.0 (`lean-toolchain`), core only, no Mathlib.
 (`.github/workflows/lean_action_ci.yml`).
 
 The axiom gate prints the axiom footprint of every named theorem and fails if any
-depends on something outside `propext`, `Classical.choice` and `Quot.sound`, on
-`sorry`, or on a native-code axiom (`bv_decide`, `native_decide`). It also fails
-if a named theorem exists that is not on its list, so the list cannot silently
-go stale, and it checks the sha256 of the two trusted files (`Go/Prelude.lean`
-and `Go/Semantics.lean`).
+depends on something outside `propext`, `Classical.choice` and `Quot.sound`, or
+on `sorry`. The one exception is a native-code axiom (`bv_decide`,
+`native_decide`) on a theorem listed by name in `ALLOW_NATIVE`; such a theorem
+rests on Lean's compiler as well as its kernel. `ALLOW_NATIVE` is empty today.
+The gate also fails if a named theorem exists that is not on its list, so the
+list cannot silently go stale, and it checks the sha256 of the two trusted files
+(`Go/Prelude.lean` and `Go/Semantics.lean`). Finally it counts the definitions
+marked `GOFIPS: declared` (hand-written from documented behaviour, not derived
+from Go; today only `XORBytes.result`) against `DECLARED_COUNT`, and fails if
+any theorem's statement names one.
 
 `tools/gen-kat.sh` regenerates the known-answer vectors. It needs a go1.24.7
 toolchain with a writable GOROOT and refuses any other stdlib.
