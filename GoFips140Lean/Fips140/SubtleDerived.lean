@@ -91,7 +91,9 @@ def noStore : Store := { arrays := fun _ => #[] }
 /-- `x` in backing array 0, `y` in array 1, everything else empty. Distinct
     bases, so the two slices do NOT alias — which is the case the hand-written
     `constantTimeCopy` is sound for (see its FAITHFULNESS CAVEAT). The aliased
-    case is Review Focus 5 and belongs to Task 11. -/
+    case is treated in the section "Review Focus 5: ALIASING, over the STORE
+    MODEL" below, with `Derived.copy_alias_backward_cascades` as the
+    measurement. -/
 def twoStore (x y : Array UInt8) : Store :=
   { arrays := fun i => if i = 0 then x else if i = 1 then y else #[] }
 
@@ -629,9 +631,9 @@ theorem compare_derived_eq (x y : Array UInt8)
   `twoStore` puts `x` in array 0 and `y` in array 1, so they do not alias. The
   hand-written `constantTimeCopy` is only a faithful model in that case (see
   its FAITHFULNESS CAVEAT), so a bridge over aliased slices would be comparing
-  the derived definition against something already known to be wrong. Review
-  Focus 5 and Task 11 own that case. Stated here rather than left implicit in
-  the choice of store. -/
+  the derived definition against something already known to be wrong. The
+  section "Review Focus 5: ALIASING, over the STORE MODEL" below owns that
+  case. Stated here rather than left implicit in the choice of store. -/
 
 /-- `ConstantTimeCopy`'s loop body. -/
 def cpyBody : List GoStmt :=
@@ -1551,9 +1553,10 @@ def aliasStep (k : Nat) (stk : State) : Except GoPanic (State × Flow) := do
     `Array.set k a[k]`, which `Array.set_getElem_self` collapses, so the store
     comes out unchanged whatever the masks are. -/
 theorem aliasStep_eq (v : Int64) (a : Array UInt8) (n k : Nat)
-    (hka : k < a.size) (hn : k < n) (h63 : k < 2 ^ 63) (hoff : 0 + k < a.size) :
+    (hka : k < a.size) (hn : k < n) (h63 : k < 2 ^ 63) :
     aliasStep k { env := aliasEnv v n, store := oneStore a }
       = .ok ({ env := aliasEnv v n, store := oneStore a }, .fallthrough) := by
+  have hoff : 0 + k < a.size := by omega
   have hv := aliasRhs_eq v a n k hka hn h63
   have hsv : evalExpr { env := ("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n,
                         store := oneStore a } (GoExpr.var "x")
@@ -1605,11 +1608,10 @@ theorem iterate_alias (v : Int64) (a : Array UInt8) (n : Nat) (hn : n ≤ a.size
       have hka : k < a.size := by omega
       have hkn : k < n := by omega
       have h63k : k < 2 ^ 63 := by omega
-      have hoff : 0 + k < a.size := by omega
       show (do match ← aliasStep k { env := aliasEnv v n, store := oneStore a } with
         | (st', .returned w) => .ok (st', Flow.returned w)
         | (st', .fallthrough) => iterate aliasStep (k + 1) p st') = _
-      rw [aliasStep_eq v a n k hka hkn h63k hoff]
+      rw [aliasStep_eq v a n k hka hkn h63k]
       exact ih (k + 1) (by omega)
 
 /-- `ConstantTimeCopy`, derived, with `x` and `y` EXACTLY ALIASED: both slice
@@ -1956,14 +1958,41 @@ theorem compare_alias_self :
     definition at go1.24.7 (also fetched and pinned in the report). This is
     Review Focus 5's second half: exact overlap ACCEPTED, inexact overlap
     PANICS.
-  * `XORBytes.result` — what the arch-specific core computes, DECLARED as the
-    pointwise XOR rather than derived, with the declaration marked.
+  * `XORBytes.result` — what the arch-specific core computes, written as the
+    pointwise XOR rather than derived, with the declaration marked. It is an
+    ordinary `def` (not an `axiom` or `opaque`) and is the function's
+    specification by its own body; there is deliberately NO theorem about it
+    (an earlier `xorBytes_spec` was deleted: every conjunct restated its
+    hypotheses or the body of `result`, so it constrained nothing).
 
-  **`xorBytes_spec` is therefore a statement about `XORBytes.result`, a
-  DECLARED function, and not about any parse of Go text.** That is a weaker
-  artefact than the other five specs in this development, and the weakness is
-  in its name and its docstring rather than hidden in a definition that looks
-  derived. A clear account of what cannot be done is the deliverable here.
+  Nothing here is a statement about any parse of Go text. That is a weaker
+  artefact than the specs of the other functions in this development, and the
+  weakness is in the names and docstrings rather than hidden in a definition
+  that looks derived. A clear account of what cannot be done is the
+  deliverable here.
+
+  ## ONE FIDELITY GAP, MEASURED: `Pre` is STRONGER than the body's guard
+
+  `XORBytes.Pre` models the function's DOC COMMENT ("dst and x or y may
+  overlap exactly or not at all"). The body's guard is narrower than that: it
+  tests `alias.InexactOverlap(dst[:n], x[:n])`, the headers TRUNCATED to
+  `n = min(len(x), len(y))`, whereas `Pre` takes no `n` and tests the FULL
+  headers. So `Pre` is strictly stronger than the body's guard, and it rejects
+  some calls Go accepts.
+
+  The witness is pinned as `xorBytes_pre_stronger_than_body`:
+  `XORBytes.InexactOverlap ⟨0,0,10⟩ ⟨0,5,3⟩` holds (hence
+  `¬ XORBytes.Pre ⟨0,0,10⟩ ⟨0,5,3⟩ ⟨1,0,3⟩`), while the headers Go actually
+  compares do not overlap: `¬ XORBytes.InexactOverlap ⟨0,0,3⟩ ⟨0,5,3⟩`. On
+  that input Go does not panic and `Pre` refuses it.
+
+  The error is in the CONSERVATIVE direction: `Pre` can raise a false alarm but
+  can never miss a panic. It was left as is on purpose. Re-indexing `Pre` by
+  `n` over truncated headers would be modelling work on the one function this
+  section declines to model, for a predicate whose only consumers are the
+  declared theorems below. The cost is that a caller whose buffers do not
+  overlap after truncation to `n` is refused by `Pre` even though Go would run
+  the call.
 
   ## SCOPE
 
@@ -1992,19 +2021,30 @@ def ExactOverlap (a b : SliceRef) : Prop :=
 instance (a b : SliceRef) : Decidable (ExactOverlap a b) := by
   show Decidable (a.base = b.base ∧ a.off = b.off); exact inferInstance
 
-/-- The model of `alias.InexactOverlap`: overlapping memory at a
-    NON-corresponding index. Go's own definition returns false when either
-    slice is empty or the first elements coincide, and `AnyOverlap` otherwise —
-    this mirrors that structure rather than restating its consequence. -/
+/-- The model of `alias.InexactOverlap` ON TWO GIVEN HEADERS: overlapping
+    memory at a NON-corresponding index. Go's own definition returns false when
+    either slice is empty or the first elements coincide, and `AnyOverlap`
+    otherwise — this mirrors that structure rather than restating its
+    consequence.
+
+    This is the model of the function, not of how `XORBytes` calls it: the Go
+    body applies it to the headers TRUNCATED to `n` (`dst[:n]`, `x[:n]`), and
+    nothing in this definition does that truncation. See `Pre` and
+    `xorBytes_pre_stronger_than_body` for the consequence. -/
 def InexactOverlap (a b : SliceRef) : Prop :=
   ¬ (a.len = 0 ∨ b.len = 0 ∨ ExactOverlap a b) ∧ Overlaps a b
 
 /-- **`XORBytes`' documented precondition**, from its doc comment: "dst and x
     or y may overlap exactly or not at all, otherwise XORBytes may panic."
 
-    This is the Go contract as a Lean predicate. It is the only part of
-    `XORBytes` this development can state faithfully, and stating it is the
-    point of Review Focus 5's second half. -/
+    This is the Go DOC COMMENT as a Lean predicate, and stating it is the
+    point of Review Focus 5's second half. It is **strictly STRONGER than the
+    body's guard**: the body tests `alias.InexactOverlap(dst[:n], x[:n])` on
+    headers truncated to `n`, while `Pre` takes no `n` and tests the full
+    headers. Witness: `InexactOverlap ⟨0,0,10⟩ ⟨0,5,3⟩` holds, so
+    `¬ Pre ⟨0,0,10⟩ ⟨0,5,3⟩ ⟨1,0,3⟩`, yet `¬ InexactOverlap ⟨0,0,3⟩ ⟨0,5,3⟩` —
+    Go does not panic there. Pinned as `xorBytes_pre_stronger_than_body`.
+    `Pre` therefore raises false alarms but cannot miss a panic. -/
 def Pre (dst x y : SliceRef) : Prop :=
   ¬ InexactOverlap dst x ∧ ¬ InexactOverlap dst y
 
@@ -2022,9 +2062,18 @@ instance (dst x y : SliceRef) : Decidable (ShortDst dst x y) := by
     `xorBytes(&dst[0], &x[0], &y[0], n)` takes POINTERS and is implemented in
     assembly per architecture. Pointers are outside the fragment
     (`Go/Prelude.lean`) and the grammar has no call constructor (measured), so
-    there is no route from the Go text to this function. It is a declaration of
-    the documented behaviour, marked as such, and `xorBytes_spec` below is a
-    statement about THIS definition and not about any parse.
+    there is no route from the Go text to this function. This is a declaration
+    of the documented behaviour, marked as such, and not a parse of anything.
+
+    It is an ordinary `def`, not an `axiom` or `opaque`, and it is PARTIAL
+    outside its intended domain: `XORBytes.result #[1,2,3] #[0xFF] #[0] 3`
+    panics with `index out of bounds` from `getElem!`, because `cnt = 3`
+    exceeds `x.size`. The intended domain is `cnt = min x.size y.size` and
+    `cnt ≤ dst.size`.
+
+    The body IS the specification, and no theorem restates it. (A theorem that
+    unfolds this body restates it rather than constraining it; do not add one
+    thinking it was an oversight.)
 
     -- GOFIPS: declared, not derived. See this section's assessment. -/
 def result (dst x y : Array UInt8) (cnt : Nat) : Array UInt8 :=
@@ -2033,51 +2082,18 @@ def result (dst x y : Array UInt8) (cnt : Nat) : Array UInt8 :=
 
 end XORBytes
 
-/-- **`XORBytes`' specification, as far as it can honestly be stated.**
-
-    Four claims, and each is about a DECLARED model (`XORBytes.result`,
-    `XORBytes.n`, `XORBytes.ShortDst`) rather than about a derived definition —
-    see the assessment above for the four measured reasons no derived
-    definition exists.
-
-    1. Below `n` the result is the pointwise XOR, and at or above `n` `dst` is
-       untouched;
-    2. `n` is within both source slices;
-    3. `n` is `min(len x, len y)`, the documented count;
-    4. the short-`dst` guard does not fire, so the Go body reaches the XOR.
-
-    `hcnt` ties the count to the documented length rule rather than leaving it
-    free, and `hdst` is `XORBytes`' own `n > len(dst)` guard, NEGATED: the body
-    panics when it fails, so the XOR claim only applies when it holds. Both
-    are CONSUMED below — `hcnt` in the third conjunct and in deriving the
-    in-range reads, `hdst` in the fourth. There are no range hypotheses on `x`
-    and `y` beyond `hcnt`, because `cnt = min x.size y.size` already gives
-    `cnt ≤ x.size` and `cnt ≤ y.size`; stating them separately would be
-    redundancy dressed as rigour. -/
-theorem xorBytes_spec (dst x y : Array UInt8) (cnt : Nat)
-    (hcnt : cnt = min x.size y.size) (hdst : ¬ (cnt > dst.size)) (j : Nat) :
-    (XORBytes.result dst x y cnt)[j]?
-      = (if j < dst.size then
-          some (if j < cnt then (x[j]! ^^^ y[j]!) else dst[j]!) else none)
-    ∧ (cnt ≤ x.size ∧ cnt ≤ y.size)
-    ∧ cnt = XORBytes.n ⟨0, 0, x.size⟩ ⟨0, 0, y.size⟩
-    ∧ ¬ XORBytes.ShortDst ⟨0, 0, dst.size⟩ ⟨0, 0, x.size⟩ ⟨0, 0, y.size⟩ := by
-  refine ⟨?_, ⟨by omega, by omega⟩, by simpa [XORBytes.n] using hcnt,
-    by simpa [XORBytes.ShortDst, XORBytes.n, ← hcnt] using hdst⟩
-  show (Array.ofFn (n := dst.size) (fun i =>
-      if i.val < cnt then (x[i.val]! ^^^ y[i.val]!) else dst[i.val]!))[j]? = _
-  by_cases hj : j < dst.size
-  · rw [Array.getElem?_eq_getElem (by simpa using hj), Array.getElem_ofFn,
-      ite_eq_left hj]
-  · rw [Array.getElem?_eq_none (by simpa using hj), ite_eq_right hj]
-
 /-- **Review Focus 5's second half, as the aliasing PRECONDITION rather than
     as behaviour**: exact overlap satisfies `XORBytes.Pre`, inexact overlap
     does not.
 
     `dst` and `x` the SAME slice is accepted (`XORBytes.Pre` holds); `dst` at
     offset 0 and `x` at offset 1 over one array is inexact overlap and
-    `XORBytes.Pre` FAILS, which is where the Go source panics.
+    `XORBytes.Pre` FAILS. `XORBytes.Pre` models the function's DOC COMMENT, and
+    that failure is a violation of the documented contract. It is not
+    "exactly where the Go source panics": `Pre` is strictly STRONGER than the
+    body's guard, which tests the headers truncated to `n` (see
+    `xorBytes_pre_stronger_than_body`). On these particular inputs
+    (`n = 4`, no truncation) the two coincide and Go does panic.
 
     This says what the contract ALLOWS. It does not say the implementation
     panics, because the implementation is `alias.InexactOverlap` and
@@ -2104,6 +2120,26 @@ theorem xorBytes_alias_pre :
         | inl h => exact absurd h (by decide)
         | inr h => exact absurd h.2 (by decide),
       ⟨rfl, by decide, by decide, by decide, by decide⟩⟩
+
+/-- **`XORBytes.Pre` is STRICTLY STRONGER than the Go body's guard** — the
+    measured fidelity gap, with its witness.
+
+    The body tests `alias.InexactOverlap(dst[:n], x[:n])`: headers TRUNCATED to
+    `n`. `Pre` takes no `n` and tests the full headers. With
+    `dst = ⟨0,0,10⟩`, `x = ⟨0,5,3⟩` (so `n = 3`):
+
+    * the full headers inexactly overlap, so `Pre` refuses the call;
+    * the truncated headers `⟨0,0,3⟩` and `⟨0,5,3⟩` are disjoint, so Go does
+      NOT panic and runs the call.
+
+    The direction is conservative (`Pre` can raise a false alarm, never miss a
+    panic), which is why it is documented rather than re-indexed. Both halves
+    are decidable. -/
+theorem xorBytes_pre_stronger_than_body :
+    XORBytes.InexactOverlap ⟨0, 0, 10⟩ ⟨0, 5, 3⟩
+    ∧ ¬ XORBytes.InexactOverlap ⟨0, 0, 3⟩ ⟨0, 5, 3⟩ := by
+  unfold XORBytes.InexactOverlap XORBytes.Overlaps XORBytes.ExactOverlap
+  constructor <;> decide
 
 /-- `XORBytes`' length rule on the empty case: `n = 0` and the Go body returns
     0 before touching anything. Review Focus 4's empty-slice case for this

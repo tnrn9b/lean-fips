@@ -85,8 +85,19 @@ def constantTimeCompare (x y : slice byte) : int :=
 
     FAITHFULNESS CAVEAT: Go's version is unsound to model this way if `x` and
     `y` alias, since the reads of `y[i]` would observe earlier writes to
-    `x[i]`. Callers in this module never alias; that obligation is discharged
-    outside Lean. -/
+    `x[i]`.
+
+    THE ALIASED CASE IS NOW MEASURED, NOT ASSUMED. This definition is a
+    faithful model only for non-aliased `x` and `y`; on aliased slices it
+    disagrees with the derived, store-model semantics of the same Go text. The
+    disagreement is pinned in `Fips140/SubtleDerived.lean` as
+    `Derived.copy_alias_backward_cascades`: with `x = a[1..4)` and
+    `y = a[0..3)` over `a = #[1,2,3,4]` and `v = 1`, the store model gives
+    `#[1,1,1,1]` (each write is seen by the next read) while this definition,
+    applied to the same two slices read out as values, gives `x' = #[1,2,3]`,
+    i.e. `#[1,1,2,3]` for the array. The exactly-aliased case, where the loop
+    is the identity, is `Derived.copy_alias_self`. No claim in this module
+    rests on a "callers never alias" argument. -/
 def constantTimeCopy (v : int) (x y : slice byte) (_h : x.size = y.size) :
     slice byte :=
   let xmask := int_to_byte (v - 1)

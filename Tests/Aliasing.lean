@@ -49,13 +49,15 @@
 
   ## THE UNTESTED-CASE DISCIPLINE
 
-  `Legacy.constantTimeCopy`'s FAITHFULNESS CAVEAT ends "Callers in this module
-  never alias; that obligation is discharged outside Lean."
+  `Legacy.constantTimeCopy`'s FAITHFULNESS CAVEAT used to end "Callers in this
+  module never alias; that obligation is discharged outside Lean." That
+  sentence has since been replaced at the definition by a pointer to the
+  measurement below.
 
-  **That is a statement about test coverage, not a guarantee** — the exact
-  shape of Task 6's error, which enumerated how a body could change a slice
-  HEADER and concluded about the bound's VALUE. So the caveat is not relied on
-  anywhere below. Instead the case it waves away is PINNED:
+  **The old sentence was a statement about test coverage, not a guarantee** —
+  the exact shape of Task 6's error, which enumerated how a body could change
+  a slice HEADER and concluded about the bound's VALUE. So no such caveat is
+  relied on anywhere below. Instead the case it waved away is PINNED:
   `copy_alias_backward_cascades` is a running counter-example that the `Array`
   model and the store model give different answers on aliased input, and this
   file executes it.
@@ -123,8 +125,12 @@ namespace Tests.Aliasing
 -- The empty slice: zero iterations, Review Focus 4's case for this function.
 #guard copyAliasSelf 1 #[] == some #[]
 
-/-- The library theorem, re-stated here so this file FAILS if it is weakened.
-    `copy_alias_self` is in the axiom gate's THEOREMS list. -/
+/-- The library theorem `copy_alias_self_undefined_v`, re-stated here so this
+    file FAILS if it is weakened. It is in the axiom gate's THEOREMS list, as
+    is the general `copy_alias_self`; no `example` in this file consumes the
+    general `copy_alias_self`, nor `constantTimeLessOrEq_spec`,
+    `constantTimeCompare_spec` or `constantTimeCopy_spec` — those rely on the
+    gate alone. -/
 example : copyAliasSelf 7 #[1, 2, 3] = some #[1, 2, 3] :=
   (copy_alias_self_undefined_v).1
 

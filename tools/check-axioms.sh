@@ -124,13 +124,13 @@ THEOREMS=(
   "Go.Idioms.mask_recombine"
   "Go.Idioms.and_all_ones"
   "Go.Idioms.and_zero_mask"
-  # The four specs the task owns, over `Array UInt8`.
+  # The specs the task owns, over `Array UInt8`: LessOrEq, Compare, Copy (the
+  # last with its `v = 0` and `v = 1` corollaries). XORBytes has none, on purpose.
   "Go.Fips140.Subtle.constantTimeLessOrEq_spec"
   "Go.Fips140.Subtle.constantTimeCompare_spec"
   "Go.Fips140.Subtle.constantTimeCopy_spec"
   "Go.Fips140.Subtle.constantTimeCopy_one"
   "Go.Fips140.Subtle.constantTimeCopy_zero"
-  "Go.Fips140.Subtle.Derived.xorBytes_spec"
   # Their supporting lemmas, in the gate because each carries real content: the
   # fold induction and the zipWith/equality bridge are where the `Compare`
   # proof's work is, and a native axiom sneaking into either would otherwise be
@@ -192,8 +192,11 @@ THEOREMS=(
   # derived definition and no panic theorem, because the body is outside the
   # fragment four times over (measured; see the assessment in
   # SubtleDerived.lean). `xorBytes_alias_pre` is named `_pre` and not `_panics`
-  # for that reason, and `XORBytes.result` is DECLARED, marked `-- GOFIPS`.
+  # for that reason, and `XORBytes.result` is DECLARED, marked `-- GOFIPS`, with
+  # no theorem about it. `xorBytes_pre_stronger_than_body` pins the one known
+  # fidelity gap: `Pre` is stronger than the body's truncated-header guard.
   "Go.Fips140.Subtle.Derived.xorBytes_alias_pre"
+  "Go.Fips140.Subtle.Derived.xorBytes_pre_stronger_than_body"
   "Go.Fips140.Subtle.Derived.xorBytes_empty"
   "Go.Fips140.Subtle.Derived.xorBytes_short_dst"
 )
