@@ -22,6 +22,7 @@
       count does — `shlVal`, `shrVal`, `countOf`;
     * when a binary operator's operands are compatible — `binVal`.
 -/
+import GoFips140Lean.Go.Analysis
 import GoFips140Lean.Go.Prelude
 import GoFips140Lean.Go.Syntax
 import GoFips140Lean.Go.Value
@@ -638,60 +639,12 @@ def loopBound : GoValue → Option Nat
   | .i64 v => some (if v.toInt < 0 then 0 else v.toInt.toNat)
   | _ => none
 
-/-- The variables a Go expression reads. Used to protect the
-    bound-evaluated-once assumption; see `evalStmt`'s `forCount` case. -/
-def GoExpr.vars : GoExpr → List String
-  | .lit _ => []
-  | .var x => [x]
-  | .bnot e | .neg e | .conv _ e | .len e => e.vars
-  | .bin _ l r => l.vars ++ r.vars
-  | .index s i => s.vars ++ i.vars
-  | .min2 a b => a.vars ++ b.vars
+/-! ### Static analysis
 
-/-! ### Which variables a statement list can REBIND
+  `GoExpr.vars`, `GoStmt.assigned` and `GoStmt.assignedList` used to live
+  here. They are not semantics — they inspect syntax without evaluating it —
+  so they are in `Go/Analysis.lean`, which this file imports. -/
 
-  `GoStmt.assigned` collects the targets of `assign` and `compound` — the two
-  statements that change what an already-bound name means — recursing into
-  nested loop bodies.
-
-  It deliberately does NOT collect:
-
-  * `define` targets. `x := e` inside a loop body introduces a
-    block-scoped variable that shadows, which is Go's own behaviour, and the
-    scope restoration at the end of each iteration discards it. It cannot
-    change the outer binding.
-  * `assignIdx` targets. `x[i] = v` writes through a slice into the backing
-    array. It changes the slice's CONTENTS and not its header, so `len(x)` is
-    unaffected — which matters, because `ConstantTimeCopy`'s body does
-    exactly this to the slice its own loop is bounded by. Collecting it would
-    refuse the one function this task exists to support.
-  * a nested loop's own counter name. That counter is a fresh binding inside
-    the nested loop, so it cannot mutate an outer variable of the same name.
-    An `assign` to that name from inside the nested body IS collected,
-    conservatively, because this analysis does not track shadowing; the
-    result is a refusal rather than a wrong answer. -/
-
-mutual
-
-/-- The variables this statement can rebind. See the note above. -/
-def GoStmt.assigned : GoStmt → List String
-  | .varDecl _ _ => []
-  | .define _ _ => []
-  | .assign x _ => [x]
-  | .assignIdx _ _ _ => []
-  | .compound _ x _ => [x]
-  | .ifReturn _ _ => []
-  | .ifPanic _ _ => []
-  | .forCount _ _ body => GoStmt.assignedList body
-  | .ret _ => []
-  | .retVoid => []
-
-/-- `GoStmt.assigned` over a statement list. -/
-def GoStmt.assignedList : List GoStmt → List String
-  | [] => []
-  | s :: rest => s.assigned ++ GoStmt.assignedList rest
-
-end
 
 /-- Drop the bindings a loop iteration introduced, keeping the last
     `outerLen` entries. Correct because `define` only ever PREPENDS and

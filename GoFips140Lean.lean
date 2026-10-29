@@ -1,3 +1,4 @@
+import GoFips140Lean.Go.Analysis
 import GoFips140Lean.Go.Prelude
 import GoFips140Lean.Go.Decide
 import GoFips140Lean.Go.Idioms
