@@ -1,0 +1,73 @@
+# The pinned Go files and what is derived from them. tools/normalize-go.py reads
+# this; tools/manifest.py loads and verifies it.
+#
+# The project's Go version of record is go1.24.7. A pinned file's sha256 is
+# taken over the ORIGINAL bytes, never a normalized form, and a mismatch is
+# refused rather than re-baselined. constant_time.go CHANGED after go1.24.7, so
+# a newer GOROOT will not reproduce it and must not be read instead. See
+# reference/go1.24.7/README.md.
+#
+# A file with an `out` is derived: the normalizer generates `out` from the
+# listed functions. A file without one is pinned only.
+#
+# Per function, `rewrite` entries are the FRAGMENT REWRITES: deliberate,
+# non-mechanical substitutions forced by holes in the `GoExpr` fragment. They
+# are applied in order, and each needle must occur EXACTLY ONCE or the
+# normalizer fails, so a source change cannot silently skip a rewrite or apply
+# one twice.
+
+[[file]]
+path = "reference/go1.24.7/constant_time.go"
+sha256 = "2ff54c8bc9a2c9279df784a255a64d32d298c16d714deedd0457726487fa7aed"
+package = "subtle"
+out = "GoFips140Lean/Fips140/SubtleSrc.lean"
+lean_module = "GoFips140Lean.Fips140.SubtleSrc"
+lean_namespace = "Go.Fips140.Subtle.Src"
+
+[[file.function]]
+name = "ConstantTimeCompare"
+prefix = "compare"
+params = ["x", "y"]
+
+[[file.function.rewrite]]
+tag = "inline-call"
+needle = "return ConstantTimeByteEq(v, 0)"
+replacement = "return int((uint32(v^0) - 1) >> 31)"
+why = "GoExpr has no call constructor, so the tail call is replaced by ConstantTimeByteEq's own body with x := v and y := 0. Task 6's hand-built compareBody fixture makes the identical substitution."
+
+[[file.function.rewrite]]
+tag = "typed-zero"
+needle = "return 0\n"
+replacement = "return int(0)\n"
+why = "A bare `0` is an untyped constant and the fragment has no defaulting (Task 5's leaf-determined-types rule), so `return 0` parses to `.ret (.lit 0)` and evalStmts refuses it. The typed spelling is what Task 6's fixture carries."
+
+[[file.function]]
+name = "ConstantTimeSelect"
+prefix = "select"
+params = ["v", "x", "y"]
+
+[[file.function]]
+name = "ConstantTimeByteEq"
+prefix = "byteEq"
+params = ["x", "y"]
+
+[[file.function]]
+name = "ConstantTimeEq"
+prefix = "eq"
+params = ["x", "y"]
+
+[[file.function]]
+name = "ConstantTimeCopy"
+prefix = "copy"
+params = ["v", "x", "y"]
+
+[[file.function]]
+name = "ConstantTimeLessOrEq"
+prefix = "lessOrEq"
+params = ["x", "y"]
+
+[[file]]
+path = "reference/go1.24.7/xor.go"
+sha256 = "7ee3aa840d46884e788f1fa42fc9d276dd8272fc44f9df3f57bf6467291f13c0"
+package = "subtle"
+# no out, no functions: pinned, not derived

@@ -65,7 +65,7 @@ is not what this script would write now.
    an ADDITION to the ruling's two steps and is reported as one.
 
 3. `Fragment` — `Src` after the per-function FRAGMENT REWRITES listed in
-   `FRAGMENT_REWRITES` below. These are NOT mechanical and NOT
+   the manifest (`tools/manifest.toml`). These are NOT mechanical and NOT
    meaning-preserving-by-construction: each is a deliberate substitution
    forced by a hole in the `GoExpr` fragment, and each is named, justified and
    reported. Only `ConstantTimeCompare` needs any; for the other five
@@ -92,65 +92,24 @@ import os
 import re
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "reference", "go1.24.7", "constant_time.go")
-OUT = os.path.join(ROOT, "GoFips140Lean", "Fips140", "SubtleSrc.lean")
+import manifest
 
-# The pinned source's sha256. The project's Go version of record is go1.24.7;
-# constant_time.go CHANGED after it, so a newer GOROOT will not reproduce this
-# file and must not be read instead. See reference/go1.24.7/README.md.
-PINNED_SHA256 = "2ff54c8bc9a2c9279df784a255a64d32d298c16d714deedd0457726487fa7aed"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MANIFEST = os.path.join(ROOT, "tools", "manifest.toml")
+
+# What is pinned, what is derived from it, each function's Lean prefix and
+# parameter names, and the per-function FRAGMENT REWRITES all live in
+# tools/manifest.toml. The project's Go version of record is go1.24.7;
+# constant_time.go CHANGED after it, so a newer GOROOT will not reproduce the
+# pinned file and must not be read instead. See reference/go1.24.7/README.md.
 
 TAB_WIDTH = 4
 
-# Go function name -> (Lean prefix, parameter names in order).
-FUNCTIONS = [
-    ("ConstantTimeCompare", "compare", ["x", "y"]),
-    ("ConstantTimeSelect", "select", ["v", "x", "y"]),
-    ("ConstantTimeByteEq", "byteEq", ["x", "y"]),
-    ("ConstantTimeEq", "eq", ["x", "y"]),
-    ("ConstantTimeCopy", "copy", ["v", "x", "y"]),
-    ("ConstantTimeLessOrEq", "lessOrEq", ["x", "y"]),
-]
-
-# Per-function substitutions applied to `Src` to reach `Fragment`. Each entry
-# is (needle, replacement, tag, why). Applied in order; each needle must occur
-# EXACTLY ONCE or the script fails, so a source change cannot silently skip a
-# rewrite or apply one twice.
-FRAGMENT_REWRITES = {
-    "ConstantTimeCompare": [
-        (
-            "return ConstantTimeByteEq(v, 0)",
-            "return int((uint32(v^0) - 1) >> 31)",
-            "inline-call",
-            "GoExpr has no call constructor, so the tail call is replaced by "
-            "ConstantTimeByteEq's own body with x := v and y := 0. Task 6's "
-            "hand-built compareBody fixture makes the identical substitution.",
-        ),
-        (
-            "return 0\n",
-            "return int(0)\n",
-            "typed-zero",
-            "A bare `0` is an untyped constant and the fragment has no "
-            "defaulting (Task 5's leaf-determined-types rule), so `return 0` "
-            "parses to `.ret (.lit 0)` and evalStmts refuses it. The typed "
-            "spelling is what Task 6's fixture carries.",
-        ),
-    ],
-}
-
-
-def read_pinned():
-    with open(SRC, "rb") as f:
-        raw = f.read()
-    got = hashlib.sha256(raw).hexdigest()
-    if got != PINNED_SHA256:
-        sys.exit(
-            "normalize-go: sha256 mismatch on %s\n  expected %s\n  got      %s\n"
-            "The pinned go1.24.7 source is the version of record; refusing to "
-            "re-baseline." % (SRC, PINNED_SHA256, got)
-        )
-    return raw.decode("utf-8")
+def read_pinned(pf, root):
+    """The text of a pinned file. The pin itself is verified up front by
+    `manifest.verify_pins`, before anything else runs."""
+    with open(os.path.join(root, pf.path), "rb") as f:
+        return f.read().decode("utf-8")
 
 
 def check_fragment_safe(name, body):
@@ -234,7 +193,7 @@ def rune_end(text, j, where):
     return m.end()
 
 
-def extract_body(text, name):
+def extract_body(text, name, source="the pinned source"):
     """The body of `func <name>(...)`, BYTE-EXACT, between its outermost braces.
 
     Returns `text[i+1:j]` where `i` and `j` are the outermost `{` and `}` —
@@ -257,7 +216,7 @@ def extract_body(text, name):
     """
     m = re.search(r"^func %s\(" % re.escape(name), text, re.M)
     if not m:
-        sys.exit("normalize-go: no func %s in the pinned source" % name)
+        sys.exit("normalize-go: no func %s in %s" % (name, source))
     i = text.index("{", m.start())
     depth = 0
     in_str = False
@@ -436,18 +395,18 @@ def mechanical(body):
     return "\n".join(insert_separators(dedent(trim_padding(expanded))))
 
 
-def fragment(name, src):
-    """Apply the named per-function rewrites, one at a time, exactly once each."""
+def fragment(fn, src):
+    """Apply the function's manifest rewrites, one at a time, exactly once each."""
     out = src
     applied = []
-    for needle, repl, tag, _why in FRAGMENT_REWRITES.get(name, []):
-        if out.count(needle) != 1:
+    for rw in fn.rewrites:
+        if out.count(rw.needle) != 1:
             sys.exit(
                 "normalize-go: rewrite %r for %s matched %d times, expected 1"
-                % (tag, name, out.count(needle))
+                % (rw.tag, fn.name, out.count(rw.needle))
             )
-        out = out.replace(needle, repl)
-        applied.append(tag)
+        out = out.replace(rw.needle, rw.replacement)
+        applied.append(rw.tag)
     return out, applied
 
 
@@ -488,7 +447,7 @@ HEADER = '''/-
   normalization is checked-in code that is APPLIED, never done by hand.
 
   Provenance
-    file     crypto/internal/fips140/subtle/constant_time.go
+    file     crypto/internal/fips140/%s
     go       go1.24.7
     sha256   %s
 
@@ -531,14 +490,17 @@ HEADER = '''/-
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Semantics
 
-namespace Go.Fips140.Subtle.Src
+namespace %s
 '''
 
-FOOTER = "end Go.Fips140.Subtle.Src\n"
+FOOTER = "end %s\n"
 
 
-def emit(records):
-    out = [HEADER % PINNED_SHA256]
+def emit(pf, records):
+    if pf.lean_namespace is None:
+        sys.exit("normalize-go: %s has an 'out' but no 'lean_namespace'" % pf.path)
+    go_file = "%s/%s" % (pf.package, os.path.basename(pf.path))
+    out = [HEADER % (go_file, pf.sha256, pf.lean_namespace)]
     for name, prefix, params, go_src, src, frag, applied in records:
         out.append("")
         out.append("/-! ### `%s` -/" % name)
@@ -600,21 +562,22 @@ def emit(records):
             % (prefix, ", ".join('"%s"' % p for p in params))
         )
     out.append("")
-    out.append(FOOTER)
+    out.append(FOOTER % pf.lean_namespace)
     return "\n".join(out)
 
 
-def build():
-    text = read_pinned()
+def build(pf, root):
+    """The records for every function the manifest lists for `pf`."""
+    text = read_pinned(pf, root)
     records = []
-    for name, prefix, params in FUNCTIONS:
-        go_src = extract_body(text, name)
+    for fn in pf.functions:
+        go_src = extract_body(text, fn.name, pf.path)
         # Refuse a body the separator pass cannot handle, BEFORE normalizing
         # it. See check_fragment_safe for the three measured miscompiles.
-        check_fragment_safe(name, go_src)
+        check_fragment_safe(fn.name, go_src)
         src = mechanical(go_src)
-        frag, applied = fragment(name, src)
-        records.append((name, prefix, params, go_src, src, frag, applied))
+        frag, applied = fragment(fn, src)
+        records.append((fn.name, fn.prefix, fn.params, go_src, src, frag, applied))
     return records
 
 
@@ -678,6 +641,8 @@ def selftest():
     refuses("extract_body: unterminated rune literal",
             lambda: extract_body("func F() {\n\tx := 'ab'\n}\n", "F"))
 
+    selftest_manifest(failures, expect)
+
     if failures:
         print("normalize-go: selftest FAIL")
         for f in failures:
@@ -685,6 +650,72 @@ def selftest():
         return 1
     print("normalize-go: selftest PASS")
     return 0
+
+
+def selftest_manifest(failures, expect):
+    """Manifest loading, pin verification, and a function the file lacks."""
+    import tempfile
+
+    import manifest as mf
+
+    def raises(label, thunk, exc, *fragments):
+        try:
+            thunk()
+        except exc as e:
+            text = str(e.code) if isinstance(e, SystemExit) else str(e)
+            for frag in fragments:
+                if frag not in text:
+                    failures.append("%s\n    message %r lacks %r" % (label, text, frag))
+            return
+        failures.append("%s\n    expected %s, got a result" % (label, exc.__name__))
+
+    def write(d, name, content):
+        p = os.path.join(d, name)
+        with open(p, "w") as f:
+            f.write(content)
+        return p
+
+    with tempfile.TemporaryDirectory() as d:
+        # selftest_manifest_missing_sha
+        p = write(d, "nosha.toml", '[[file]]\npath = "a.go"\npackage = "subtle"\n')
+        raises("selftest_manifest_missing_sha",
+               lambda: mf.load_manifest(p), mf.ManifestError, "sha256", "a.go")
+
+        # selftest_manifest_bad_pin
+        write(d, "a.go", "package subtle\n")
+        actual = hashlib.sha256(b"package subtle\n").hexdigest()
+        wrong = "0" * 64
+        p = write(d, "badpin.toml",
+                  '[[file]]\npath = "a.go"\nsha256 = "%s"\npackage = "subtle"\n' % wrong)
+        raises("selftest_manifest_bad_pin",
+               lambda: mf.verify_pins(mf.load_manifest(p), d),
+               mf.ManifestError, "a.go", wrong, actual)
+
+        # selftest_manifest_missing_function
+        src_sha = hashlib.sha256(open(
+            os.path.join(ROOT, "reference", "go1.24.7", "constant_time.go"), "rb"
+        ).read()).hexdigest()
+        p = write(d, "nofn.toml",
+                  '[[file]]\npath = "reference/go1.24.7/constant_time.go"\n'
+                  'sha256 = "%s"\npackage = "subtle"\nout = "x.lean"\n'
+                  '[[file.function]]\nname = "ConstantTimeNope"\nprefix = "nope"\n'
+                  'params = []\n' % src_sha)
+        files = mf.load_manifest(p)
+        raises("selftest_manifest_missing_function",
+               lambda: build(files[0], ROOT), SystemExit,
+               "ConstantTimeNope", "reference/go1.24.7/constant_time.go")
+
+    # selftest_manifest_roundtrip
+    files = mf.load_manifest(os.path.join(ROOT, "tools", "manifest.toml"))
+    expect("selftest_manifest_roundtrip: file count", len(files), 2)
+    expect("selftest_manifest_roundtrip: functions",
+           [f.name for f in files[0].functions],
+           ["ConstantTimeCompare", "ConstantTimeSelect", "ConstantTimeByteEq",
+            "ConstantTimeEq", "ConstantTimeCopy", "ConstantTimeLessOrEq"])
+    expect("selftest_manifest_roundtrip: compare rewrites",
+           len(files[0].functions[0].rewrites), 2)
+    expect("selftest_manifest_roundtrip: xor.go is pinned only",
+           (files[1].out, files[1].functions), (None, []))
 
 
 def main():
@@ -700,49 +731,64 @@ def main():
     if args.selftest:
         return selftest()
 
-    records = build()
+    try:
+        files = manifest.load_manifest(MANIFEST)
+        manifest.verify_pins(files, ROOT)
+    except manifest.ManifestError as e:
+        sys.exit("normalize-go: %s" % e)
+    derived = [pf for pf in files if pf.out is not None]
+    built = [(pf, build(pf, ROOT)) for pf in derived]
 
     if args.show:
-        for name, prefix, _params, go_src, src, frag, applied in records:
-            print("=" * 72)
-            print("%s  (%s)" % (name, prefix))
-            print("-- GoSrc " + "-" * 62)
-            print(go_src.replace("\t", "<TAB>"))
-            print("-- Src " + "-" * 64)
-            print(src)
-            print("-- Fragment  rewrites: %s" % (", ".join(applied) or "none"))
-            print(frag)
+        for pf, records in built:
+            print("#" * 72)
+            print(pf.path)
+            for name, prefix, _params, go_src, src, frag, applied in records:
+                print("=" * 72)
+                print("%s  (%s)" % (name, prefix))
+                print("-- GoSrc " + "-" * 62)
+                print(go_src.replace("\t", "<TAB>"))
+                print("-- Src " + "-" * 64)
+                print(src)
+                print("-- Fragment  rewrites: %s" % (", ".join(applied) or "none"))
+                print(frag)
         return 0
-
-    want = emit(records)
 
     if args.emit:
-        with open(OUT, "w") as f:
-            f.write(want)
-        print("normalize-go: wrote %s" % OUT)
-        print("normalize-go: source sha256 %s" % PINNED_SHA256)
+        for pf, records in built:
+            out = os.path.join(ROOT, pf.out)
+            with open(out, "w") as f:
+                f.write(emit(pf, records))
+            print("normalize-go: wrote %s" % out)
+            print("normalize-go: source sha256 %s" % pf.sha256)
         return 0
 
-    try:
-        with open(OUT) as f:
-            have = f.read()
-    except FileNotFoundError:
-        print("normalize-go: FAIL — %s does not exist" % OUT)
-        return 1
-    if have != want:
-        print("normalize-go: FAIL — %s is not what the normalizer emits" % OUT)
-        print("normalize-go: run tools/normalize-go.py --emit")
-        import difflib
+    status = 0
+    for pf, records in built:
+        out = os.path.join(ROOT, pf.out)
+        want = emit(pf, records)
+        try:
+            with open(out) as f:
+                have = f.read()
+        except FileNotFoundError:
+            print("normalize-go: FAIL — %s does not exist" % out)
+            status = 1
+            continue
+        if have != want:
+            print("normalize-go: FAIL — %s is not what the normalizer emits" % out)
+            print("normalize-go: run tools/normalize-go.py --emit")
+            import difflib
 
-        for line in list(
-            difflib.unified_diff(
-                have.splitlines(True), want.splitlines(True), "on-disk", "generated"
-            )
-        )[:40]:
-            sys.stdout.write(line)
-        return 1
-    print("normalize-go: PASS — %s matches the normalizer" % OUT)
-    return 0
+            for line in list(
+                difflib.unified_diff(
+                    have.splitlines(True), want.splitlines(True), "on-disk", "generated"
+                )
+            )[:40]:
+                sys.stdout.write(line)
+            status = 1
+            continue
+        print("normalize-go: PASS — %s matches the normalizer" % out)
+    return status
 
 
 if __name__ == "__main__":
