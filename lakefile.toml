@@ -17,8 +17,16 @@ rev = "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
 
 # DSLean, vendored from TWISTED-lean (CC BY 4.0, see DSLean/LICENSE.md):
 # bidirectional translation between Lean terms and an external syntax.
+#
+# `globs` names every DSLean module explicitly. With the default (the root
+# module only), `DSLean/Examples.lean` was in NO target: nothing imports it, so
+# `lake build` never compiled it and it could rot silently. It is upstream's
+# usage example, carries `-- GOFIPS` patches (Mathlib's `ℤ` notation, and two
+# Mathlib-only linter options that were dropped), and is exactly the file a later toolchain bump would
+# break first. Building it here means `lake build` — and so CI — notices.
 [[lean_lib]]
 name = "DSLean"
+globs = ["DSLean", "DSLean.+"]
 
 # The test files. Before Task 8's fix round these were in NO lake target and
 # CI ran only `lake build`, so nothing executed them: a mutated, failing

@@ -250,7 +250,9 @@ theorem forCount_iterate (st : State) (i : String) (bound : GoExpr)
   rfl
 
 /-- **A `loopBound` is always below `2 ^ 63`**, so `forCount_eq_foldl`'s `hn`
-    ALREADY IMPLIES the bound that Task 9's two loop bridges carry explicitly.
+    ALREADY IMPLIES `n < 2 ^ 63` for the iteration count. That is the same
+    NUMBER Task 9's two loop bridges carry as an explicit hypothesis, but on a
+    DIFFERENT QUANTITY; see the last paragraph.
 
     Added in fix round 1, from the reviewer's own observation. It is strictly
     stronger than this file's header argument: the header says the proof never
@@ -261,9 +263,16 @@ theorem forCount_iterate (st : State) (i : String) (bound : GoExpr)
     `< 2 ^ 63` hypothesis here would be REDUNDANT rather than merely unused,
     which is a better reason to leave it out.
 
-    This does NOT make Task 9's bridges' bounds redundant: theirs are on
-    `x.size`, an `Array` size with no `loopBound` in sight, and they feed
-    `count_i`, which does read the counter back. -/
+    This does NOT make Task 9's bridges' bounds redundant, and the reason is
+    which side of the conversion each bound sits on. `loopBound_lt` bounds the
+    OUTPUT of `loopBound`, a count that has already been read back out of an
+    `Int64` (so it is below `2 ^ 63` by construction). Task 9's bounds
+    (`x.size < 2 ^ 63` and the `k < 2 ^ 63` they induct to) constrain the INPUT
+    of `Int64.ofNat`: they say the `Nat` index may be turned INTO a counter
+    without wrapping negative, which is what `count_i` needs in order to read it
+    back. Those bridges never go through `loopBound` at all — the bound they
+    carry is on an `Array` size — so a fact about `loopBound`'s output cannot
+    discharge a hypothesis about `Int64.ofNat`'s input. -/
 theorem loopBound_lt : ∀ (bv : GoValue) (n : Nat), loopBound bv = some n → n < 2 ^ 63
   | .i64 v, n, h => by
       have hv : (if v.toInt < 0 then 0 else v.toInt.toNat) = n :=
@@ -332,8 +341,10 @@ theorem forCount_eq_foldl (st : State) (i : String) (bound : GoExpr)
   discharged by a body total in every state — the empty body. A theorem with an
   unsatisfiable hypothesis constrains nothing, and one offered as the literal
   reading of a success criterion had better constrain something.
-  `Tests/Loop.lean` pins both impossibilities (`no_total_f_accBody`,
-  `no_total_f_cpyBody`) so the mistake cannot be made again silently.
+  `Fips140/SubtleDerived.lean` pins both impossibilities
+  (`Go.Fips140.Subtle.Derived.no_total_f_accBody` and `…no_total_f_cpyBody`) so
+  the mistake cannot be made again silently. They live in the library and not
+  in `Tests/` so that the axiom gate covers them.
 
   The fix is to ask for purity WHERE THE LOOP ACTUALLY RUNS, which needs two
   things the `∀ s` version threw away:
@@ -348,7 +359,8 @@ theorem forCount_eq_foldl (st : State) (i : String) (bound : GoExpr)
     Past the end the step refuses, exactly as Go would panic.
 
   `forCount_pure_eq_foldl` below carries both, and
-  `Tests/Loop.lean`'s `compare_pure_fold` is a REAL instance of it for
+  `Go.Fips140.Subtle.Derived.compare_pure_fold` (in
+  `Fips140/SubtleDerived.lean`) is a REAL instance of it for
   `ConstantTimeCompare`'s loop with no hypotheses left over — which is what
   makes this a theorem about the development rather than about the empty body.
 
@@ -390,7 +402,8 @@ theorem iterate_pure_eq_foldl (step : Nat → State → Except GoPanic (State ×
 
     `hpure` is relative to an invariant `P` and to the iteration count `n`
     itself as the index bound, which is what makes it DISCHARGEABLE for a real
-    loop: see `Tests/Loop.lean`'s `compare_pure_fold`, an instance for
+    loop: see `Go.Fips140.Subtle.Derived.compare_pure_fold` in
+    `Fips140/SubtleDerived.lean`, an instance for
     `ConstantTimeCompare` with nothing left assumed. The earlier `∀ s` form was
     unsatisfiable for every real body; this section's header has the detail. -/
 theorem forCount_pure_eq_foldl (st : State) (i : String) (bound : GoExpr)

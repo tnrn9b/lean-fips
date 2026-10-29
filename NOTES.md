@@ -1,60 +1,260 @@
 # Go → Lean shallow embedding: working notes
 
-Target: `go1.24.7` `crypto/internal/fips140/`. Prover: Lean 4.35.0, **core
+Target: `go1.24.7` `crypto/internal/fips140/subtle`. Prover: Lean 4.35.0, **core
 only** — Mathlib is not a dependency (see "Mathlib" below).
+
+These notes describe the project as it now stands. The sections after the
+status block are engineering records of how particular decisions were reached
+and measured; they are kept because the measurements are the reason for the
+decisions, but the status block, "What this does not cover" and "What is
+derived, what is hand-written, what is declared" are the part to read first.
 
 ## Status
 
-First vertical slice: `subtle/constant_time.go`. Builds clean (32 jobs, warning-free,
-almost all the time in the one exhaustive `decide`), no `sorry`, no `bv_decide`,
-axiom gate passes with an **empty allowlist** over 25 theorems, `lake test`
-green, differential KAT passes.
+The package `crypto/internal/fips140/subtle` is embedded in Lean by **two
+independent routes** that are proved to agree, and both are tested against the
+real Go implementation. Six functions (`constant_time.go`) are modelled; the
+seventh (`XORBytes`, in `xor.go`) is **declared, not modelled** — see below and
+read it before relying on anything said about `XORBytes`.
 
-Every theorem in the development reduces to the standard axioms.
+`lake build` and `lake test` are green and warning-free, the differential KAT
+passes, `tools/normalize-go.py --check` passes, and the axiom gate passes with
+an **empty `ALLOW_NATIVE`** over **117 library theorems and 10 `Tests/`
+theorems**. There is no `sorry`, no `bv_decide` and no `native_decide` in
+`GoFips140Lean/`. Every footprint the gate prints is a subset of
+`{propext, Classical.choice, Quot.sound}`.
 
-## Three different claims
+Constraints that bind everything: `Go/Prelude.lean` and `Go/Semantics.lean` are
+frozen (unmodified); Mathlib-free; the version of record for Go source is
+**go1.24.7**; and the theorems are about **functional correctness only**
+(see "What this does not cover").
 
-Worth keeping straight, because each catches what the others miss:
+| Function | Modelled | Spec theorem (what, and under which hypotheses) | KAT vectors |
+|---|---|---|---|
+| `ConstantTimeByteEq` | derived and hand-written, bridged by `rfl` | `constantTimeByteEq_spec`: equals the equality indicator on all 65536 pairs (`decide`) | exhaustive |
+| `ConstantTimeEq` | derived and hand-written, bridged by `rfl` | `constantTimeEq_spec`: equals the equality indicator on all `int32` pairs (hand proof, borrow idiom) | 161 |
+| `ConstantTimeSelect` | derived and hand-written, bridged by `rfl` | `constantTimeSelect_one`, `_zero`. Nothing for other `v`: Go leaves it undefined | 98 |
+| `ConstantTimeLessOrEq` | derived and hand-written, bridged by `rfl` | `constantTimeLessOrEq_spec`: equals `≤`, **only for `0 ≤ x,y ≤ 2^31-1`**. `_outside_domain` proves the hypothesis cannot be dropped | 116 |
+| `ConstantTimeCompare` | derived and hand-written, bridged by induction | `constantTimeCompare_spec`: equals `if x = y then 1 else 0`, **unconditional** (the length guard is inside the function) | 120 |
+| `ConstantTimeCopy` | derived and hand-written, bridged by induction | `constantTimeCopy_spec`: `if v = 1 then y else x`, **only for `v = 0 ∨ v = 1`** (`_undefined_v` proves a counter-example at `v = 7`). Note the polarity: `v = 1` copies `y` | 40 |
+| `XORBytes` | **DECLARED, NOT MODELLED** | **none, on purpose.** Only the aliasing precondition and the length rule; see below | none |
+
+712 KAT vectors in all, over the six modelled functions, generated from the
+real stdlib and pinned to `constant_time.go`'s sha256.
+
+### `XORBytes` is declared, not modelled — do not read it as modelled
+
+`XORBytes`' body is outside the declared fragment **four times over**, each
+measured: it makes function calls (`alias.InexactOverlap`, `xorBytes`), it uses
+slice expressions (`dst[:n]`), it takes addresses (`&dst[0]`), and it uses `||`.
+The grammar has no constructor for any of those, and `tools/normalize-go.py`
+refuses the body outright over its `// arch-specific` line comment (correctly:
+appending `;` would land inside the comment). Neither of its panic messages is
+parseable either. So **no derived definition exists, and no theorem says
+`XORBytes` does anything.**
+
+What exists, all in `Fips140/SubtleDerived.lean`'s `XORBytes` section, whose
+header says in terms that none of it is derived from Go text (`XORBytes.result`
+also carries a `-- GOFIPS` marker):
+
+- `XORBytes.n` — the length rule `min(len x, len y)`;
+- `XORBytes.Pre`, `InexactOverlap`, `ExactOverlap` — the aliasing rule from the
+  doc comment ("dst and x or y may overlap exactly or not at all"), over
+  `SliceRef`; and `ShortDst`, the `dst`-too-short guard;
+- `XORBytes.result` — an ordinary `def` giving the pointwise XOR the
+  arch-specific core is documented to compute. It is **the specification by
+  its own body**, partial outside its domain (an out-of-range read hits
+  `getElem!`'s panic and yields a default), and **no theorem restates it**. An
+  earlier `xorBytes_spec` was deleted for exactly this reason: every conjunct
+  was a restatement of a hypothesis or of `result`'s body, so it constrained
+  nothing and read as if it did.
+- Four small theorems about the precondition and the length rule
+  (`xorBytes_alias_pre`, `_empty`, `_short_dst`, `_pre_stronger_than_body`).
+
+One fidelity gap is known and pinned: `Pre` is **stronger** than the body's
+guard. The body tests `alias.InexactOverlap` on headers truncated to
+`n = min(len x, len y)`; `Pre` tests the full headers. So `Pre` can raise a
+false alarm (it refuses some calls Go accepts) and cannot miss a panic. The
+witness is `xorBytes_pre_stronger_than_body`.
+
+## What this does not cover
+
+A reader who finds this repository should learn its limits here and not by
+discovering them.
+
+- **Constant-time behaviour is out of scope, and nothing at this layer can
+  establish it.** Constant-time is a property of the *emitted machine code*, not
+  of Go source: the compiler rewrites control flow, lowers carry chains and
+  chooses instructions freely between releases (it has already changed the
+  lowering of carry chains in the fiat-generated field arithmetic in the same
+  Go module). A theorem
+  about a Lean model of the source cannot see any of that. Timing resistance
+  needs binary-level tooling and is a separate workstream. Every theorem here
+  is functional correctness: *what value comes out*, never *how long it took to
+  compute*. The names `ConstantTime*` are Go's, and say nothing about this
+  development.
+- **`XORBytes` is declared, not modelled** (above). Anything this repository
+  appears to say about it is the documented precondition and a hand-written
+  statement of the documented result.
+- **The modelled fragment is straight-line code plus counted loops over byte
+  slices.** Concretely: integer expressions over `uint8/32/64`, `int32/64`,
+  `int`; conversions, indexing, `len`, `min`; assignments, `:=`, compound
+  assignment, `x[i] = e`; `return`, a guard `if c { return e }`, a guard
+  `if c { panic("subtle: slices have different lengths") }` (that one message
+  only); and `for i := 0; i < bound; i++ { <ONE statement> }`. Outside it, and
+  *refused rather than approximated*: function calls, slice expressions,
+  address-of, `&&`/`||`, `/` and `%`, a general `if`/`else`, loops with a
+  multi-statement or empty body, floats, strings, goroutines, the heap.
+  "Refused" is enforced: out-of-fragment text fails to parse or evaluates to
+  `none`, and `Tests/Rejection.lean` is the corpus that pins it.
+- **The Go↔Lean correspondence is trusted at `Go/Prelude.lean`** (assumptions
+  A1-A4: 64-bit `int`, wrapping signed arithmetic, arithmetic/logical `>>`,
+  conversion rules). That file is frozen. It is checked *empirically* against
+  the real stdlib by the KAT, and not proved. Its header still says aliasing and
+  the heap are "NOT MODELLED"; that predates the store model in `Go/Value.lean`
+  and is left alone because the file is frozen. The store model is what
+  `Derived.copy_alias_*` and `XORBytes` use.
+- **Aliasing is modelled only as far as the store model goes**: slice headers
+  `(base, off, len)` over function-valued backing arrays. It says what the
+  *model* does on aliased input (sequential writes into shared memory, which is
+  what Go's `x[i] = …` is). It does not say Go's `ConstantTimeCopy` is correct
+  on aliased input; the Go source makes no such claim. Coverage is partial:
+  `copy_alias_self` is exact overlap at offset 0 only (exact overlap at a
+  non-zero shared offset is not proved in general), and inexact overlap is
+  covered by two computed instances (forward and backward) and not a general
+  theorem.
+- **`< 2^63` size bounds.** The two loop bridges carry `x.size < 2^63` and the
+  model genuinely disagrees with the transliteration beyond it (a counter
+  past `2^63` wraps negative). Unreachable in fact (8 exabytes); recorded
+  because dropping it would make the theorem false.
+- **The grammar is not proved injective.** `(a)` and `a` parse to one tree, and
+  the print direction (`toExternal`) cannot round-trip the fragment. A rule that
+  parses correctly but non-injectively would be caught by neither the
+  exact-AST assertions nor the KAT. See "`toExternal` cannot round-trip".
+- **One Go version.** Everything is pinned to go1.24.7. `constant_time.go`
+  differs in go1.27.3 (sha256 `00dedee2…` against `2ff54c8b…`); nothing here
+  says anything about that file.
+- **One package.** Only `subtle` is embedded. The idiom lemmas are written to
+  be reusable (`bigmod`, `nistec`, `mlkem` recur to the same ones) but nothing
+  beyond `subtle` has been attempted.
+
+## What is derived, what is hand-written, what is declared
+
+Three different kinds of artefact, kept visibly apart because they carry
+different amounts of trust.
+
+**Derived from pinned Go text** (nothing hand-written between the Go bytes and
+the definition):
+
+    reference/go1.24.7/constant_time.go   pinned, sha256-gated
+      → tools/normalize-go.py             checked-in, applied, CI-checked
+      → Fips140/SubtleSrc.lean            GENERATED, never hand-edited
+      → the `go` grammar (parse)          Go/Grammar.lean, via DSLean
+      → Go.runFn (run)                    Go/Semantics.lean
+      → Fips140/SubtleDerived.lean        the six derived definitions
+
+The normalization is mechanical and small (tab expansion, dedent, `;` as a
+statement *separator*) plus two named per-function rewrites on `Compare`
+(`inline-call`, `typed-zero`). `GoSrc` is the byte-exact source; `Src` and
+`Fragment` are the normalized forms, and the generated file `#guard`s which
+functions needed which rewrite.
+
+**Hand-written, and why each is hand-written:**
+
+- `Go/Prelude.lean` — the trusted correspondence. It *has* to be written by
+  hand: it is the definition of what Go's operators mean.
+- `Go/Syntax.lean`, `Value.lean`, `Semantics.lean`, `Analysis.lean`,
+  `StmtBuilders.lean`, `Loop.lean` — the fragment's AST, values, evaluator and
+  the loop-to-fold theorem. The evaluator is partial by design: `none` means
+  "outside the fragment or ill-typed", a decision and never an omission.
+- `Go/Grammar.lean` — the rule table (DSLean `external go`). Precedence is
+  Go's, not Lean's: `^(v-1)&x | (v-1)&y` must associate as Go does.
+- `Go/Idioms.lean` — branch-free idiom lemmas (the borrow idiom, the mask
+  recombination), proved once for reuse.
+- `Fips140/Subtle.lean`, namespace `Legacy` — the six transliterations written
+  by hand *before* the derivation existed. They are kept on purpose as the
+  second, independent route. Letting a derived definition take their names, or
+  deleting them, would turn every bridge theorem into `rfl` by a rename rather
+  than by a decision. The specs are stated over them.
+- The specs and the bridge theorems themselves.
+
+**Declared** (an assertion, not a parse and not a theorem):
+
+- `XORBytes.result` (marked `-- GOFIPS`) and the `XORBytes` precondition
+  definitions, described above. This is the *only* declared artefact.
+
+**Generated:** `SubtleSrc.lean` (`tools/normalize-go.py --emit`; CI runs
+`--check`) and `SubtleKAT.lean` (`tools/gen-kat.sh`). Neither is hand-edited. A
+hand edit to either is a defect by construction.
+
+### What the DSLean port needed
+
+`DSLean/` is vendored from the artifact of Rowney, Ahuja, Avigad and Welleck,
+"DSLean: A Framework for Type-Correct Interoperability Between Lean 4 and
+External DSLs" (FMCAD 2026; doi:10.5281/zenodo.22145618), via TWISTED-lean,
+CC BY 4.0 (`DSLean/LICENSE.md` and the attribution header carried verbatim).
+It was carried from Lean 4.33 to 4.35.0 with no change forced by the toolchain.
+Local changes are marked `-- GOFIPS` (mirroring TWISTED's `-- TWISTED`) and
+there are **four**:
+
+1. **Mathlib removed** (`ExternalToLean/Elaboration.lean`): the `import
+   Mathlib.Data.Real.Basic` and the real-literal equivalence built from
+   `q(1.0 : Real)`. The only Mathlib use in DSLean, and a Mathlib-free build is
+   a requirement. Nothing is lost: the Go fragment has no real literals.
+2. **Argument precedences track `options.precedence`** (`ExternalToLean/
+   Parsing.lean`, `addPrecedences`): upstream ships `let prec := prec +
+   options.precedence` commented out, which leaves only two reachable levels.
+   Go has five binary levels. Without this, `^(v-1)&x | (v-1)&y` parses as a
+   single `bnot` at the root, a different function and a silently wrong model.
+3. **A `cat` with atoms on both sides takes upstream's own flat 60**
+   (`Parsing.lean`): without it `s[1 - 1]` fails to parse though Go needs no
+   parenthesis. **This one is NOT opt-in** — it fires on any category with an
+   atom on each side, in every DSL.
+4. **`identCast`** (`Command.lean`, `ExternalToLean/Elaboration.lean`,
+   `ExternalToLean/Main.lean`, `LeanToExternal/Main.lean`): a parsed identifier
+   elaborates to `f "name"`, so identifiers can be data (`GoExpr.var "x"`)
+   rather than Lean names. Opt-in; a DSL without it behaves as upstream.
+
+Changes 2 and 3 look like upstream bugs and are worth reporting upstream.
+`DSLean/Examples.lean` also carries two `-- GOFIPS` spelling fixes (`ℤ` is
+Mathlib notation; two Mathlib-only linter options dropped). Two further patches
+(expected-type propagation in `fromExternal`, and a `String`-slot route for the
+statement builders) were written, measured and **reverted**; they are recorded in
+full below so they can be re-applied, and the tree does not carry them.
+
+Constraints on *using* DSLean that are not patches: `external go` must be
+declared at the top level, outside `namespace Go`; and `toExternal` cannot
+print numerals or statement lists (upstream gap, not fixed).
+
+### The claims, and how they interact
+
+Four different claims; each catches what the others miss.
 
 - `Subtle.lean` proves **the Lean model satisfies its specification**.
-- `SubtleKAT.lean` proves **the Lean model agrees with Go**.
-- `SubtleDerived.lean` proves **the model derived from the Go SOURCE TEXT
-  agrees with the hand-written transliteration** — two independent routes from
-  one file, reaching the same answer.
+- `SubtleKAT.lean` proves **the Lean model agrees with Go** on a finite vector
+  set (and exhaustively for `ConstantTimeByteEq`).
+- `SubtleDerived.lean` proves **the model derived from the Go SOURCE TEXT agrees
+  with the hand-written transliteration for all inputs** (modulo the `< 2^63`
+  bound on the two loop bridges) — two independent routes from one file
+  reaching the same answer. It also carries the derived-side KAT, the
+  loop-to-fold instances and the aliasing results.
+- The axiom gate proves **none of the above rests on a native or `sorry`
+  axiom**.
 
-The third is what makes the transliteration auditable rather than trusted. It
-does not subsume the KAT: a grammar and a transliteration could agree with each
-other and both be wrong about Go. Nor does the KAT subsume it: the KAT checks
-the transliteration against Go on a finite vector set, while the bridges hold
-for all inputs (modulo the `< 2^63` size bound on the two loop bridges).
-
-| Function | Embedded | Derived | Spec proved | Proof | Axioms | KAT |
-|---|---|---|---|---|---|---|
-| `ConstantTimeByteEq` | yes | yes, `rfl` | full (equality indicator) | `decide`, exhaustive | clean | exhaustive |
-| `ConstantTimeEq` | yes | yes, `rfl` | full (equality indicator) | hand proof | clean | 161 |
-| `ConstantTimeSelect` | yes | yes, `rfl` | v=0 and v=1 | `simp` | clean | 98 |
-| `ConstantTimeLessOrEq` | yes | yes, `rfl` | not yet | — | — | 116 |
-| `ConstantTimeCompare` | yes | yes, induction | not yet | — | — | 120 |
-| `ConstantTimeCopy` | yes | yes, induction | not yet | — | — | 40 |
-| `XORBytes` | no — needs the aliasing story, and lives in `xor.go` | — | — | — | — | — |
+A faithful model of the wrong function passes the KAT and fails the spec. An
+unfaithful model of the right function passes the spec and fails the KAT. A
+grammar and a transliteration could agree with each other and both be wrong
+about Go, which is why the bridge does not subsume the KAT; and the KAT checks
+the transliteration on finitely many vectors where the bridges hold for all
+inputs, which is why the KAT does not subsume the bridge.
 
 "Derived" means built from the Go source text by `tools/normalize-go.py` plus
-the `go` grammar plus `Go.runFn`, and bridged to the hand-written
-transliteration (now in `Go.Fips140.Subtle.Legacy`) by a `<name>_derived_eq`
-theorem. See "The derived definitions (Task 9)" below. The two loop bridges
-carry a `< 2^63` size hypothesis that is real rather than bookkeeping; that
-section says why.
+the `go` grammar plus `Go.runFn`, and bridged to the transliteration by a
+`<name>_derived_eq` theorem. See "The derived definitions (Task 9)".
 
 **`constant_time.go` has SIX functions, not seven.** The plan's prose says
 seven; the seventh name is `XORBytes`, which is in a different file. Nothing is
-missing.
-
-### How the first two interact
-
-A faithful model of the wrong function passes the KAT and fails the spec. An
-unfaithful model of the right function passes the spec and fails the KAT.
-Functions with no spec yet (`LessOrEq`, `Compare`, `Copy`) rest on the KAT and
-on the derivation bridge.
+missing from the six.
 
 ## The axiom story — resolved
 
@@ -81,15 +281,19 @@ It has been removed from the development entirely. Two replacements:
    These idioms recur across `subtle`, `bigmod`, `nistec` and `mlkem`, so they
    are proved once in their own module rather than per call site.
 
-`tools/check-axioms.sh` enforces the policy and `ALLOW_NATIVE` is now empty.
+`tools/check-axioms.sh` enforces the policy and `ALLOW_NATIVE` is empty.
 Adding an entry means accepting a native axiom and has to be a deliberate,
-reviewed edit.
+reviewed edit. See "The axiom gate and CI" below for how the gate is built and
+what it covers.
 
 **Gate regression-tested.** Reintroducing `bv_decide` on `constantTimeEq_self`
 makes the gate fail with the right message. Note that testing it on
 `constantTimeSelect_one` does *not* — bv_decide closes that goal by
-normalization without ever calling the solver, so it stays clean. Any future
-test of the gate needs a goal that genuinely reaches the SAT solver.
+normalization without ever calling the solver, so it mints no native axiom and
+the gate stays green either way. Any future test of the gate needs a goal that
+genuinely reaches the SAT solver. (Task 12 re-ran this against the rebuilt gate,
+in a scratch copy of the tree; the gate printed
+`Go.Fips140.Subtle.constantTimeEq_self._native.bv_decide.ax_1_5` and failed.)
 
 ## Mathlib
 
@@ -112,8 +316,23 @@ same rev), or `lake exe cache get` fails to fetch.
 `crypto/internal/fips140/subtle` package — `tools/gen-kat.sh` copies it into
 GOROOT, runs it, and removes it on exit. The expected values come from calling
 the actual stdlib functions, not a vendored copy. The generated file records
-the Go version, GOARCH, and the sha256 of `constant_time.go` (`2ff54c8b…`);
-if that hash stops matching the toolchain, the vectors are stale.
+the Go version, GOARCH, and the sha256 of `constant_time.go` (`2ff54c8b…`).
+
+**`tools/gen-kat.sh` refuses to run against any other stdlib.** Before it
+touches GOROOT it compares the toolchain's `constant_time.go` and `xor.go`
+against the pinned shas and, on any mismatch, exits 1 naming both. This is a
+real hazard and not a hypothetical one: go1.27.3 is installed on this machine,
+its `constant_time.go` is a different file (`00dedee2…`), and without the guard
+the script silently regenerated the vectors against it. (An earlier version of
+this note said the hash "stops matching" and the vectors "are stale"; nothing
+enforced that. The sha gate that exists elsewhere, `normalize-go.py --check`,
+guards the *derived text*, not the KAT.) The check is on the file's sha rather
+than `go version` because the file is what the derivation consumes. The pins
+in the script are themselves cross-checked against `reference/go1.24.7/`, so
+editing only the script cannot move them. Regeneration therefore needs a
+go1.24.7 toolchain with a writable GOROOT (the script writes a test file into
+the stdlib package); one fetched through `GOTOOLCHAIN` lives in the read-only
+module cache and will not do.
 
 Note: importing `crypto/sha256` from inside that package creates an import
 cycle back through `cbc.go`, so the hash is computed outside and passed in
@@ -157,76 +376,96 @@ Two gaps between Go and Lean core, both handled in `Go/Prelude.lean`:
 1. No `Int64.toUInt8`. Truncation goes via `.toUInt64.toUInt8`.
 2. The xor typeclass is not named `Xor`; use the `^^^` notation directly.
 
-## Out of scope, by construction
-
-These theorems are about functional correctness only. They say nothing about
-timing. Constant-time behaviour is a property of the emitted machine code,
-and the Go compiler rewrites that freely between releases — it has already
-changed the lowering of carry chains in the fiat-generated field arithmetic
-in this same module. Timing resistance needs binary-level tooling and is a
-separate workstream.
-
 ## Open questions
 
-1. `ConstantTimeCopy` is modelled as a pure function returning the new slice.
-   Unsound if `x` and `y` alias. Discharge by argument about callers, or
-   model the mutation properly?
-2. Specs still missing for `LessOrEq`, `Compare`, `Copy` — KAT-only today.
-   `Compare` needs a small induction (fold of ORs of XORs is zero iff the
-   lists agree elementwise); `LessOrEq` needs the documented-domain
-   hypothesis carried explicitly.
-3. The sha256 staleness check belongs in whatever CI has a Go toolchain.
-   (Correction, Task 8 fix round: this machine DOES have one — go1.27.3 at
-   `/opt/homebrew/bin/go` — so the earlier "no Go toolchain here" note was
-   wrong. It was used to verify the semicolon-separator normalization under
-   `go build`, `go vet` and a differential test. Note the KAT vectors were
-   generated against go1.24.7, so running `tools/gen-kat.sh` with this
-   newer toolchain would regenerate them against a different stdlib and
-   change the recorded hash; that is a deliberate decision, not a cleanup.)
+1. **`XORBytes` has no model.** Giving it one needs, at minimum, a call
+   constructor in `GoExpr`, slice expressions, an address-of, `||`, and a
+   per-architecture story for `xorBytes`, which is assembly. None of that is
+   needed by the six functions in `constant_time.go`. Until then it stays
+   declared.
+2. **Is `XORBytes.Pre` worth tightening?** It is stronger than the body's guard
+   (see Status). Re-indexing it by `n` over truncated headers would be modelling
+   work on a function this repository declines to model, for a predicate whose
+   only consumers are the declared theorems.
+3. **Multi-statement loop bodies.** The `for` body holds exactly one statement
+   because the delimited slot refuses the sequencing node. It costs the current
+   slice nothing; the next package with a longer body needs a fifth DSLean
+   change (exempt a slot from the delimited floor, or give `for` its own
+   sequencing rule).
+4. **Printing.** `toExternal` cannot print numerals or statement lists, and the
+   identity paren rule makes exact source round-trip impossible. The evidence
+   that replaced it is weaker in one specific way: nothing catches a rule that
+   parses correctly and is non-injective.
+5. **Other packages.** Nothing beyond `subtle` is embedded.
+
+(Closed since the first slice: the aliasing question for `ConstantTimeCopy` was
+answered by *measurement* in the store model — see the Task 11 section; the
+specs for `LessOrEq`, `Compare` and `Copy` exist; and the staleness check for
+the KAT is enforced by `tools/gen-kat.sh`, no longer a note about CI.)
 
 ## Layout
 
 ```
-GoFips140Lean/Go/Prelude.lean        trusted Go↔Lean correspondence
+GoFips140Lean.lean                   root module; imports every library module
+                                     (a new library file must be imported here
+                                     or nothing builds, checks or gates it)
+GoFips140Lean/Go/Prelude.lean        trusted Go↔Lean correspondence — FROZEN
+GoFips140Lean/Go/Syntax.lean         GoExpr / GoStmt abstract syntax
+GoFips140Lean/Go/Value.lean          GoValue, SliceRef, Store, State
+GoFips140Lean/Go/Semantics.lean      the evaluator (partial by design) — FROZEN
+GoFips140Lean/Go/Analysis.lean       static analyses over the AST (loop-bound safety)
+GoFips140Lean/Go/Loop.lean           forCount = fold over List.range (success criterion 3)
+GoFips140Lean/Go/Grammar.lean        the `external go` rule table
 GoFips140Lean/Go/StmtBuilders.lean   targets of the statement rules, + containsReject
 GoFips140Lean/Go/Decide.lean         kernel-checked decision procedures
 GoFips140Lean/Go/Idioms.lean         reusable branch-free idiom lemmas
 GoFips140Lean/Fips140/Subtle.lean    transliteration (namespace Legacy) + specs
 GoFips140Lean/Fips140/SubtleSrc.lean AUTO-GENERATED Go text + parses — do not hand-edit
-GoFips140Lean/Fips140/SubtleDerived.lean  derived definitions + the bridges
+GoFips140Lean/Fips140/SubtleDerived.lean  derived definitions, bridges, aliasing, XORBytes (declared)
 GoFips140Lean/Fips140/SubtleKAT.lean AUTO-GENERATED vectors — do not hand-edit
-reference/go1.24.7/constant_time.go  the pinned source of record, sha256-gated
+Tests/                               #guard / #guard_msgs / example files (lean_lib `Tests`)
+DSLean/, DSLean.lean                 vendored DSLean (CC BY 4.0)
+reference/go1.24.7/constant_time.go  the pinned source of record, sha256-gated; DERIVED from
+reference/go1.24.7/xor.go            pinned, but NOT derived (see Status)
 tools/build-watcher.sh               same protocol as the other projects
-tools/check-axioms.sh                axiom gate; ALLOW_NATIVE is empty
+tools/check-axioms.sh                axiom gate (library + Tests/); ALLOW_NATIVE is empty
 tools/normalize-go.py                generates SubtleSrc.lean; --check runs in CI
-tools/gen-kat.sh                     regenerates the vectors (needs a Go toolchain)
+tools/gen-kat.sh                     regenerates the vectors; refuses a non-pinned stdlib
 tools/kat/zz_kat_gen_test.go         the generator, compiled inside the stdlib package
+.github/workflows/lean_action_ci.yml normalize check, lake build, lake test, axiom gate
 ```
 
 **Two generated files, two generators, and neither is ever hand-edited.**
 `SubtleSrc.lean` comes from `tools/normalize-go.py --emit` and CI runs
 `--check`; `SubtleKAT.lean` comes from `tools/gen-kat.sh`, which needs a
-go1.24.7 toolchain. A hand edit to either is a defect by construction.
+go1.24.7 toolchain and refuses any other. A hand edit to either is a defect by
+construction.
 
 Note: unlike TWISTED-lean, the lake project is at the repo root rather than
 under `lean/`, so the watcher's default action is `lake build` in place.
 
 ## DSLean vendoring (Lean 4.33 to 4.35 port)
 
-`DSLean/` and `DSLean.lean` are copied byte-for-byte from
-`TWISTED-lean/lean/` (CC BY 4.0, `DSLean/LICENSE.md` and the attribution
-header carried verbatim). TWISTED-lean is on Lean 4.33.0; this project is on
-4.35.0.
+`DSLean/` and `DSLean.lean` were copied from `TWISTED-lean/lean/` (CC BY 4.0,
+`DSLean/LICENSE.md` and the attribution header carried verbatim). TWISTED-lean
+is on Lean 4.33.0; this project is on 4.35.0. DSLean built unmodified on 4.35.0:
+no change was forced by the toolchain, and the earlier 4.27 to 4.33 carry
+needed none either (it has no `-- TWISTED` changes).
 
-`-- GOFIPS` changes to the library: **five**, one from Task 3 and four from
-Task 7. Task 8 needed NONE — it wrote and measured a fifth, then reverted it
-once an in-DSL route was found; see "The statement grammar (Task 8)" below. The Task 3 one is in `DSLean/ExternalToLean/Elaboration.lean`; the
-Task 7 ones are described under "DSLean changes Task 7 needed" below. (`DSLean/Examples.lean`, which no
-build target compiles, also carries two `-- GOFIPS` spelling fixes: `ℤ` is
+`-- GOFIPS` changes to the library: **four**. They are summarised under
+"What the DSLean port needed" at the top of this file; the detail is in this
+section (the Mathlib removal) and under "DSLean changes Task 7 needed" (the
+other three: argument precedences, the delimited-slot 60, and `identCast`). Two
+more patches were written and measured and then reverted, so they are not in the
+tree: expected-type propagation (see "The feasibility gate") and a `String`-slot
+route for the statement builders (see "The statement grammar (Task 8)").
+`DSLean/Examples.lean` also carries two `-- GOFIPS` spelling fixes: `ℤ` is
 Mathlib notation so it reads `Int`, and the two Mathlib-only linter options are
-dropped. They matter only if someone runs the file by hand.) DSLean built unmodified on 4.35.0
-and was byte-identical with upstream until Task 3 (it had no `-- TWISTED`
-changes either, so the earlier 4.27 to 4.33 carry also needed none).
+dropped. **`DSLean/Examples.lean` is now compiled by `lake build`** (the `DSLean`
+lib's `globs` in `lakefile.toml` name every DSLean module explicitly). Before
+that it was in no target — nothing imports it — so it could rot silently, and it
+is exactly the file a toolchain bump breaks first. Its `#check`/`#eval` lines
+print as informational messages; they are not warnings.
 
 **The change, to re-apply on any future carry from upstream:** delete the
 `import Mathlib.Data.Real.Basic` line, and delete the two lines in the
@@ -243,21 +482,22 @@ declares and parses; `fromExternal` on it still ends in the upstream
 (upstream never completed it either), so behaviour on that input is unchanged.
 
 So the tree is no longer byte-identical with upstream. The expected diff is
-that change plus the Examples fixes above:
+the four changes plus the Examples fixes above:
 
 ```
 diff -r ~/TWISTED-lean/lean/DSLean DSLean
 diff ~/TWISTED-lean/lean/DSLean.lean DSLean.lean
 ```
 
-The second must be empty; the first must show only `Elaboration.lean` and `Examples.lean`. One
-other patch was investigated during Task 2 and reverted; see "The feasibility
-gate" below for what it was and why it is not needed.
+The second must be empty. The first must show exactly six files and no others:
+`Command.lean`, `Examples.lean`, `ExternalToLean/Elaboration.lean`,
+`ExternalToLean/Main.lean`, `ExternalToLean/Parsing.lean` and
+`LeanToExternal/Main.lean` (checked against the vendored tree in Task 12).
 
 Non-source changes the vendoring did need, all in `lakefile.toml` and
 `lake-manifest.json`:
 
-- Added `[[lean_lib]] name = "DSLean"`.
+- Added `[[lean_lib]] name = "DSLean"` with `globs = ["DSLean", "DSLean.+"]`.
 - Added an explicit `Qq` require, because DSLean imports `Qq.Macro`: url
   `https://github.com/leanprover-community/quote4` (no `.git`), rev
   `dce0ad79c486`. It was chosen to match Mathlib's own manifest entry back when
@@ -430,9 +670,9 @@ code alone. `Tests/InductiveTarget.lean` is mutation-tested: changing the
 expected `Toy.leaf 2` to `Toy.leaf 9` makes the `#guard` fail, so it is
 load-bearing rather than vacuous.
 
-Note on running these: DSLean is **not** in `defaultTargets`, so a bare
-`lake build` does not compile it. Use `lake build DSLean`, and run test files
-with `lake env lean <file>`.
+Note on running these: when this was written DSLean was not in
+`defaultTargets`; it is now (Task 3 added it), so a bare `lake build` compiles
+it. Run individual test files with `lake env lean <file>`.
 
 ## DSLean changes Task 7 needed
 
@@ -729,8 +969,11 @@ Three routes measured:
 3. **Partial builders in the rule targets** — what the file uses.
    `Go.mkAssign`, `mkDefine`, `mkCompound`, `mkVarDecl` take the `GoExpr`,
    match `.var x` out, and send anything else to `Go.rejectStmt`
-   (`.varDecl "" (.slice .byte)`, which `evalStmts` refuses in every state —
-   Task 6 pinned that).
+   (`.varDecl "" (.slice .byte)`). `evalStmt` refuses that statement only WHEN
+   CONTROL REACHES it — a slice `var` has no zero value in the fragment, which
+   Task 6 pinned — and NOT in every state: a `rejectStmt` in a position control
+   never visits is not refused at all. That is why `containsReject` exists; see
+   "`rejectStmt` is refused WHEN EXECUTED" below.
 
 **Why PARTIAL and not total.** A total `GoExpr → String` extractor
 (`nameOf (.var x) = x`, `nameOf _ = ""`) was tried first and is **unsound**:
@@ -977,10 +1220,9 @@ source text and bridged to the hand-written transliteration. The route is:
 
 The plan and every task brief say "the seven functions". `constant_time.go`
 contains **six**. The seventh name in the plan's prose is `XORBytes`, which
-lives in `xor.go`, not this file, and which the status table at the top of this
-document has recorded from the start as "no — needs the aliasing story" with
-Task 11 owning it. So the count in the plan is an error in the plan. Nothing is
-missing from `SubtleDerived.lean`.
+lives in `xor.go`, not this file, and which is declared rather than modelled
+(see Status at the top of this document and the Task 11 section). So the count
+in the plan is an error in the plan. Nothing is missing from `SubtleDerived.lean`.
 
 ### The normalization is three steps, not two
 
@@ -1092,8 +1334,9 @@ The comment cases fail loudly at the grammar today — no rule matches `//`.
 **The raw-string case does not:** it changes a string's VALUE and the result
 still parses, which is a silent miscompile, the one outcome this project's spec
 forbids. `constant_time.go` reaches none of these, but `xor.go` is a different
-file and Task 11 processes it, so this is an explicit refusal now rather than a
-silent miscompile later. The fix, when a body needs one, is to give
+file, and Task 11 then hit this guard for real: its `// arch-specific` comment
+is refused, and running `mechanical` anyway puts the `;` inside the comment.
+So it is an explicit refusal rather than a silent miscompile. The fix, when a body needs one, is to give
 `insert_separators` a real Go scanner — not to relax the guard.
 
 ### Three strings per function, and the only function that deviates
@@ -1552,6 +1795,10 @@ Putting them where the gate can see them was the consistent move. `Tests/Loop.le
 now exercises the library's versions rather than re-proving them, so there is no
 second copy to drift.
 
+(Task 12 closed the hole itself: the gate now also checks `Tests/` theorems and
+fails on any unlisted one — see "The axiom gate and CI". The placement stands, but
+for a different reason: these are results, not test scaffolding.)
+
 #### `hn` already IMPLIES the `< 2 ^ 63` bound
 
 The reviewer also proved something stronger than the original argument for the
@@ -1565,9 +1812,16 @@ theorem loopBound_lt : ∀ (bv : GoValue) (n : Nat), loopBound bv = some n → n
 negative case clamped to `0`. So `forCount_eq_foldl`'s `hn` carries the bound
 already: a `< 2 ^ 63` hypothesis there would be **redundant**, not merely
 unused, which is a better reason to leave it out than "the proof does not read
-the counter". This does **not** make Task 9's bridges' bounds redundant — theirs
-are on `x.size`, an `Array` size with no `loopBound` in sight, and they feed
-`count_i`, which does read the counter back.
+the counter".
+
+This does **not** make Task 9's bridges' bounds redundant, and the reason is
+which side of the conversion each bound is on. `loopBound_lt` bounds the
+**output** of `loopBound`, a count already read back out of an `Int64`. Task 9's
+bounds (`x.size < 2^63`, and the `k < 2^63` they induct to) constrain the
+**input** of `Int64.ofNat`: they say the `Nat` index can be turned into a
+counter without wrapping negative, which `count_i` needs in order to read it
+back. Those bridges never go through `loopBound`, so a fact about its output
+cannot discharge a hypothesis about `Int64.ofNat`'s input.
 
 #### Also corrected
 
@@ -1586,3 +1840,207 @@ are on `x.size`, an `Array` size with no `loopBound` in sight, and they feed
 rests on `Tests/Loop.lean` and on the `compare_pure_fold` instance. The
 controller judged that acceptable for a criterion-3 deliverable rather than
 refactoring the existing loop bridges onto it mid-plan.
+
+## Task 11 — the remaining specs, aliasing over the store model, and `XORBytes`
+
+### Three of the four specs needed a hypothesis the brief left out
+
+The brief's statements were written as if Go's documented preconditions were
+absent. Two were false as written and a third was true only because of where its
+check lives:
+
+- **`ConstantTimeCopy`.** The unconstrained `constantTimeCopy v x y h = if v = 1
+  then y else x` is *refuted by computation*: at `v = 7` the masks are `6` and
+  `249` and `constantTimeCopy 7 #[1,2,3] #[9,9,9] = #[9,11,11]`, neither `x` nor
+  `y`. The Go doc comment says as much ("undefined if v takes any other value").
+  So the spec carries `hv : v = 0 ∨ v = 1`, and the refutation is a library
+  theorem (`constantTimeCopy_undefined_v`), in the gate, so dropping the
+  hypothesis would have to contradict a checked result. Polarity, checked
+  against `Derived.mask_polarity` rather than reasoned from the names:
+  `v = 1` copies **`y`** into `x` (`constantTimeCopy_one`).
+- **`ConstantTimeLessOrEq`.** Equal to `≤` only on Go's documented domain
+  `0 ≤ x,y ≤ 2^31-1`. The domain hypothesis is spent entirely on ruling out
+  wraparound of `x32 - y32 - 1` (the sign-bit lemma `sub_one_shiftRight_31`
+  itself needs *no* hypothesis). Outside it the function is wrong:
+  `constantTimeLessOrEq_outside_domain` pins `le(MinInt32, 0) = 0` alongside
+  `MinInt32 ≤ 0`.
+- **`ConstantTimeCompare`.** Unconditional — no length hypothesis, no `2^63`
+  bound. The length guard is inside the function, and the statement is about the
+  transliteration, which never reads a loop counter back as a `Nat`.
+  `zipxor_zero_iff`'s length hypothesis is not slack: `zipWith` truncates, so
+  without it `#[]` and `#[1]` satisfy the left side vacuously and refute the
+  right (the empty-slice case, Review Focus 4).
+
+`sub_one_shiftRight_31` is the signed analogue of the borrow idiom, and the
+brief's "same proof shape" as `sub_one_shiftRight_63` was half right: same
+structure, different content (arithmetic against logical shift; "is it
+negative?" against "was it zero?"; no hypothesis against a required one).
+
+`mask_recombine` (`(a &&& m) ||| (a &&& ~~~m) = a`) is closed by `decide` over
+all 2^16 pairs, about 27 s of kernel time, rather than a sub-second `bv_decide`. That trade is **deliberate**: `bv_decide` would put a native axiom in the
+`copy_alias_self` chain, and the gate exists to refuse exactly that.
+
+### Aliasing is stated over the store model because it cannot be stated over `Array`
+
+Over `Array UInt8` a slice *is* its contents, so "x and y alias" can only mean
+`x = y` as values and partial overlap has no description at all. So the specs are
+over `Array` (useful in their own right) and the aliasing claims are over
+`SliceRef` + `Store`, run against the **derived** definition, with no
+transliteration on the path.
+
+| store | `x` | `y` | Go's rule | result |
+|---|---|---|---|---|
+| `oneStore a` | `⟨0,0,n⟩` | `⟨0,0,n⟩` | exact overlap | identity, **for every `v`** (`copy_alias_self`) |
+| `oneStore a` | `⟨0,0,n⟩` | `⟨0,1,n⟩` | inexact, forward | shifts; the `Array` model agrees **by luck** |
+| `oneStore a` | `⟨0,1,n⟩` | `⟨0,0,n⟩` | inexact, backward | cascades; the `Array` model **disagrees** |
+
+Exact overlap is the identity at *every* `v`, with no `v = 0 ∨ v = 1`, because
+the undefined behaviour at other `v` consists of mixing two different bytes and
+under exact aliasing there is only one. The proof rests on `mask_recombine` and
+`ym_eq_not_xm` (`ym v = ~~~ xm v` for all `v`).
+
+The backward case is the one that matters. With `a = #[1,2,3,4]`, `n = 3`,
+`v = 1`, writing through `x` at offset 1 while reading `y` at offset 0 makes
+iteration `i`'s write to `a[1+i]` iteration `i+1`'s read: the **store model
+gives `#[1,1,1,1]`; the `Array` model gives `#[1,1,2,3]`**. The store model's
+answer is the one Go gives (`x[i] = …` is a sequential write into shared
+memory). This is what **discharges `Legacy.constantTimeCopy`'s faithfulness
+caveat as a MEASURED disagreement** (`copy_alias_backward_cascades`, in the
+gate, run by `Tests/Aliasing.lean`) rather than by the earlier "callers in this
+module never alias; that obligation is discharged outside Lean" — a statement
+about test coverage and not a guarantee, which is the shape of error Task 6 made.
+The forward case is pinned alongside precisely because the models agree there by
+luck and it must not be read as evidence.
+
+What this does and does not say about Go: it says what the *model* does on
+aliased input. It does not say Go's `ConstantTimeCopy` is correct there; its
+contract is that callers do not alias.
+
+`ConstantTimeCompare` cannot observe aliasing, and that is a **decidable
+property of the body** (`writesStoreList cmpList = false`, with
+`writesStoreList cpyList = true` keeping it from being vacuous), not a claim
+about callers.
+
+Residual limits, named so the theorem names do not overstate: `copy_alias_self`
+covers exact overlap at offset 0 only (`⟨0,0,n⟩` twice); exact overlap at a
+non-zero shared offset is not proved in general, and inexact overlap is covered
+only by the two computed instances, not by a general theorem.
+
+### `XORBytes`: the assessment behind "declared, not modelled"
+
+`xor.go` is pinned (`reference/go1.24.7/xor.go`, sha256 `7ee3aa84…`; fetched
+from the `go1.24.7` tag, with the route validated by reproducing
+`constant_time.go`'s pinned sha from the same tag). `xor.go` is byte-identical
+across go1.24.0, .7, 1.25.0 and 1.27.3 — a convenience, not the basis of the
+pin; the sha is. `tools/gen-kat.sh` checks it anyway.
+
+The body is outside the fragment four times over, each measured with the exact
+error: the shipped normalizer refuses it (`// arch-specific`; running
+`mechanical` anyway lands the `;` inside the comment); function calls have no
+constructor (`unexpected trailing characters (dst, x)`); slice expressions and
+address-of have none (`expected go`); and `||` is not in the fragment (the
+grammar's `or` is bitwise). Separately, neither panic message can be parsed,
+because the `ifPanic` rule spells the one `constant_time.go` message as fixed
+atoms. The `inline-call` rewrite that handled `ConstantTimeByteEq(v, 0)` cannot
+help: `alias.InexactOverlap` needs pointer comparison and `xorBytes` is
+per-architecture assembly.
+
+A fifth hazard did not fire and is recorded as unfixed: `extract_body`'s brace
+matcher guards string literals but not rune literals, so a body containing `'{'`
+would still miscompile. `XORBytes` has none. "Did not fire on this input" is not
+"cannot fire".
+
+So what is stated is the Go *contract*, not the body: the length rule, the
+aliasing precondition (modelled on `alias.InexactOverlap`'s own go1.24.7 body,
+fetched rather than guessed from its name), and a declared `result`. The
+aliasing theorem is named `xorBytes_alias_pre` and **not** `_panics`, because it
+says what the contract allows and not that the implementation panics; the
+implementation is `alias.InexactOverlap` plus assembly and neither is modelled.
+
+`xorBytes_spec` was written, reviewed and **deleted**. Every conjunct restated a
+hypothesis or the body of `result`, so the theorem constrained nothing and read
+as if it did; a theorem that restates a definition is worse than no theorem. It
+is not renamed or weakened — it is gone, and `result` is its own specification.
+
+## The axiom gate and CI (Task 12)
+
+### What `tools/check-axioms.sh` checks
+
+Two lists, two check files, one verdict. The output says which footprints are
+library and which are `Tests/`.
+
+- `THEOREMS` — **117** library theorems, `#print axioms` from a check file that
+  imports `GoFips140Lean`.
+- `TEST_THEOREMS` — **10** theorems in `Tests/Loop.lean`, `#print axioms` from
+  per-module check files that import each `Tests/` module. (One file per module:
+  the test files are independent scripts and several define the same helper
+  names, `tStore` among them, so importing them together fails with
+  "environment already contains".)
+
+Each footprint is refused if it contains `sorryAx`, or a native axiom
+(`<thm>._native.bv_decide.ax_*` and `<thm>._native.native_decide.ax_*` — measured:
+on this toolchain `native_decide` mints the latter, not `Lean.ofReduceBool`)
+unless the theorem is in `ALLOW_NATIVE`, which is **empty**. The script builds
+`GoFips140Lean` and `Tests` first, so it never checks stale `.olean`s.
+
+### A list is not a gate unless it is complete
+
+This is the lesson of the task, so it is stated plainly. A theorem absent from
+the list is **ungated and the gate still prints PASS**. Task 12 measured the
+real gap by enumerating the elaborated environment: **117 named theorems exist
+under `GoFips140Lean/` and the list had 85.** Thirty-two were ungated — Task 9's
+bridge building blocks (`iterate_cpy`, `loop_eq`, `cpy_loop`, `cpy_guard`, …),
+`count_i`, two `Idioms` lemmas and the two fold-absorption lemmas. A review that diffs
+a new list against the *previous list* cannot find what was never on it. Their footprints are clean (all
+within the three standard axioms), so nothing was wrong; the point is that
+nothing would have noticed if it had been.
+
+Separately, `Tests/Loop.lean` declares ten named theorems, three with real
+content, whose footprints nothing checked for eleven tasks. Tasks 10 and 11 had
+each worked *around* the hole by moving lemmas into the library, which kept the
+library clean and left the hole open.
+
+So each check file also **enumerates every named theorem in the elaborated
+environment** for its modules and the script compares that set with the list in
+**both directions**: an existing-but-unlisted theorem fails, and a listed name
+that is not a named theorem fails. The enumeration reads the environment
+(constants that are theorems, from the module prefix, with a source declaration
+range, not internal), not source text, so it does not depend on how the theorem
+is spelled; a `private` theorem is reported and fails, because `#print axioms`
+cannot be pointed at it by a name a list could hold. `example`, `#guard` and
+`#guard_msgs` are the intended idiom under `Tests/` and are not theorems.
+
+Banning named theorems under `Tests/` was considered and rejected: three of the
+ten carry real content and `Tests/Loop.lean` is their right home.
+
+**Verified by trying to break it**, in a scratch copy of the tree outside the
+repository: removing one entry from `THEOREMS` makes the gate fail naming
+`Go.Idioms.and_zero_mask`; adding `theorem zz_gate_probe : True := trivial` to
+`Tests/Loop.lean` makes it fail naming `zz_gate_probe`; and reintroducing
+`bv_decide` on `constantTimeEq_self` makes it fail with
+`Go.Fips140.Subtle.constantTimeEq_self._native.bv_decide.ax_1_5`. The test that
+is easy to get wrong: use `constantTimeEq_self`, **not**
+`constantTimeSelect_one`. `bv_decide` closes `constantTimeSelect_one` by
+normalization without ever calling the SAT solver, so it mints no native axiom
+and the gate passes with the tactic reintroduced.
+
+The script is bash, not zsh, because CI runs it on `ubuntu-latest`.
+
+### What CI runs
+
+`.github/workflows/lean_action_ci.yml`, in order: `python3 tools/normalize-go.py
+--check`; `lean-action` with `test: true` (so `lake build` *and* `lake test`);
+`tools/check-axioms.sh`. The `test: true` is load-bearing: `lake build` does not
+elaborate `Tests/`, and a deliberately broken `Tests/Rejection.lean` leaves
+`lake build` at exit 0 while `lake test` fails. Before Task 12 CI never ran the
+axiom gate at all. `gen-kat.sh` is not in CI (it needs a go1.24.7 toolchain with
+a writable GOROOT); its version guard is what protects the vectors.
+
+### Hygiene settled in the same task
+
+- `.idea/` is ignored **and untracked** (`git rm --cached`): it had been swept
+  into the first commit, and an ignore rule alone does not remove a tracked
+  file.
+- `DSLean/Examples.lean`, previously in no build target, is compiled by
+  `lake build`.
+- `tools/gen-kat.sh` refuses a non-pinned stdlib (see "The KAT harness").

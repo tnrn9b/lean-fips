@@ -1,16 +1,34 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Axiom gate.
 #
 # `bv_decide` is not axiom-free: it discharges its SAT certificate via
 # nativeEqTrue, which mints a per-theorem `..._native.bv_decide.ax_*` axiom
 # and moves the LRAT check out of the kernel into compiled code. A theorem
-# carrying that axiom is checked by less than it looks like.
+# carrying that axiom is checked by less than it looks like. `native_decide`
+# is the same trade by another route and is refused too.
 #
-# This script prints the axiom footprint of every exported theorem and fails
-# if anything outside the allowed set appears. Theorems that are knowingly
-# allowed to carry the native axiom are listed in ALLOW_NATIVE below; the
-# point is that adding to that list has to be a deliberate edit, reviewed,
+# This script prints the axiom footprint of every named theorem in the project
+# and fails if anything outside the allowed set appears. Theorems that are
+# knowingly allowed to carry the native axiom are listed in ALLOW_NATIVE below;
+# the point is that adding to that list has to be a deliberate edit, reviewed,
 # rather than something that drifts in unnoticed.
+#
+# TWO LISTS, TWO CHECK FILES, ONE VERDICT.
+#   THEOREMS       the library (`import GoFips140Lean`).
+#   TEST_THEOREMS  the theorems declared under `Tests/` (a separate lean_lib,
+#                  which the library check file cannot see).
+# They are kept apart so the output says which is which; see the comment on
+# TEST_THEOREMS for why the Tests half exists at all.
+#
+# A LIST IS NOT A GATE UNLESS IT IS COMPLETE. Each check file also enumerates
+# the named theorems actually present in the elaborated environment and the
+# script fails if the set differs from the list in either direction. Without
+# that, a theorem nobody remembered to list is ungated and the script still
+# prints PASS — which is how 32 library theorems and ten `Tests/` ones went
+# unchecked for eleven tasks.
+#
+# Written for bash (3.2+, so macOS's /bin/bash works) rather than zsh, because
+# CI runs it on ubuntu-latest, which does not ship zsh.
 #
 # Usage:  tools/check-axioms.sh
 set -u
@@ -81,9 +99,8 @@ THEOREMS=(
   # unsatisfiable for every real body. These are the two impossibility proofs
   # and the REAL instance that replaced the vacuous one, so a regression to the
   # `∀ s` form would show up here. They live in `Fips140/SubtleDerived.lean`
-  # and not in `Tests/` precisely so this gate can see them — it imports
-  # `GoFips140Lean` alone, and a theorem the gate cannot see is one whose axiom
-  # footprint nobody checks.
+  # and not in `Tests/` because, when they were written, this gate could not see
+  # `Tests/` (it now can; see TEST_THEOREMS).
   "Go.Fips140.Subtle.Derived.no_total_f_accBody"
   "Go.Fips140.Subtle.Derived.no_total_f_cpyBody"
   "Go.Fips140.Subtle.Derived.accT_accEnv"
@@ -106,12 +123,14 @@ THEOREMS=(
   # ---------------------------------------------------------------------------
   # Task 11: the remaining three specs, plus Review Focus 5 over the store model.
   #
-  # EVERY ENTRY BELOW IS A LIBRARY THEOREM AND NOT A `Tests/` ONE, deliberately.
-  # This script builds its check file with `import GoFips140Lean` alone and
-  # `Tests` is a separate lean_lib, so a theorem declared under `Tests/` has its
-  # axiom footprint checked by nobody. Task 10's fix round had to move four
-  # theorems out of `Tests/` for exactly this reason; Task 11 put them in the
-  # library to begin with, and `Tests/Aliasing.lean` only RUNS them.
+  # EVERY ENTRY BELOW IS A LIBRARY THEOREM AND NOT A `Tests/` ONE. That was
+  # forced when it was written: the library check file imports `GoFips140Lean`
+  # alone and `Tests` is a separate lean_lib, so a theorem declared under
+  # `Tests/` had its axiom footprint checked by nobody. Task 10's fix round
+  # moved four theorems out of `Tests/` for exactly this reason; Task 11 put
+  # them in the library to begin with, and `Tests/Aliasing.lean` only RUNS them.
+  # Task 12 closed the hole itself (TEST_THEOREMS below), so the placement is
+  # no longer forced; it stays because these are results, not test scaffolding.
   #
   # The two width-31/mask idiom lemmas. `sub_one_shiftRight_31` is the signed
   # sign-bit read `ConstantTimeLessOrEq` turns on; `mask_recombine` is the
@@ -200,41 +219,270 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.xorBytes_pre_stronger_than_body"
   "Go.Fips140.Subtle.Derived.xorBytes_empty"
   "Go.Fips140.Subtle.Derived.xorBytes_short_dst"
+  # ---------------------------------------------------------------------------
+  # Task 12: the library theorems this list was MISSING.
+  #
+  # Found by ENUMERATING the library's theorem set from the elaborated
+  # environment rather than by reading this list: 117 named theorems exist
+  # under GoFips140Lean/ and only 85 were listed, so 32 were ungated while the
+  # gate printed PASS. They are supporting lemmas, but "supporting" is not a
+  # reason for their axiom footprint to go unchecked — `iterate_cpy`,
+  # `loop_eq` and `cpy_loop` are induction proofs of exactly the kind that pick
+  # up `Classical.choice`, and a native axiom in any of them would be invisible.
+  #
+  # The enumeration is now PART OF THE GATE (see "completeness" below), so the
+  # next unlisted theorem fails the gate instead of passing it. Grouped by the
+  # file that declares them.
+  #
+  # Go/Loop.lean: the two absorbing accumulators of the fold — a panic and a
+  # `return` each absorb the rest of the fold, which is what makes `stepFold`'s
+  # short-circuit match `iterate`'s early exit.
+  "Go.foldl_stepFold_error"
+  "Go.foldl_stepFold_returned"
+  # Go/Idioms.lean: the UInt64 borrow idiom (`(u - 1) >> 63` decides `u = 0`
+  # for a 32-bit-range `u`, the shape `ConstantTimeEq` uses; the `UInt64`
+  # counterpart of `sub_one_shiftRight_31`), and the injectivity of
+  # `Int32.toUInt32` that `Subtle.lean`'s Eq spec rewrites with.
+  "Go.Idioms.sub_one_shiftRight_63"
+  "Go.Idioms.int32_toUInt32_inj"
+  # Fips140/SubtleDerived.lean, Task 9: the `Compare` bridge's building blocks —
+  # the length guard, the loop step and its iteration, and the evaluator
+  # equalities the two bridge theorems are assembled from.
+  "Go.Fips140.Subtle.Derived.count_i"
+  "Go.Fips140.Subtle.Derived.guard_eq"
+  "Go.Fips140.Subtle.Derived.guard_ne"
+  "Go.Fips140.Subtle.Derived.guard_stmt_eq"
+  "Go.Fips140.Subtle.Derived.vardecl_stmt"
+  "Go.Fips140.Subtle.Derived.stmts_fallthrough"
+  "Go.Fips140.Subtle.Derived.stmts_panic"
+  "Go.Fips140.Subtle.Derived.list_cons"
+  "Go.Fips140.Subtle.Derived.tail_eq"
+  "Go.Fips140.Subtle.Derived.accStep_eq"
+  "Go.Fips140.Subtle.Derived.iterate_acc"
+  "Go.Fips140.Subtle.Derived.foldFrom_succ"
+  "Go.Fips140.Subtle.Derived.foldFrom_eq_window"
+  "Go.Fips140.Subtle.Derived.loop_eq"
+  "Go.Fips140.Subtle.Derived.compareDerived_eq_evalStmts"
+  # ... and the `Copy` bridge's: the mask polarity, the per-iteration right-hand
+  # side and step, the loop and its iteration, and the partial-copy window.
+  "Go.Fips140.Subtle.Derived.mask_polarity"
+  "Go.Fips140.Subtle.Derived.cpy_guard"
+  "Go.Fips140.Subtle.Derived.cpy_xmask"
+  "Go.Fips140.Subtle.Derived.cpy_ymask"
+  "Go.Fips140.Subtle.Derived.cpyRhs_eq"
+  "Go.Fips140.Subtle.Derived.cpyStep_eq"
+  "Go.Fips140.Subtle.Derived.iterate_cpy"
+  "Go.Fips140.Subtle.Derived.cpy_loop"
+  "Go.Fips140.Subtle.Derived.partialCopy_size"
+  "Go.Fips140.Subtle.Derived.partialCopy_get?"
+  "Go.Fips140.Subtle.Derived.partialCopy_succ"
+  "Go.Fips140.Subtle.Derived.legacyCopy_get?"
+  "Go.Fips140.Subtle.Derived.copyDerived_eq_evalStmts"
 )
 
-mkdir -p .build
-{
-  echo "import GoFips140Lean"
-  for t in $THEOREMS; do echo "#print axioms $t"; done
-} > .build/AxiomCheck.lean
+# ---------------------------------------------------------------------------
+# THE `Tests/` THEOREMS. Held to the same standard, in a SEPARATE list on
+# purpose, so that this script's output says plainly which footprints are
+# library and which are tests.
+#
+# WHY THIS LIST EXISTS (the hole it closes). The library check file below
+# imports `GoFips140Lean` alone, and `Tests` is a separate `lean_lib`, so no
+# theorem declared under `Tests/` had its axiom footprint checked by anything.
+# Tasks 10 and 11 each worked AROUND that by moving lemmas into the library,
+# which kept the library clean but left the hole open: `Tests/Loop.lean`
+# declares ten named theorems, three of which carry real content, and for
+# eleven tasks nothing looked at them.
+#
+# The ruling was to close it two ways, and both are needed:
+#   1. CHECK today's ten: this list is `#print axioms`'d from a second check
+#      file that imports the Tests modules, against the same rules as the
+#      library (no sorryAx, no native axiom, ALLOW_NATIVE empty).
+#   2. CLOSE it against recurrence: the Tests check file also ENUMERATES every
+#      named theorem in the elaborated `Tests.*` modules and fails if one is
+#      missing from this list. Half 1 alone would check today's ten and
+#      silently miss the eleventh; half 2 alone would police declarations and
+#      check nothing.
+# Banning named theorems under `Tests/` was considered and rejected: three of
+# these carry real content and `Tests/Loop.lean` is their right home.
+#
+# `example`, `#guard` and `#guard_msgs` are the intended idiom under `Tests/`
+# and are not theorems, so they need no entry here.
+TEST_THEOREMS=(
+  "Tests.Loop.loopStep_accBody"
+  "Tests.Loop.loopStep_cpyBody"
+  "Tests.Loop.compare_loop_is_fold"
+  "Tests.Loop.ret_loop_is_fold"
+  "Tests.Loop.pan_loop_is_fold"
+  "Tests.Loop.empty_loop_is_fold"
+  "Tests.Loop.no_pure_f_for_compare"
+  "Tests.Loop.no_pure_f_for_copy"
+  "Tests.Loop.compare_pure_fold_x3"
+  "Tests.Loop.bound_lt_instance"
+)
 
-echo "axiom gate: checking ${#THEOREMS} theorems"
-out="$(lake env lean .build/AxiomCheck.lean 2>&1)" || {
-  echo "axiom gate: FAILED to elaborate"; echo "$out"; exit 1
+# ---------------------------------------------------------------------------
+# COMPLETENESS. A theorem absent from the lists above is UNGATED and the gate
+# would still print PASS — that is how 32 library theorems and ten `Tests/`
+# ones went unchecked. So each check file also prints every named theorem the
+# elaborated environment contains for its modules, and the lists are compared
+# against that set in BOTH directions below.
+#
+# The enumeration reads the environment, not the source text, so it does not
+# depend on how a theorem is spelled (`theorem`, `lemma`, attributes,
+# `private`). It keeps constants that are theorems, come from the module
+# prefix, have a source declaration range (which excludes compiler-generated
+# proofs such as `_proof_n` and `sizeOf_spec`), and are not internal names.
+# A `private` theorem is reported as such and fails the gate: `#print axioms`
+# cannot be pointed at it by a name this list could hold, so it must be made
+# public or turned into an `example`.
+emit_enum() { # $1 = module prefix, $2 = line tag
+  cat <<EOF
+open Lean in
+#eval show CoreM Unit from do
+  let env ← getEnv
+  for (n, ci) in env.constants.map₁.toList do
+    if let .thmInfo _ := ci then
+      if let some i := env.getModuleIdxFor? n then
+        let m := env.header.moduleNames[i.toNat]!
+        if (\`$1).isPrefixOf m then
+          let priv := isPrivateName n
+          let u := (privateToUserName? n).getD n
+          if (← findDeclarationRanges? n).isSome && !u.isInternal then
+            IO.println s!"$2{if priv then "-PRIVATE" else ""} {u}"
+EOF
 }
-echo "$out"
+
+# ---------------------------------------------------------------------------
+# The machinery.
+
+# Is $1 an element of the remaining arguments?
+in_list() { local w="$1"; shift; local x; for x in "$@"; do [[ "$x" == "$w" ]] && return 0; done; return 1; }
+
+# Sorted copy of the arguments, one per line.
+sorted() { printf '%s\n' "$@" | LC_ALL=C sort; }
 
 rc=0
+fail() { echo "axiom gate: FAIL — $*"; rc=1; }
 
-# Nothing may be proved by sorry, ever.
-if echo "$out" | grep -q "sorryAx"; then
-  echo "axiom gate: FAIL — sorryAx present"
-  rc=1
-fi
-
-# Native bv_decide axioms only where explicitly allowed.
-echo "$out" | tr ',' '\n' | grep -o "[A-Za-z0-9_.]*_native\.bv_decide\.ax[A-Za-z0-9_]*" | while read -r ax; do
-  thm="${ax%%._native*}"
-  if (( ${ALLOW_NATIVE[(I)$thm]} == 0 )); then
-    echo "axiom gate: FAIL — $thm carries a native bv_decide axiom and is not in ALLOW_NATIVE"
-    echo 1 > .build/axiom-gate-failed
+# An axiom footprint is acceptable iff it has no `sorryAx` and no native axiom
+# except where ALLOW_NATIVE says so. Native axioms are the per-theorem
+# `<thm>._native.bv_decide.ax_*` and `<thm>._native.native_decide.ax_*` (measured:
+# on this toolchain `native_decide` mints the latter, not `Lean.ofReduceBool`),
+# plus `Lean.ofReduceBool`/`Lean.trustCompiler` as older toolchains spelled it.
+# $1 = label, $2 = output.
+scan_axioms() {
+  local label="$1" out="$2" ax thm
+  if echo "$out" | grep -q "sorryAx"; then
+    fail "[$label] sorryAx present"
   fi
+  if echo "$out" | grep -qE "Lean\.(ofReduceBool|trustCompiler)"; then
+    fail "[$label] Lean.ofReduceBool / Lean.trustCompiler present (native_decide?)"
+  fi
+  while read -r ax; do
+    [[ -z "$ax" ]] && continue
+    thm="${ax%%._native*}"
+    if ! in_list "$thm" ${ALLOW_NATIVE[@]+"${ALLOW_NATIVE[@]}"}; then
+      fail "[$label] $thm carries a native axiom ($ax) and is not in ALLOW_NATIVE"
+    fi
+  done < <(echo "$out" | tr ',' '\n' | grep -o "[A-Za-z0-9_.?']*\._native\.[A-Za-z_]*\.ax[A-Za-z0-9_]*")
+}
+
+# Compare a gate list against the enumerated theorem set, both directions.
+# $1 = label, $2 = enumeration tag, $3 = elaboration output; the rest = list.
+check_complete() {
+  local label="$1" tag="$2" out="$3"; shift 3
+  local found listed missing stale priv
+  found="$(echo "$out" | sed -n "s/^${tag} //p" | LC_ALL=C sort -u)"
+  listed="$(sorted "$@")"
+  priv="$(echo "$out" | sed -n "s/^${tag}-PRIVATE //p")"
+  if [[ -n "$priv" ]]; then
+    fail "[$label] private theorem(s) cannot be gated by name: $(echo $priv)"
+  fi
+  missing="$(comm -23 <(echo "$found") <(echo "$listed"))"
+  stale="$(comm -13 <(echo "$found") <(echo "$listed"))"
+  if [[ -n "$missing" ]]; then
+    fail "[$label] theorem(s) exist but are NOT in the gate list (ungated):"
+    echo "$missing" | sed 's/^/    /'
+  fi
+  if [[ -n "$stale" ]]; then
+    fail "[$label] gate list names something that is not a named theorem here:"
+    echo "$stale" | sed 's/^/    /'
+  fi
+  echo "axiom gate: [$label] completeness: $(echo "$found" | grep -c .) theorems in the environment, $# in the list"
+}
+
+mkdir -p .build
+
+# The check files are generated from the lists above, so the lists are the only
+# thing to edit. They are elaborated against the BUILT modules, so build first:
+# a gate that imported stale .oleans would check a theorem set that no longer
+# exists. (A no-op when everything is current.)
+echo "axiom gate: building GoFips140Lean and Tests"
+build_out="$(lake build GoFips140Lean Tests 2>&1)" || {
+  echo "axiom gate: FAILED to build"; echo "$build_out"; exit 1
+}
+
+# --- Check file 1: the LIBRARY. Imports GoFips140Lean alone. ----------------
+{
+  echo "import GoFips140Lean"
+  for t in "${THEOREMS[@]}"; do echo "#print axioms $t"; done
+  emit_enum GoFips140Lean GATE-LIB-THM
+} > .build/AxiomCheck.lean
+
+echo
+echo "axiom gate: === LIBRARY theorems (GoFips140Lean): checking ${#THEOREMS[@]} ==="
+lib_out="$(lake env lean .build/AxiomCheck.lean 2>&1)" || {
+  echo "axiom gate: FAILED to elaborate the library check file"; echo "$lib_out"; exit 1
+}
+echo "$lib_out" | grep -v '^GATE-LIB-THM'
+scan_axioms library "$lib_out"
+check_complete library GATE-LIB-THM "$lib_out" "${THEOREMS[@]}"
+
+# --- Check file 2: the TESTS. One check file PER MODULE under Tests/. -------
+# The test files are independent scripts, not a library: several declare the
+# same helper names (`tStore` is defined in more than one), so importing them
+# together fails with "environment already contains". Each module is therefore
+# elaborated in its own `lean` run, and the results are unioned.
+#
+# The module list comes from the directory, so a new Tests/ file is covered the
+# moment it exists and cannot be forgotten here.
+#
+# `#gate_axioms` is `#print axioms` that SKIPS a name this module does not
+# contain, so the whole TEST_THEOREMS list can be offered to every module and
+# each name is printed by the one that declares it. A name that no module
+# prints is caught below.
+echo
+echo "axiom gate: === TESTS theorems (Tests/): checking ${#TEST_THEOREMS[@]} ==="
+test_out=""
+while read -r mod; do
+  {
+    echo "import $mod"
+    echo "import Lean"
+    cat <<'EOF'
+open Lean Elab Command in
+elab "#gate_axioms " ids:ident* : command => do
+  for id in ids do
+    if (← getEnv).contains id.getId then
+      elabCommand (← `(#print axioms $id))
+EOF
+    echo "#gate_axioms ${TEST_THEOREMS[*]}"
+    emit_enum Tests GATE-TEST-THM
+  } > .build/AxiomCheckTests.lean
+  o="$(lake env lean .build/AxiomCheckTests.lean 2>&1)" || {
+    echo "axiom gate: FAILED to elaborate the Tests check file for $mod"; echo "$o"; exit 1
+  }
+  test_out="${test_out}${o}"$'\n'
+done < <(find Tests -name '*.lean' | LC_ALL=C sort | sed 's|\.lean$||; s|/|.|g')
+echo "$test_out" | grep -v '^GATE-TEST-THM' | grep .
+for t in "${TEST_THEOREMS[@]}"; do
+  echo "$test_out" | grep -qF "'$t' " || fail "[tests] no module printed an axiom footprint for $t"
 done
+scan_axioms tests "$test_out"
+check_complete tests GATE-TEST-THM "$test_out" "${TEST_THEOREMS[@]}"
 
-[[ -f .build/axiom-gate-failed ]] && { rm -f .build/axiom-gate-failed; rc=1; }
-
+echo
 if (( rc == 0 )); then
-  echo "axiom gate: PASS"
+  echo "axiom gate: PASS (${#THEOREMS[@]} library + ${#TEST_THEOREMS[@]} Tests theorems; ALLOW_NATIVE has ${#ALLOW_NATIVE[@]} entries)"
 else
   echo "axiom gate: FAIL"
 fi

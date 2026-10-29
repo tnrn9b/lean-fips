@@ -347,9 +347,11 @@ external go (numberCast := Go.GoExpr.lit) (identCast := Go.GoExpr.var) where
   -- The assignment-target slots (`x` in `assign`, `define`, `compound`, and
   -- the `varDecl` name) are `String`, not `GoExpr`, while `identCast` makes a
   -- parsed identifier a `GoExpr.var`. The rules therefore target the PARTIAL
-  -- BUILDERS above — `Go.mkAssign` and friends — which pattern-match the
-  -- identifier out and send anything else to `Go.rejectStmt`. See the note
-  -- above `rejectStmt` for the two routes that do not work and for why the
+  -- BUILDERS in `Go/StmtBuilders.lean` — `Go.mkAssign` and friends — which
+  -- pattern-match the identifier out and send anything else to
+  -- `Go.rejectStmt`. See the note at the head of `Go/StmtBuilders.lean`
+  -- ("Statement builders: why the targets are functions, not constructors")
+  -- for the two routes that do not work and for why the
   -- builders return `List GoStmt` rather than `String`. No DSLean change was
   -- needed.
 
@@ -417,7 +419,7 @@ external go (numberCast := Go.GoExpr.lit) (identCast := Go.GoExpr.var) where
   -- repeated variable name on a left-hand side and so the parser cannot
   -- require the three occurrences of the counter to agree. A header that is
   -- not the counted loop becomes `Go.rejectStmt`, which `evalStmts` refuses.
-  -- See the note above `mkForCount`.
+  -- See the note above `mkForCount` in `Go/StmtBuilders.lean`.
   "for" init ";" cnd ";" post "++" "{" body "}"
     <==> Go.mkForCount init cnd post body ; (precedence := stmtLevel)
 

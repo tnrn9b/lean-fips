@@ -5,3 +5,7 @@
 # Python bytecode from tools/normalize-go.py
 __pycache__/
 *.pyc
+
+# JetBrains IDE state. It was swept into the first commit by accident; the
+# directory is also `git rm --cached` so ignoring it actually takes effect.
+.idea/
