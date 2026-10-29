@@ -9,3 +9,6 @@ __pycache__/
 # JetBrains IDE state. It was swept into the first commit by accident; the
 # directory is also `git rm --cached` so ignoring it actually takes effect.
 .idea/
+
+# tools/fips-inventory/run.sh writes its regenerable output here.
+tools/fips-inventory/out/

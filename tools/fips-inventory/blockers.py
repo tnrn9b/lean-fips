@@ -1,0 +1,106 @@
+"""Map each function to the language-feature categories the current fragment lacks.
+
+Reads purego.json (the scanner's per-function output, restricted to the purego
+file set) and globals.tsv (package-level declarations) from the working
+directory, and exposes R: a list of (function, set of missing categories).
+A function whose set is empty fits the fragment today.
+
+THE FRAGMENT IS A HAND-KEPT COPY of what GoFips140Lean/Go/Syntax.lean and
+Go/Grammar.lean accept: seven integer types plus []byte; arithmetic and bitwise
+operators without / % && ||; `if c { return e }` and one fixed panic; a counted
+`for` with a one-statement body; no calls beyond len, min and seven conversions.
+When the grammar grows, update SUP_SCALAR and the category rules below, or the
+figures will understate coverage.
+
+Run directly to print the fits, the category counts and a greedy ordering.
+"""
+import json, collections
+P=json.load(open('purego.json'))
+SUP_SCALAR={'byte','uint8','uint32','uint64','int32','int64','int'}
+import collections as _c
+GLOB=_c.defaultdict(dict)
+for _l in open('globals.tsv'):
+    _p,_tok,_k,_n,_ln=_l.rstrip('\n').split('\t'); GLOB[_p][_n]=_tok
+INTRINSIC_PKGS={'math/bits','crypto/internal/fips140deps/byteorder'}
+def cats(f):
+    F=f['F']; C=f['Calls']; B=set()
+    # 1 calls to other Go functions (same pkg or other fips/stdlib pkgs that are real Go code)
+    if C.get('call:local-func'): B.add('CALLS')
+    for k in f['PkgCalls']:
+        pkg=k.rsplit('.',1)[0]
+        if pkg in INTRINSIC_PKGS: B.add('INTRINSICS')
+        elif pkg in ('errors','strconv','strings'): B.add('ERRORS+STRINGS')
+        elif pkg=='unsafe': B.add('UNSAFE')
+        elif pkg in ('crypto/internal/fips140',): B.add('FIPS-SERVICE-HOOKS')
+        elif pkg in ('crypto/internal/fips140/drbg','crypto/internal/sysrand','crypto/internal/entropy','crypto/internal/randutil','io','crypto/internal/fips140deps/godebug'): B.add('RANDOMNESS+IO')
+        else: B.add('CALLS')
+    # 2 structs, fields, methods
+    if f['Method'] or C.get('call:method') or F.get('field-or-method-select') or F.get('assign-field') \
+       or any(k.endswith('named-type') for k in F) or C.get('conv:local-type') or F.get('param-foreign-type') or F.get('result-foreign-type'):
+        B.add('STRUCTS+METHODS')
+    # 3 pointers
+    if F.get('ptr-receiver') or F.get('address-of') or F.get('deref-or-ptrtype') or F.get('param-pointer') or F.get('result-pointer') or F.get('assign-deref') or C.get('builtin:new'):
+        B.add('POINTERS')
+    # 4 fixed arrays & composite literals
+    if any(k.endswith('array') and k.split('-')[0] in ('param','result','localvar') for k in F) or F.get('param-array') or F.get('result-array') or F.get('localvar-array') or F.get('composite-lit') or C.get('conv:slice-or-array-type'):
+        B.add('ARRAYS+LITERALS')
+    # 5 slicing & slice builtins
+    if F.get('slice-expr') or any(C.get('builtin:'+b) for b in ('append','copy','make','cap','clear')) \
+       or F.get('param-other-slice') or F.get('result-other-slice') or F.get('localvar-other-slice') or F.get('result-byteslice') or F.get('localvar-byteslice'):
+        B.add('SLICING+BUILTINS')
+    # 6 control flow beyond today's
+    if any(F.get(k) for k in ('else','else-if','if-init','if-general-body','switch','for-range','for-cond-only','for-infinite',
+                              'for-3clause-noncounted','for-multi-stmt-body','branch-break','branch-continue','branch-goto','label')):
+        B.add('CONTROL-FLOW')
+    # 7 multi-value
+    if F.get('multi-assign') or F.get('multi-return') or F.get('return-multi') or F.get('named-results'):
+        B.add('MULTI-VALUE')
+    # 8 errors / strings (string literals beyond the one fixed panic message, error types)
+    if F.get('string-lit') or F.get('param-error') or F.get('result-error') or F.get('param-string') or F.get('result-string') or F.get('rune-lit'):
+        B.add('ERRORS+STRINGS')
+    # 9 scalar ops & types not in the fragment
+    unsup_types=set()
+    for k in list(F)+list(C):
+        for pre in ('param-type:','result-type:','localvar-type:','convto:'):
+            if k.startswith(pre):
+                t=k[len(pre):]
+                if t not in SUP_SCALAR and t in {'bool','uint','uint16','int8','int16','uintptr','rune','string','error','any'}:
+                    unsup_types.add(t)
+    if F.get('incdec-stmt') or F.get('op-div') or F.get('op-mod') or F.get('logical-andor') or (unsup_types-{'string','error','any'}):
+        B.add('SCALARS+OPS')
+    # 9b package-level vars / tables / named constants
+    g=GLOB.get(f['Pkg'],{})
+    if any(n in g and n!='_' for n in f.get('Idents',{})): B.add('GLOBALS')
+    # 10 comments in bodies (normalizer refusal)
+    if F.get('comment-in-body'): B.add('COMMENTS-IN-BODY')
+    # 11 abstraction
+    if F.get('closure') or f['Generic'] or C.get('call:generic-instantiation') or F.get('type-assert') or F.get('type-switch') \
+       or F.get('defer') or F.get('param-func') or F.get('param-interface') or F.get('result-interface') or F.get('result-func') or C.get('call:immediate-closure'):
+        B.add('ABSTRACTION')
+    return B
+R=[(f,cats(f)) for f in P]
+if __name__=='__main__':
+    fit=[f for f,b in R if not b]
+    print(f"functions: {len(R)}   fit today's fragment: {len(fit)}")
+    for f in fit: print("   fits:", f['Pkg'], f['Name'], f"({f['Lines']} lines)")
+    freq=collections.Counter(c for _,b in R for c in b)
+    print("\n=== functions needing each category (any order) ===")
+    for c,n in freq.most_common(): print(f"{n:4} ({100*n/len(R):4.1f}%)  {c}")
+    print("\n=== number of categories blocking each function ===")
+    k=collections.Counter(len(b) for _,b in R)
+    for n in sorted(k): print(f"  {n} categories: {k[n]} functions")
+    # greedy unlock ordering
+    print("\n=== greedy ordering: add the category that unlocks the most functions next ===")
+    have=set(); done=set(i for i,(f,b) in enumerate(R) if not b)
+    allc=set(freq)
+    while allc-have:
+        best=None
+        for c in allc-have:
+            n=sum(1 for i,(f,b) in enumerate(R) if i not in done and b<=have|{c})
+            lines=sum(f['Lines'] for i,(f,b) in enumerate(R) if i not in done and b<=have|{c})
+            if best is None or (n,lines)>(best[1],best[2]): best=(c,n,lines)
+        have.add(best[0])
+        newly=[i for i,(f,b) in enumerate(R) if i not in done and b<=have]
+        done|=set(newly)
+        cum=len(done); cumlines=sum(R[i][0]['Lines'] for i in done)
+        print(f"  +{best[0]:20} unlocks {len(newly):4} fns   cumulative {cum:4}/{len(R)} ({100*cum/len(R):4.1f}%)  lines {cumlines}/{sum(f['Lines'] for f,_ in R)}")
