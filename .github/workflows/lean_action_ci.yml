@@ -61,6 +61,20 @@ jobs:
         with:
           test: true
 
+      # The AST oracle. `lake exe print-asts` prints every derived `<name>Ast`
+      # as an s-expression; `go-oracle asts` prints the same s-expressions for
+      # the normalized Go text using go/parser; the two are diffed. Go only
+      # compares, it never produces a derived definition. It runs after
+      # `lean-action` (which builds the library) and under the go1.24.7
+      # setup-go step above; it needs no GOROOT argument. The second step
+      # proves the comparison can fail, by changing the first `(lit 1)` the
+      # Lean side prints and requiring the run to be caught as a disagreement.
+      - name: Oracle check - derived ASTs agree with go/parser
+        run: tools/oracle-check.sh asts
+
+      - name: Oracle check - the AST comparison detects a changed literal
+        run: tools/oracle-check.sh mutation-asts
+
       # The axiom gate. Without this step CI never looked at axiom footprints
       # at all: a `bv_decide` (or `sorry`) reintroduced into a proof would have
       # gone green, and the gate is the only thing that notices.

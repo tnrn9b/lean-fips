@@ -7,7 +7,9 @@ import GoFips140Lean.Go.Value
 import GoFips140Lean.Go.Semantics
 import GoFips140Lean.Go.Loop
 import GoFips140Lean.Go.Grammar
+import GoFips140Lean.Go.Sexp
 import GoFips140Lean.Fips140.Subtle
 import GoFips140Lean.Fips140.SubtleSrc
+import GoFips140Lean.Generated.AstTable
 import GoFips140Lean.Fips140.SubtleDerived
 import GoFips140Lean.Fips140.SubtleKAT

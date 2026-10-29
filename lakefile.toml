@@ -14,6 +14,12 @@ testDriver = "Tests"
 name = "GoFips140Lean"
 globs = ["GoFips140Lean", "GoFips140Lean.+"]
 
+# Prints every derived `<name>Ast` as an s-expression, for the AST oracle
+# (`tools/oracle-check.sh asts`). Output only: it produces no definition.
+[[lean_exe]]
+name = "print-asts"
+root = "PrintAsts"
+
 # DSLean imports Qq.Macro directly, so Qq is required explicitly. It is pinned
 # to an exact rev (not a branch) so the build is reproducible; the pin is
 # recorded in lake-manifest.json. Bumping lean-toolchain means moving this rev

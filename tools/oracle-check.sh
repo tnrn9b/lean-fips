@@ -4,6 +4,8 @@
 #
 # Usage: tools/oracle-check.sh bodies          GOROOT
 #        tools/oracle-check.sh mutation-bodies GOROOT
+#        tools/oracle-check.sh asts
+#        tools/oracle-check.sh mutation-asts
 #
 #   bodies           run `go-oracle bodies` and `normalize-go.py --bodies` over
 #                    the same files and diff. Any difference exits 1 and prints
@@ -15,6 +17,21 @@
 #                    one too small) must make it exit 1 with differing lines.
 #                    Exits 0 only if the mutation is caught.
 #
+#   asts             the AST oracle. Runs `lake exe print-asts` (every derived
+#                    `<name>Ast` as an s-expression) and `go-oracle asts` on
+#                    `normalize-go.py --fragments` (the same s-expressions from
+#                    go/parser) and diffs them. Success prints
+#                    `oracle-check: asts PASS (<n> functions)`. It reads only
+#                    the normalized fragments, never a GOROOT, so it takes no
+#                    GOROOT argument and applies no VERSION check: it builds
+#                    tools/go-oracle with whatever `go` is on PATH under
+#                    GOTOOLCHAIN=local and prints that `go version` on stderr.
+#                    CI runs it under the go1.24.7 setup-go step.
+#   mutation-asts    prove the asts comparison can fail. The unmutated run must
+#                    pass; then PRINT_ASTS_MUTATE=1 (the first `(lit 1)` printed
+#                    as `(lit 2)`) must fail AS A DISAGREEMENT, not as a crash.
+#                    Exits 0 only if the mutation is caught.
+#
 # Exit codes: 0 ok, 1 the producers disagree, a pinned file differs from the
 # manifest, or the mutation went unnoticed, 2 the check could not run (bad arguments, wrong toolchain, build failure).
 # GOROOT must be go1.24.7 (see tools/purego-files.sh); a newer toolchain is
@@ -24,16 +41,89 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"
 
+die() { echo "oracle-check: $*" >&2; exit 2; }
+
+# ---------------------------------------------------------------------------
+# asts and mutation-asts: no GOROOT. See the header.
+asts_main() {
+  local mode="$1"
+  export GOTOOLCHAIN=local
+  export PATH="$HOME/.elan/bin:$PATH"
+  command -v go > /dev/null || die "no go on PATH"
+  echo "oracle-check: $mode uses $(go version)" >&2
+  command -v lake > /dev/null || die "no lake on PATH"
+
+  local tmp
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+
+  ( cd "$ROOT/tools/go-oracle" && go build -o "$tmp/go-oracle" . ) || die "cannot build tools/go-oracle"
+  ( cd "$ROOT" && lake build print-asts > "$tmp/lake.log" 2>&1 ) \
+    || { head -n 40 "$tmp/lake.log" >&2; die "cannot build print-asts"; }
+  local exe="$ROOT/.lake/build/bin/print-asts"
+  [[ -x "$exe" ]] || die "no print-asts binary at $exe"
+
+  python3 "$ROOT/tools/normalize-go.py" --fragments > "$tmp/frags.json" 2> "$tmp/frags.err" \
+    || { echo "oracle-check: normalize-go.py --fragments refused:" >&2; head -n 20 "$tmp/frags.err" >&2; exit 1; }
+
+  # compare: reads PRINT_ASTS_MUTATE from the environment. Returns 1 when the
+  # producers disagree or either one refuses; the message says which.
+  compare() {
+    "$tmp/go-oracle" asts "$tmp/frags.json" > "$tmp/oracle.txt" 2> "$tmp/oracle.err" \
+      || { echo "oracle-check: go-oracle asts refused:" >&2; head -n 20 "$tmp/oracle.err" >&2; return 1; }
+    "$exe" > "$tmp/lean.txt" 2> "$tmp/lean.err" \
+      || { echo "oracle-check: print-asts refused:" >&2; head -n 20 "$tmp/lean.err" >&2; return 1; }
+    if ! diff "$tmp/oracle.txt" "$tmp/lean.txt" > "$tmp/diff.txt"; then
+      echo "oracle-check: asts FAIL: go-oracle (<) and print-asts (>) disagree:" >&2
+      head -n 20 "$tmp/diff.txt" >&2
+      return 1
+    fi
+    wc -l < "$tmp/oracle.txt" | tr -d ' ' > "$tmp/count.txt"
+    return 0
+  }
+
+  case "$mode" in
+    asts)
+      if compare; then
+        echo "oracle-check: asts PASS ($(cat "$tmp/count.txt") functions)"
+        exit 0
+      fi
+      exit 1
+      ;;
+    mutation-asts)
+      compare || { echo "oracle-check: mutation-asts: the unmutated run already fails" >&2; exit 1; }
+      if PRINT_ASTS_MUTATE=1 compare 2> "$tmp/mut.err"; then
+        echo "oracle-check: mutation-asts FAIL: the (lit 1) -> (lit 2) mutation went unnoticed" >&2
+        exit 1
+      fi
+      # It must fail because the producers disagree, not because something broke.
+      if ! grep -q 'asts FAIL' "$tmp/mut.err"; then
+        echo "oracle-check: mutation-asts FAIL: the mutated run failed for another reason:" >&2
+        head -n 20 "$tmp/mut.err" >&2
+        exit 1
+      fi
+      echo "oracle-check: mutation-asts PASS ((lit 1) -> (lit 2) caught: $(grep -c '^[<>]' "$tmp/diff.txt") differing lines)"
+      exit 0
+      ;;
+  esac
+}
+
+case "${1:-}" in
+  asts|mutation-asts)
+    [[ $# -eq 1 ]] || { echo "usage: tools/oracle-check.sh $1   (takes no GOROOT)" >&2; exit 2; }
+    asts_main "$1"
+    ;;
+esac
+
 if [[ $# -ne 2 ]]; then
   echo "usage: tools/oracle-check.sh (bodies|mutation-bodies) GOROOT" >&2
+  echo "       tools/oracle-check.sh (asts|mutation-asts)" >&2
   exit 2
 fi
 MODE="$1"
 GR="$2"
 GO="$GR/bin/go"
 export GOROOT="$GR" GOTOOLCHAIN=local
-
-die() { echo "oracle-check: $*" >&2; exit 2; }
 
 [[ -x "$GO" ]] || die "no go binary at $GO"
 [[ "$(head -n 1 "$GR/VERSION" 2>/dev/null)" == "go1.24.7" ]] \
@@ -110,6 +200,6 @@ case "$MODE" in
     exit 0
     ;;
   *)
-    die "unknown mode '$MODE' (want bodies or mutation-bodies)"
+    die "unknown mode '$MODE' (want bodies, mutation-bodies, asts or mutation-asts)"
     ;;
 esac

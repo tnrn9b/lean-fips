@@ -47,6 +47,26 @@ and `Go/Semantics.lean`).
 `tools/gen-kat.sh` regenerates the known-answer vectors. It needs a go1.24.7
 toolchain with a writable GOROOT and refuses any other stdlib.
 
+## The Go oracles
+
+Go's toolchain never produces a derived definition. It is used only as a test
+oracle, by `tools/oracle-check.sh`, which compares what the project computes
+with what `go/parser` sees. Exit 0 is agreement, 1 is a disagreement (or a
+refusal), 2 is that the check could not run.
+
+    tools/oracle-check.sh asts                # each derived <name>Ast, printed by
+                                              # `lake exe print-asts`, equals the AST
+                                              # go/parser gives the normalized fragment
+    tools/oracle-check.sh mutation-asts       # proves that comparison can fail
+    tools/oracle-check.sh bodies GOROOT       # the normalizer's function-body byte ranges
+                                              # equal go/parser's, over the purego tree
+    tools/oracle-check.sh mutation-bodies GOROOT
+
+`asts` and `mutation-asts` read only the normalized fragments
+(`tools/normalize-go.py --fragments`), so they take no GOROOT and run with any Go
+on `PATH` (the version used is printed on stderr). `bodies` and `mutation-bodies`
+read the real standard library and need a go1.24.7 GOROOT.
+
 ## Licence
 
 `DSLean/` is vendored from TWISTED-lean under CC BY 4.0; see
