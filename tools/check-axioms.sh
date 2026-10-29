@@ -104,7 +104,7 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.compare_derived_kat"
   "Go.Fips140.Subtle.Derived.copy_derived_kat"
   # ---------------------------------------------------------------------------
-  # Task 11: the remaining four specs, plus Review Focus 5 over the store model.
+  # Task 11: the remaining three specs, plus Review Focus 5 over the store model.
   #
   # EVERY ENTRY BELOW IS A LIBRARY THEOREM AND NOT A `Tests/` ONE, deliberately.
   # This script builds its check file with `import GoFips140Lean` alone and

@@ -1435,7 +1435,7 @@ theorem compare_pure_fold (x y : Array UInt8) (hxy : x.size = y.size)
 
   ## THE "CALLERS NEVER ALIAS" ARGUMENT, AND ITS STATUS
 
-  `Legacy.constantTimeCopy`'s caveat ends "Callers in this module never alias;
+  `Legacy.constantTimeCopy`'s caveat used to end "Callers in this module never alias;
   that obligation is discharged outside Lean." **That is a statement about
   test coverage, not a guarantee**, and it is exactly the shape of error Task 6
   made: enumerating how a body could move a slice HEADER and concluding about
