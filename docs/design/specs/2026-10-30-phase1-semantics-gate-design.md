@@ -143,5 +143,6 @@ no rule in `Go/Prelude.lean`:
 Without them those 12 functions lower but cannot evaluate, which misses the
 exit criteria. The three rules are added to the Prelude as named rules under
 assumption (A4), each with a case in `tools/goprobe-shift`, and the Prelude
-pin is updated once. This replaces the statement above that the Prelude and
-its pin do not move.
+pin is updated. This replaces the statement above that the Prelude and its
+pin do not move. Wiring the rules into `convVal` changes `Go/Semantics.lean`
+as well, so the Semantics pin is updated again in the same change.
