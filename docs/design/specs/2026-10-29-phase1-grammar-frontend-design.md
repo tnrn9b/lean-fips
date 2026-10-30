@@ -1,7 +1,8 @@
 # Phase 1, piece 1: grammar and front end
 
 Date: 2026-10-29
-Status: design approved, not yet implemented.
+Status: implemented on `sdd/phase1-grammar-frontend`, with the amendments at
+the end of this document.
 
 ## Why
 
@@ -239,3 +240,110 @@ Any meaning for the new constructs and any change to `Go/Semantics.lean`
 (pieces 4 and 5); syntax beyond Phase 1, such as slicing, `switch`, `else`,
 `range`, strings and errors (Phase 2); pinning files that hold no Phase 1
 function.
+
+## Amendments
+
+Recorded after implementation. Each is a decision made where this design was
+silent or met the code, with its reason. `NOTES.md` gives the commands and
+measurements, in "DSLean changes Phase 1 needed", "The Phase 1 function set
+and its files" and "Phase 1, piece 1: build time, breadth and rebuild
+accounting".
+
+Decisions taken where the design was silent:
+
+1. **Bodies only.** The grammar parses function bodies, as before.
+   Signatures and package-level declarations (constant tables, initialised
+   globals) are not parsed in this piece: they carry types and
+   initialisation order, which belong with piece 2's model.
+2. **Conversions are calls.** The surface tree has no conversion node:
+   `uint32(x)` parses as a call of the identifier `uint32`, as go/parser
+   reads it. `lower` turns a one-argument call of one of the seven basic type
+   names into `GoExpr.conv`, and recognises `len` and `min` the same way. So
+   one call rule serves calls, builtins and conversions, and those names stay
+   ordinary identifiers, as they are in Go.
+3. **The two fragment rewrites stay.** `ConstantTimeCompare`'s `inline-call`
+   and `typed-zero` rewrites remain, because the evaluated tree still has no
+   call. Piece 2 removes them.
+4. **Reference layout.** New pinned files live under
+   `reference/go1.24.7/<package path below crypto/internal/fips140>/<file>.go`.
+   The two files pinned before this piece keep their flat paths.
+5. **`if` forms.** The inventory places `else`, an `if` init and a general
+   `if` body in Phase 2. So the `if` forms stay the two the grammar had,
+   `if c { return e… }` and `if c { panic(…) }`, generalised only to a
+   `return` with any number of results.
+6. **Grammar breadth follows the set.** A form no Phase 1 function uses may
+   be dropped, and a drop is recorded. The check was made and no rule was
+   dropped: each unused rule is a Phase 0 form, one the design lists, or one
+   gofmt writes (the list and reasons are in `NOTES.md`).
+
+Decisions taken during implementation that change or refine what the design
+says:
+
+7. **Separators follow Go's lexical semicolon rule.** A `;` is placed after a
+   token that can end a statement when the next token starts a new line, as
+   Go's lexer does, with no tracking of brackets; a `;` that would fall
+   immediately before a `}` or at the end of the body is then removed,
+   because the grammar takes `;` as a separator, not a terminator. Go's rule
+   is lexical, and gofmt-formatted code never ends a line inside a call or
+   literal with a token that ends a statement (it writes a trailing comma),
+   so bracket tracking would add nothing.
+8. **A Go lexical pre-scan, opt-in on `external`.** Lean's tokenizer reads
+   `--` as a line comment and a slash followed by a minus as a block
+   comment, so Go text such as `a--` or `a/-b` would otherwise be silently
+   truncated. The pre-scan (`lexicalSyntax := "go"`) runs before Lean
+   tokenizes the input: outside string and rune literals it refuses an
+   unspaced slash-minus, maps Go's decrement `--` to the reserved atom
+   `~-~`, and reads identifiers exactly as Lean does, refusing one that
+   contains `!`, `?`, `'` or `«`, which Go identifiers never contain and
+   which would let Lean absorb following text into the identifier. The
+   normalizer writes `a/-b` as `a/ -b`, a spacing that changes no Go token,
+   so such a body is still derivable.
+9. **Sequencing depth is bounded by iterating chains, not by right-nesting.**
+   Elaboration iterates over a chain of nodes of the same rule instead of
+   recursing, but only when the chain is chainable: its rule binds no
+   variables, is elaborated eagerly, and its nodes are not wrapped in
+   metadata. Those conditions keep the result identical to the recursive
+   elaboration for any DSL, including ones whose rules bind variables. The
+   depth cap stays at 1000, so a looping specification still gets the early
+   diagnostic; a 1,600-statement body elaborates under it.
+10. **Go numeral decoding is opt-in** (`numberSyntax := "go"`). Other DSLs
+    built on the same library keep the decimal reading they were written
+    for; only the Go grammar asks for Go's integer-literal rules.
+11. **The multi-statement block body is opt-in (`blockBody`) and set on the
+    `for` rule only.** Applied to every `"{" x "}"` slot, it changed no
+    accepted tree but widened what composite-literal braces parse: inputs
+    such as `T{a; b}` moved from a parse failure to an elaboration failure.
+    An element list is not a statement list, so the option is per rule.
+12. **The scope check exempts one named function.** The manifest must hold
+    exactly the inventory's Phase 1 set, with one exception named by key:
+    `ConstantTimeCopy`, derived and proved before Phase 1, which the
+    inventory places in Phase 2 because its panic message is a string
+    literal. It is accepted only while it is translated. Removing it would
+    remove a proved derivation, which the Phase 0 exit criteria forbid; any
+    other difference fails.
+13. **The extra translations are syntax only.** Besides the six `subtle`
+    functions, 36 Phase 1 functions translate under `lower` (accessors,
+    empty bodies, the fiat `SetOne`/`ToBytes`/`FromBytes` and a few more),
+    and their `Ast`s are emitted, as for every function that translates.
+    Since `lower` ignores types and scope, these are translations of the
+    syntax only: a pointer parameter written through is read as a local
+    value, a package-level name as an unbound variable. No theorem relies on
+    them; the generated headers say so.
+14. **The refusal table's key.** `tools/refusals.tsv` is keyed by file,
+    receiver and name (the inventory's own key, since a Go name is not unique
+    across packages), and records the refused construct and `lower`'s reason
+    for each function.
+15. **`_` is a target only.** `_` can appear as an assignment or `:=`
+    target, and nowhere else: not as a value, not after `var`, not as a loop
+    counter. This matches Go.
+16. **Forms added while parsing every Phase 1 function.** Generic composite
+    types (`T[P]{…}`), the dereference `*e`, `var` with a name list and with
+    values, and the identifier `in` (a Lean keyword) were added when the
+    first build of all 323 functions failed on 47 of them. Each was added
+    with tests, and no function was moved out of the set.
+17. **Three guards re-pinned beyond the composite spike's list.** `*b` is
+    now refused at elaboration, `[]byte{1, 2}` now parses and `lower`
+    refuses it, and the selector-name message changed text. Each follows
+    from a form this design requires (`*T`, `[]T{…}` composites, the
+    parenthesis marker that refuses `(T){}`); every input is still refused,
+    and the guards record the old and the new behaviour.
