@@ -300,8 +300,9 @@ and measurements.
    or map them to selectors. No pinned function uses one, and the AST oracle
    would catch one.
 10. **The Prelude change landed in two commits.** The single unfreeze of
-    `Go/Prelude.lean` is commits 278ee307 and then 1ee57def. Review tightened A5
-    and A1 after the first, so the pin in `check-axioms.sh` is that of the second.
+    `Go/Prelude.lean` is commits 6e982f4 and then b92aa35, which leave the file
+    at sha256 278ee307… and then 1ee57def…. Review tightened A5 and A1 after the
+    first, so the pin in `check-axioms.sh` is the file hash after the second.
 11. **`partialCopy_size` is kept.** No proof uses it, and none did before
     Phase 0. It stays as a stated property of `partialCopy`, because exit
     criterion 4 limits the theorem list change to the loop bridge.

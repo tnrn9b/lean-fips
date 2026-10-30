@@ -633,8 +633,8 @@ pinned function, and the AST oracle would catch either.
   `Tests/Rejection.lean`, "Class 2".
 
 **Prelude and its probe.** The Prelude's one unfreeze landed in two commits,
-278ee307 and 1ee57def: review tightened A5 and A1 after the first. It is
-pinned at sha256 `1ee57defdcc3f0b66956f60720e79ea87ae373acb086610d68f4f0e4d3d035f6`.
+6e982f4 and b92aa35 (file sha256 278ee307… and then 1ee57def…): review
+tightened A5 and A1 after the first. It is pinned at sha256 `1ee57defdcc3f0b66956f60720e79ea87ae373acb086610d68f4f0e4d3d035f6`.
 `tools/goprobe-shift`'s `check3` (the `/` and `%` cases for A5, and the
 `unsafe.Sizeof` lines for A1) was run on the version of record:
 
