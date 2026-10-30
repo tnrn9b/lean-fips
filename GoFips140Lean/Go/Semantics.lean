@@ -451,9 +451,36 @@ def min2Val : GoValue → GoValue → Option GoValue
   Arrays and structs are values, held whole in a variable. Reading `a` gives
   the whole array and `b := a` binds a copy; there is no sharing between
   variables. A write to `a[i]` or through `&a` rebuilds `a`'s value along the
-  path and leaves every other variable alone. This is Go's semantics for
-  arrays and structs, and it differs from the slice model above, where
-  writes go to a shared backing array.
+  path and leaves every other variable alone. This differs from the slice
+  model above, where writes go to a shared backing array.
+
+  ### Where this agrees with Go, and the restrictions that make it agree
+
+  A pointer names a variable by frame and NAME and is resolved when it is
+  used, whereas a Go pointer names a memory cell. The two agree only while
+  the name still means the cell it meant when the address was taken, so the
+  fragment refuses every program in which that could fail:
+
+  * NO STORED POINTERS. A value containing a pointer is refused as the
+    right-hand side of `define`, `assign` and `store` (`reqNoPtr`), and a
+    tuple writes only `uint64`s, which `sameKind` keeps out of a location
+    that holds anything else. A pointer exists only as a call argument, the
+    parameter it is bound to, or a returned value. So a pointer never
+    outlives the call it was passed to, and while that call runs the frames
+    below it change only through such pointers.
+  * NO DANGLING RETURN. A function may return a pointer only into a frame
+    below its own (`reqRet`): its receiver, for instance, which points into
+    the caller. A pointer to its own locals is refused.
+  * NO SHADOWING OF AN ADDRESSED NAME. A function whose body takes the
+    address of a variable `x` (`&x`, `&x[i]`, `&x.f`) may declare `x` at most
+    once, counting its parameters (`addrShadowFree`, checked when the
+    function is entered by `invoke`). The general rule, refusing every
+    `define` that shadows a name of the current frame, would refuse Phase 0
+    bodies that the tests pin as shadowing on purpose, so the narrower rule
+    is the one taken.
+
+  Within the restrictions, an index past the end of an array is a refusal
+  (`.typeError`), not a Go run-time panic, as for slices above.
 
   A write keeps the location's type: the new value must have the same kind
   as the old one at the end of the path (`sameKind`), as `envSet` requires
@@ -489,8 +516,10 @@ mutual
     and for arrays and structs the elements and fields too, so `[2]uint64`
     and `[3]uint64` differ. Two slice headers of different lengths are the
     same type, which is right, since `[]byte` is one Go type. Two pointers are
-    the same kind whatever they point to: the fragment does not track pointer
-    target types. -/
+    the same kind whatever they point to, but the case never decides
+    anything: a value holding a pointer is never written to a location (see
+    "Where this agrees with Go" above), so `sameKind` is only ever asked
+    about pointer-free values. -/
 def sameKind : GoValue → GoValue → Bool
   | .u8 _, .u8 _ | .u32 _, .u32 _ | .u64 _, .u64 _
   | .i32 _, .i32 _ | .i64 _, .i64 _
@@ -512,6 +541,31 @@ def sameKindFields : List (String × GoValue) → List (String × GoValue) → B
   | _, _ => false
 
 end
+
+mutual
+
+/-- Does every pointer in `v` point into a frame numbered below `k`? `true`
+    for a value with no pointers. `hasPtr` is the `k = 0` case. -/
+def GoValue.ptrsBelow (k : Nat) : GoValue → Bool
+  | .ptr p => decide (p.frame < k)
+  | .arr es => GoValue.ptrsBelowList k es
+  | .strct fs => GoValue.ptrsBelowFields k fs
+  | .u8 _ | .u32 _ | .u64 _ | .i32 _ | .i64 _ | .sl _ | .bool _ => true
+
+/-- `GoValue.ptrsBelow` over a list of values. -/
+def GoValue.ptrsBelowList (k : Nat) : List GoValue → Bool
+  | [] => true
+  | v :: vs => v.ptrsBelow k && GoValue.ptrsBelowList k vs
+
+/-- `GoValue.ptrsBelow` over a list of fields. -/
+def GoValue.ptrsBelowFields (k : Nat) : List (String × GoValue) → Bool
+  | [] => true
+  | (_, v) :: fs => v.ptrsBelow k && GoValue.ptrsBelowFields k fs
+
+end
+
+/-- Does `v` contain a pointer anywhere? -/
+def GoValue.hasPtr (v : GoValue) : Bool := !v.ptrsBelow 0
 
 /-- The value at `path` inside `v`. -/
 def readPath : GoValue → List Step → Option GoValue
@@ -752,6 +806,18 @@ inductive Flow where
 def reqVal {α : Type} : Option α → Except GoPanic α
   | some a => .ok a
   | none => .error .typeError
+
+/-- Refuse a value that contains a pointer, where it would be stored: no
+    pointer is ever held in a variable or a location (see "Where this agrees
+    with Go" in the Locations section). -/
+def reqNoPtr (v : GoValue) : Except GoPanic GoValue :=
+  if v.hasPtr then .error .typeError else .ok v
+
+/-- Refuse a returned value with a pointer into the returning function's own
+    frame or above, which would dangle once it returns. A pointer into a
+    caller's frame, such as a receiver, is returned. -/
+def reqRet (st : State) (v : GoValue) : Except GoPanic GoValue :=
+  if v.ptrsBelow st.frames.length then .ok v else .error .typeError
 
 mutual
 
@@ -1054,12 +1120,12 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
       .ok ({ st with env := (x, v) :: st.env }, .fallthrough)
   -- `x := e`: a new binding, shadowing any existing `x`, as Go's `:=` does.
   | .define x e, _ => do
-      let v ← reqVal (evalExpr st e)
+      let v ← reqNoPtr (← reqVal (evalExpr st e))
       .ok ({ st with env := (x, v) :: st.env }, .fallthrough)
   -- `x = e`: update in place; refused if `x` is not already bound, which Go
   -- rejects at compile time.
   | .assign x e, _ => do
-      let v ← reqVal (evalExpr st e)
+      let v ← reqNoPtr (← reqVal (evalExpr st e))
       let env ← reqVal (envSet st.env x v)
       .ok ({ st with env := env }, .fallthrough)
   -- `x op= e`, desugared to `x = x op e` AT THE EXPRESSION LEVEL rather than
@@ -1099,7 +1165,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
   | .ifReturn c e, _ => do
       match ← reqVal (evalExpr st c) with
       | .bool true => do
-          let v ← reqVal (evalExpr st e)
+          let v ← reqRet st (← reqVal (evalExpr st e))
           .ok (st, .returned (some v))
       | .bool false => .ok (st, .fallthrough)
       | _ => .error .typeError
@@ -1131,14 +1197,14 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
             .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl))
           0 n st
   | .ret e, _ => do
-      let v ← reqVal (evalExpr st e)
+      let v ← reqRet st (← reqVal (evalExpr st e))
       .ok (st, .returned (some v))
   | .retVoid, _ => .ok (st, .returned none)
   -- `p = e`: write to the location `p` names, which may be in a caller's
   -- frame when `p` goes through a pointer. The value keeps the location's
   -- type; see the "Locations" section.
   | .store p e, _ => do
-      let v ← reqVal (evalExpr st e)
+      let v ← reqNoPtr (← reqVal (evalExpr st e))
       let q ← reqVal (resolvePlace st p)
       let st' ← reqVal (writePtr st q v)
       .ok (st', .fallthrough)

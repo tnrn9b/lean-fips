@@ -76,7 +76,7 @@ def ptrWriteProg : Program :=
 /-! ## `array_assign_copies`
 
   `var a [2]uint64; a[0] = 1; a[1] = 2; b := a; a[0] = 9`, then a write
-  through `&a`. The fragment has no array literal, so `[1,2]` is built by
+  through `&a`, `(*&a)[1] = 8` (a pointer cannot be stored in a variable). The fragment has no array literal, so `[1,2]` is built by
   element stores. Assignment copies the array, so `b` keeps `[1,2]`. -/
 
 def arrayCopyBody : List GoStmt :=
@@ -85,8 +85,7 @@ def arrayCopyBody : List GoStmt :=
   , .store (.idx (.var "a") (.lit 1)) (u64 2)
   , .define "b" (.var "a")
   , .store (.idx (.var "a") (.lit 0)) (u64 9)
-  , .define "p" (.addr (.var "a"))
-  , .store (.idx (.deref (.var "p")) (.lit 1)) (u64 8) ]
+  , .store (.idx (.deref (.addr (.var "a"))) (.lit 1)) (u64 8) ]
 
 -- array_assign_copies
 #guard varOf (evalStmts st0 arrayCopyBody) "b" = some (.arr [.u64 1, .u64 2])
@@ -210,16 +209,83 @@ def indexPtrProg : Program :=
 
 /-! ## One-field structs
 
-  `P256Element{x}` is a struct with one array field; `&e.x` points into it. -/
+  `P256Element{x}` is a struct with one array field; `&e.x` points into it,
+  and `(*&e.x)[1] = 4` writes through that pointer. -/
 
 def structBody : List GoStmt :=
   [ .varDecl "e" (.strct [("x", .array 2 .uint64)])
-  , .define "p" (.addr (.fld (.var "e") "x"))
-  , .store (.idx (.deref (.var "p")) (.lit 1)) (u64 4)
+  , .store (.idx (.deref (.addr (.fld (.var "e") "x"))) (.lit 1)) (u64 4)
   , .define "y" (.load (.idx (.fld (.var "e") "x") (.lit 1))) ]
 
 #guard varOf (evalStmts st0 structBody) "e"
   = some (.strct [("x", .arr [.u64 0, .u64 4])])
 #guard varOf (evalStmts st0 structBody) "y" = some (.u64 4)
+
+/-! ## The restrictions that keep name-based pointers faithful
+
+  A pointer names a variable by frame and name. These programs are the ones
+  where that could diverge from Go's cell-based pointers, and each is
+  refused. -/
+
+/-- `g(&x)` where `g`'s body is `body`, with `out *uint64`. -/
+def withBody (body : List GoStmt) : Program :=
+  [ ("g", { params := [("out", .ptr .uint64)], body := body })
+  , ("main", { params := []
+             , body := [ .varDecl "x" .uint64
+                       , .call "g" [.addr (.var "x")]
+                       , .ret (.var "x") ] }) ]
+
+-- No stored pointers: a pointer as the right-hand side of `define` ...
+#guard panOf (runProg (withBody [.define "q" (.var "out")]) 5 "main" [] st0)
+  = some .typeError
+#guard (evalStmts st0 [ .varDecl "x" .uint64, .define "p" (.addr (.var "x")) ]
+        matches .error .typeError)
+-- ... of `assign` ...
+#guard panOf (runProg (withBody [ .define "y" (u64 0), .assign "out" (.var "out") ])
+    5 "main" [] st0) = some .typeError
+-- ... and of `store`.
+#guard panOf (runProg (withBody [ .define "y" (u64 0)
+                                , .store (.deref (.var "out")) (.addr (.var "y")) ])
+    5 "main" [] st0) = some .typeError
+-- A tuple cannot write over a pointer: its results are `uint64`s.
+#guard panOf (runProg (withBody [ .tuple [some (.var "out"), none] .mul64 [u64 1, u64 2] ])
+    5 "main" [] st0) = some .typeError
+-- Reading and writing through the pointer is still fine.
+#guard retOf (runProg (withBody [ .store (.deref (.var "out")) (u64 3) ]) 5 "main" [] st0)
+  = some (some (.u64 3))
+
+-- No dangling return: a pointer to the function's own local is refused ...
+def retOwnProg : Program :=
+  [ ("f", { params := [], body := [ .varDecl "x" .uint64, .ret (.addr (.var "x")) ] }) ]
+#guard panOf (runProg retOwnProg 5 "f" [] st0) = some .typeError
+-- ... and returning a pointer into the caller's frame, as an Element method
+-- returns its receiver, is allowed.
+def retRecvProg : Program :=
+  [ ("f", { params := [("e", .ptr .uint64)], body := [ .ret (.var "e") ] }) ]
+#guard retOf (runProg retRecvProg 5 "f" [.ptr ⟨0, "v", []⟩] { st0 with env := [("v", .u64 1)] })
+  = some (some (.ptr ⟨0, "v", []⟩))
+
+-- No shadowing of an addressed name: a body that takes `&x` and declares `x`
+-- twice is refused when it is entered ...
+def shadowAddrProg : Program :=
+  [ ("g", { params := [("out", .ptr .uint64)]
+          , body := [.store (.deref (.var "out")) (u64 7)] })
+  , ("main", { params := []
+             , body := [ .varDecl "x" .uint64
+                       , .define "x" (u64 5)
+                       , .call "g" [.addr (.var "x")]
+                       , .ret (.var "x") ] }) ]
+#guard panOf (runProg shadowAddrProg 5 "main" [] st0) = some .typeError
+-- ... and so is a parameter with the same name as an addressed local.
+def shadowParamProg : Program :=
+  [ ("g", { params := [("out", .ptr .uint64)]
+          , body := [.store (.deref (.var "out")) (u64 7)] })
+  , ("h", { params := [("x", .uint64)]
+          , body := [ .define "x" (u64 5), .call "g" [.addr (.var "x")] ] }) ]
+#guard panOf (runProg shadowParamProg 5 "h" [.u64 0] st0) = some .typeError
+-- Shadowing a name whose address is not taken is still allowed.
+#guard retOf (runProg [("f", { params := [], body :=
+    [ .define "x" (u64 1), .define "x" (u64 2), .ret (.var "x") ] })] 5 "f" [] st0)
+  = some (some (.u64 2))
 
 end Tests.Program

@@ -252,6 +252,93 @@ def GoStmt.writesIndirectList : List GoStmt → Bool
 
 end
 
+/-! ### Addressed names and declarations
+
+  A pointer to a local names it by frame and name (Go/Semantics.lean,
+  "Locations"), so a function that takes `&x` must not declare a second `x`
+  that the name could come to mean. `addrShadowFree` checks that statically,
+  for the whole body, when the function is entered. -/
+
+mutual
+
+/-- The locals whose address an expression takes: the root of every `&p`. -/
+def GoExpr.addrRoots : GoExpr → List String
+  | .lit _ | .var _ => []
+  | .bnot e | .neg e | .conv _ e | .len e => e.addrRoots
+  | .bin _ l r => l.addrRoots ++ r.addrRoots
+  | .index s i => s.addrRoots ++ i.addrRoots
+  | .min2 a b => a.addrRoots ++ b.addrRoots
+  | .addr p => p.root?.toList ++ p.addrRoots
+  | .load p => p.addrRoots
+
+/-- `GoExpr.addrRoots` over a place's operands. -/
+def GoPlace.addrRoots : GoPlace → List String
+  | .var _ => []
+  | .idx p i => p.addrRoots ++ i.addrRoots
+  | .fld p _ => p.addrRoots
+  | .deref e => e.addrRoots
+
+end
+
+/-- `GoExpr.addrRoots` over a list of expressions. -/
+def GoExpr.addrRootsList : List GoExpr → List String
+  | [] => []
+  | e :: es => e.addrRoots ++ GoExpr.addrRootsList es
+
+/-- `GoPlace.addrRoots` over tuple targets. -/
+def GoPlace.addrRootsTargets : List (Option GoPlace) → List String
+  | [] => []
+  | none :: ts => GoPlace.addrRootsTargets ts
+  | some p :: ts => p.addrRoots ++ GoPlace.addrRootsTargets ts
+
+mutual
+
+/-- The locals whose address a statement takes, recursing into loop bodies. -/
+def GoStmt.addrRoots : GoStmt → List String
+  | .varDecl _ _ | .retVoid => []
+  | .define _ e | .assign _ e | .compound _ _ e | .ret e => e.addrRoots
+  | .assignIdx s i e => s.addrRoots ++ i.addrRoots ++ e.addrRoots
+  | .ifReturn c e => c.addrRoots ++ e.addrRoots
+  | .ifPanic c _ => c.addrRoots
+  | .forCount _ b body => b.addrRoots ++ GoStmt.addrRootsList body
+  | .store p e => p.addrRoots ++ e.addrRoots
+  | .tuple lhs _ args => GoPlace.addrRootsTargets lhs ++ GoExpr.addrRootsList args
+  | .call _ args => GoExpr.addrRootsList args
+
+/-- `GoStmt.addrRoots` over a statement list. -/
+def GoStmt.addrRootsList : List GoStmt → List String
+  | [] => []
+  | s :: rest => s.addrRoots ++ GoStmt.addrRootsList rest
+
+end
+
+mutual
+
+/-- The names a statement declares: `var x T`, `x := e`, and a loop's
+    counter, recursing into loop bodies. -/
+def GoStmt.declared : GoStmt → List String
+  | .varDecl x _ | .define x _ => [x]
+  | .forCount i _ body => i :: GoStmt.declaredList body
+  | .assign _ _ | .assignIdx _ _ _ | .compound _ _ _ | .ifReturn _ _
+  | .ifPanic _ _ | .ret _ | .retVoid | .store _ _ | .tuple _ _ _ | .call _ _ => []
+
+/-- `GoStmt.declared` over a statement list. -/
+def GoStmt.declaredList : List GoStmt → List String
+  | [] => []
+  | s :: rest => s.declared ++ GoStmt.declaredList rest
+
+end
+
+/-- May a function with these parameters and this body take addresses of its
+    locals? Every name whose address the body takes is declared at most once,
+    parameters included, so the name means one variable throughout. A
+    declaration inside a loop body counts once: each iteration's binding is
+    discarded before the next, and a pointer cannot outlive the call it is
+    passed to. -/
+def addrShadowFree (params : List String) (body : List GoStmt) : Bool :=
+  let decls := params ++ GoStmt.declaredList body
+  (GoStmt.addrRootsList body).all (fun x => decls.count x ≤ 1)
+
 /-! ## The loop-bound safety check
 
   The single predicate `Go/Semantics.lean`'s `forCount` case applies. It is
