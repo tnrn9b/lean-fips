@@ -20,6 +20,12 @@ open Qq
 declare_syntax_cat externalCastClause
 syntax (name := externalCastClauseNumber) "(" "numberCast" ":=" term ")" : externalCastClause
 syntax (name := externalCastClauseIdent) "(" "identCast" ":=" term ")" : externalCastClause
+-- GOFIPS: `(numberSyntax := "go")` makes the DSL decode numerals by Go's
+-- integer-literal rules (`decodeGoIntLit` in `ExternalToLean/Main.lean`).
+-- Without it a DSL keeps upstream's `String.toNat?` decoding exactly. The
+-- value is a string so that the clause names the rule set it opts into;
+-- `"go"` is the only one.
+syntax (name := externalCastClauseNumberSyntax) "(" "numberSyntax" ":=" str ")" : externalCastClause
 
 /-- GOFIPS: read the `numberCast` / `identCast` clauses off an `external`
     declaration, elaborating each one's function. Returns them in that order.
@@ -29,10 +35,17 @@ syntax (name := externalCastClauseIdent) "(" "identCast" ":=" term ")" : externa
     tokens once the syntax above declares them, so neither can be a Lean
     identifier in this file. -/
 def elabExternalCastClauses (clauses : Array Syntax) :
-    CommandElabM (Option Expr × Option Expr) := do
+    CommandElabM (Option Expr × Option Expr × Bool) := do
   let mut numFn : Option Expr := none
   let mut idFn : Option Expr := none
+  let mut goIntLits : Option Bool := none -- GOFIPS: `(numberSyntax := "go")`
   for c in clauses do
+    if c.getKind == ``externalCastClauseNumberSyntax then
+      if goIntLits.isSome then throwErrorAt c "duplicate `numberSyntax` clause"
+      match (c.getArg 3).isStrLit? with
+      | some "go" => goIntLits := some true
+      | _ => throwErrorAt c "`numberSyntax` supports only \"go\""
+      continue
     let fnStx : TSyntax `term := ⟨c.getArg 3⟩
     let fn ← liftTermElabM <| elabTerm fnStx none
     match c.getKind with
@@ -43,7 +56,7 @@ def elabExternalCastClauses (clauses : Array Syntax) :
       if idFn.isSome then throwErrorAt c "duplicate `identCast` clause"
       idFn := some fn
     | k => throwErrorAt c m!"Unsupported external cast clause kind: {k}"
-  return (numFn, idFn)
+  return (numFn, idFn, goIntLits.getD false)
 
 
 declare_syntax_cat bijectiveDSLline
@@ -62,15 +75,15 @@ syntax (name := bijectiveDSL) "external" ident externalCastClause* "where" ppLin
 
 @[command_elab bijectiveDSL]
 def bijectiveDSLImpl : CommandElab := fun stx => do
-  let (name, castFn, identCastFn, lines) ←
+  let (name, castFn, identCastFn, goIntLits, lines) ←
     match stx with
     | `(external $name:ident $clauses:externalCastClause* where $lines:bijectiveDSLline*) => do
-      let (castFn, identCastFn) ← elabExternalCastClauses (clauses.map (·.raw))
-      pure (name, castFn, identCastFn, lines)
+      let (castFn, identCastFn, goIntLits) ← elabExternalCastClauses (clauses.map (·.raw))
+      pure (name, castFn, identCastFn, goIntLits, lines)
     | _ => throwUnsupportedSyntax
   if lines.size == 0 then throwUnsupportedSyntax
 
-  initializeExternalCategory name true true castFn identCastFn
+  initializeExternalCategory name true true castFn identCastFn goIntLits
 
   let name := name.getId
   for line in lines do
@@ -100,15 +113,15 @@ syntax (name := surjectiveDSL) "external" ident externalCastClause* "where" ppLi
 
 @[command_elab surjectiveDSL]
 def surjectiveDSLImpl : CommandElab := fun stx => do
-  let (name, castFn, identCastFn, lines) ←
+  let (name, castFn, identCastFn, goIntLits, lines) ←
     match stx with
     | `(external $name:ident $clauses:externalCastClause* where $lines:surjectiveDSLline*) => do
-      let (castFn, identCastFn) ← elabExternalCastClauses (clauses.map (·.raw))
-      pure (name, castFn, identCastFn, lines)
+      let (castFn, identCastFn, goIntLits) ← elabExternalCastClauses (clauses.map (·.raw))
+      pure (name, castFn, identCastFn, goIntLits, lines)
     | _ => throwUnsupportedSyntax
   if lines.size == 0 then throwUnsupportedSyntax
 
-  initializeExternalCategory name false true castFn identCastFn
+  initializeExternalCategory name false true castFn identCastFn goIntLits
 
   let name := name.getId
   for line in lines do

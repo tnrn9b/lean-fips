@@ -8,13 +8,23 @@ binary (`0b`/`0B`), octal (`0o`/`0O`, or the legacy form, a bare leading
 between the base prefix and the first digit, and nowhere else.
 
 `elabExternal`'s numeral branch decodes them by those rules (`-- GOFIPS`,
-see `NOTES.md`). Two cases are where Lean's own decoder and Go disagree,
-and they are why the branch has a pass of its own before it:
+see `NOTES.md`) for a DSL that declares `(numberSyntax := "go")`, as
+`Go/Grammar.lean` does. Two cases are where Lean's own decoder and Go
+disagree, and they are why the decoder is one of its own:
 
 * **Legacy octal.** Lean reads `017` as decimal 17; Go reads it as octal 15.
   A legacy-octal literal containing `8` or `9` (`08`) is not a Go literal at
   all, and is refused. `0` alone is decimal zero.
-* **Misplaced `_`.** Lean accepts `1__0` as 10; Go refuses it. -/
+* **Misplaced `_`.** Lean accepts `1__0` as 10; Go refuses it.
+
+A DSL that does not declare the clause keeps upstream's decoding exactly;
+`plainNums` below pins that. -/
+
+-- A DSL with no `numberSyntax` clause. Its one rule exists only because an
+-- `external` declaration needs at least one; the checks use its numerals.
+-- Declared at the top level, as every `external` must be.
+external plainNums (numberCast := Go.Surface.SExpr.lit) where
+  "plainNumsRule" <==> Go.Surface.SExpr.lit 0
 
 namespace GoTest.Numerals
 
@@ -58,5 +68,20 @@ error: Go integer literal '1__0': '_' may stand only between two digits or after
 -/
 #guard_msgs(error) in
 #check (fromExternal go "1__0" : SExpr)
+
+/-! ## Without `(numberSyntax := "go")`: upstream's decoding, unchanged
+
+`String.toNat?`: decimal digits and `_` only, so `017` is 17, `08` is 8,
+and a prefixed literal is not decoded at all. -/
+
+#guard (fromExternal plainNums "017" : SExpr) == .lit 17
+#guard (fromExternal plainNums "08" : SExpr) == .lit 8
+#guard (fromExternal plainNums "1_000" : SExpr) == .lit 1000
+
+/--
+error: Internal assertion failed: malformed num syntax
+-/
+#guard_msgs(error) in
+#check (fromExternal plainNums "0x1F" : SExpr)
 
 end GoTest.Numerals

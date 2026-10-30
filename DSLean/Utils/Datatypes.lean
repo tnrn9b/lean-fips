@@ -17,6 +17,11 @@ structure ExternalEquivalence where
   isSurjective : Bool
   postprocess : Option Expr := none
   priority : Int := 0
+  /-- GOFIPS: on the numeral equivalence only, `true` when the DSL declared
+  `(numberSyntax := "go")`, so `elabExternal` decodes a `num` token by Go's
+  integer-literal rules (`decodeGoIntLit`) instead of upstream's
+  `String.toNat?`. `false`, upstream's behaviour, for every other DSL. -/
+  goIntLits : Bool := false
 deriving Inhabited
 
 
@@ -35,9 +40,9 @@ initialize externalEquivalenceCache : SimplePersistentEnvExtension (ExternalEqui
   }
 
 /-- Adds a new external equivalence to the cache. -/
-def addExternalEquivalence (name : Name) (syntaxCategory : Name) (stxNodeKind : SyntaxNodeKind) (exprPattern : ExprPattern) (rawSyntaxPatterns : Array Syntax) (isInjective : Bool) (isSurjective : Bool) (priority : Int := 0) (postprocess : Option Expr := none) : CommandElabM Unit := do
+def addExternalEquivalence (name : Name) (syntaxCategory : Name) (stxNodeKind : SyntaxNodeKind) (exprPattern : ExprPattern) (rawSyntaxPatterns : Array Syntax) (isInjective : Bool) (isSurjective : Bool) (priority : Int := 0) (postprocess : Option Expr := none) (goIntLits : Bool := false) : CommandElabM Unit := do
   let key : ExternalEquivalenceKey := { name }
-  let value : ExternalEquivalence := { syntaxCategory, stxNodeKind, exprPattern, rawSyntaxPatterns, isInjective, isSurjective, postprocess, priority }
+  let value : ExternalEquivalence := { syntaxCategory, stxNodeKind, exprPattern, rawSyntaxPatterns, isInjective, isSurjective, postprocess, priority, goIntLits } -- GOFIPS: `goIntLits`
   let env ← getEnv
   let newEnv := externalEquivalenceCache.addEntry env (key, value)
   setEnv newEnv

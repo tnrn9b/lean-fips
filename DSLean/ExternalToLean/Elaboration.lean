@@ -120,7 +120,8 @@ def declareExternalElaborator (kind : SyntaxNodeKind) (cat : Name) (patterns : A
 -- name `x` — has no route at all. This mirrors the `castFn` (`numberCast`)
 -- parameter already present for numerals, whose own TODO above says
 -- "Might be nice to parameterize this".
-def declareDefaultElaborators (cat : Ident) (checkInjective? : Bool) (checkSurjective? : Bool) (castFn : Option Expr) (identCastFn : Option Expr := none) : CommandElabM Unit := do
+-- GOFIPS: `goIntLits` is new too; see `ExternalEquivalence.goIntLits`.
+def declareDefaultElaborators (cat : Ident) (checkInjective? : Bool) (checkSurjective? : Bool) (castFn : Option Expr) (identCastFn : Option Expr := none) (goIntLits : Bool := false) : CommandElabM Unit := do
   -- using a syntax quotation like `(syntax:1024 ident : $cat) errors for some reason; construct manually
   -- `(scoped syntax:1024 (name := kindNamePlaceholder) ident : catPlaceholder)
   let kindName := externalIdentKind cat
@@ -145,7 +146,7 @@ def declareDefaultElaborators (cat : Ident) (checkInjective? : Bool) (checkSurje
   elabCommand numSyntaxDecl
 
   let pat ← liftTermElabM <| (q(1) : Expr).toPattern
-  addExternalEquivalence kindName cat.getId kindName pat #[.node default `Lean.Parser.Syntax.cat #[(mkIdent `num), (Lean.Syntax.node default `null #[])]] checkInjective? checkSurjective? (postprocess := castFn)
+  addExternalEquivalence kindName cat.getId kindName pat #[.node default `Lean.Parser.Syntax.cat #[(mkIdent `num), (Lean.Syntax.node default `null #[])]] checkInjective? checkSurjective? (postprocess := castFn) (goIntLits := goIntLits) -- GOFIPS: `goIntLits`
 
   let target : TSyntax `term := mkStrLit kindName.toString
   let attr ← `(attrInstance| $(mkIdent `external_elab):ident $(← mkIdentFromRef kindName):ident)

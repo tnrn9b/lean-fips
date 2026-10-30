@@ -7,11 +7,11 @@ open Lean Meta Tactic Elab Term Expr Command Qq
 
 
 /-- Set up an external parser category for a DSL with this name, and add some default elaborators that are a part of every DSL. -/
--- GOFIPS: `identCastFn` threaded through; see `declareDefaultElaborators`.
-def initializeExternalCategory (cat : TSyntax `ident) (checkInjective? : Bool) (checkSujective? : Bool) (castFn : Option Expr) (identCastFn : Option Expr := none) : CommandElabM Unit := do
+-- GOFIPS: `identCastFn` and `goIntLits` threaded through; see `declareDefaultElaborators`.
+def initializeExternalCategory (cat : TSyntax `ident) (checkInjective? : Bool) (checkSujective? : Bool) (castFn : Option Expr) (identCastFn : Option Expr := none) (goIntLits : Bool := false) : CommandElabM Unit := do
   elabCommand (← `(declare_syntax_cat $cat))
 
-  declareDefaultElaborators cat checkInjective? checkSujective? castFn identCastFn
+  declareDefaultElaborators cat checkInjective? checkSujective? castFn identCastFn goIntLits
 
 
 
@@ -59,20 +59,23 @@ partial def synthTCMVarsIn (e : Expr) : MetaM Expr := do
 /-- GOFIPS: decode the text of a parsed `num` token by Go's `int_lit` rules
 (go1.24 spec, "Integer literals"), or say why it is not a Go integer literal.
 
-Upstream decoded with `String.toNat?`, which reads decimal digits only, so
-every hex, binary or `0o` literal elaborated to "malformed num syntax". Lean's
-own `Syntax.decodeNatLitVal?` reads all four prefixed bases, and is used for
-the value, but it differs from Go in two places this pass covers first:
+Used only by a DSL that declares `(numberSyntax := "go")`; every other DSL
+keeps upstream's `String.toNat?`, which reads decimal digits only, so there
+every hex, binary or `0o` literal elaborates to "malformed num syntax".
 
-* **Legacy octal.** Go reads a literal with a leading `0`, more than one
-  character and no base letter as octal (`017` is 15); Lean reads it as
-  decimal (17). Such a literal is decoded here as octal, and one containing
-  `8` or `9` is refused, since it is not a Go literal at all.
-* **`_` placement.** Go admits `_` only between two digits or between a base
-  prefix and the first digit. Lean also admits `1__0` and a trailing `_`;
-  those are refused here.
+All four of Go's bases are read: decimal, `0x`/`0X`, `0o`/`0O`, `0b`/`0B`,
+and the legacy octal form, a leading `0` with more than one character and no
+base letter (`017` is 15). Two places where Lean's own
+`Syntax.decodeNatLitVal?` would disagree with Go are why this is a decoder of
+its own: Lean reads `017` as 17 and admits `1__0` as 10.
 
-A digit outside the literal's base is refused too. `0` alone is decimal. -/
+* A legacy-octal literal containing `8` or `9` (`08`) is refused, since it
+  is not a Go literal at all.
+* `_` may stand only between two digits or between a base prefix and the
+  first digit; anything else (`1__0`) is refused.
+* A digit outside the literal's base is refused.
+
+`0` alone is decimal zero. -/
 def decodeGoIntLit (val : String) : Except String Nat := do
   let fail {α} (why : String) : Except String α :=
     throw s!"Go integer literal '{val}': {why}"
@@ -103,10 +106,7 @@ def decodeGoIntLit (val : String) : Except String Nat := do
       else if legacy then fail s!"a literal with a leading 0 is octal, and {c} is not an octal digit"
       else fail s!"{c} is not a base-{base} digit"
     | none => fail s!"{c} is not a base-{base} digit"
-  if legacy then return n
-  match Lean.Syntax.decodeNatLitVal? val with
-  | some m => return m
-  | none => fail "not a numeral Lean's decoder reads"
+  return n
 
 /-- Elaborate a set of parsed external syntax, recursively filling in blanks. TODO: `elabContinuation` currently pretty simplistic: might want to add type filtration (requires delaboration/backtracking?), interface with state, and maybe make it a parameter -/
 partial def elabExternal (cat : Name) (input : Syntax) (expectedType? : Option Expr := none) (depth := 0) : TermElabM Expr := do
@@ -136,14 +136,20 @@ partial def elabExternal (cat : Name) (input : Syntax) (expectedType? : Option E
     | .node _ `num contents =>
       match contents.toList with
       | .atom _ val :: _ =>
-        -- GOFIPS: `decodeGoIntLit` (above) instead of upstream's
-        -- `val.toNat?`, which read decimal digits only and so sent every hex,
-        -- binary and `0o` literal to "malformed num syntax", and read the
-        -- legacy-octal `017` as 17. A spelling that is not a Go integer
-        -- literal (`08`, `1__0`) is refused with the reason, not decoded.
-        match decodeGoIntLit val with
-        | .error why => throwError why
-        | .ok n =>
+        -- GOFIPS: a DSL that declared `(numberSyntax := "go")` decodes by
+        -- `decodeGoIntLit` (above) instead of upstream's `val.toNat?`, which
+        -- reads decimal digits only (so every hex, binary and `0o` literal is
+        -- "malformed num syntax") and reads the legacy-octal `017` as 17. A
+        -- spelling that is not a Go integer literal (`08`, `1__0`) is refused
+        -- with the reason. Every other DSL takes upstream's `toNat?` exactly.
+        let numEquiv? ← liftCommandElabM <| getExternalEquivalence ⟨externalNumKind (mkIdent cat)⟩
+        let decoded? ← if numEquiv?.any (·.goIntLits) then
+            match decodeGoIntLit val with
+            | .error why => throwError why
+            | .ok n => pure (some n)
+          else pure val.toNat?
+        match decoded? with
+        | some n =>
           let some e ← liftCommandElabM <| getExternalEquivalence ⟨externalNumKind (mkIdent cat)⟩ | throwError m!"Internal assertion failed: no external equivalence found for key '{externalNumKind (mkIdent cat)}'"
           match e.postprocess with
           | some castFn => return mkApp castFn (mkNatLit n)
@@ -155,6 +161,7 @@ partial def elabExternal (cat : Name) (input : Syntax) (expectedType? : Option E
                 return mkApp3 (mkConst ``NatCast.natCast [0]) t castInst (mkNatLit n)
               catch _ => return Lean.mkNatLit n
             | none => return mkNatLit n
+        | _ => throwError m!"Internal assertion failed: malformed num syntax"
       | _ => throwError m!"Internal assertion failed: malformed num syntax"
     | _ => throwError m!"Internal assertion failed: malformed num syntax"
 
@@ -173,66 +180,121 @@ partial def elabExternal (cat : Name) (input : Syntax) (expectedType? : Option E
       | _ => throwError m!"Internal assertion failed: malformed scientific syntax"
     | _ => throwError m!"Internal assertion failed: malformed scientific syntax"
 
-  -- GOFIPS: a chain of nodes of ONE kind is elaborated bottom-up in a loop,
-  -- not by one level of recursion per link, so elaboration depth does not
-  -- grow with the chain's length. Upstream recursed into every blank at
-  -- `depth + 1`; a statement list is a left-nested chain of sequencing nodes
-  -- (`a ";" b`), so a body of more than about 1,000 statements reached the
-  -- cap of 1000 below and was refused as "an infinite loop in the
-  -- specification" though nothing loops (measured: 1,600 statements refused).
+  -- GOFIPS: a chain of nodes of ONE kind, through a rule whose target has
+  -- no binder, is elaborated bottom-up in a loop rather than by one level of
+  -- recursion per link, so elaboration depth does not grow with the chain's
+  -- length. Upstream recursed into every blank at `depth + 1`; a statement
+  -- list is a left-nested chain of sequencing nodes (`a ";" b`), so a body of
+  -- more than about 1,000 statements reached the cap of 1000 above and was
+  -- refused as "an infinite loop in the specification" though nothing loops
+  -- (measured: 1,600 statements refused). The cap is unchanged.
   --
   -- The SPINE is `input`, then its unique blank of the same syntax kind,
-  -- then that node's, and so on. It is followed only through a node with
-  -- exactly one same-kind blank. The innermost node is elaborated first, as
-  -- upstream would, and each node above it reuses the result for that blank
-  -- instead of recursing (`override` in `blankCont`); every other blank is
-  -- elaborated exactly as upstream does, at `depth + 1`. Each spine node is
-  -- elaborated at this call's `depth` and with this call's expected type: the
-  -- nodes share a kind and so share a rule. If the type the parent's pattern
-  -- then asks of the reused result does not match it (`isDefEq`), the blank
-  -- is elaborated by plain recursion instead, so the result is upstream's in
-  -- every case. A chain of one node takes upstream's path unchanged. The cap
-  -- stays 1000 and still stops a specification that really loops. See
-  -- NOTES.md.
-  let mut spine : Array (Syntax × Option (Name × Syntax)) := #[]
+  -- then that node's, and so on, stopping at a node with zero or several
+  -- same-kind blanks. Same kind means same rule. It is followed only when
+  -- that rule's target is `.eager` and contains no binder (`fun`, `∀`,
+  -- `let`) and no binder variable (`chainable`). Otherwise, and for a chain
+  -- of one node, this is upstream's path unchanged.
+  --
+  -- WHEN THE RESULT IS IDENTICAL TO UPSTREAM'S. `ExprPattern.unify` ignores
+  -- its expected type for an `.eager` target, so a spine node's elaborated
+  -- value does not depend on the type its parent asks of it; and with no
+  -- binder in the target, the parent elaborates that blank in the caller's
+  -- own local context, which is where the loop elaborates it. So
+  -- elaborating the innermost node first and handing each parent the value
+  -- (`override` in `blankCont`) gives the parent's `unify` the same value to
+  -- unify as upstream's recursion would, and every other blank is
+  -- elaborated exactly as upstream does, at `depth + 1`. Without the binder
+  -- condition this is false: a `let name := val; rest` target elaborates
+  -- `rest` with `name` in scope, and reusing a `rest` elaborated outside it
+  -- reads the wrong variable (`Tests/DSLeanChains.lean`).
+  --
+  -- WHAT DIFFERS, all on the error path or in ordering, none in a value:
+  -- spine nodes are elaborated innermost first, so if a chain holds more
+  -- than one error, the one reported can differ from upstream's (upstream
+  -- reaches a parent's blanks BEFORE its spine blank when they precede it in
+  -- the target); and messages and info-tree entries from different nodes
+  -- may be emitted in a different order. An error inside a spine node is
+  -- rewrapped with one "Type mismatch when filling in blank '…'" prefix per
+  -- ancestor, as upstream's nested `unify` calls produce, though a
+  -- metavariable printed in it may be numbered differently.
+  let m ← matchRule input
+  let some equiv ← liftCommandElabM <| getExternalEquivalence m.1
+    | return ← elabRule input expectedType? depth m none
+  let link? := fun (mm : ExternalEquivalenceKey × List (Name × Syntax) × List (Name × Syntax)) =>
+    match mm.2.1.filter (fun (_, c) => c.getKind == input.getKind) with
+    | [b] => some b
+    | _ => none
+  if !(chainable equiv.exprPattern) || (link? m).isNone then
+    return ← elabRule input expectedType? depth m none
+  let mut spine : Array (Syntax × (ExternalEquivalenceKey × List (Name × Syntax) × List (Name × Syntax)) × Option (Name × Syntax)) := #[]
   let mut cur := input
+  let mut curM := m
   repeat
-    let link ← sameKindBlank? cur
-    spine := spine.push (cur, link)
+    let link := link? curM
+    spine := spine.push (cur, curM, link)
     match link with
-    | some (_, child) => cur := child
+    | some (_, child) =>
+      cur := child
+      curM ← matchRule child
     | none => break
-  if spine.size ≤ 1 then
-    return ← elabRule input expectedType? depth none
   let mut result : Option Expr := none
-  for (node, link) in spine.reverse do
+  for i in [0:spine.size] do
+    let k := spine.size - 1 - i
+    let (node, nm, link) := spine[k]!
     let override := match link, result with
-      | some (n, child), some r => some (n, child, r)
+      | some (n, _), some r => some (n, r)
       | _, _ => none
-    result := some (← elabRule node expectedType? depth override)
+    try
+      result := some (← elabRule node expectedType? depth nm override)
+    catch ex =>
+      if k == 0 then throw ex
+      let mut msg := ex.toMessageData
+      for j' in [0:k] do
+        let j := k - 1 - j'
+        let some (n, _) := spine[j]!.2.2 | throw ex
+        msg := m!"Type mismatch when filling in blank '{n}': {msg}"
+      throwError msg
   let some r := result | throwError m!"Internal assertion failed: empty elaboration spine"
   return r
 
 where
-  /-- GOFIPS: the unique blank of `stx` whose syntax has `stx`'s own kind, if
-  there is exactly one. -/
-  sameKindBlank? (stx : Syntax) : TermElabM (Option (Name × Syntax)) := do
+  /-- GOFIPS: the matched rule key and blank and binder contents of `stx`,
+  as upstream computes them at the start of a rule node's elaboration. -/
+  matchRule (stx : Syntax) : TermElabM (ExternalEquivalenceKey × List (Name × Syntax) × List (Name × Syntax)) := do
     match externalElabAttribute.getEntries (← getEnv) stx.getKind with
-    | [] => return none
-    | elab_fn :: _ =>
-      let (_, blankContents, _) ← elab_fn.value stx none
-      match blankContents.filter (fun (_, c) => c.getKind == stx.getKind) with
-      | [b] => return some b
-      | _ => return none
+    | [] => throwError m!"Internal assertion failed: no elaborator found for external syntax of kind '{stx.getKind}'"
+    | elab_fn :: _ => elab_fn.value stx none
 
-  /-- Upstream's elaboration of one rule node, unchanged except that
-  `override` (GOFIPS, see above) may supply one blank's elaborated value. -/
+  /-- GOFIPS: a rule a spine may pass through: an `.eager` target with no
+  binder variable and no `fun`, `∀` or `let` anywhere in it, nor in the type
+  of any of its metavariables. See the spine note above for why each
+  condition is needed.
+
+  `AbstractMVarsResult.expr` is the target closed over its `numMVars`
+  metavariables by that many leading `fun`s (`openAbstractMVarsResult`
+  peels them off again), so those are skipped, and their binder types, which
+  are the metavariables' types, are checked instead. -/
+  chainable (pat : ExprPattern) : Bool :=
+    match pat with
+    | .eager p =>
+      let hasBinder := fun (e : Expr) =>
+        (e.find? (fun e => e.isLambda || e.isForall || e.isLet)).isSome
+      let rec peel : Nat → Expr → Option Expr
+        | 0, e => if hasBinder e then none else some e
+        | n + 1, .lam _ t b _ => if hasBinder t then none else peel n b
+        | _ + 1, _ => none
+      p.binderVars.isEmpty && (peel p.expr.numMVars p.expr.expr).isSome
+    | .postponed _ => false
+
+  /-- Upstream's elaboration of one rule node, unchanged except (GOFIPS, see
+  above) that the rule match `matched` is computed by the caller, so a spine
+  node is matched once, and that `override` may supply one blank's value. -/
   elabRule (input : Syntax) (expectedType? : Option Expr) (depth : Nat)
-      (override : Option (Name × Syntax × Expr)) : TermElabM Expr := do
-    match externalElabAttribute.getEntries (← getEnv) input.getKind with
-    | [] => throwError m!"Internal assertion failed: no elaborator found for external syntax of kind '{input.getKind}'"
-    | elab_fn :: _ =>
-      let (key, blankContents, binderContents) ← elab_fn.value input none
+      (matched : ExternalEquivalenceKey × List (Name × Syntax) × List (Name × Syntax))
+      (override : Option (Name × Expr)) : TermElabM Expr := do
+    match matched with
+    | (key, blankContents, binderContents) =>
       let some e ← liftCommandElabM <| getExternalEquivalence key | throwError m!"Internal assertion failed: no external equivalence found for key '{key.name}'"
 
       unless e.isSurjective do
@@ -254,16 +316,14 @@ where
       let out ← instantiateMVars (← e.exprPattern.unify expectedType? (blankCont depth blankContents override) binderNameCont)
       synthTCMVarsIn out
 
-  -- GOFIPS: `override` added; see the spine note above.
-  blankCont (depth : Nat) (blankContents : List (Name × Syntax)) (override : Option (Name × Syntax × Expr)) (name : Name) (expectedType? : Option Expr) : TermElabM Expr := do
+  -- GOFIPS: `override` added: the spine blank's value, already elaborated by
+  -- the loop above. It is returned as is, and the caller's `unify` checks it
+  -- against the blank exactly as it checks a value upstream's recursion
+  -- returns. There is no fallback path. See the spine note above.
+  blankCont (depth : Nat) (blankContents : List (Name × Syntax)) (override : Option (Name × Expr)) (name : Name) (expectedType? : Option Expr) : TermElabM Expr := do
     -- logInfo m!"blankCont: expected type is {expectedType?}, looking for blank '{name}'"
-    if let some (n, child, e) := override then
-      if n == name then
-        let fits ← match expectedType? with
-          | some t => isDefEq (← inferType e) t
-          | none => pure true
-        if fits then return e
-        return ← elabExternal cat child expectedType? (depth + 1)
+    if let some (n, e) := override then
+      if n == name then return e
     match blankContents.find? (fun (n, _) => n == name) with
     | some (_, stx) => elabExternal cat stx expectedType? (depth + 1)
     | none => throwError m!"Unification failed: no value provided for blank '{name}'"

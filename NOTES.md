@@ -285,12 +285,18 @@ needed"):
 5. **Bounded elaboration depth for same-kind chains**
    (`ExternalToLean/Main.lean`, `elabExternal`): a chain of nodes of one
    syntax kind, such as a statement list's `;` nodes, is elaborated bottom-up
-   in a loop, so statement count no longer counts against the depth cap of
-   1000. The cap is unchanged. Not opt-in, but result-preserving.
-6. **Go integer literals** (`ExternalToLean/Main.lean`, `decodeGoIntLit` and
-   the `num` branch): numerals are decoded by Go's `int_lit` rules (hex,
-   octal, binary, legacy octal, `_` placement) instead of `String.toNat?`, and
-   a spelling Go refuses (`08`) is refused. Not opt-in.
+   in a loop when the rule's target has no binder, so statement count no
+   longer counts against the depth cap of 1000. The cap is unchanged. Not
+   opt-in. The value produced is identical to upstream's; only which error
+   is reported when a chain holds several, the order of messages, and
+   metavariable numbering in messages can differ (detail below).
+6. **Go integer literals** (`Command.lean`, `Utils/Datatypes.lean`,
+   `ExternalToLean/Elaboration.lean`, `ExternalToLean/Main.lean`):
+   `(numberSyntax := "go")` on an `external` declaration makes its numerals
+   decode by Go's `int_lit` rules (hex, octal, binary, legacy octal, `_`
+   placement), refusing a spelling Go refuses (`08`). Opt-in; a DSL without
+   the clause keeps upstream's `String.toNat?`. `Go/Grammar.lean` declares
+   it.
 
 Changes 2 and 3 look like upstream bugs and are worth reporting upstream.
 `DSLean/Examples.lean` also carries two `-- GOFIPS` spelling fixes (`ℤ` is
@@ -715,7 +721,7 @@ needed none either (it has no `-- TWISTED` changes).
 "What the DSLean port needed" at the top of this file; the detail is in this
 section (the Mathlib removal), under "DSLean changes Task 7 needed" (argument
 precedences, the delimited-slot 60, and `identCast`) and under "DSLean changes
-Phase 1 needed" (bounded chain depth and Go integer literals). Two
+Phase 1 needed" (bounded chain depth, and opt-in Go integer literals). Two
 more patches were written and measured and then reverted, so they are not in the
 tree: expected-type propagation (see "The feasibility gate") and a `String`-slot
 route for the statement builders (see "The statement grammar (Task 8)").
@@ -1087,11 +1093,13 @@ upstream rather than carrying forever.
 
 ## DSLean changes Phase 1 needed
 
-Phase 1, piece 1, Task 2 added two `-- GOFIPS` changes, both in
-`DSLean/ExternalToLean/Main.lean`. Neither is opt-in: both apply to every DSL
-in the tree. `Tests/DSLeanSmoke.lean`, `Tests/InductiveTarget.lean` and
-`DSLean/Examples.lean` still pass, and every existing grammar and rejection
-test passes unedited.
+Phase 1, piece 1, Task 2 added two `-- GOFIPS` changes. Change 5 is not
+opt-in and applies to every DSL in the tree; change 6 is opt-in.
+`Tests/DSLeanSmoke.lean`, `Tests/InductiveTarget.lean` and
+`DSLean/Examples.lean` still pass, `DSLean/Examples.lean`'s output is
+byte-identical to the output before the changes (measured: same sha1 over
+the same file elaborated against both trees), and every existing grammar and
+rejection test passes unedited.
 
 ### 5. Statement count no longer counts against the depth cap
 
@@ -1110,42 +1118,78 @@ right-nested chain is exactly as deep. DSLean has no repetition (`many`,
 `sepBy`) in an external pattern, so a list cannot be one node. Depth is set
 by the elaborator, so the fix is there.
 
-**The change.** Before elaborating a rule node, `elabExternal` follows its
-SPINE: the node, then its unique blank whose syntax has the same kind, then
-that node's, and so on, stopping at a node with zero or several same-kind
-blanks. It elaborates the innermost node first and then each node above it in
-a loop, handing each the result for its spine blank through a new `override`
-argument to `blankCont`. Every other blank is elaborated as upstream does, at
-`depth + 1`; every spine node is elaborated at the depth of the call that found
-the spine. So depth is bounded by the nesting of DIFFERENT constructs, not by
-the length of a chain. A chain of one node takes upstream's path unchanged.
-The helpers are `sameKindBlank?` and `elabRule` (upstream's rule elaboration,
-moved into a `where` helper and so re-indented; its body is otherwise
-unchanged apart from passing `override`).
+**The change** (`DSLean/ExternalToLean/Main.lean`, `elabExternal`). Before
+elaborating a rule node, `elabExternal` follows its SPINE: the node, then its
+unique blank whose syntax has the same kind (so the same rule), then that
+node's, and so on, stopping at a node with zero or several same-kind blanks.
+It follows a spine only through a rule whose target is `chainable`: an
+`.eager` pattern with no binder variable and no `fun`, `∀` or `let` in the
+target or in the types of its metavariables. It then elaborates the innermost
+node first and each node above it in a loop, handing each the value for its
+spine blank through a new `override` argument to `blankCont`. Every other
+blank is elaborated as upstream does, at `depth + 1`; every spine node is
+elaborated at the depth of the call that found the spine. Any other node, and
+a chain of one node, takes upstream's path unchanged. The helpers are
+`matchRule`, `chainable` and `elabRule` (upstream's rule elaboration, moved
+into a `where` helper and so re-indented; its body is otherwise unchanged
+apart from receiving the rule match from its caller, so a spine node is
+matched once, and passing `override`).
 
-**Why the result is upstream's.** Each spine node is elaborated with the
-expected type of the call that found the spine; the nodes share a kind and so
-share a rule. When the parent's pattern then asks for the spine blank at some
-expected type, the reused result is returned only if its type is
-definitionally equal to it (or no type is asked). Otherwise the blank is
-elaborated by plain recursion, exactly as upstream would. Measured: with that
-fallback replaced by an error, all of `lake test` passes, so no test in the
-tree reaches it; the reused result is taken every time.
+**Depth is bounded only along SAME-KIND chains.** A chain that alternates
+rules is not a spine, because consecutive nodes have different kinds:
+`x + x - x + …` with 1,200 operators still reaches the cap (measured), as it
+did before. A long `x + x + … + x` (1,500 operands, measured) or
+`x ^ x ^ … ^ x` (1,500 operands, measured, a tree 1,499 levels deep)
+elaborates, as does any statement list, since every link is the same `;`
+rule.
+
+**When the result is identical to upstream's, and why.** For a `chainable`
+rule, always, in value:
+
+* `ExprPattern.unify` ignores its expected type for an `.eager` target
+  (`DSLean/Utils/Pattern.lean`), so a spine node's value does not depend on
+  the type its parent asks of it, and elaborating it before the parent's
+  `unify` runs gives the value upstream's recursion would.
+* With no binder in the target, the parent elaborates that blank in the
+  caller's own local context, which is where the loop elaborates it.
+* The parent's `unify` then checks the handed-over value against the blank
+  with the same `isDefEq` it applies to a recursively elaborated one. There
+  is no fallback path: the value is never elaborated twice.
+
+The binder condition is load-bearing. A first version had no such condition,
+and upstream's own `let` example (`($name) "=" val ";" rest <==> let name :=
+val; rest`, in `DSLean/Examples.lean`) elaborates `rest` with `name` in
+scope. Reusing a `rest` elaborated outside the `let` read the wrong
+variable. `x = float(1); y = x + x; y` failed with `Unknown identifier 'x'`.
+Under an ambient Lean `let x : Float := 5` it silently evaluated to 10.0
+instead of 2.0. `Tests/DSLeanChains.lean` pins upstream's behaviour on both
+(the full `let` term, and 2.0), and a binder-free chain's value besides.
+
+**What can differ, none of it a value:**
+
+* **Which error is reported, when a chain holds more than one.** Spine nodes
+  are elaborated innermost first. Upstream reaches a parent's other blanks
+  before its spine blank when they precede it in the target, so with errors
+  in both places upstream reports the parent's and the loop reports the
+  inner one. With one error, the same one is reported.
+* **Message wrapping is restored, metavariable numbering is not.** An error
+  inside a spine node is rewrapped with one "Type mismatch when filling in
+  blank '…'" prefix per ancestor, which is what upstream's nested `unify`
+  calls produce. Measured on a binder-free chain DSL with an ill-typed first
+  element: the wrapper chain is identical to upstream's, but a metavariable
+  printed in the innermost message is numbered differently (`?m.1` against
+  `?m.3`), because fewer metavariables exist when the inner node runs.
+* **Order of messages and info-tree entries** emitted by different nodes.
 
 **The cap is unchanged at 1000**, so it still gives its early diagnostic for
 a specification that genuinely loops. The fallback of raising it was not
 needed.
 
 **Cost.** `/usr/bin/time -l lake env lean Tests/GrammarScale.lean` measured
-2.16 s real (Apple silicon), including the 1,600-statement body and the
+about 2.2 s real (Apple silicon), including the 1,600-statement body and the
 single-statement parse it is compared against.
 
-**Also benefits** any other same-kind chain, for example a long `a ^ b ^ c …`
-expression, which is left-nested in the same way. Measured: a 1,500-operand
-`x ^ x ^ … ^ x` elaborates, to a tree 1,499 levels deep (a scratch check, not
-pinned in `Tests/`).
-
-### 6. Integer literals are decoded by Go's rules
+### 6. Integer literals are decoded by Go's rules, for a DSL that asks
 
 **The problem.** Upstream decoded a `num` token with `String.toNat?`, which
 reads decimal digits (and `_`) only. Every hex, binary and `0o` literal
@@ -1153,27 +1197,39 @@ elaborated to "Internal assertion failed: malformed num syntax", and `017`
 elaborated to 17 where Go reads 15. Every literal in the fiat-generated bodies
 is hex.
 
-**The change.** `decodeGoIntLit`, called from the `num` branch. Lean's
-`Syntax.decodeNatLitVal?` reads all four prefixed bases (`0x`, `0o`, `0b`, in
-either case) and gives the value; a pass before it covers where Lean and Go
-disagree:
+**The change.** A new clause on an `external` declaration,
+`(numberSyntax := "go")` (`DSLean/Command.lean`; `"go"` is the only value
+accepted), carried to the numeral equivalence as `goIntLits`
+(`Utils/Datatypes.lean`, `ExternalToLean/Elaboration.lean`,
+`initializeExternalCategory`). When it is set, the `num` branch of
+`elabExternal` decodes with `decodeGoIntLit`, one decoder written to the
+go1.24 spec's `int_lit`. When it is not, the branch is upstream's `toNat?`
+exactly, so every other DSL is unaffected; `Tests/Numerals.lean` pins that
+with a DSL that omits the clause (`017` is 17, `08` is 8, `0x1F` is
+"malformed num syntax"). `Go/Grammar.lean` declares the clause. The
+expected diff against upstream (see "Re-applying on a future carry from
+upstream") now also shows `Utils/Datatypes.lean`, for the `goIntLits`
+field.
 
-| text | Lean's decoder | Go | here |
+`decodeGoIntLit` reads decimal, `0x`/`0X`, `0o`/`0O`, `0b`/`0B` and legacy
+octal. It is its own decoder rather than Lean's `Syntax.decodeNatLitVal?`
+because the two disagree with Go:
+
+| text | `decodeNatLitVal?` | Go | `decodeGoIntLit` |
 |---|---|---|---|
 | `017` | 17 | 15 (legacy octal) | 15 |
 | `0_17` | none | 15 | 15 |
 | `08`, `09` | 8, 9 | not a literal | refused |
 | `1__0` | 10 | not a literal | refused |
 
-The rules applied are the go1.24 spec's `int_lit`: a literal with a leading
-`0`, more than one character and no base letter is octal, and one containing
-`8` or `9` is refused; `_` may stand only between two digits or between a
-base prefix and the first digit; a digit outside the base is refused. `0`
-alone is decimal zero. A refusal is an elaboration error naming the literal
-and the reason, for example
+The rules: a literal with a leading `0`, more than one character and no base
+letter is octal, and one containing `8` or `9` is refused; `_` may stand only
+between two digits or between a base prefix and the first digit; a digit
+outside the base is refused. `0` alone is decimal zero. A refusal is an
+elaboration error naming the literal and the reason, for example
 `Go integer literal '08': a literal with a leading 0 is octal, and 8 is not an octal digit`.
 `Tests/Numerals.lean` pins each spelling, the refusals with `#guard_msgs`.
-Some malformed spellings never reach this pass, because Lean's tokenizer
+Some malformed spellings never reach the decoder, because Lean's tokenizer
 already refuses them at parse time: `0x`, `0x_`, `1_`, `0xG` and `0b2` each
 give "Syntax error in input" (measured).
 

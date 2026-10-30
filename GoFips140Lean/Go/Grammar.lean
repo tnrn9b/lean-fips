@@ -200,6 +200,12 @@ end Go
 
 /-! # The `go` category
 
+  `(numberSyntax := "go")` makes DSLean decode a numeral by Go's
+  integer-literal rules (`0x_FF`, `0o17`, legacy-octal `017`, `0b1010`,
+  `1_000`), refusing a spelling Go refuses (`08`); see NOTES.md, "DSLean
+  changes Phase 1 needed", and `Tests/Numerals.lean`. Without it DSLean
+  reads decimal digits only.
+
   `numberCast := Go.Surface.SExpr.lit` sends a Go integer literal to
   `SExpr.lit`, and `identCast := Go.Surface.SExpr.ident` sends a Go
   identifier to `SExpr.ident` (they lower to `GoExpr.lit` and `GoExpr.var`,
@@ -300,7 +306,7 @@ end Go
 
 open Go.Precedence
 
-external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.ident) where
+external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.ident) (numberSyntax := "go") where
   -- Go level 3: comparisons. Non-associative in Go (`a < b < c` is a type
   -- error, not a parse error), so they are declared left-associative here and
   -- the type error is left to `evalExpr`, which refuses a comparison whose
@@ -476,7 +482,8 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- (the list it elaborates to is flat). The shape is unchanged in Phase 1:
   -- right nesting would be a chain just as deep, so neither bounds anything.
   -- What bounds elaboration depth is DSLean's `elabExternal`, which since
-  -- Phase 1 elaborates a chain of same-kind nodes bottom-up in a loop
-  -- (`-- GOFIPS`, see NOTES.md), so a body's statement count does not count
-  -- against the depth cap of 1000. `Tests/GrammarScale.lean` pins 1,600.
+  -- Phase 1 elaborates a chain of same-kind nodes bottom-up in a loop when
+  -- the rule's target has no binder, as this one has none (`-- GOFIPS`, see
+  -- NOTES.md). So a body's statement count does not count against the depth
+  -- cap of 1000. `Tests/GrammarScale.lean` pins 1,600.
   a ";" b <==> (a ++ b : List Go.Surface.SStmt) ; (precedence := seqLevel)
