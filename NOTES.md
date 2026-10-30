@@ -262,7 +262,8 @@ External DSLs" (FMCAD 2026; doi:10.5281/zenodo.22145618), via TWISTED-lean,
 CC BY 4.0 (`DSLean/LICENSE.md` and the attribution header carried verbatim).
 It was carried from Lean 4.33 to 4.35.0 with no change forced by the toolchain.
 Local changes are marked `-- GOFIPS` (mirroring TWISTED's `-- TWISTED`) and
-there are **four**:
+there are **six** (5 and 6 are Phase 1's; see "DSLean changes Phase 1
+needed"):
 
 1. **Mathlib removed** (`ExternalToLean/Elaboration.lean`): the `import
    Mathlib.Data.Real.Basic` and the real-literal equivalence built from
@@ -281,6 +282,15 @@ there are **four**:
    `ExternalToLean/Main.lean`, `LeanToExternal/Main.lean`): a parsed identifier
    elaborates to `f "name"`, so identifiers can be data (`GoExpr.var "x"`)
    rather than Lean names. Opt-in; a DSL without it behaves as upstream.
+5. **Bounded elaboration depth for same-kind chains**
+   (`ExternalToLean/Main.lean`, `elabExternal`): a chain of nodes of one
+   syntax kind, such as a statement list's `;` nodes, is elaborated bottom-up
+   in a loop, so statement count no longer counts against the depth cap of
+   1000. The cap is unchanged. Not opt-in, but result-preserving.
+6. **Go integer literals** (`ExternalToLean/Main.lean`, `decodeGoIntLit` and
+   the `num` branch): numerals are decoded by Go's `int_lit` rules (hex,
+   octal, binary, legacy octal, `_` placement) instead of `String.toNat?`, and
+   a spelling Go refuses (`08`) is refused. Not opt-in.
 
 Changes 2 and 3 look like upstream bugs and are worth reporting upstream.
 `DSLean/Examples.lean` also carries two `-- GOFIPS` spelling fixes (`ℤ` is
@@ -701,10 +711,11 @@ is on Lean 4.33.0; this project is on 4.35.0. DSLean built unmodified on 4.35.0:
 no change was forced by the toolchain, and the earlier 4.27 to 4.33 carry
 needed none either (it has no `-- TWISTED` changes).
 
-`-- GOFIPS` changes to the library: **four**. They are summarised under
+`-- GOFIPS` changes to the library: **six**. They are summarised under
 "What the DSLean port needed" at the top of this file; the detail is in this
-section (the Mathlib removal) and under "DSLean changes Task 7 needed" (the
-other three: argument precedences, the delimited-slot 60, and `identCast`). Two
+section (the Mathlib removal), under "DSLean changes Task 7 needed" (argument
+precedences, the delimited-slot 60, and `identCast`) and under "DSLean changes
+Phase 1 needed" (bounded chain depth and Go integer literals). Two
 more patches were written and measured and then reverted, so they are not in the
 tree: expected-type propagation (see "The feasibility gate") and a `String`-slot
 route for the statement builders (see "The statement grammar (Task 8)").
@@ -1073,6 +1084,98 @@ Changes 1 and 2 are arguably upstream bugs rather than local policy — one is a
 commented-out line that the surrounding code assumes is live, the other a case
 analysis that misses infix and postfix patterns — and are worth reporting
 upstream rather than carrying forever.
+
+## DSLean changes Phase 1 needed
+
+Phase 1, piece 1, Task 2 added two `-- GOFIPS` changes, both in
+`DSLean/ExternalToLean/Main.lean`. Neither is opt-in: both apply to every DSL
+in the tree. `Tests/DSLeanSmoke.lean`, `Tests/InductiveTarget.lean` and
+`DSLean/Examples.lean` still pass, and every existing grammar and rejection
+test passes unedited.
+
+### 5. Statement count no longer counts against the depth cap
+
+**The problem.** `elabExternal` guards its recursion with a depth cap of 1000
+("There is likely an infinite loop in the specification"), and upstream
+recursed into every blank at `depth + 1`. The sequencing rule `a ";" b` parses
+a statement list as a LEFT-nested chain of `;` nodes, one per statement, so
+depth grew one per statement. Measured: a 1,600-statement body (`x = x ^ 1`
+repeated, `Tests/GrammarScale.lean`) was refused with "Elaboration failed:
+exceeded maximum recursion depth", though nothing in it loops. The spike on
+`spike/calls` hit the same wall with `p521Mul`'s 1,510 statements and raised
+the cap to 100000.
+
+**Why the grammar cannot fix it.** Right-nesting the rule does not help: a
+right-nested chain is exactly as deep. DSLean has no repetition (`many`,
+`sepBy`) in an external pattern, so a list cannot be one node. Depth is set
+by the elaborator, so the fix is there.
+
+**The change.** Before elaborating a rule node, `elabExternal` follows its
+SPINE: the node, then its unique blank whose syntax has the same kind, then
+that node's, and so on, stopping at a node with zero or several same-kind
+blanks. It elaborates the innermost node first and then each node above it in
+a loop, handing each the result for its spine blank through a new `override`
+argument to `blankCont`. Every other blank is elaborated as upstream does, at
+`depth + 1`; every spine node is elaborated at the depth of the call that found
+the spine. So depth is bounded by the nesting of DIFFERENT constructs, not by
+the length of a chain. A chain of one node takes upstream's path unchanged.
+The helpers are `sameKindBlank?` and `elabRule` (upstream's rule elaboration,
+moved into a `where` helper and so re-indented; its body is otherwise
+unchanged apart from passing `override`).
+
+**Why the result is upstream's.** Each spine node is elaborated with the
+expected type of the call that found the spine; the nodes share a kind and so
+share a rule. When the parent's pattern then asks for the spine blank at some
+expected type, the reused result is returned only if its type is
+definitionally equal to it (or no type is asked). Otherwise the blank is
+elaborated by plain recursion, exactly as upstream would. Measured: with that
+fallback replaced by an error, all of `lake test` passes, so no test in the
+tree reaches it; the reused result is taken every time.
+
+**The cap is unchanged at 1000**, so it still gives its early diagnostic for
+a specification that genuinely loops. The fallback of raising it was not
+needed.
+
+**Cost.** `/usr/bin/time -l lake env lean Tests/GrammarScale.lean` measured
+2.16 s real (Apple silicon), including the 1,600-statement body and the
+single-statement parse it is compared against.
+
+**Also benefits** any other same-kind chain, for example a long `a ^ b ^ c …`
+expression, which is left-nested in the same way. Measured: a 1,500-operand
+`x ^ x ^ … ^ x` elaborates, to a tree 1,499 levels deep (a scratch check, not
+pinned in `Tests/`).
+
+### 6. Integer literals are decoded by Go's rules
+
+**The problem.** Upstream decoded a `num` token with `String.toNat?`, which
+reads decimal digits (and `_`) only. Every hex, binary and `0o` literal
+elaborated to "Internal assertion failed: malformed num syntax", and `017`
+elaborated to 17 where Go reads 15. Every literal in the fiat-generated bodies
+is hex.
+
+**The change.** `decodeGoIntLit`, called from the `num` branch. Lean's
+`Syntax.decodeNatLitVal?` reads all four prefixed bases (`0x`, `0o`, `0b`, in
+either case) and gives the value; a pass before it covers where Lean and Go
+disagree:
+
+| text | Lean's decoder | Go | here |
+|---|---|---|---|
+| `017` | 17 | 15 (legacy octal) | 15 |
+| `0_17` | none | 15 | 15 |
+| `08`, `09` | 8, 9 | not a literal | refused |
+| `1__0` | 10 | not a literal | refused |
+
+The rules applied are the go1.24 spec's `int_lit`: a literal with a leading
+`0`, more than one character and no base letter is octal, and one containing
+`8` or `9` is refused; `_` may stand only between two digits or between a
+base prefix and the first digit; a digit outside the base is refused. `0`
+alone is decimal zero. A refusal is an elaboration error naming the literal
+and the reason, for example
+`Go integer literal '08': a literal with a leading 0 is octal, and 8 is not an octal digit`.
+`Tests/Numerals.lean` pins each spelling, the refusals with `#guard_msgs`.
+Some malformed spellings never reach this pass, because Lean's tokenizer
+already refuses them at parse time: `0x`, `0x_`, `1_`, `0xG` and `0b2` each
+give "Syntax error in input" (measured).
 
 ## The expression grammar (Task 7)
 

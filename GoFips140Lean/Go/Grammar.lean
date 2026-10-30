@@ -471,4 +471,12 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- This is NOT a catch-all: both operands must themselves parse as statement
   -- lists, so it admits nothing a statement rule does not already admit.
   -- `Tests/Rejection.lean` depends on that.
+  --
+  -- **Depth.** The parse is a LEFT-nested chain of these nodes, one per `;`
+  -- (the list it elaborates to is flat). The shape is unchanged in Phase 1:
+  -- right nesting would be a chain just as deep, so neither bounds anything.
+  -- What bounds elaboration depth is DSLean's `elabExternal`, which since
+  -- Phase 1 elaborates a chain of same-kind nodes bottom-up in a loop
+  -- (`-- GOFIPS`, see NOTES.md), so a body's statement count does not count
+  -- against the depth cap of 1000. `Tests/GrammarScale.lean` pins 1,600.
   a ";" b <==> (a ++ b : List Go.Surface.SStmt) ; (precedence := seqLevel)
