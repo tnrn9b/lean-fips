@@ -205,74 +205,13 @@ def net_depth(line):
         sys.exit("normalize-go: net_depth: %s" % e)
 
 
-def _insert_separators_by_line(lines):
-    """REFERENCE ONLY (the selftest compares against it): the earlier line-based pass.
-
-    Insert `;` between consecutive statements at the same nesting level.
-
-    Operates on a list of lines whose braces are balanced overall. A STATEMENT
-    UNIT is a maximal run of lines whose brace depth returns to where it
-    started: a simple statement is one line, a compound statement runs from its
-    header line to the line whose `}` closes it. A `;` is appended to the last
-    line of a unit if and only if another unit follows at the same depth.
-
-    Blank lines belong to no unit and are left alone, so the `;` lands at the
-    end of the statement itself rather than after an intervening blank. The
-    semicolons already inside a `for` header are inside a single line and are
-    never touched.
-
-    Recurses into each compound statement's block, so nesting is handled by the
-    same rule at every level and nothing special-cases `for` or `if`.
-    """
-    # Split into units at this level.
-    units = []  # each a list of (index, line)
-    cur = None
-    depth = 0
-    for idx, line in enumerate(lines):
-        stripped = line.strip()
-        if cur is None:
-            if stripped == "":
-                units.append(("blank", [(idx, line)]))
-                continue
-            cur = [(idx, line)]
-            depth = net_depth(line)
-            if depth == 0:
-                units.append(("stmt", cur))
-                cur = None
-            continue
-        cur.append((idx, line))
-        depth += net_depth(line)
-        if depth == 0:
-            units.append(("stmt", cur))
-            cur = None
-    if cur is not None:
-        sys.exit("normalize-go: unbalanced braces while splitting statements")
-
-    out = list(lines)
-    stmt_positions = [k for k, (kind, _) in enumerate(units) if kind == "stmt"]
-    for n, k in enumerate(stmt_positions):
-        _, unit = units[k]
-        # Recurse into a compound statement's block: everything strictly
-        # between the header line and the closing line.
-        if len(unit) > 1:
-            inner = [ln for _, ln in unit[1:-1]]
-            rewritten = _insert_separators_by_line(inner)
-            for (idx, _), new in zip(unit[1:-1], rewritten):
-                out[idx] = new
-        # Separator, not terminator: nothing after the last statement.
-        if n + 1 < len(stmt_positions):
-            last_idx = unit[-1][0]
-            out[last_idx] = out[last_idx] + ";"
-    return out
-
-
 def insert_separators(lines):
     """Insert `;` between statements, where Go's own rule puts one.
 
     The rule is the one the Go spec states and the Go lexer applies: a `;`
     follows a token that can end a statement (an identifier, a literal,
     `break` `continue` `fallthrough` `return`, `++` `--`, or a closing
-    `)` `]` `}`) when the next token starts a new line, or when the input
+    `)` `]` `}`; `goscan.ends_stmt_at` decides) when the next token starts a new line, or when the input
     ends. `goscan` carries both facts on each token (`ends_stmt`,
     `nl_before`), so the rule is applied to the token stream and not to
     lines. It is purely lexical: it does not look at brackets or braces. gofmt
@@ -299,7 +238,7 @@ def insert_separators(lines):
     data = text.encode("utf-8")
     cuts = []  # byte offsets after which a `;` goes
     for k, t in enumerate(toks):
-        if not t.ends_stmt:
+        if not goscan.ends_stmt_at(toks, k):
             continue
         if k + 1 < len(toks):
             nxt = toks[k + 1]
@@ -766,11 +705,31 @@ def selftest():
     expect("selftest_sep_no_trailing: before } and at the end",
            sep("for i := 0; i < n; i++ {\n\tv = q\n}"),
            "for i := 0; i < n; i++ {\n\tv = q\n}")
+    expect("selftest_sep_incr", sep("x++\ny = 1"), "x++;\ny = 1")
+    expect("selftest_sep_decr", sep("x--\ny = 1"), "x--;\ny = 1")
+    expect("selftest_sep_incr_break", sep("w++\nbreak"), "w++;\nbreak")
+    expect("selftest_sep_not_incr: `a + +b` has a gap", sep("a := b + +\nc"), "a := b + +\nc")
+    expect("selftest_sep_not_incr: `+++` is `++` then `+`", sep("a := b+++\nc"), "a := b+++\nc")
     expect("selftest_sep_nested",
            sep("if c {\n\tpanic(x)\n}\nreturn y"),
            "if c {\n\tpanic(x)\n};\nreturn y")
 
-    # The six subtle bodies give exactly what the line-based pass gave.
+    # The six subtle bodies: the separated text is frozen here (it is what
+    # SubtleSrc.lean holds), so a change to the pass shows up as a diff.
+    frozen = {
+        'ConstantTimeCompare':
+            'if len(x) != len(y) {\n    return 0\n};\n\nvar v byte;\n\nfor i := 0; i < len(x); i++ {\n    v |= x[i] ^ y[i]\n};\n\nreturn ConstantTimeByteEq(v, 0)',
+        'ConstantTimeSelect':
+            'return ^(v-1)&x | (v-1)&y',
+        'ConstantTimeByteEq':
+            'return int((uint32(x^y) - 1) >> 31)',
+        'ConstantTimeEq':
+            'return int((uint64(uint32(x^y)) - 1) >> 63)',
+        'ConstantTimeCopy':
+            'if len(x) != len(y) {\n    panic("subtle: slices have different lengths")\n};\n\nxmask := byte(v - 1);\nymask := byte(^(v - 1));\nfor i := 0; i < len(x); i++ {\n    x[i] = x[i]&xmask | y[i]&ymask\n}',
+        'ConstantTimeLessOrEq':
+            'x32 := int32(x);\ny32 := int32(y);\nreturn int(((x32 - y32 - 1) >> 31) & 1)',
+    }
     try:
         files = manifest.load_manifest(MANIFEST)
         manifest.verify_pins(files, ROOT)
@@ -786,7 +745,7 @@ def selftest():
             body = goscan.strip_comments(extract_body(text, fn.name, pf.path).encode("utf-8")).decode("utf-8")
             lines = dedent(trim_padding([ln.expandtabs(TAB_WIDTH) for ln in body.split("\n")]))
             expect("selftest_sep_existing_bodies: %s" % fn.name,
-                   insert_separators(lines), _insert_separators_by_line(lines))
+                   "\n".join(insert_separators(lines)), frozen.get(fn.name))
             nbodies += 1
     expect("selftest_sep_existing_bodies: count", nbodies, 6)
 

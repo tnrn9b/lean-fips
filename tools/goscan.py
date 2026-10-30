@@ -176,8 +176,11 @@ def brace_depth_outside_literals(src: bytes) -> int:
 # Top-level function declarations.
 
 # Go inserts a semicolon at a newline after an identifier (that is not one of
-# these keywords), a literal, `)`, `]` or `}`. Keywords other than the
-# `break continue fallthrough return` four do not trigger it.
+# these keywords), a literal, `)`, `]`, `}`, or one of `++` `--`. Keywords other
+# than the `break continue fallthrough return` four do not trigger it. The
+# tokenizer emits `+ +` and `- -` as two single-character tokens, so `++` and
+# `--` are recognised from the token list by `ends_stmt_at`, not by
+# `_Tok.ends_stmt` alone.
 _NO_SEMI_KEYWORDS = frozenset(
     "chan const default defer else for func go goto if import interface map "
     "package range select struct switch type var case".split()
@@ -200,6 +203,24 @@ class _Tok:
         if self.kind == "ident":
             return self.text not in _NO_SEMI_KEYWORDS
         return self.text in (b")", b"]", b"}")
+
+
+def ends_stmt_at(toks, k) -> bool:
+    """Would a newline right after toks[k] insert a semicolon?
+
+    `_Tok.ends_stmt`, plus `++` and `--`, which the tokenizer emits as two
+    adjacent single-character tokens. A run of adjacent identical `+` (or `-`)
+    tokens is read as Go's lexer reads it, greedily from the left: `+++` is
+    `++` then `+`. Tokens with any byte between them (`+ +`) are not a `++`.
+    """
+    t = toks[k]
+    if t.text not in (b"+", b"-") or t.kind != "punct":
+        return t.ends_stmt
+    j = k
+    while j > 0 and toks[j - 1].kind == "punct" and toks[j - 1].text == t.text \
+            and toks[j - 1].end == toks[j].start:
+        j -= 1
+    return (k - j) % 2 == 1
 
 
 def _is_ident_byte(b: int) -> bool:
