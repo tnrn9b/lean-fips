@@ -138,75 +138,21 @@ fips140/mlkem/mlkem1024.go	DecapsulationKey1024	EncapsulationKey	addrOf	address-
 fips140/mlkem/mlkem768.go	-	GenerateKeyInternal768	addrOf	address-of
 fips140/mlkem/mlkem768.go	DecapsulationKey768	EncapsulationKey	addrOf	address-of
 fips140/nistec/fiat/p224.go	-	p224InvertEndianness	binop	operator /
-fips140/nistec/fiat/p224.go	P224Element	Add	exprStmt	expression statement
 fips140/nistec/fiat/p224.go	P224Element	Equal	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/nistec/fiat/p224.go	P224Element	Mul	exprStmt	expression statement
 fips140/nistec/fiat/p224.go	P224Element	One	exprStmt	expression statement
-fips140/nistec/fiat/p224.go	P224Element	Select	exprStmt	expression statement
 fips140/nistec/fiat/p224.go	P224Element	Set	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p224.go	P224Element	Square	exprStmt	expression statement
-fips140/nistec/fiat/p224.go	P224Element	Sub	exprStmt	expression statement
-fips140/nistec/fiat/p224_fiat64.go	-	p224Add	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p224_fiat64.go	-	p224CmovznzU64	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p224_fiat64.go	-	p224FromMontgomery	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p224_fiat64.go	-	p224Mul	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p224_fiat64.go	-	p224Selectznz	exprStmt	expression statement
-fips140/nistec/fiat/p224_fiat64.go	-	p224Square	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p224_fiat64.go	-	p224Sub	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p224_fiat64.go	-	p224ToMontgomery	assign	one target (a name or x[i]) and one value
 fips140/nistec/fiat/p256.go	-	p256InvertEndianness	binop	operator /
-fips140/nistec/fiat/p256.go	P256Element	Add	exprStmt	expression statement
 fips140/nistec/fiat/p256.go	P256Element	Equal	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/nistec/fiat/p256.go	P256Element	Mul	exprStmt	expression statement
 fips140/nistec/fiat/p256.go	P256Element	One	exprStmt	expression statement
-fips140/nistec/fiat/p256.go	P256Element	Select	exprStmt	expression statement
 fips140/nistec/fiat/p256.go	P256Element	Set	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p256.go	P256Element	Square	exprStmt	expression statement
-fips140/nistec/fiat/p256.go	P256Element	Sub	exprStmt	expression statement
-fips140/nistec/fiat/p256_fiat64.go	-	p256Add	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p256_fiat64.go	-	p256CmovznzU64	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p256_fiat64.go	-	p256FromMontgomery	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p256_fiat64.go	-	p256Mul	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p256_fiat64.go	-	p256Selectznz	exprStmt	expression statement
-fips140/nistec/fiat/p256_fiat64.go	-	p256Square	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p256_fiat64.go	-	p256Sub	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p256_fiat64.go	-	p256ToMontgomery	assign	one target (a name or x[i]) and one value
 fips140/nistec/fiat/p384.go	-	p384InvertEndianness	binop	operator /
-fips140/nistec/fiat/p384.go	P384Element	Add	exprStmt	expression statement
 fips140/nistec/fiat/p384.go	P384Element	Equal	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/nistec/fiat/p384.go	P384Element	Mul	exprStmt	expression statement
 fips140/nistec/fiat/p384.go	P384Element	One	exprStmt	expression statement
-fips140/nistec/fiat/p384.go	P384Element	Select	exprStmt	expression statement
 fips140/nistec/fiat/p384.go	P384Element	Set	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p384.go	P384Element	Square	exprStmt	expression statement
-fips140/nistec/fiat/p384.go	P384Element	Sub	exprStmt	expression statement
-fips140/nistec/fiat/p384_fiat64.go	-	p384Add	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p384_fiat64.go	-	p384CmovznzU64	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p384_fiat64.go	-	p384FromMontgomery	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p384_fiat64.go	-	p384Mul	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p384_fiat64.go	-	p384Selectznz	exprStmt	expression statement
-fips140/nistec/fiat/p384_fiat64.go	-	p384Square	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p384_fiat64.go	-	p384Sub	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p384_fiat64.go	-	p384ToMontgomery	assign	one target (a name or x[i]) and one value
 fips140/nistec/fiat/p521.go	-	p521InvertEndianness	binop	operator /
-fips140/nistec/fiat/p521.go	P521Element	Add	exprStmt	expression statement
 fips140/nistec/fiat/p521.go	P521Element	Equal	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/nistec/fiat/p521.go	P521Element	Mul	exprStmt	expression statement
 fips140/nistec/fiat/p521.go	P521Element	One	exprStmt	expression statement
-fips140/nistec/fiat/p521.go	P521Element	Select	exprStmt	expression statement
 fips140/nistec/fiat/p521.go	P521Element	Set	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p521.go	P521Element	Square	exprStmt	expression statement
-fips140/nistec/fiat/p521.go	P521Element	Sub	exprStmt	expression statement
-fips140/nistec/fiat/p521_fiat64.go	-	p521Add	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p521_fiat64.go	-	p521CmovznzU64	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p521_fiat64.go	-	p521FromBytes	call	call of p521Uint1 (want len, min or a conversion)
-fips140/nistec/fiat/p521_fiat64.go	-	p521FromMontgomery	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p521_fiat64.go	-	p521Mul	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p521_fiat64.go	-	p521Selectznz	exprStmt	expression statement
-fips140/nistec/fiat/p521_fiat64.go	-	p521Square	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p521_fiat64.go	-	p521Sub	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p521_fiat64.go	-	p521ToBytes	call	call of p521Uint1 (want len, min or a conversion)
-fips140/nistec/fiat/p521_fiat64.go	-	p521ToMontgomery	assign	one target (a name or x[i]) and one value
 fips140/nistec/p224.go	-	NewP224Point	addrOf	address-of
 fips140/nistec/p224.go	-	p224Polynomial	exprStmt	expression statement
 fips140/nistec/p224.go	-	p224Sqrt	sel	selector .P224Element

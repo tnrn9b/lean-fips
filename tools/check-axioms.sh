@@ -509,6 +509,19 @@ TEST_THEOREMS=(
   "Tests.MeasureP256Mul.p256Mul_symbolic"
   # The positive case of `kernel_rfl`'s own test (Tests/KernelRfl.lean).
   "Tests.KernelRfl.two_eq"
+  # `Go.lowerFn`, `Go.typeTable` and `Go.sigTable` on small surface trees, one
+  # theorem per rule of the whole-function translation (Tests/Lower.lean); `rfl`.
+  "Tests.Lower.typeTable_lower_eq"
+  "Tests.Lower.conv_lower_eq"
+  "Tests.Lower.ptrIndex_lower_eq"
+  "Tests.Lower.deref_lower_eq"
+  "Tests.Lower.literal_lower_eq"
+  "Tests.Lower.addrField_lower_eq"
+  "Tests.Lower.ptrConv_lower_eq"
+  "Tests.Lower.tuple_lower_eq"
+  "Tests.Lower.call_lower_eq"
+  "Tests.Lower.method_lower_eq"
+  "Tests.Lower.sigTable_lower_eq"
 )
 
 # ---------------------------------------------------------------------------

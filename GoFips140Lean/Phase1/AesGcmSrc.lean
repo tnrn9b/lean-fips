@@ -40,6 +40,10 @@
     the empty list, since there is no statement to parse.
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
+  * `<prefix>Fn` — only for a WHOLE function (`is_whole` in
+    tools/normalize-go.py): `<prefix>Sig` and `<prefix>Surface` translated
+    together by `Go.lowerFn` into a `Go.GoFunc`, against the package's type
+    table. These are at the end of the module; see the section there.
 
   **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
   ignores types and scope: a pointer parameter written through (`*out1 = x`,
@@ -50,11 +54,14 @@
   does; the six `constant_time.go` translations, which their equality
   theorems pin, are a separate module.
 
-  For every other function `Go.lower` refuses the surface tree today. The
+  For every other function, neither translated nor whole, `Go.lower`
+  refuses the surface tree today. The
   construct it refuses at and `lower`'s reason are recorded in
   tools/refusals.tsv; the construct is repeated in the table below, both
   are given next to each function, and both are checked by a `#guard`, so a
-  change in what `lower` does fails the build here.
+  change in what `lower` does fails the build here. The table says
+  `translated` for a function with a `<prefix>Ast` and `lowerFn` for a whole
+  function.
 
   | function                      | prefix                       | lower      |
   |-------------------------------|------------------------------|------------|

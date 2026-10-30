@@ -31,7 +31,12 @@
 # `<prefix>Ast` is emitted; `lower` must accept them. A file with no
 # `translate` key translates every function (constant_time.go, the Phase 0
 # form). Every function that is not translated has a line in
-# tools/refusals.tsv naming the construct `lower` refuses.
+# tools/refusals.tsv naming the construct `lower` refuses, except a WHOLE
+# function: one that tools/normalize-go.py translates with its signature by
+# `Go.lowerFn` into `<prefix>Fn` (`is_whole`: every function of a
+# `*_fiat64.go` file of nistec/fiat, and the `Add`, `Sub`, `Mul`, `Square` and
+# `Select` methods of its four Element types). A whole function is never
+# listed in `translate` and has no refusal line.
 #
 # Per function, `rewrite` entries are the FRAGMENT REWRITES: deliberate,
 # non-mechanical substitutions forced by holes in the `GoExpr` fragment. They
@@ -1389,7 +1394,7 @@ package = "nistec/fiat"
 out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
 lean_namespace = "Go.Phase1.NistecFiat.Src"
-translate = ["p224SetOne", "p224ToBytes", "p224FromBytes"]
+translate = []
 
 [[file.function]]
 name = "p224CmovznzU64"
@@ -1495,7 +1500,7 @@ package = "nistec/fiat"
 out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
 lean_namespace = "Go.Phase1.NistecFiat.Src"
-translate = ["p256SetOne", "p256ToBytes", "p256FromBytes"]
+translate = []
 
 [[file.function]]
 name = "p256CmovznzU64"
@@ -1601,7 +1606,7 @@ package = "nistec/fiat"
 out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
 lean_namespace = "Go.Phase1.NistecFiat.Src"
-translate = ["p384SetOne", "p384ToBytes", "p384FromBytes"]
+translate = []
 
 [[file.function]]
 name = "p384CmovznzU64"
@@ -1707,7 +1712,7 @@ package = "nistec/fiat"
 out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
 lean_namespace = "Go.Phase1.NistecFiat.Src"
-translate = ["p521SetOne"]
+translate = []
 
 [[file.function]]
 name = "p521CmovznzU64"

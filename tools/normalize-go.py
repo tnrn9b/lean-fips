@@ -492,6 +492,7 @@ class Record:
     refusal: str | None
     detail: str | None = None
     sig_src: str | None = None  # the normalized head, for a DECL_PACKAGES function
+    whole: bool = False  # translated with its signature into `<prefix>Fn` (`is_whole`)
 
     @property
     def table_name(self):
@@ -610,6 +611,10 @@ PHASE1_HEADER = '''/-
     the empty list, since there is no statement to parse.
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
+  * `<prefix>Fn` — only for a WHOLE function (`is_whole` in
+    tools/normalize-go.py): `<prefix>Sig` and `<prefix>Surface` translated
+    together by `Go.lowerFn` into a `Go.GoFunc`, against the package's type
+    table. These are at the end of the module; see the section there.
 
   **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
   ignores types and scope: a pointer parameter written through (`*out1 = x`,
@@ -620,11 +625,14 @@ PHASE1_HEADER = '''/-
   does; the six `constant_time.go` translations, which their equality
   theorems pin, are a separate module.
 
-  For every other function `Go.lower` refuses the surface tree today. The
+  For every other function, neither translated nor whole, `Go.lower`
+  refuses the surface tree today. The
   construct it refuses at and `lower`'s reason are recorded in
   tools/refusals.tsv; the construct is repeated in the table below, both
   are given next to each function, and both are checked by a `#guard`, so a
-  change in what `lower` does fails the build here.
+  change in what `lower` does fails the build here. The table says
+  `translated` for a function with a `<prefix>Ast` and `lowerFn` for a whole
+  function.
 
 %s
 -/
@@ -656,7 +664,8 @@ def emit_phase1(group):
     rows = []
     for _pf, records in group:
         for r in records:
-            rows.append((r.fn.key, r.fn.prefix, "translated" if r.translate else r.refusal))
+            rows.append((r.fn.key, r.fn.prefix,
+                         "lowerFn" if r.whole else "translated" if r.translate else r.refusal))
     w1 = max(len("function"), max(len(k) for k, _, _ in rows))
     w2 = max(len("prefix"), max(len(p) for _, p, _ in rows))
     w3 = max(len("lower"), max(len(c) for _, _, c in rows))
@@ -694,6 +703,11 @@ def emit_phase1(group):
                            % (r.refusal, r.detail))
             elif r.translate:
                 out.append("/-- `%s`'s body, parsed into the surface tree. -/" % key)
+            elif r.whole:
+                out.append("/-- `%s`'s body, parsed into the surface tree. `Go.lowerFn`"
+                           % key)
+                out.append("    translates it with the signature into `%sFn`, at the end. -/"
+                           % prefix)
             else:
                 out.append("/-- `%s`'s body, parsed into the surface tree. `Go.lower` refuses"
                            % key)
@@ -706,7 +720,8 @@ def emit_phase1(group):
             else:
                 out.append("def %sSurface : List Go.Surface.SStmt :=" % prefix)
                 out.append("  fromExternal go " + lean_str(r.src))
-            out.append("")
+            if not r.whole:
+                out.append("")
             if r.translate:
                 # `by decide` unfolds `lower` over the whole body, which for the
                 # longest translated bodies (the fiat `ToBytes`/`FromBytes`)
@@ -718,7 +733,7 @@ def emit_phase1(group):
                 out.append("    types are not modelled; see the module header). -/")
                 out.append("def %sAst : List Go.GoStmt :=" % prefix)
                 out.append("  Go.lowered %sSurface (by decide)" % prefix)
-            else:
+            elif not r.whole:
                 out.append("-- `Go.lower` refuses `%s` at `%s`, as tools/refusals.tsv records:"
                            % (key, r.refusal))
                 out.append("-- %s." % r.detail)
@@ -744,6 +759,7 @@ def emit_phase1(group):
                 out.append("  fromExternal go_sig " + lean_str(r.sig_src))
     if pf0.package in DECL_PACKAGES:
         out.extend(emit_package_decls(group))
+        out.extend(emit_whole_fns(group))
     out.append("")
     out.append(FOOTER % pf0.lean_namespace)
     return "\n".join(out)
@@ -801,12 +817,124 @@ def emit_package_decls(group):
     return out
 
 
+# The WHOLE functions: those translated with their signature by `Go.lowerFn`
+# into a `Go.GoFunc` (`<prefix>Fn`), instead of a `<prefix>Ast` or a refusal.
+# They are the functions the evaluator gives a meaning to for the gate curve:
+# every function of a `*_fiat64.go` file of nistec/fiat, and these five methods
+# of its Element types. Widening the set is a deliberate edit.
+WHOLE_FILE_SUFFIX = "_fiat64.go"
+WHOLE_METHODS = frozenset({"Add", "Sub", "Mul", "Square", "Select"})
+
+
+def is_whole(pf, fn):
+    """Is `fn` of `pf` a whole function (see WHOLE_METHODS)?"""
+    if pf.package != "nistec/fiat":
+        return False
+    if os.path.basename(pf.path).endswith(WHOLE_FILE_SUFFIX):
+        return True
+    return fn.receiver != "-" and fn.name in WHOLE_METHODS
+
+
+# The longest body whose `<prefix>Fn` is checked by `decide +kernel`. Reducing a
+# parsed body in the kernel costs time and memory roughly quadratic in its
+# length, because the grammar's sequencing is left-nested and each statement is
+# reached by descending the whole chain. Measured on the development Mac
+# (whole `lean` process, translation included): p256Mul (274 statements) 2 s and
+# 2.1 GB; p384Mul (694) 13 s and 5.1 GB; p521FromMontgomery (943) 22 s and
+# 7.6 GB; p521Mul (1,510) did not finish in 200,000 heartbeats and reached
+# 13.8 GB, and reducing its parse alone (its `length`) took 31 s and 10.8 GB.
+# A longer body is checked by `#guard` instead, which runs `Go.lowerFn` in the
+# interpreter, not in the kernel.
+FN_DECIDE_MAX_STMTS = 700
+
+# The heartbeat budget of each decided `<prefix>Fn`: four times the default,
+# within which the longest decided body (p384Mul) was measured to finish.
+FN_MAX_HEARTBEATS = 800000
+
+
+def stmt_count(src):
+    """The number of top-level statements of a normalized body (`;` joins them,
+    one per line, and no whole function has a nested block)."""
+    return 0 if src == "" else len(src.split(";\n"))
+
+
+WHOLE_SECTION = '''
+/-! ## Whole functions
+
+  Each whole function (`is_whole` in tools/normalize-go.py), translated with
+  its signature by `Go.lowerFn` into a `Go.GoFunc`, `<prefix>Fn`, against the
+  package's type table `%sTypeTable`, which `Go.typeTable` builds from the
+  parsed type declarations above, and its signature table `%sSigTable`,
+  which `Go.sigTable` builds from the whole functions' parsed signatures (a
+  call needs the callee's parameter types for an untyped constant argument).
+  A method's receiver is the function's first parameter.
+
+  A `<prefix>Fn` whose body has at most %d statements is `Go.loweredFn …`,
+  with the proof that `lowerFn` succeeds checked `by decide +kernel`: the
+  kernel evaluates the translation, and nothing is evaluated outside it. A
+  longer body is checked by `#guard` instead (`FN_DECIDE_MAX_STMTS` in
+  tools/normalize-go.py gives the measurements): its `<prefix>Fn` is
+  `Go.lowerFnOrEmpty …`, which is `lowerFn`'s result whenever `lowerFn`
+  succeeds, and the `#guard` beside it, which runs `lowerFn` in the
+  interpreter, fails the build when it refuses. No theorem may assume such a
+  `<prefix>Fn` is `lowerFn`'s result without that proof.
+-/'''
+
+
+def emit_whole_fns(group):
+    """The `## Whole functions` section of a DECL_PACKAGES module: the type
+    table and a `<prefix>Fn` per whole function, in manifest order."""
+    pf0 = group[0][0]
+    pre = decl_prefix(pf0.package)
+    wholes = [(pf, r) for pf, records in group for r in records if r.whole]
+    if not wholes:
+        return []
+    out = [WHOLE_SECTION % (pre, pre, FN_DECIDE_MAX_STMTS), ""]
+    out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+    out.append("/-- The package's type table: each declared type name with the type it"
+               " denotes. -/")
+    out.append("def %sTypeTable : Go.TypeTable :=" % pre)
+    out.append("  Go.typeTabled %sTypes (by decide)" % pre)
+    out.append("")
+    out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+    out.append("/-- The whole functions' signature table: each keyed as `Go.Program` keys it,"
+               " with its")
+    out.append("    parameter types, the receiver first. -/")
+    out.append("def %sSigTable : Go.SigTable :=" % pre)
+    out.append("  Go.sigTabled %sTypeTable" % pre)
+    out.append("    [ " + "\n    , ".join("%sSig" % r.fn.prefix for _pf, r in wholes) + " ]")
+    out.append("    (by decide)")
+    for pf, r in wholes:
+        key, prefix = r.fn.key, r.fn.prefix
+        n = stmt_count(r.src)
+        args = "%sTypeTable %sSigTable %sSig %sSurface" % (pre, pre, prefix, prefix)
+        out.append("")
+        if n <= FN_DECIDE_MAX_STMTS:
+            out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+            out.append("set_option maxHeartbeats %d in" % FN_MAX_HEARTBEATS)
+            out.append("/-- `%s` (%s), translated whole: %d statements. -/"
+                       % (key, os.path.basename(pf.path), n))
+            out.append("def %sFn : Go.GoFunc :=" % prefix)
+            out.append("  Go.loweredFn %s (by decide +kernel)" % args)
+        else:
+            out.append("/-- `%s` (%s), translated whole: %d statements, over the %d that"
+                       % (key, os.path.basename(pf.path), n, FN_DECIDE_MAX_STMTS))
+            out.append("    `decide` checks, so `lowerFn` is checked by the `#guard` below. -/")
+            out.append("def %sFn : Go.GoFunc :=" % prefix)
+            out.append("  Go.lowerFnOrEmpty %s" % args)
+            out.append("")
+            out.append("-- `Go.lowerFn` accepts `%s`; `%sFn` is its result." % (key, prefix))
+            out.append("#guard (Go.lowerFn %s).isOk" % args)
+    return out
+
+
 REFUSALS = os.path.join(ROOT, "tools", "refusals.tsv")
 
 
 def load_refusals(path, files):
     """tools/refusals.tsv: `file\treceiver\tname\tconstruct\tdetail`, one line per
-    manifest function whose `<prefix>Ast` is not emitted, keyed by the same
+    manifest function whose `<prefix>Ast` is not emitted and that is not
+    whole (`is_whole`: its `<prefix>Fn` is emitted instead), keyed by the same
     triple as tools/phase1-set.tsv, sorted, no duplicates. `construct` and
     `detail` are `Go.Refusal`'s two fields: the surface constructor `lower`
     refuses and its reason.
@@ -847,6 +975,11 @@ def load_refusals(path, files):
     for key, (pf, fn) in known.items():
         if pf.out is None:
             continue
+        if is_whole(pf, fn):
+            if key in table:
+                sys.exit("normalize-go: %s: %s is whole (its <prefix>Fn is emitted) "
+                         "but has a refusal line" % (path, " ".join(key)))
+            continue
         if pf.translates(fn) and key in table:
             sys.exit("normalize-go: %s: %s is translated (its <prefix>Ast is emitted) "
                      "but has a refusal line" % (path, " ".join(key)))
@@ -868,11 +1001,16 @@ def build(pf, root, refusals=None):
         src = mechanical(go_src)
         frag, applied = fragment(fn, src, pf.path)
         tr = pf.translates(fn)
-        refusal, detail = (None, None) if tr or refusals is None else \
+        whole = is_whole(pf, fn)
+        if whole and tr:
+            sys.exit("normalize-go: %s: %s is whole (its <prefix>Fn is emitted), so it "
+                     "may not be listed under translate" % (pf.path, fn.key))
+        refusal, detail = (None, None) if tr or whole or refusals is None else \
             refusals[(pf.set_path, fn.receiver, fn.name)]
         sig_src = extract_sig_src(text, fn.name, pf.path, fn.receiver) \
             if pf.package in DECL_PACKAGES else None
-        records.append(Record(pf, fn, go_src, src, frag, applied, tr, refusal, detail, sig_src))
+        records.append(Record(pf, fn, go_src, src, frag, applied, tr, refusal, detail, sig_src,
+                              whole))
     return records
 
 

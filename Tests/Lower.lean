@@ -225,3 +225,228 @@ The string is the line `go-oracle asts` prints for `ConstantTimeByteEq`. -/
 
 #guard Go.Surface.stmtsToSexp byteEqSurface =
   "((ret ((call (ident \"int\") ((binop \">>\" (binop \"-\" (call (ident \"uint32\") ((binop \"^\" (ident \"x\") (ident \"y\")))) (lit 1)) (lit 31)))))))"
+
+/-! ## Whole functions over a package type table
+
+`Go.lowerFn` translates a signature and a body together, so it knows each
+name's type: the parameters' from the signature and each `var x T`'s from the
+declaration, resolved against the package's type table (`Go.typeTable`). It
+uses the types to choose the evaluated form of an index, an address and a
+conversion, and to refuse what the evaluator would refuse.
+
+A miniature package: a named integer type, a named array, an alias of the
+same array, and a struct holding the named array, declared before it, as
+`P256Element` is in fiat. -/
+
+namespace Tests.Lower
+
+open Go Go.Surface
+
+/-- The miniature package's type declarations. -/
+def decls : List STypeDecl :=
+  [ .defn "S" (.strct [("x", .named none "A")])
+  , .defn "U1" (.basic "uint64")
+  , .defn "A" (.array 4 (.basic "uint64"))
+  , .alias "B" (.array 4 (.basic "uint64")) ]
+
+/-- Its type table: every name resolved to the type it denotes. -/
+def tt : TypeTable :=
+  [ ("S", .strct [("x", .array 4 .uint64)])
+  , ("U1", .uint64)
+  , ("A", .array 4 .uint64)
+  , ("B", .array 4 .uint64) ]
+
+-- A defined type and an alias resolve alike, and a struct field may name a
+-- type declared after the struct.
+theorem typeTable_lower_eq : Go.typeTable decls = .ok tt := by rfl
+
+/-- `func f(out1, arg1 *A, c U1)`. -/
+def sigF : SSig :=
+  { recv := none, name := "f"
+    params := [{ names := ["out1", "arg1"], ty := .ptr (.named none "A") },
+               { names := ["c"], ty := .named none "U1" }]
+    results := [] }
+
+/-- `sigF`'s parameters, resolved. -/
+def paramsF : List (String × GoType) :=
+  [("out1", .ptr (.array 4 .uint64)), ("arg1", .ptr (.array 4 .uint64)), ("c", .uint64)]
+
+/-- `func (e *S) M(t *S, c int) *S`. -/
+def sigM : SSig :=
+  { recv := some ("e", .ptr (.named none "S")), name := "M"
+    params := [{ names := ["t"], ty := .ptr (.named none "S") },
+               { names := ["c"], ty := .basic "int" }]
+    results := [.ptr (.named none "S")] }
+
+/-- `sigM`'s parameters, resolved, the receiver first. -/
+def paramsM : List (String × GoType) :=
+  [("e", .ptr (.strct [("x", .array 4 .uint64)])),
+   ("t", .ptr (.strct [("x", .array 4 .uint64)])), ("c", .int)]
+
+-- A named integer conversion `U1(e)` is a conversion to the underlying type.
+theorem conv_lower_eq :
+    Go.lowerFn tt [] sigF [.define ["y"] [.call (.ident "U1") [.ident "c"]]]
+      = .ok { params := paramsF, body := [.define "y" (.conv .uint64 (.var "c"))] } := by
+  rfl
+
+-- `x[i]` on `x : *[n]T` loads the element through the pointer, and
+-- `x[i] = e` stores through it.
+theorem ptrIndex_lower_eq :
+    Go.lowerFn tt [] sigF
+        [ .define ["y"] [.index (.ident "arg1") (.lit 1)]
+        , .assign [.index (.ident "out1") (.lit 0)] [.ident "y"] ]
+      = .ok { params := paramsF,
+              body := [ .define "y" (.load (.idx (.deref (.var "arg1")) (.lit 1)))
+                      , .store (.idx (.deref (.var "out1")) (.lit 0)) (.var "y") ] } := by
+  rfl
+
+-- `*p = e` stores through the pointer.
+theorem deref_lower_eq :
+    Go.lowerFn tt [] { sigF with params := [{ names := ["p"], ty := .ptr (.basic "uint64") },
+                                           { names := ["y"], ty := .basic "uint64" }] }
+        [.assign [.deref (.ident "p")] [.ident "y"]]
+      = .ok { params := [("p", .ptr .uint64), ("y", .uint64)],
+              body := [.store (.deref (.var "p")) (.var "y")] } := by
+  rfl
+
+-- A bare untyped constant takes the type of where it goes: the element type
+-- of a store through a pointer, the pointee of `*p`, a parameter's type for
+-- a call argument (from the signature table), and `int` for `x := 5`.
+theorem literal_lower_eq :
+    Go.lowerFn tt [("g", [.ptr .uint64, .uint64])]
+        { sigF with params := sigF.params ++ [{ names := ["p"], ty := .ptr (.basic "uint64") }] }
+        [ .assign [.index (.ident "out1") (.lit 1)] [.lit 0xffffffff00000000]
+        , .assign [.deref (.ident "p")] [.lit 1]
+        , .exprStmt (.call (.ident "g") [.ident "p", .lit 2])
+        , .define ["k"] [.lit 5] ]
+      = .ok { params := paramsF ++ [("p", .ptr .uint64)],
+              body := [ .store (.idx (.deref (.var "out1")) (.lit 1))
+                          (.conv .uint64 (.lit 0xffffffff00000000))
+                      , .store (.deref (.var "p")) (.conv .uint64 (.lit 1))
+                      , .call "g" [.var "p", .conv .uint64 (.lit 2)]
+                      , .define "k" (.conv .int (.lit 5)) ] } := by
+  rfl
+
+-- `&e.x` on `e : *S` is the address of the field through the pointer, and
+-- `&x` of a local is the local's address.
+theorem addrField_lower_eq :
+    Go.lowerFn tt [] sigM
+        [ .varDecl "z" (.basic "uint64")
+        , .exprStmt (.call (.ident "g") [.addrOf (.sel (.ident "e") "x"), .addrOf (.ident "z")])
+        , .ret [.ident "e"] ]
+      = .ok { params := paramsM,
+              body := [ .varDecl "z" .uint64
+                      , .call "g" [.addr (.fld (.deref (.var "e")) "x"), .addr (.var "z")]
+                      , .ret (.var "e") ] } := by
+  rfl
+
+-- A pointer conversion `(*B)(&e.x)` between types with one underlying type
+-- is erased: `B` and `A` are both `[4]uint64`.
+theorem ptrConv_lower_eq :
+    Go.lowerFn tt [] sigM
+        [ .exprStmt (.call (.ident "g")
+            [.call (.deref (.ident "B")) [.addrOf (.sel (.ident "t") "x")]])
+        , .ret [.ident "e"] ]
+      = .ok { params := paramsM,
+              body := [ .call "g" [.addr (.fld (.deref (.var "t")) "x")]
+                      , .ret (.var "e") ] } := by
+  rfl
+
+-- `x, y = bits.F(…)` is a tuple assignment, and `_` on the left is `none`.
+theorem tuple_lower_eq :
+    Go.lowerFn tt [] sigF
+        [ .varDecl "h" (.basic "uint64")
+        , .varDecl "l" (.basic "uint64")
+        , .assign [.ident "h", .ident "l"]
+            [.call (.sel (.ident "bits") "Mul64") [.ident "c", .index (.ident "arg1") (.lit 3)]]
+        , .assign [.ident "_", .ident "l"]
+            [.call (.sel (.ident "bits") "Add64") [.ident "h", .ident "l", .lit 0]] ]
+      = .ok { params := paramsF,
+              body := [ .varDecl "h" .uint64
+                      , .varDecl "l" .uint64
+                      , .tuple [some (.var "h"), some (.var "l")] .mul64
+                          [.var "c", .load (.idx (.deref (.var "arg1")) (.lit 3))]
+                      , .tuple [none, some (.var "l")] .add64 [.var "h", .var "l", .lit 0] ] } := by
+  rfl
+
+-- `f(args)` as a statement is a call of `f`.
+theorem call_lower_eq :
+    Go.lowerFn tt [] sigF [.exprStmt (.call (.ident "g") [.ident "out1", .ident "c"])]
+      = .ok { params := paramsF, body := [.call "g" [.var "out1", .var "c"]] } := by
+  rfl
+
+-- `r.M(args)` on `r : *S` is a call of `"S.M"`, with the receiver first.
+theorem method_lower_eq :
+    Go.lowerFn tt [] sigM
+        [.exprStmt (.call (.sel (.ident "t") "M") [.ident "e", .ident "c"]), .ret [.ident "e"]]
+      = .ok { params := paramsM,
+              body := [.call "S.M" [.var "t", .var "e", .var "c"], .ret (.var "e")] } := by
+  rfl
+
+/-- `lowerFn tt sig body` refuses with exactly this construct and detail. -/
+def fnRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match Go.lowerFn tt [] sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+/-! ### Refusals, one per reason -/
+
+-- A user call in expression position: its result is not lowered.
+#guard fnRefusal sigF [.define ["y"] [.call (.ident "g") [.ident "c"]]]
+  = some ("call", "call of g in expression position (a call's result is not lowered; want it as a statement)")
+-- A named constant (`p256ElementLen`), or any other package-level name.
+#guard fnRefusal sigF [.define ["y"] [.ident "K"]]
+  = some ("ident", "K is not a parameter or a local (a package-level name, such as a named constant, is not lowered)")
+-- A loop.
+#guard fnRefusal sigF [.forCount "i" (.lit 4) [.ret []]]
+  = some ("forCount", "a loop (lowerFn does not translate loops)")
+-- A type outside the table: in the signature, and in a declaration.
+#guard fnRefusal { sigF with params := [{ names := ["p"], ty := .ptr (.named (some "nistec") "P") }] } []
+  = some ("named", "type nistec.P (from another package, not in the type table)")
+#guard fnRefusal sigF [.varDecl "t" (.named none "T")]
+  = some ("named", "type T (not in the package's type table)")
+-- A pointer conversion between different underlying types.
+#guard fnRefusal sigF [.exprStmt (.call (.ident "g") [.call (.deref (.ident "A")) [.addrOf (.ident "c")]])]
+  = some ("call", "pointer conversion to *A from a pointer to a different underlying type")
+-- `bits.F` in expression position: its two results need a tuple assignment.
+#guard fnRefusal sigF [.define ["y"] [.call (.sel (.ident "bits") "Mul64") [.ident "c", .ident "c"]]]
+  = some ("call", "bits.Mul64 in expression position (want `x, y = bits.Mul64(…)`)")
+-- An index of a name that is not a pointer to an array, an array or a slice.
+#guard fnRefusal sigF [.define ["y"] [.index (.ident "c") (.lit 0)]]
+  = some ("index", "index of c (want a pointer to an array, an array or a slice)")
+-- A pointer held in a variable, which the evaluator refuses.
+#guard fnRefusal sigF [.define ["p"] [.addrOf (.ident "c")]]
+  = some ("define", "a pointer as the value (no pointer is held in a variable)")
+-- A local's address returned: it would outlive the call.
+#guard fnRefusal sigM [.varDecl "z" (.basic "uint64"), .ret [.addrOf (.ident "z")]]
+  = some ("ret", "the address of a local (it would outlive the call)")
+-- An addressed name declared twice, which the evaluator refuses.
+#guard fnRefusal sigF
+    [ .varDecl "z" (.basic "uint64"), .exprStmt (.call (.ident "g") [.addrOf (.ident "z")])
+    , .varDecl "z" (.basic "uint64") ]
+  = some ("func", "a name whose address is taken is declared more than once, or two parameters share a name")
+-- Several results.
+#guard fnRefusal { sigF with results := [.basic "uint64", .basic "uint64"] } []
+  = some ("results", "at most one result")
+-- A local that redeclares a parameter (Go refuses it in the function's own
+-- block), and one that shadows a type or `bits` (Go allows it; refused so a
+-- conversion and a `bits` call are recognised without a scope scan).
+#guard fnRefusal sigF [.define ["c"] [.lit 1]]
+  = some ("define", "a local, c, that redeclares a parameter")
+#guard fnRefusal sigF [.varDecl "U1" (.basic "uint64")]
+  = some ("varDecl", "a name, U1, that shadows a type or the bits package")
+#guard fnRefusal { sigF with params := [{ names := ["bits"], ty := .basic "int" }] } []
+  = some ("param", "a name, bits, that shadows a type or the bits package")
+-- An untyped constant argument to a function whose signature is not known,
+-- and one assigned to a `:=` local, whose type is not inferred.
+#guard fnRefusal sigF [.exprStmt (.call (.ident "g") [.lit 1])]
+  = some ("exprStmt", "an untyped constant argument to g, whose signature is not in the signature table")
+#guard fnRefusal sigF [.define ["y"] [.ident "c"], .assign [.ident "y"] [.lit 1]]
+  = some ("assign", "an untyped constant where the type wanted is not known")
+
+-- The signature table keys a method as `Program` does, the receiver first.
+theorem sigTable_lower_eq : Go.sigTable tt [sigF, sigM]
+    = .ok [("f", paramsF.map Prod.snd), ("S.M", paramsM.map Prod.snd)] := by
+  rfl
+
+end Tests.Lower

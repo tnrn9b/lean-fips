@@ -1,5 +1,6 @@
 import GoFips140Lean.Go.KernelRfl
 import GoFips140Lean.Go.Program
+import GoFips140Lean.Phase1.NistecFiatSrc
 import GoFips140Lean.Phase1.P256MulRef
 import GoFips140Lean.Arith.Curves
 
@@ -346,6 +347,19 @@ def p256MulProg : Program :=
       { params := [("out1", .ptr (.array 4 .uint64)), ("arg1", .ptr (.array 4 .uint64)),
                    ("arg2", .ptr (.array 4 .uint64))]
       , body := p256MulBody }) ]
+
+/-! The translation of the surface tree with the signature (`Go.lowerFn`,
+  which gives `p256MulFn` and `p256CmovznzU64Fn` in
+  GoFips140Lean/Phase1/NistecFiatSrc.lean) agrees with this scaffolding,
+  constructor for constructor, and with `p256MulProg`'s parameter lists. -/
+
+#guard Go.Phase1.NistecFiat.Src.p256MulFn.body = p256MulBody
+#guard Go.Phase1.NistecFiat.Src.p256CmovznzU64Fn.body = p256CmovznzU64Body
+#guard Go.Phase1.NistecFiat.Src.p256MulFn.params =
+  [("out1", .ptr (.array 4 .uint64)), ("arg1", .ptr (.array 4 .uint64)),
+   ("arg2", .ptr (.array 4 .uint64))]
+#guard Go.Phase1.NistecFiat.Src.p256CmovznzU64Fn.params =
+  [("out1", .ptr .uint64), ("arg1", .uint64), ("arg2", .uint64), ("arg3", .uint64)]
 
 /-- The caller's frame: the output and the two inputs as `[4]uint64` locals. -/
 def initSt (a b : Vector UInt64 4) : State :=
