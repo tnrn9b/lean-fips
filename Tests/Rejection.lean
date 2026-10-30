@@ -748,7 +748,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 
 #guard (GoTest.ls (fromExternal go "for i := 0; i < n; i-- { v = q }")) = [Go.rejectStmt]
 #guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i-- { v = q }")) = true
-#guard refusedAs (fromExternal go "for i := 0; i < n; i-- { v = q }") "define"
+#guard refusedAs (fromExternal go "for i := 0; i < n; i-- { v = q }") "rejectStmt"
 
 /-- error: Syntax error in input: some (unexpected end of input; expected '{') -/
 #guard_msgs(error) in
@@ -756,10 +756,12 @@ Hint: Additional diagnostic information may be available using the `set_option d
 
 #guard (GoTest.ls (fromExternal go "for i := 0; i < n; i += 2 { v = q }")) = [Go.rejectStmt]
 #guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i += 2 { v = q }")) = true
-#guard refusedAs (fromExternal go "for i := 0; i < n; i += 2 { v = q }") "define"
+#guard refusedAs (fromExternal go "for i := 0; i < n; i += 2 { v = q }") "rejectStmt"
 
--- `refusedAs … "define"` because `Go.Surface.rejectStmt` is the empty
--- `define`. An assignment in the post clause is refused the same way.
+-- `refusedAs … "rejectStmt"`: `lower` names `Go.Surface.rejectStmt` (the
+-- empty `define`) apart from `define` since the Task 5 review; until then
+-- these three guards and those below read `"define"`. An assignment in the
+-- post clause is refused the same way.
 #guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i = i + 1 { v = q }")) = true
 
 /-! ## A loop body holds exactly one statement
@@ -1122,10 +1124,10 @@ but is expected to have type
   = [.exprStmt (.call (.ident "f") []), Go.Surface.rejectStmt]
 #guard (fromExternal go "x + 1; f()" : List Go.Surface.SStmt)
   = [Go.Surface.rejectStmt, .exprStmt (.call (.ident "f") [])]
-#guard refusedAs (fromExternal go "a = b; x + 1; c = d") "define"
+#guard refusedAs (fromExternal go "a = b; x + 1; c = d") "rejectStmt"
 #guard (fromExternal go "for i := 0; i < n; i++ { x[i] }" : List Go.Surface.SStmt)
   = [.forCount "i" (.ident "n") [Go.Surface.rejectStmt]]
-#guard refusedAs (fromExternal go "for i := 0; i < n; i++ { x[i] }") "define"
+#guard refusedAs (fromExternal go "for i := 0; i < n; i++ { x[i] }") "rejectStmt"
 
 /-! ## A dotted name in a multi-name define (Phase 1, Task 5)
 
@@ -1135,42 +1137,111 @@ but is expected to have type
   left side of :="). -/
 
 #guard (fromExternal go "a, c.f := e, g" : List Go.Surface.SStmt) = [Go.Surface.rejectStmt]
-#guard refusedAs (fromExternal go "a, c.f := e, g") "define"
+#guard refusedAs (fromExternal go "a, c.f := e, g") "rejectStmt"
 
-/-! ## A quote after an identifier character (Phase 1, Task 5, ruling R2)
+/-! ## Identifiers are read as Lean reads them (Phase 1, Task 5, rulings R2 and R3)
 
-  The Go lexical pre-scan opens a rune literal at every `'`, but Lean reads a
-  `'` directly after an identifier character as part of the identifier. So
-  until R2 the scan stopped looking after such a quote, while Lean went on
-  reading Go text: the first probe below parsed silently as `x = a'`, dropping
-  `y = c`, and the second as `x = a' + 1`. Go never allows a `'` directly
-  after a letter, digit or `_`, so the scan now refuses one, naming its byte
-  offset. -/
+  Lean's identifier reader continues through `'`, `!` and `?`
+  (`Lean.isIdRest`), and a Go identifier contains none of them. The Go
+  lexical pre-scan used to open a rune literal at every `'`, so after a quote
+  inside an identifier it stopped looking for comment openers while Lean
+  went on reading Go text. Measured at `abff1a1`, `x = a'`, two minus signs,
+  ` b; y = c` parsed silently as `x = a'`, dropping `y = c`; `x = a'` with a
+  slash-minus span parsed as `x = a' + 1`; and at `990c6cb`, after a first
+  fix that looked only at the character before a quote, `x = a!'` and
+  `x = a.b!'` with the same tail still dropped `y = c`, and `x = a?'` with a
+  slash-minus span still parsed as `x = a?' + 1`.
 
-/-- error: Syntax error in input: Go lexical scan: quote at byte 5 directly follows an identifier character; Lean would read it as part of the identifier, and Go does not allow it there -/
+  The scan now reads each identifier with Lean's own predicates
+  (`Lean.isIdFirst`, `Lean.isIdRest`), refuses one that contains `'`, `!` or
+  `?`, naming that character's byte offset, and opens a rune literal only at
+  a quote outside an identifier. Unspaced `a!=b`, which is valid Go, is
+  refused too; gofmt always writes `a != b` (see NOTES.md).
+
+  RE-PINNED in the Task 5 review: the five R2 guards first committed in
+  `990c6cb` read "quote at byte N directly follows an identifier character;
+  Lean would read it as part of the identifier, and Go does not allow it
+  there". Same inputs and same byte offsets; the message now names the
+  character and where its identifier starts. -/
+
+/-- error: Syntax error in input: Go lexical scan: `'` at byte 5 is inside the identifier starting at byte 4; Lean reads it as part of the identifier, and a Go identifier never contains it -/
 #guard_msgs(error) in
 #check (fromExternal go "x = a' -- b; y = c" : List Go.Surface.SStmt)
 
-/-- error: Syntax error in input: Go lexical scan: quote at byte 5 directly follows an identifier character; Lean would read it as part of the identifier, and Go does not allow it there -/
+/-- error: Syntax error in input: Go lexical scan: `'` at byte 5 is inside the identifier starting at byte 4; Lean reads it as part of the identifier, and a Go identifier never contains it -/
 #guard_msgs(error) in
 #check (fromExternal go "x = a' /- b -/ + 1" : List Go.Surface.SStmt)
 
-/-- error: Syntax error in input: Go lexical scan: quote at byte 7 directly follows an identifier character; Lean would read it as part of the identifier, and Go does not allow it there -/
+/-- error: Syntax error in input: Go lexical scan: `'` at byte 7 is inside the identifier starting at byte 6; Lean reads it as part of the identifier, and a Go identifier never contains it -/
 #guard_msgs(error) in
 #check (fromExternal go "x = a.b' -- b; y = c" : List Go.Surface.SStmt)
 
--- After a digit too, and without a comment opener: `a.x'` used to
--- parse, as a selector with the field `x'` (NOTES.md, change 8).
-/-- error: Syntax error in input: Go lexical scan: quote at byte 6 directly follows an identifier character; Lean would read it as part of the identifier, and Go does not allow it there -/
+-- After a digit inside the identifier, and without a comment opener: `a.x'`
+-- used to parse, as a selector with the field `x'` (NOTES.md, change 8).
+/-- error: Syntax error in input: Go lexical scan: `'` at byte 6 is inside the identifier starting at byte 4; Lean reads it as part of the identifier, and a Go identifier never contains it -/
 #guard_msgs(error) in
 #check (fromExternal go "x = a1' + 1" : List Go.Surface.SStmt)
 
-/-- error: Syntax error in input: Go lexical scan: quote at byte 7 directly follows an identifier character; Lean would read it as part of the identifier, and Go does not allow it there -/
+/-- error: Syntax error in input: Go lexical scan: `'` at byte 7 is inside the identifier starting at byte 6; Lean reads it as part of the identifier, and a Go identifier never contains it -/
 #guard_msgs(error) in
 #check (fromExternal go "x = a.x'" : List Go.Surface.SStmt)
 
+-- `!` and `?` (ruling R3): the review's three probes.
+/-- error: Syntax error in input: Go lexical scan: `!` at byte 5 is inside the identifier starting at byte 4; Lean reads it as part of the identifier, and a Go identifier never contains it -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a!' -- b; y = c" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: Go lexical scan: `?` at byte 5 is inside the identifier starting at byte 4; Lean reads it as part of the identifier, and a Go identifier never contains it -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a?' /- b -/ + 1" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: Go lexical scan: `!` at byte 7 is inside the identifier starting at byte 6; Lean reads it as part of the identifier, and a Go identifier never contains it -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a.b!' -- b; y = c" : List Go.Surface.SStmt)
+
+-- `a!b` no longer parses silently as the identifier `a!b`.
+/-- error: Syntax error in input: Go lexical scan: `!` at byte 5 is inside the identifier starting at byte 4; Lean reads it as part of the identifier, and a Go identifier never contains it -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a!b" : List Go.Surface.SStmt)
+
+-- Unspaced `!=` is valid Go but refused here; gofmt always spaces it.
+/-- error: Syntax error in input: Go lexical scan: `!` at byte 5 is inside the identifier starting at byte 4; Lean reads it as part of the identifier, and a Go identifier never contains it -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a!=b" : List Go.Surface.SStmt)
+
+-- Lean's escaped identifier `«…»` would swallow Go text up to `»`.
+/-- error: Syntax error in input: Go lexical scan: `«` at byte 4 would open a Lean escaped identifier, and Go does not allow it there -/
+#guard_msgs(error) in
+#check (fromExternal go "x = «a -- b; y = c»" : List Go.Surface.SStmt)
+
 -- A quote where a Go rune literal can begin is not the scan's business: it
--- reaches the parser, which has no rune rule and refuses it there.
+-- reaches the parser, which has no rune rule and refuses it there. These
+-- pass the scan (the messages are the parser's, not the scan's).
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
 #check (fromExternal go "x = 'a'" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "x = !'a'" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: some (expected ')' or go) -/
+#guard_msgs(error) in
+#check (fromExternal go "f('a')" : Go.Surface.SExpr)
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "a['b']" : Go.Surface.SExpr)
+
+-- A digit is not inside an identifier, so `1'a'` is a number then a rune
+-- literal, as Lean reads it too; the parser reads `x = 1` and stops at the
+-- rune.
+/-- error: Syntax error in input: unexpected trailing characters 'a' -/
+#guard_msgs(error) in
+#check (fromExternal go "x = 1'a'" : List Go.Surface.SStmt)
+
+-- The scan accepts a spaced `!=` and a `!` before an operand.
+#guard (fromExternal go "x = a != b" : List Go.Surface.SStmt)
+  = [.assign [.ident "x"] [.binop "!=" (.ident "a") (.ident "b")]]
+#guard (fromExternal go "x = !a" : List Go.Surface.SStmt)
+  = [.assign [.ident "x"] [.unop "!" (.ident "a")]]

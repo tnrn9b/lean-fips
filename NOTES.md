@@ -1373,40 +1373,53 @@ base and in the tree).
 each input in the table now fails loudly, as do `x = a---b`, `x = a ~-~ b`
 and `i--`; `return a/ -b` and `return x*y/ -z` parse to the trees Go reads.
 
-**A quote after an identifier character (Phase 1, Task 5, ruling R2).** The
-scan opens a rune literal at every `'`, but Lean reads a `'` that directly
-follows an identifier character as part of the identifier. From that quote
-on the two disagree: the scan believes it is inside a rune literal and stops
-looking for comment openers, while Lean goes on reading Go text. Measured
-before the fix, each of these parsed SILENTLY:
+**Identifiers are read as Lean reads them (Phase 1, Task 5, rulings R2 and
+R3).** Lean's identifier reader continues through `'`, `!` and `?`
+(`Lean.isIdRest` in Lean's `Init/Meta/Defs.lean`: `Char.isAlphanum`, `_`,
+`'`, `!`, `?`, `isLetterLike`, `isSubScriptAlnum`), and a Go identifier
+contains none of the three. The scan used to open a rune literal at every
+`'`. From a quote inside an identifier on, the two disagreed: the scan
+believed it was inside a rune literal and stopped looking for comment
+openers, while Lean went on reading Go text. Measured, each of these parsed
+SILENTLY:
 
-| input | parsed as |
-|---|---|
-| `x = a' -- b; y = c` | `x = a'`; `y = c` dropped |
-| `x = a'` slash-minus ` b ` minus-slash ` + 1` | `x = a' + 1` |
-| `x = a.b' -- b; y = c` | `x = a.b'`; `y = c` dropped |
+| input | parsed as | measured at |
+|---|---|---|
+| `x = a' -- b; y = c` | `x = a'`; `y = c` dropped | `abff1a1` |
+| `x = a'` slash-minus ` b ` minus-slash ` + 1` | `x = a' + 1` | `abff1a1` |
+| `x = a.b' -- b; y = c` | `x = a.b'`; `y = c` dropped | `abff1a1` |
+| `x = a!' -- b; y = c` | `x = a!'`; `y = c` dropped | `990c6cb` |
+| `x = a?'` slash-minus ` b ` minus-slash ` + 1` | `x = a?' + 1` | `990c6cb` |
+| `x = a.b!' -- b; y = c` | `x = a.b!'`; `y = c` dropped | `990c6cb` |
 
-Go never allows a `'` directly after a letter, digit or `_` (a rune literal
-can only begin where a token begins). So the scan now refuses one, naming
-its byte offset: "Go lexical scan: quote at byte N directly follows an
-identifier character; Lean would read it as part of the identifier, and Go
-does not allow it there". An identifier character is what
-`goLexicalIdentChar` says: `Char.isAlphanum`, `_`, and Lean's
-`isLetterLike` and `isSubScriptAlnum`, which Lean's identifier reader also
-continues through. The check runs only outside literals and looks at the
-input character immediately before the quote, so `'a'` after an operator,
-a space or a bracket, and a `'` inside a string, are untouched. It is part of
-the same opt-in `(lexicalSyntax := "go")` pass and marked `-- GOFIPS` in
-`DSLean/ExternalToLean/Main.lean`. `DSLean/Examples.lean`'s output is
-unchanged (sha1 `2317b89652b723f4779c76ea9fbcafb776ff9e5e` before and after,
-the value recorded above). Pinned in `Tests/Rejection.lean` ("A quote after
-an identifier character").
+The first fix (R2, `990c6cb`) refused a quote directly after a letter, digit
+or `_`, which left the last three open. The scan now (R3) reads each
+identifier exactly as Lean's tokenizer does: from a character satisfying
+`Lean.isIdFirst` through every following character satisfying
+`Lean.isIdRest`, using Lean's own predicates rather than a copy. It refuses
+an identifier containing `'`, `!` or `?` (`goLexicalNonGoIdChar`), naming
+that character's byte offset and where the identifier starts: "Go lexical
+scan: `!` at byte 5 is inside the identifier starting at byte 4; Lean reads
+it as part of the identifier, and a Go identifier never contains it". It
+opens a rune literal only at a quote outside an identifier, so `x = !'a'`,
+`f('a')`, `a['b']` and `x = 1'a'` (a number, then a rune) pass the scan and
+reach the parser, which has no rune rule yet. It also refuses `«`, which
+opens a Lean escaped identifier that would swallow Go text up to `»`; Go
+allows `«` only inside a literal.
 
-**A related scanner fact, not fixed.** Lean also admits `!` and `?` in
-identifiers. So `a!=b` scans as the identifier `a!` and fails loudly.
-gofmt always spaces `!=`, and go/parser rejects `!` in an identifier, so
-the AST oracle catches it. (`a.x'`, which parsed as a selector with the
-field `x'` until Task 5, is now refused by the quote check above.)
+**Consequences.** `a!b`, which used to parse silently as the identifier
+`a!b`, is refused. Unspaced `a!=b`, which is valid Go, is refused too,
+loudly and with its offset. gofmt always writes `a != b`, and every body this
+project derives is gofmt output, so no real input is affected. A letter
+inside a number (`0xab`) starts an identifier for the scan; that can only add
+refusals, never hide text, and Go allows none of the three characters there.
+
+It is part of the same opt-in `(lexicalSyntax := "go")` pass and marked
+`-- GOFIPS` in `DSLean/ExternalToLean/Main.lean`. `DSLean/Examples.lean`'s
+output is unchanged (sha1 `2317b89652b723f4779c76ea9fbcafb776ff9e5e` before
+and after, the value recorded above). Pinned in `Tests/Rejection.lean`
+("Identifiers are read as Lean reads them"). (`a.x'`, which parsed as a
+selector with the field `x'` until Task 5, is refused by the same rule.)
 
 ## The expression grammar (Task 7)
 
@@ -1660,6 +1673,17 @@ integer type, multi-result `return`, and `if c { return e1, e2, … }`.
   as `(expr e)` (any other is refused), `ReturnStmt` with any number of
   results, the guarded return with at least one, and `DeclStmt` for the
   fourteen type names.
+
+**`rejectStmt` has its own construct name** (Task 5 review). `lower` used to
+report `Go.Surface.rejectStmt`, the empty `define`, as construct `"define"`
+("one name and one value"), which would count a near-miss loop header or a
+non-call expression statement as a define in a table of refusals. It is now
+`"rejectStmt"`, with a detail listing the builders that produce it (the tree
+does not record which one did). The guards that pinned `"define"` for a
+`rejectStmt` (`Tests/Lower.lean`: `a + b := c` and the `i <= n` header;
+`Tests/Rejection.lean`: the `i--` and `i += 2` post clauses, `x + 1` and
+`x[i]` as statements, `a, c.f := e, g`) now pin `"rejectStmt"`. A real
+multi-name or blank-only `define` is still `"define"`.
 
 **Guards re-pinned** in `Tests/Rejection.lean`, each with its old and new
 behaviour in the file: `a, b := f()` (elaboration failure, now a

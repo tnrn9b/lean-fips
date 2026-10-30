@@ -140,14 +140,14 @@ def argLevel : Int := 1
   hits this.
 
   **2. `stmtLevel` must be at least 0, because the `for` init slot is
-  delimited.** `"for" init ";" cnd ";" post "++" "{" body "}"` has an atom on
+  delimited.** `"for" init ";" cnd ";" post "{" body "}"` has an atom on
   each side of `init`, so that slot takes the flat 60 and will not accept a
-  node below it. Measured at `stmtLevel = -1`: a statement rule's node is 59,
-  the init slot refuses it, and the whole loop fails with "expected ';'". The
-  two constraints together pin `stmtLevel = 0` exactly — there is no slack.
-  (Since Phase 1, Task 5, the rule is `… ";" post "{" body "}"`, with the
-  post clause a statement too, in a slot just as delimited; the constraint
-  is unchanged and now holds for two slots.)
+  node below it. Measured at `stmtLevel = -1` (when the rule still ended
+  `post "++" "{"`): a statement rule's node is 59, the init slot refuses it,
+  and the whole loop fails with "expected ';'". The two constraints together
+  pin `stmtLevel = 0` exactly — there is no slack. Since Phase 1, Task 5 the
+  post clause is a statement too, in a slot just as delimited, so the
+  constraint holds for both slots.
 
   **3. `seqLevel` must be strictly below 0.** Two reasons, both measured:
   below `stmtLevel`, or the sequencing rule's own operands demand what a

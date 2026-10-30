@@ -118,10 +118,12 @@ builders used to turn each into `Go.rejectStmt`, refused only when executed;
 
 #guard refusedAs (fromExternal go "a + b = c") "assign"
 #guard refusedAs (fromExternal go "len(x) = c") "assign"
-#guard refusedAs (fromExternal go "a + b := c") "define"
+-- RE-PINNED in the Task 5 review: `lower` reports `Surface.rejectStmt` as
+-- `"rejectStmt"`, no longer as `"define"`.
+#guard refusedAs (fromExternal go "a + b := c") "rejectStmt"
 #guard refusedAs (fromExternal go "a + b |= c") "compound"
 -- A near-miss loop header: the builder's refusal, `Surface.rejectStmt`.
-#guard refusedAs (fromExternal go "for i := 0; i <= n; i++ { v |= q }") "define"
+#guard refusedAs (fromExternal go "for i := 0; i <= n; i++ { v |= q }") "rejectStmt"
 -- Dead code after a `return`, and a zero-trip loop body: still refused.
 #guard refusedAs (fromExternal go "return int(7); a + b = c") "assign"
 #guard refusedAs (fromExternal go "for i := 0; i < len(e); i++ { a + b = c }") "assign"

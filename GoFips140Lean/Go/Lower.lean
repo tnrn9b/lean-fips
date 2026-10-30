@@ -12,7 +12,9 @@
   exactly onto an evaluated constructor yields a `Refusal` naming the surface
   constructor (`construct`) and what was wanted (`detail`). There is no
   catch-all and no default: a form the evaluated tree cannot express is never
-  turned into a near neighbour.
+  turned into a near neighbour. One construct name is not a constructor:
+  the builders' refusal `Surface.rejectStmt` (an empty `define`) is reported
+  as `"rejectStmt"`, so that it is never counted as a `define`.
 
   **Recognised by name.** `len`, `min` and the seven basic type names are
   ordinary identifiers in the surface tree, called like any function, as
@@ -147,6 +149,12 @@ def stmt : SStmt → Except Refusal GoStmt
   | .define [x] [e] =>
       if x == "_" then refuse "define" "the blank identifier as the only name (no new variable)"
       else return .define x (← expr e)
+  -- `Surface.rejectStmt`, the builders' refusal: an empty `define`, which no
+  -- Go text spells (go/parser requires a name left of `:=`). Named apart
+  -- from `define` so that a table of refusals does not count it as one. The
+  -- tree does not record which builder refused, so the detail lists them.
+  | .define [] [] => refuse "rejectStmt"
+      "a statement the grammar's builders refused: a `for` header that is not the counted loop, an expression statement that is not a call, a `:=` name that is not an identifier, or a `var` type that is not a basic type name"
   | .define _ _ => refuse "define" "one name and one value"
   | .assign [.ident x] [e] =>
       if x == "_" then

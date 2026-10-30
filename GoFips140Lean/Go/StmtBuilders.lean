@@ -120,7 +120,8 @@ def rejectStmt : GoStmt := .varDecl "" (.slice .byte)
 namespace Surface
 
 /-- The surface builders' refusal: a `define` with no names, which no Go text
-    spells and which `Go.lower` refuses (`construct = "define"`). The
+    spells and which `Go.lower` refuses (`construct = "rejectStmt"`; until
+    the Task 5 review it was reported as `"define"`). The
     surface-tree counterpart of `Go.rejectStmt`, except that it is refused at
     translation time wherever it sits, reachable or not. -/
 def rejectStmt : SStmt := .define [] []
