@@ -41,11 +41,20 @@
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
   | function                      | prefix                       | lower      |
   |-------------------------------|------------------------------|------------|
@@ -85,15 +94,15 @@ def newCMACSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `NewCMAC`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower newCMACSurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def newCMACSurface : List Go.Surface.SStmt :=
   fromExternal go "c := &CMAC{b: *b};\nc.deriveSubkeys();\nreturn c"
 
--- `Go.lower` refuses `NewCMAC` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `NewCMAC` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower newCMACSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `NewCounterKDF` (ctrkdf.go) -/
 
@@ -107,15 +116,15 @@ def newCounterKDFSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `NewCounterKDF`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower newCounterKDFSurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def newCounterKDFSurface : List Go.Surface.SStmt :=
   fromExternal go "return &CounterKDF{mac: *NewCMAC(b)}"
 
--- `Go.lower` refuses `NewCounterKDF` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `NewCounterKDF` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower newCounterKDFSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `GCM.NonceSize` (gcm.go) -/
 
@@ -129,15 +138,15 @@ def gCMNonceSizeSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `GCM.NonceSize`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower gCMNonceSizeSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .nonceSize. -/
 def gCMNonceSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return g.nonceSize"
 
--- `Go.lower` refuses `GCM.NonceSize` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `GCM.NonceSize` at `sel`, as tools/refusals.tsv records:
+-- selector .nonceSize.
 #guard (match Go.lower gCMNonceSizeSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .nonceSize")
 
 /-! ### `GCM.Overhead` (gcm.go) -/
 
@@ -151,15 +160,15 @@ def gCMOverheadSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `GCM.Overhead`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower gCMOverheadSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .tagSize. -/
 def gCMOverheadSurface : List Go.Surface.SStmt :=
   fromExternal go "return g.tagSize"
 
--- `Go.lower` refuses `GCM.Overhead` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `GCM.Overhead` at `sel`, as tools/refusals.tsv records:
+-- selector .tagSize.
 #guard (match Go.lower gCMOverheadSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .tagSize")
 
 /-! ### `checkGenericIsExpected` (gcm_noasm.go) -/
 
@@ -176,7 +185,9 @@ def checkGenericIsExpectedSrc : String :=
 def checkGenericIsExpectedSurface : List Go.Surface.SStmt := []
 
 set_option maxRecDepth 100000 in
-/-- `checkGenericIsExpected`'s body, translated onto the evaluated forms. -/
+/-- `checkGenericIsExpected`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def checkGenericIsExpectedAst : List Go.GoStmt :=
   Go.lowered checkGenericIsExpectedSurface (by decide)
 
@@ -195,7 +206,9 @@ def initGCMSrc : String :=
 def initGCMSurface : List Go.Surface.SStmt := []
 
 set_option maxRecDepth 100000 in
-/-- `initGCM`'s body, translated onto the evaluated forms. -/
+/-- `initGCM`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def initGCMAst : List Go.GoStmt :=
   Go.lowered initGCMSurface (by decide)
 
@@ -211,15 +224,15 @@ def sealSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `seal`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower sealSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def sealSurface : List Go.Surface.SStmt :=
   fromExternal go "sealGeneric(out, g, nonce, plaintext, data)"
 
--- `Go.lower` refuses `seal` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `seal` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower sealSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `GCMWithCounterNonce.NonceSize` (gcm_nonces.go) -/
 
@@ -237,7 +250,9 @@ def gCMWithCounterNonceNonceSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmStandardNonceSize"
 
 set_option maxRecDepth 100000 in
-/-- `GCMWithCounterNonce.NonceSize`'s body, translated onto the evaluated forms. -/
+/-- `GCMWithCounterNonce.NonceSize`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def gCMWithCounterNonceNonceSizeAst : List Go.GoStmt :=
   Go.lowered gCMWithCounterNonceNonceSizeSurface (by decide)
 
@@ -257,7 +272,9 @@ def gCMWithCounterNonceOverheadSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmTagSize"
 
 set_option maxRecDepth 100000 in
-/-- `GCMWithCounterNonce.Overhead`'s body, translated onto the evaluated forms. -/
+/-- `GCMWithCounterNonce.Overhead`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def gCMWithCounterNonceOverheadAst : List Go.GoStmt :=
   Go.lowered gCMWithCounterNonceOverheadSurface (by decide)
 
@@ -277,7 +294,9 @@ def gCMForTLS12NonceSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmStandardNonceSize"
 
 set_option maxRecDepth 100000 in
-/-- `GCMForTLS12.NonceSize`'s body, translated onto the evaluated forms. -/
+/-- `GCMForTLS12.NonceSize`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def gCMForTLS12NonceSizeAst : List Go.GoStmt :=
   Go.lowered gCMForTLS12NonceSizeSurface (by decide)
 
@@ -297,7 +316,9 @@ def gCMForTLS12OverheadSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmTagSize"
 
 set_option maxRecDepth 100000 in
-/-- `GCMForTLS12.Overhead`'s body, translated onto the evaluated forms. -/
+/-- `GCMForTLS12.Overhead`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def gCMForTLS12OverheadAst : List Go.GoStmt :=
   Go.lowered gCMForTLS12OverheadSurface (by decide)
 
@@ -317,7 +338,9 @@ def gCMForTLS13NonceSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmStandardNonceSize"
 
 set_option maxRecDepth 100000 in
-/-- `GCMForTLS13.NonceSize`'s body, translated onto the evaluated forms. -/
+/-- `GCMForTLS13.NonceSize`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def gCMForTLS13NonceSizeAst : List Go.GoStmt :=
   Go.lowered gCMForTLS13NonceSizeSurface (by decide)
 
@@ -337,7 +360,9 @@ def gCMForTLS13OverheadSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmTagSize"
 
 set_option maxRecDepth 100000 in
-/-- `GCMForTLS13.Overhead`'s body, translated onto the evaluated forms. -/
+/-- `GCMForTLS13.Overhead`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def gCMForTLS13OverheadAst : List Go.GoStmt :=
   Go.lowered gCMForTLS13OverheadSurface (by decide)
 
@@ -357,7 +382,9 @@ def gCMForSSHNonceSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmStandardNonceSize"
 
 set_option maxRecDepth 100000 in
-/-- `GCMForSSH.NonceSize`'s body, translated onto the evaluated forms. -/
+/-- `GCMForSSH.NonceSize`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def gCMForSSHNonceSizeAst : List Go.GoStmt :=
   Go.lowered gCMForSSHNonceSizeSurface (by decide)
 
@@ -377,7 +404,9 @@ def gCMForSSHOverheadSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmTagSize"
 
 set_option maxRecDepth 100000 in
-/-- `GCMForSSH.Overhead`'s body, translated onto the evaluated forms. -/
+/-- `GCMForSSH.Overhead`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def gCMForSSHOverheadAst : List Go.GoStmt :=
   Go.lowered gCMForSSHOverheadSurface (by decide)
 
@@ -397,7 +426,9 @@ def reverseBitsSurface : List Go.Surface.SStmt :=
   fromExternal go "i = ((i << 2) & 0xc) | ((i >> 2) & 0x3);\ni = ((i << 1) & 0xa) | ((i >> 1) & 0x5);\nreturn i"
 
 set_option maxRecDepth 100000 in
-/-- `reverseBits`'s body, translated onto the evaluated forms. -/
+/-- `reverseBits`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def reverseBitsAst : List Go.GoStmt :=
   Go.lowered reverseBitsSurface (by decide)
 
@@ -413,14 +444,14 @@ def ghashAddSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `ghashAdd`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `composite` (tools/refusals.tsv); `#eval Go.lower ghashAddSurface`
-    shows why. -/
+    it at `composite` (tools/refusals.tsv): composite literal. -/
 def ghashAddSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmFieldElement{x.low ^ y.low, x.high ^ y.high}"
 
--- `Go.lower` refuses `ghashAdd` at `composite`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `ghashAdd` at `composite`, as tools/refusals.tsv records:
+-- composite literal.
 #guard (match Go.lower ghashAddSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "composite"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("composite", "composite literal")
 
 end Go.Phase1.AesGcm.Src

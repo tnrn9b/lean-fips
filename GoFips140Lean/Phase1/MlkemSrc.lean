@@ -35,11 +35,20 @@
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
   | function                              | prefix                               | lower  |
   |---------------------------------------|--------------------------------------|--------|
@@ -75,15 +84,15 @@ def fieldReduceOnceSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `fieldReduceOnce`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower fieldReduceOnceSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of fieldElement (want len, min or a conversion). -/
 def fieldReduceOnceSurface : List Go.Surface.SStmt :=
   fromExternal go "x := a - q;\n\nx += (x >> 15) * q;\nreturn fieldElement(x)"
 
--- `Go.lower` refuses `fieldReduceOnce` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `fieldReduceOnce` at `call`, as tools/refusals.tsv records:
+-- call of fieldElement (want len, min or a conversion).
 #guard (match Go.lower fieldReduceOnceSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of fieldElement (want len, min or a conversion)")
 
 /-! ### `fieldAdd` (field.go) -/
 
@@ -97,15 +106,15 @@ def fieldAddSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `fieldAdd`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower fieldAddSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of uint16 (want len, min or a conversion). -/
 def fieldAddSurface : List Go.Surface.SStmt :=
   fromExternal go "x := uint16(a + b);\nreturn fieldReduceOnce(x)"
 
--- `Go.lower` refuses `fieldAdd` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `fieldAdd` at `call`, as tools/refusals.tsv records:
+-- call of uint16 (want len, min or a conversion).
 #guard (match Go.lower fieldAddSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of uint16 (want len, min or a conversion)")
 
 /-! ### `fieldSub` (field.go) -/
 
@@ -119,15 +128,15 @@ def fieldSubSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `fieldSub`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower fieldSubSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of uint16 (want len, min or a conversion). -/
 def fieldSubSurface : List Go.Surface.SStmt :=
   fromExternal go "x := uint16(a - b + q);\nreturn fieldReduceOnce(x)"
 
--- `Go.lower` refuses `fieldSub` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `fieldSub` at `call`, as tools/refusals.tsv records:
+-- call of uint16 (want len, min or a conversion).
 #guard (match Go.lower fieldSubSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of uint16 (want len, min or a conversion)")
 
 /-! ### `fieldReduce` (field.go) -/
 
@@ -141,15 +150,15 @@ def fieldReduceSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `fieldReduce`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower fieldReduceSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of uint16 (want len, min or a conversion). -/
 def fieldReduceSurface : List Go.Surface.SStmt :=
   fromExternal go "quotient := uint32((uint64(a) * barrettMultiplier) >> barrettShift);\nreturn fieldReduceOnce(uint16(a - quotient*q))"
 
--- `Go.lower` refuses `fieldReduce` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `fieldReduce` at `call`, as tools/refusals.tsv records:
+-- call of uint16 (want len, min or a conversion).
 #guard (match Go.lower fieldReduceSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of uint16 (want len, min or a conversion)")
 
 /-! ### `fieldMul` (field.go) -/
 
@@ -163,15 +172,15 @@ def fieldMulSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `fieldMul`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower fieldMulSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of fieldReduce (want len, min or a conversion). -/
 def fieldMulSurface : List Go.Surface.SStmt :=
   fromExternal go "x := uint32(a) * uint32(b);\nreturn fieldReduce(x)"
 
--- `Go.lower` refuses `fieldMul` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `fieldMul` at `call`, as tools/refusals.tsv records:
+-- call of fieldReduce (want len, min or a conversion).
 #guard (match Go.lower fieldMulSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of fieldReduce (want len, min or a conversion)")
 
 /-! ### `fieldMulSub` (field.go) -/
 
@@ -185,15 +194,15 @@ def fieldMulSubSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `fieldMulSub`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower fieldMulSubSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of fieldReduce (want len, min or a conversion). -/
 def fieldMulSubSurface : List Go.Surface.SStmt :=
   fromExternal go "x := uint32(a) * uint32(b-c+q);\nreturn fieldReduce(x)"
 
--- `Go.lower` refuses `fieldMulSub` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `fieldMulSub` at `call`, as tools/refusals.tsv records:
+-- call of fieldReduce (want len, min or a conversion).
 #guard (match Go.lower fieldMulSubSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of fieldReduce (want len, min or a conversion)")
 
 /-! ### `fieldAddMul` (field.go) -/
 
@@ -207,15 +216,15 @@ def fieldAddMulSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `fieldAddMul`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower fieldAddMulSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of fieldReduce (want len, min or a conversion). -/
 def fieldAddMulSurface : List Go.Surface.SStmt :=
   fromExternal go "x := uint32(a) * uint32(b);\nx += uint32(c) * uint32(d);\nreturn fieldReduce(x)"
 
--- `Go.lower` refuses `fieldAddMul` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `fieldAddMul` at `call`, as tools/refusals.tsv records:
+-- call of fieldReduce (want len, min or a conversion).
 #guard (match Go.lower fieldAddMulSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of fieldReduce (want len, min or a conversion)")
 
 /-! ### `compress` (field.go) -/
 
@@ -229,15 +238,15 @@ def compressSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `compress`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `binop` (tools/refusals.tsv); `#eval Go.lower compressSurface`
-    shows why. -/
+    it at `binop` (tools/refusals.tsv): operator /. -/
 def compressSurface : List Go.Surface.SStmt :=
   fromExternal go "dividend := uint32(x) << d;\nquotient := uint32(uint64(dividend) * barrettMultiplier >> barrettShift);\nremainder := dividend - quotient*q;\n\n\n\n\n\n\n\n\n\n\n\n\n\nquotient += (q/2 - remainder) >> 31 & 1;\nquotient += (q + q/2 - remainder) >> 31 & 1;\n\n\nvar mask uint32 = (1 << d) - 1;\nreturn uint16(quotient & mask)"
 
--- `Go.lower` refuses `compress` at `binop`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `compress` at `binop`, as tools/refusals.tsv records:
+-- operator /.
 #guard (match Go.lower compressSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "binop"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("binop", "operator /")
 
 /-! ### `decompress` (field.go) -/
 
@@ -251,15 +260,15 @@ def decompressSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `decompress`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower decompressSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of fieldElement (want len, min or a conversion). -/
 def decompressSurface : List Go.Surface.SStmt :=
   fromExternal go "dividend := uint32(y) * q;\nquotient := dividend >> d;\n\n\n\n\nquotient += dividend >> (d - 1) & 1;\n\n\nreturn fieldElement(quotient)"
 
--- `Go.lower` refuses `decompress` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `decompress` at `call`, as tools/refusals.tsv records:
+-- call of fieldElement (want len, min or a conversion).
 #guard (match Go.lower decompressSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of fieldElement (want len, min or a conversion)")
 
 /-! ### `DecapsulationKey1024.EncapsulationKey` (mlkem1024.go) -/
 
@@ -273,15 +282,15 @@ def decapsulationKey1024EncapsulationKeySrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `DecapsulationKey1024.EncapsulationKey`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower decapsulationKey1024EncapsulationKeySurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def decapsulationKey1024EncapsulationKeySurface : List Go.Surface.SStmt :=
   fromExternal go "return &EncapsulationKey1024{\n    ρ:                 dk.ρ,\n    h:                 dk.h,\n    encryptionKey1024: dk.encryptionKey1024,\n}"
 
--- `Go.lower` refuses `DecapsulationKey1024.EncapsulationKey` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `DecapsulationKey1024.EncapsulationKey` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower decapsulationKey1024EncapsulationKeySurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `GenerateKeyInternal1024` (mlkem1024.go) -/
 
@@ -295,15 +304,15 @@ def generateKeyInternal1024Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `GenerateKeyInternal1024`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower generateKeyInternal1024Surface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def generateKeyInternal1024Surface : List Go.Surface.SStmt :=
   fromExternal go "dk := &DecapsulationKey1024{};\nkemKeyGen1024(dk, d, z);\nreturn dk"
 
--- `Go.lower` refuses `GenerateKeyInternal1024` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `GenerateKeyInternal1024` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower generateKeyInternal1024Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `DecapsulationKey768.EncapsulationKey` (mlkem768.go) -/
 
@@ -317,15 +326,15 @@ def decapsulationKey768EncapsulationKeySrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `DecapsulationKey768.EncapsulationKey`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower decapsulationKey768EncapsulationKeySurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def decapsulationKey768EncapsulationKeySurface : List Go.Surface.SStmt :=
   fromExternal go "return &EncapsulationKey768{\n    ρ:             dk.ρ,\n    h:             dk.h,\n    encryptionKey: dk.encryptionKey,\n}"
 
--- `Go.lower` refuses `DecapsulationKey768.EncapsulationKey` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `DecapsulationKey768.EncapsulationKey` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower decapsulationKey768EncapsulationKeySurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `GenerateKeyInternal768` (mlkem768.go) -/
 
@@ -339,14 +348,14 @@ def generateKeyInternal768Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `GenerateKeyInternal768`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower generateKeyInternal768Surface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def generateKeyInternal768Surface : List Go.Surface.SStmt :=
   fromExternal go "dk := &DecapsulationKey768{};\nkemKeyGen(dk, d, z);\nreturn dk"
 
--- `Go.lower` refuses `GenerateKeyInternal768` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `GenerateKeyInternal768` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower generateKeyInternal768Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 end Go.Phase1.Mlkem.Src

@@ -484,6 +484,7 @@ class Record:
     applied: list
     translate: bool
     refusal: str | None
+    detail: str | None = None
 
     @property
     def table_name(self):
@@ -603,11 +604,20 @@ PHASE1_HEADER = '''/-
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
 %s
 -/
@@ -673,15 +683,14 @@ def emit_phase1(group):
                 out.append("/-- `%s`'s body is empty: no statement to parse, so its surface tree"
                            % key)
                 out.append("    is the empty list. -/" if r.translate else
-                           "    is the empty list. `Go.lower` refuses it at `%s`. -/" % r.refusal)
+                           "    is the empty list. `Go.lower` refuses it at `%s`: %s. -/"
+                           % (r.refusal, r.detail))
             elif r.translate:
                 out.append("/-- `%s`'s body, parsed into the surface tree. -/" % key)
             else:
                 out.append("/-- `%s`'s body, parsed into the surface tree. `Go.lower` refuses"
                            % key)
-                out.append("    it at `%s` (tools/refusals.tsv); `#eval Go.lower %sSurface`"
-                           % (r.refusal, prefix))
-                out.append("    shows why. -/")
+                out.append("    it at `%s` (tools/refusals.tsv): %s. -/" % (r.refusal, r.detail))
             if r.src == "":
                 # An empty body has no statement, and the grammar has no rule
                 # for empty input (fromExternal refuses it); its tree is the
@@ -696,15 +705,20 @@ def emit_phase1(group):
                 # longest translated bodies (the fiat `ToBytes`/`FromBytes`)
                 # exceeds the default limit too (measured).
                 out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
-                out.append("/-- `%s`'s body, translated onto the evaluated forms. -/" % key)
+                out.append("/-- `%s`'s body, translated onto the evaluated forms: a translation"
+                           % key)
+                out.append("    of the syntax only (pointers, package-level names, receivers and")
+                out.append("    types are not modelled; see the module header). -/")
                 out.append("def %sAst : List Go.GoStmt :=" % prefix)
                 out.append("  Go.lowered %sSurface (by decide)" % prefix)
             else:
-                out.append("-- `Go.lower` refuses `%s` at `%s`, as tools/refusals.tsv records."
+                out.append("-- `Go.lower` refuses `%s` at `%s`, as tools/refusals.tsv records:"
                            % (key, r.refusal))
+                out.append("-- %s." % r.detail)
                 out.append("#guard (match Go.lower %sSurface with" % prefix)
-                out.append("  | .error r => some r.construct")
-                out.append("  | .ok _ => none) = some %s" % lean_str(r.refusal))
+                out.append("  | .error r => some (r.construct, r.detail)")
+                out.append("  | .ok _ => none) = some (%s, %s)"
+                           % (lean_str(r.refusal), lean_str(r.detail)))
             if r.fn.params is not None:
                 out.append("")
                 out.append("/-- The parameter names `runFn` binds, in Go's order. -/")
@@ -719,13 +733,15 @@ REFUSALS = os.path.join(ROOT, "tools", "refusals.tsv")
 
 
 def load_refusals(path, files):
-    """tools/refusals.tsv: `file\treceiver\tname\tconstruct`, one line per
+    """tools/refusals.tsv: `file\treceiver\tname\tconstruct\tdetail`, one line per
     manifest function whose `<prefix>Ast` is not emitted, keyed by the same
-    triple as tools/phase1-set.tsv, sorted, no duplicates.
+    triple as tools/phase1-set.tsv, sorted, no duplicates. `construct` and
+    `detail` are `Go.Refusal`'s two fields: the surface constructor `lower`
+    refuses and its reason.
 
     Every such function must have exactly one line, a translated function
     must have none, and every line must name a manifest function. The
-    construct itself is checked by the `#guard` each generated module carries
+    construct and detail are checked by the `#guard` each generated module carries
     next to the function, so a difference from what `Go.lower` reports fails
     `lake build`, and a difference between this file and the generated
     modules fails `--check`."""
@@ -737,13 +753,16 @@ def load_refusals(path, files):
     table = {}
     for k, line in enumerate(lines, 1):
         parts = line.split("\t")
-        if len(parts) != 4 or not all(parts):
-            sys.exit("normalize-go: %s:%d: want file<TAB>receiver<TAB>name<TAB>construct, got %r"
-                     % (path, k, line))
+        if len(parts) != 5 or not all(parts):
+            sys.exit("normalize-go: %s:%d: want file<TAB>receiver<TAB>name<TAB>construct"
+                     "<TAB>detail, got %r" % (path, k, line))
+        if "-/" in parts[4] or "/-" in parts[4]:
+            sys.exit("normalize-go: %s:%d: a detail may not hold a Lean comment delimiter"
+                     % (path, k))
         key = tuple(parts[:3])
         if key in table:
             sys.exit("normalize-go: %s:%d: %s listed twice" % (path, k, " ".join(key)))
-        table[key] = parts[3]
+        table[key] = (parts[3], parts[4])
     if lines != sorted(lines):
         sys.exit("normalize-go: %s is not sorted (LC_ALL=C sort)" % path)
     known = {}
@@ -777,8 +796,9 @@ def build(pf, root, refusals=None):
         src = mechanical(go_src)
         frag, applied = fragment(fn, src, pf.path)
         tr = pf.translates(fn)
-        refusal = None if tr or refusals is None else refusals[(pf.set_path, fn.receiver, fn.name)]
-        records.append(Record(pf, fn, go_src, src, frag, applied, tr, refusal))
+        refusal, detail = (None, None) if tr or refusals is None else \
+            refusals[(pf.set_path, fn.receiver, fn.name)]
+        records.append(Record(pf, fn, go_src, src, frag, applied, tr, refusal, detail))
     return records
 
 
@@ -801,11 +821,14 @@ def emit_outs(built):
 def check_scope(set_path, files):
     """`--check-scope SET`: the manifest's functions must be exactly the set.
 
-    A manifest function outside the set is accepted only when its file lists
-    it under `translate`: those are the Phase 0 derivations
-    (`ConstantTimeCopy` is outside Phase 1 because the inventory counts its
-    panic message as a string), which keep their `<prefix>Ast`. They are
-    printed as notes. Anything else is a difference and exits 1."""
+    A manifest function outside the set is accepted only when it is a
+    derivation made before Phase 1: a function of a file in the Phase 0 form
+    (a derived file with no `translate` key, which is `constant_time.go`).
+    `ConstantTimeCopy` is the one such function outside Phase 1, because the
+    inventory counts its panic message as a string; it keeps its
+    `<prefix>Ast` and is printed as a note. A function listed under
+    `translate` in a Phase 1 file has no exemption, so dropping one from the
+    set is a difference. Anything else is a difference and exits 1."""
     try:
         with open(set_path) as f:
             want = [l for l in f.read().splitlines() if l]
@@ -825,8 +848,7 @@ def check_scope(set_path, files):
         status = 1
     for line in extra:
         pf, fn = have[line]
-        if pf.translate is not None and fn.key in pf.translate or \
-                pf.translate is None and pf.out is not None:
+        if pf.translate is None and pf.out is not None:
             print("normalize-go: --check-scope: note: %s is outside the set but "
                   "translated (a Phase 0 derivation)" % line.replace("\t", " "))
             continue
@@ -1459,11 +1481,35 @@ def selftest_manifest(failures, expect):
         scope("selftest_check_scope: extra",
               ["fips140/subtle/a.go\t-\tF"], 1,
               "in the manifest but not in the set: fips140/subtle/a.go T F")
+        # Only a Phase 0 derivation (a derived file with no `translate` key)
+        # may be outside the set. A function a Phase 1 file lists under
+        # `translate` has no exemption.
+        p = write(d, "f.toml", head + 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
+                  + fn % ("F", "f") + meth % "tF")
+        sfiles = mf.load_manifest(p)
+        scope("selftest_check_scope: a Phase 0 derivation outside the set is a note",
+              ["fips140/subtle/a.go\t-\tF"], 0, "note: fips140/subtle/a.go T F is outside the set")
         p = write(d, "f.toml", head + 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
                   'translate = ["T.F"]\n' + fn % ("F", "f") + meth % "tF")
         sfiles = mf.load_manifest(p)
-        scope("selftest_check_scope: a translated extra is a note",
-              ["fips140/subtle/a.go\t-\tF"], 0, "note: fips140/subtle/a.go T F is outside the set")
+        scope("selftest_check_scope: a translated extra in a Phase 1 file is a difference",
+              ["fips140/subtle/a.go\t-\tF"], 1,
+              "in the manifest but not in the set: fips140/subtle/a.go T F")
+        # The review's probe, on the real manifest and set: a translated
+        # Phase 1 function dropped from the set must fail.
+        real = mf.load_manifest(MANIFEST)
+        with open(os.path.join(ROOT, "tools", "phase1-set.tsv")) as f:
+            real_set = [l for l in f.read().splitlines() if l]
+        probe = "fips140/aes/aes.go\tBlock\tBlockSize"
+        expect("selftest_check_scope_probe: the line is in the set", probe in real_set, True)
+        sp = write(d, "probe.tsv", "".join(l + "\n" for l in real_set if l != probe))
+        import contextlib, io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            got = check_scope(sp, real)
+        expect("selftest_check_scope_probe: status", got, 1)
+        if "in the manifest but not in the set: fips140/aes/aes.go Block BlockSize" not in buf.getvalue():
+            failures.append("selftest_check_scope_probe\n    output %r" % buf.getvalue())
 
         # tools/refusals.tsv: held to the manifest.
         def refusals(label, lines, *fragments, ok=None):
@@ -1472,21 +1518,23 @@ def selftest_manifest(failures, expect):
                 expect(label, load_refusals(rp, sfiles), ok)
             else:
                 raises(label, lambda: load_refusals(rp, sfiles), SystemExit, *fragments)
-        refusals("selftest_refusals: ok", ["fips140/subtle/a.go\t-\tF\tcall"],
-                 ok={("fips140/subtle/a.go", "-", "F"): "call"})
+        refusals("selftest_refusals: ok", ["fips140/subtle/a.go\t-\tF\tcall\twhy"],
+                 ok={("fips140/subtle/a.go", "-", "F"): ("call", "why")})
         refusals("selftest_refusals: missing line", [], "fips140/subtle/a.go - F", "no refusal line")
         refusals("selftest_refusals: translated function",
-                 ["fips140/subtle/a.go\t-\tF\tcall", "fips140/subtle/a.go\tT\tF\tcall"],
+                 ["fips140/subtle/a.go\t-\tF\tcall\tw", "fips140/subtle/a.go\tT\tF\tcall\tw"],
                  "fips140/subtle/a.go T F", "is translated")
         refusals("selftest_refusals: unknown function",
-                 ["fips140/subtle/a.go\t-\tF\tcall", "fips140/subtle/a.go\t-\tZ\tcall"],
+                 ["fips140/subtle/a.go\t-\tF\tcall\tw", "fips140/subtle/a.go\t-\tZ\tcall\tw"],
                  "fips140/subtle/a.go - Z", "not a manifest function")
         refusals("selftest_refusals: duplicate",
-                 ["fips140/subtle/a.go\t-\tF\tcall", "fips140/subtle/a.go\t-\tF\tsel"],
+                 ["fips140/subtle/a.go\t-\tF\tcall\tw", "fips140/subtle/a.go\t-\tF\tsel\tw"],
                  "listed twice")
         refusals("selftest_refusals: malformed", ["fips140/subtle/a.go\t-\tF"], "want file")
+        refusals("selftest_refusals: a detail holding a comment delimiter",
+                 ["fips140/subtle/a.go\t-\tF\tcall\ta -/ b"], "comment delimiter")
         refusals("selftest_refusals: unsorted",
-                 ["fips140/subtle/b.go\t-\tF\tcall", "fips140/subtle/a.go\t-\tF\tcall"],
+                 ["fips140/subtle/b.go\t-\tF\tcall\tw", "fips140/subtle/a.go\t-\tF\tcall\tw"],
                  "not sorted")
 
     # manifest.py needs tomllib (Python 3.11+) and says so.

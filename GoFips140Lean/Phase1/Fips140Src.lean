@@ -31,11 +31,20 @@
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
   | function              | prefix                | lower    |
   |-----------------------|-----------------------|----------|
@@ -61,15 +70,15 @@ def resetServiceIndicatorSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `ResetServiceIndicator`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower resetServiceIndicatorSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def resetServiceIndicatorSurface : List Go.Surface.SStmt :=
   fromExternal go "setIndicator(indicatorUnset)"
 
--- `Go.lower` refuses `ResetServiceIndicator` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `ResetServiceIndicator` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower resetServiceIndicatorSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `ServiceIndicator` (indicator.go) -/
 
@@ -83,15 +92,15 @@ def serviceIndicatorSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `ServiceIndicator`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower serviceIndicatorSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def serviceIndicatorSurface : List Go.Surface.SStmt :=
   fromExternal go "return getIndicator() == indicatorTrue"
 
--- `Go.lower` refuses `ServiceIndicator` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `ServiceIndicator` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower serviceIndicatorSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `RecordNonApproved` (indicator.go) -/
 
@@ -105,14 +114,14 @@ def recordNonApprovedSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `RecordNonApproved`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower recordNonApprovedSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def recordNonApprovedSurface : List Go.Surface.SStmt :=
   fromExternal go "setIndicator(indicatorFalse)"
 
--- `Go.lower` refuses `RecordNonApproved` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `RecordNonApproved` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower recordNonApprovedSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 end Go.Phase1.Fips140.Src

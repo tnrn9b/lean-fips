@@ -31,11 +31,20 @@
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
   | function                     | prefix                      | lower      |
   |------------------------------|-----------------------------|------------|
@@ -81,7 +90,9 @@ def notSurface : List Go.Surface.SStmt :=
   fromExternal go "return 1 ^ c"
 
 set_option maxRecDepth 100000 in
-/-- `not`'s body, translated onto the evaluated forms. -/
+/-- `not`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def notAst : List Go.GoStmt :=
   Go.lowered notSurface (by decide)
 
@@ -97,15 +108,15 @@ def ctMaskSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `ctMask`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower ctMaskSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of uint (want len, min or a conversion). -/
 def ctMaskSurface : List Go.Surface.SStmt :=
   fromExternal go "return -uint(on)"
 
--- `Go.lower` refuses `ctMask` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `ctMask` at `call`, as tools/refusals.tsv records:
+-- call of uint (want len, min or a conversion).
 #guard (match Go.lower ctMaskSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of uint (want len, min or a conversion)")
 
 /-! ### `ctEq` (nat.go) -/
 
@@ -119,15 +130,15 @@ def ctEqSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `ctEq`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv); `#eval Go.lower ctEqSurface`
-    shows why. -/
+    it at `define` (tools/refusals.tsv): one name and one value. -/
 def ctEqSurface : List Go.Surface.SStmt :=
   fromExternal go "_, c1 := bits.Sub(x, y, 0);\n_, c2 := bits.Sub(y, x, 0);\nreturn not(choice(c1 | c2))"
 
--- `Go.lower` refuses `ctEq` at `define`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `ctEq` at `define`, as tools/refusals.tsv records:
+-- one name and one value.
 #guard (match Go.lower ctEqSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "define"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("define", "one name and one value")
 
 /-! ### `bigEndianUint` (nat.go) -/
 
@@ -141,15 +152,15 @@ def bigEndianUintSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `bigEndianUint`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower bigEndianUintSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def bigEndianUintSurface : List Go.Surface.SStmt :=
   fromExternal go "if _W == 64 {\n    return uint(byteorder.BEUint64(buf))\n};\nreturn uint(byteorder.BEUint32(buf))"
 
--- `Go.lower` refuses `bigEndianUint` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `bigEndianUint` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower bigEndianUintSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `Nat.SetUint` (nat.go) -/
 
@@ -163,15 +174,15 @@ def natSetUintSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Nat.SetUint`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower natSetUintSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def natSetUintSurface : List Go.Surface.SStmt :=
   fromExternal go "x.reset(1);\nx.limbs[0] = y;\nreturn x"
 
--- `Go.lower` refuses `Nat.SetUint` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Nat.SetUint` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower natSetUintSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `Nat.IsMinusOne` (nat.go) -/
 
@@ -185,15 +196,15 @@ def natIsMinusOneSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Nat.IsMinusOne`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower natIsMinusOneSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def natIsMinusOneSurface : List Go.Surface.SStmt :=
   fromExternal go "minusOne := m.Nat();\nminusOne.SubOne(m);\nreturn x.Equal(minusOne)"
 
--- `Go.lower` refuses `Nat.IsMinusOne` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Nat.IsMinusOne` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower natIsMinusOneSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `Nat.IsOdd` (nat.go) -/
 
@@ -207,15 +218,15 @@ def natIsOddSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Nat.IsOdd`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower natIsOddSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .limbs. -/
 def natIsOddSurface : List Go.Surface.SStmt :=
   fromExternal go "if len(x.limbs) == 0 {\n    return no\n};\nreturn choice(x.limbs[0] & 1)"
 
--- `Go.lower` refuses `Nat.IsOdd` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Nat.IsOdd` at `sel`, as tools/refusals.tsv records:
+-- selector .limbs.
 #guard (match Go.lower natIsOddSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .limbs")
 
 /-! ### `minusInverseModW` (nat.go) -/
 
@@ -233,7 +244,9 @@ def minusInverseModWSurface : List Go.Surface.SStmt :=
   fromExternal go "y := x;\nfor i := 0; i < 5; i++ {\n    y = y * (2 - x*y)\n};\nreturn -y"
 
 set_option maxRecDepth 100000 in
-/-- `minusInverseModW`'s body, translated onto the evaluated forms. -/
+/-- `minusInverseModW`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def minusInverseModWAst : List Go.GoStmt :=
   Go.lowered minusInverseModWSurface (by decide)
 
@@ -249,15 +262,15 @@ def modulusSizeSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Modulus.Size`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `binop` (tools/refusals.tsv); `#eval Go.lower modulusSizeSurface`
-    shows why. -/
+    it at `binop` (tools/refusals.tsv): operator /. -/
 def modulusSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return (m.BitLen() + 7) / 8"
 
--- `Go.lower` refuses `Modulus.Size` at `binop`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Modulus.Size` at `binop`, as tools/refusals.tsv records:
+-- operator /.
 #guard (match Go.lower modulusSizeSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "binop"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("binop", "operator /")
 
 /-! ### `Modulus.BitLen` (nat.go) -/
 
@@ -271,15 +284,15 @@ def modulusBitLenSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Modulus.BitLen`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower modulusBitLenSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def modulusBitLenSurface : List Go.Surface.SStmt :=
   fromExternal go "return m.nat.BitLenVarTime()"
 
--- `Go.lower` refuses `Modulus.BitLen` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Modulus.BitLen` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower modulusBitLenSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `Modulus.Nat` (nat.go) -/
 
@@ -293,15 +306,15 @@ def modulusNatSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Modulus.Nat`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower modulusNatSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def modulusNatSurface : List Go.Surface.SStmt :=
   fromExternal go "n := NewNat();\nn.set(m.nat);\nreturn n"
 
--- `Go.lower` refuses `Modulus.Nat` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Modulus.Nat` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower modulusNatSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `Nat.ExpandFor` (nat.go) -/
 
@@ -315,15 +328,15 @@ def natExpandForSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Nat.ExpandFor`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower natExpandForSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .limbs. -/
 def natExpandForSurface : List Go.Surface.SStmt :=
   fromExternal go "return x.expand(len(m.nat.limbs))"
 
--- `Go.lower` refuses `Nat.ExpandFor` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Nat.ExpandFor` at `sel`, as tools/refusals.tsv records:
+-- selector .limbs.
 #guard (match Go.lower natExpandForSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .limbs")
 
 /-! ### `Nat.resetFor` (nat.go) -/
 
@@ -337,15 +350,15 @@ def natResetForSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Nat.resetFor`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower natResetForSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .limbs. -/
 def natResetForSurface : List Go.Surface.SStmt :=
   fromExternal go "return out.reset(len(m.nat.limbs))"
 
--- `Go.lower` refuses `Nat.resetFor` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Nat.resetFor` at `sel`, as tools/refusals.tsv records:
+-- selector .limbs.
 #guard (match Go.lower natResetForSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .limbs")
 
 /-! ### `Nat.maybeSubtractModulus` (nat.go) -/
 
@@ -359,15 +372,15 @@ def natMaybeSubtractModulusSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Nat.maybeSubtractModulus`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower natMaybeSubtractModulusSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def natMaybeSubtractModulusSurface : List Go.Surface.SStmt :=
   fromExternal go "t := NewNat().set(x);\nunderflow := t.sub(m.nat);\n\n\nkeep := not(choice(underflow)) | choice(always);\nx.assign(keep, t)"
 
--- `Go.lower` refuses `Nat.maybeSubtractModulus` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Nat.maybeSubtractModulus` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower natMaybeSubtractModulusSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `Nat.Sub` (nat.go) -/
 
@@ -381,15 +394,15 @@ def natSubSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Nat.Sub`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower natSubSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def natSubSurface : List Go.Surface.SStmt :=
   fromExternal go "underflow := x.sub(y);\n\nt := NewNat().set(x);\nt.add(m.nat);\nx.assign(choice(underflow), t);\nreturn x"
 
--- `Go.lower` refuses `Nat.Sub` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Nat.Sub` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower natSubSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `Nat.SubOne` (nat.go) -/
 
@@ -403,15 +416,15 @@ def natSubOneSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Nat.SubOne`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower natSubOneSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def natSubOneSurface : List Go.Surface.SStmt :=
   fromExternal go "one := NewNat().ExpandFor(m);\none.limbs[0] = 1;\n\n\nreturn x.Sub(one, m)"
 
--- `Go.lower` refuses `Nat.SubOne` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Nat.SubOne` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower natSubOneSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `Nat.Add` (nat.go) -/
 
@@ -425,15 +438,15 @@ def natAddSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Nat.Add`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower natAddSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def natAddSurface : List Go.Surface.SStmt :=
   fromExternal go "overflow := x.add(y);\nx.maybeSubtractModulus(choice(overflow), m);\nreturn x"
 
--- `Go.lower` refuses `Nat.Add` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Nat.Add` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower natAddSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `Nat.montgomeryRepresentation` (nat.go) -/
 
@@ -447,15 +460,15 @@ def natMontgomeryRepresentationSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Nat.montgomeryRepresentation`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower natMontgomeryRepresentationSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .rr. -/
 def natMontgomeryRepresentationSurface : List Go.Surface.SStmt :=
   fromExternal go "return x.montgomeryMul(x, m.rr, m)"
 
--- `Go.lower` refuses `Nat.montgomeryRepresentation` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Nat.montgomeryRepresentation` at `sel`, as tools/refusals.tsv records:
+-- selector .rr.
 #guard (match Go.lower natMontgomeryRepresentationSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .rr")
 
 /-! ### `Nat.montgomeryReduction` (nat.go) -/
 
@@ -469,14 +482,14 @@ def natMontgomeryReductionSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Nat.montgomeryReduction`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower natMontgomeryReductionSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def natMontgomeryReductionSurface : List Go.Surface.SStmt :=
   fromExternal go "one := NewNat().ExpandFor(m);\none.limbs[0] = 1;\nreturn x.montgomeryMul(x, one, m)"
 
--- `Go.lower` refuses `Nat.montgomeryReduction` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Nat.montgomeryReduction` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower natMontgomeryReductionSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 end Go.Phase1.Bigmod.Src

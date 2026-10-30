@@ -31,11 +31,20 @@
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
   | function       | prefix         | lower |
   |----------------|----------------|-------|
@@ -59,14 +68,14 @@ def inexactOverlapSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `InexactOverlap`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `binop` (tools/refusals.tsv); `#eval Go.lower inexactOverlapSurface`
-    shows why. -/
+    it at `binop` (tools/refusals.tsv): operator ||. -/
 def inexactOverlapSurface : List Go.Surface.SStmt :=
   fromExternal go "if len(x) == 0 || len(y) == 0 || &x[0] == &y[0] {\n    return false\n};\nreturn AnyOverlap(x, y)"
 
--- `Go.lower` refuses `InexactOverlap` at `binop`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `InexactOverlap` at `binop`, as tools/refusals.tsv records:
+-- operator ||.
 #guard (match Go.lower inexactOverlapSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "binop"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("binop", "operator ||")
 
 end Go.Phase1.Alias.Src

@@ -37,11 +37,20 @@
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
   | function                      | prefix                       | lower      |
   |-------------------------------|------------------------------|------------|
@@ -92,15 +101,15 @@ def elementZeroSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Zero`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv); `#eval Go.lower elementZeroSurface`
-    shows why. -/
+    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
 def elementZeroSurface : List Go.Surface.SStmt :=
   fromExternal go "*v = *feZero;\nreturn v"
 
--- `Go.lower` refuses `Element.Zero` at `assign`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Zero` at `assign`, as tools/refusals.tsv records:
+-- one target (a name or x[i]) and one value.
 #guard (match Go.lower elementZeroSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "assign"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 /-! ### `Element.One` (fe.go) -/
 
@@ -114,15 +123,15 @@ def elementOneSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.One`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv); `#eval Go.lower elementOneSurface`
-    shows why. -/
+    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
 def elementOneSurface : List Go.Surface.SStmt :=
   fromExternal go "*v = *feOne;\nreturn v"
 
--- `Go.lower` refuses `Element.One` at `assign`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.One` at `assign`, as tools/refusals.tsv records:
+-- one target (a name or x[i]) and one value.
 #guard (match Go.lower elementOneSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "assign"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 /-! ### `Element.reduce` (fe.go) -/
 
@@ -136,15 +145,15 @@ def elementReduceSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.reduce`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower elementReduceSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def elementReduceSurface : List Go.Surface.SStmt :=
   fromExternal go "v.carryPropagate();\n\n\n\n\n\n\nc := (v.l0 + 19) >> 51;\nc = (v.l1 + c) >> 51;\nc = (v.l2 + c) >> 51;\nc = (v.l3 + c) >> 51;\nc = (v.l4 + c) >> 51;\n\n\n\nv.l0 += 19 * c;\n\nv.l1 += v.l0 >> 51;\nv.l0 = v.l0 & maskLow51Bits;\nv.l2 += v.l1 >> 51;\nv.l1 = v.l1 & maskLow51Bits;\nv.l3 += v.l2 >> 51;\nv.l2 = v.l2 & maskLow51Bits;\nv.l4 += v.l3 >> 51;\nv.l3 = v.l3 & maskLow51Bits;\n\nv.l4 = v.l4 & maskLow51Bits;\n\nreturn v"
 
--- `Go.lower` refuses `Element.reduce` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.reduce` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower elementReduceSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `Element.Add` (fe.go) -/
 
@@ -158,15 +167,15 @@ def elementAddSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Add`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv); `#eval Go.lower elementAddSurface`
-    shows why. -/
+    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
 def elementAddSurface : List Go.Surface.SStmt :=
   fromExternal go "v.l0 = a.l0 + b.l0;\nv.l1 = a.l1 + b.l1;\nv.l2 = a.l2 + b.l2;\nv.l3 = a.l3 + b.l3;\nv.l4 = a.l4 + b.l4;\n\n\n\n\nreturn v.carryPropagateGeneric()"
 
--- `Go.lower` refuses `Element.Add` at `assign`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Add` at `assign`, as tools/refusals.tsv records:
+-- one target (a name or x[i]) and one value.
 #guard (match Go.lower elementAddSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "assign"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 /-! ### `Element.Subtract` (fe.go) -/
 
@@ -180,15 +189,15 @@ def elementSubtractSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Subtract`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv); `#eval Go.lower elementSubtractSurface`
-    shows why. -/
+    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
 def elementSubtractSurface : List Go.Surface.SStmt :=
   fromExternal go "v.l0 = (a.l0 + 0xFFFFFFFFFFFDA) - b.l0;\nv.l1 = (a.l1 + 0xFFFFFFFFFFFFE) - b.l1;\nv.l2 = (a.l2 + 0xFFFFFFFFFFFFE) - b.l2;\nv.l3 = (a.l3 + 0xFFFFFFFFFFFFE) - b.l3;\nv.l4 = (a.l4 + 0xFFFFFFFFFFFFE) - b.l4;\nreturn v.carryPropagate()"
 
--- `Go.lower` refuses `Element.Subtract` at `assign`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Subtract` at `assign`, as tools/refusals.tsv records:
+-- one target (a name or x[i]) and one value.
 #guard (match Go.lower elementSubtractSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "assign"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 /-! ### `Element.Negate` (fe.go) -/
 
@@ -202,15 +211,15 @@ def elementNegateSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Negate`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower elementNegateSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def elementNegateSurface : List Go.Surface.SStmt :=
   fromExternal go "return v.Subtract(feZero, a)"
 
--- `Go.lower` refuses `Element.Negate` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Negate` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower elementNegateSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `Element.Invert` (fe.go) -/
 
@@ -224,15 +233,15 @@ def elementInvertSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Invert`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `varSpec` (tools/refusals.tsv); `#eval Go.lower elementInvertSurface`
-    shows why. -/
+    it at `varSpec` (tools/refusals.tsv): a var declaration other than `var x T` (several names, or initial values). -/
 def elementInvertSurface : List Go.Surface.SStmt :=
   fromExternal go "var z2, z9, z11, z2_5_0, z2_10_0, z2_20_0, z2_50_0, z2_100_0, t Element;\n\nz2.Square(z);\nt.Square(&z2);\nt.Square(&t);\nz9.Multiply(&t, z);\nz11.Multiply(&z9, &z2);\nt.Square(&z11);\nz2_5_0.Multiply(&t, &z9);\n\nt.Square(&z2_5_0);\nfor i := 0; i < 4; i++ {\n    t.Square(&t)\n};\nz2_10_0.Multiply(&t, &z2_5_0);\n\nt.Square(&z2_10_0);\nfor i := 0; i < 9; i++ {\n    t.Square(&t)\n};\nz2_20_0.Multiply(&t, &z2_10_0);\n\nt.Square(&z2_20_0);\nfor i := 0; i < 19; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_20_0);\n\nt.Square(&t);\nfor i := 0; i < 9; i++ {\n    t.Square(&t)\n};\nz2_50_0.Multiply(&t, &z2_10_0);\n\nt.Square(&z2_50_0);\nfor i := 0; i < 49; i++ {\n    t.Square(&t)\n};\nz2_100_0.Multiply(&t, &z2_50_0);\n\nt.Square(&z2_100_0);\nfor i := 0; i < 99; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_100_0);\n\nt.Square(&t);\nfor i := 0; i < 49; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_50_0);\n\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\n\nreturn v.Multiply(&t, &z11)"
 
--- `Go.lower` refuses `Element.Invert` at `varSpec`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Invert` at `varSpec`, as tools/refusals.tsv records:
+-- a var declaration other than `var x T` (several names, or initial values).
 #guard (match Go.lower elementInvertSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "varSpec"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("varSpec", "a var declaration other than `var x T` (several names, or initial values)")
 
 /-! ### `Element.Set` (fe.go) -/
 
@@ -246,15 +255,15 @@ def elementSetSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv); `#eval Go.lower elementSetSurface`
-    shows why. -/
+    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
 def elementSetSurface : List Go.Surface.SStmt :=
   fromExternal go "*v = *a;\nreturn v"
 
--- `Go.lower` refuses `Element.Set` at `assign`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Set` at `assign`, as tools/refusals.tsv records:
+-- one target (a name or x[i]) and one value.
 #guard (match Go.lower elementSetSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "assign"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 /-! ### `Element.Equal` (fe.go) -/
 
@@ -268,15 +277,15 @@ def elementEqualSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Equal`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv); `#eval Go.lower elementEqualSurface`
-    shows why. -/
+    it at `define` (tools/refusals.tsv): one name and one value. -/
 def elementEqualSurface : List Go.Surface.SStmt :=
   fromExternal go "sa, sv := u.Bytes(), v.Bytes();\nreturn subtle.ConstantTimeCompare(sa, sv)"
 
--- `Go.lower` refuses `Element.Equal` at `define`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Equal` at `define`, as tools/refusals.tsv records:
+-- one name and one value.
 #guard (match Go.lower elementEqualSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "define"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("define", "one name and one value")
 
 /-! ### `mask64Bits` (fe.go) -/
 
@@ -294,7 +303,9 @@ def mask64BitsSurface : List Go.Surface.SStmt :=
   fromExternal go "return ^(uint64(cond) - 1)"
 
 set_option maxRecDepth 100000 in
-/-- `mask64Bits`'s body, translated onto the evaluated forms. -/
+/-- `mask64Bits`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def mask64BitsAst : List Go.GoStmt :=
   Go.lowered mask64BitsSurface (by decide)
 
@@ -310,15 +321,15 @@ def elementSelectSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Select`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower elementSelectSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of mask64Bits (want len, min or a conversion). -/
 def elementSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "m := mask64Bits(cond);\nv.l0 = (m & a.l0) | (^m & b.l0);\nv.l1 = (m & a.l1) | (^m & b.l1);\nv.l2 = (m & a.l2) | (^m & b.l2);\nv.l3 = (m & a.l3) | (^m & b.l3);\nv.l4 = (m & a.l4) | (^m & b.l4);\nreturn v"
 
--- `Go.lower` refuses `Element.Select` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Select` at `call`, as tools/refusals.tsv records:
+-- call of mask64Bits (want len, min or a conversion).
 #guard (match Go.lower elementSelectSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of mask64Bits (want len, min or a conversion)")
 
 /-! ### `Element.Swap` (fe.go) -/
 
@@ -332,15 +343,15 @@ def elementSwapSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Swap`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower elementSwapSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of mask64Bits (want len, min or a conversion). -/
 def elementSwapSurface : List Go.Surface.SStmt :=
   fromExternal go "m := mask64Bits(cond);\nt := m & (v.l0 ^ u.l0);\nv.l0 ^= t;\nu.l0 ^= t;\nt = m & (v.l1 ^ u.l1);\nv.l1 ^= t;\nu.l1 ^= t;\nt = m & (v.l2 ^ u.l2);\nv.l2 ^= t;\nu.l2 ^= t;\nt = m & (v.l3 ^ u.l3);\nv.l3 ^= t;\nu.l3 ^= t;\nt = m & (v.l4 ^ u.l4);\nv.l4 ^= t;\nu.l4 ^= t"
 
--- `Go.lower` refuses `Element.Swap` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Swap` at `call`, as tools/refusals.tsv records:
+-- call of mask64Bits (want len, min or a conversion).
 #guard (match Go.lower elementSwapSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of mask64Bits (want len, min or a conversion)")
 
 /-! ### `Element.IsNegative` (fe.go) -/
 
@@ -354,15 +365,15 @@ def elementIsNegativeSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.IsNegative`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower elementIsNegativeSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def elementIsNegativeSurface : List Go.Surface.SStmt :=
   fromExternal go "return int(v.Bytes()[0] & 1)"
 
--- `Go.lower` refuses `Element.IsNegative` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.IsNegative` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower elementIsNegativeSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `Element.Absolute` (fe.go) -/
 
@@ -376,15 +387,15 @@ def elementAbsoluteSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Absolute`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower elementAbsoluteSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def elementAbsoluteSurface : List Go.Surface.SStmt :=
   fromExternal go "return v.Select(new(Element).Negate(u), u, u.IsNegative())"
 
--- `Go.lower` refuses `Element.Absolute` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Absolute` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower elementAbsoluteSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `Element.Multiply` (fe.go) -/
 
@@ -398,15 +409,15 @@ def elementMultiplySrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Multiply`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower elementMultiplySurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def elementMultiplySurface : List Go.Surface.SStmt :=
   fromExternal go "feMul(v, x, y);\nreturn v"
 
--- `Go.lower` refuses `Element.Multiply` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Multiply` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower elementMultiplySurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `Element.Square` (fe.go) -/
 
@@ -420,15 +431,15 @@ def elementSquareSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Square`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower elementSquareSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def elementSquareSurface : List Go.Surface.SStmt :=
   fromExternal go "feSquare(v, x);\nreturn v"
 
--- `Go.lower` refuses `Element.Square` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Square` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower elementSquareSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `Element.Mult32` (fe.go) -/
 
@@ -442,15 +453,15 @@ def elementMult32Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.Mult32`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv); `#eval Go.lower elementMult32Surface`
-    shows why. -/
+    it at `define` (tools/refusals.tsv): one name and one value. -/
 def elementMult32Surface : List Go.Surface.SStmt :=
   fromExternal go "x0lo, x0hi := mul51(x.l0, y);\nx1lo, x1hi := mul51(x.l1, y);\nx2lo, x2hi := mul51(x.l2, y);\nx3lo, x3hi := mul51(x.l3, y);\nx4lo, x4hi := mul51(x.l4, y);\nv.l0 = x0lo + 19*x4hi;\nv.l1 = x1lo + x0hi;\nv.l2 = x2lo + x1hi;\nv.l3 = x3lo + x2hi;\nv.l4 = x4lo + x3hi;\n\n\nreturn v"
 
--- `Go.lower` refuses `Element.Mult32` at `define`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.Mult32` at `define`, as tools/refusals.tsv records:
+-- one name and one value.
 #guard (match Go.lower elementMult32Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "define"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("define", "one name and one value")
 
 /-! ### `mul51` (fe.go) -/
 
@@ -464,15 +475,15 @@ def mul51Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `mul51`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv); `#eval Go.lower mul51Surface`
-    shows why. -/
+    it at `define` (tools/refusals.tsv): one name and one value. -/
 def mul51Surface : List Go.Surface.SStmt :=
   fromExternal go "mh, ml := bits.Mul64(a, uint64(b));\nlo = ml & maskLow51Bits;\nhi = (mh << 13) | (ml >> 51);\nreturn"
 
--- `Go.lower` refuses `mul51` at `define`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `mul51` at `define`, as tools/refusals.tsv records:
+-- one name and one value.
 #guard (match Go.lower mul51Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "define"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("define", "one name and one value")
 
 /-! ### `Element.SqrtRatio` (fe.go) -/
 
@@ -486,15 +497,15 @@ def elementSqrtRatioSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.SqrtRatio`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower elementSqrtRatioSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of new (want len, min or a conversion). -/
 def elementSqrtRatioSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(Element);\n\n\nv2 := new(Element).Square(v);\nuv3 := new(Element).Multiply(u, t0.Multiply(v2, v));\nuv7 := new(Element).Multiply(uv3, t0.Square(v2));\nrr := new(Element).Multiply(uv3, t0.Pow22523(uv7));\n\ncheck := new(Element).Multiply(v, t0.Square(rr));\n\nuNeg := new(Element).Negate(u);\ncorrectSignSqrt := check.Equal(u);\nflippedSignSqrt := check.Equal(uNeg);\nflippedSignSqrtI := check.Equal(t0.Multiply(uNeg, sqrtM1));\n\nrPrime := new(Element).Multiply(rr, sqrtM1);\n\nrr.Select(rPrime, rr, flippedSignSqrt|flippedSignSqrtI);\n\nr.Absolute(rr);\nreturn r, correctSignSqrt | flippedSignSqrt"
 
--- `Go.lower` refuses `Element.SqrtRatio` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.SqrtRatio` at `call`, as tools/refusals.tsv records:
+-- call of new (want len, min or a conversion).
 #guard (match Go.lower elementSqrtRatioSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of new (want len, min or a conversion)")
 
 /-! ### `feMul` (fe_amd64_noasm.go) -/
 
@@ -508,15 +519,15 @@ def feMulSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `feMul`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower feMulSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def feMulSurface : List Go.Surface.SStmt :=
   fromExternal go "feMulGeneric(v, x, y)"
 
--- `Go.lower` refuses `feMul` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `feMul` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower feMulSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `feSquare` (fe_amd64_noasm.go) -/
 
@@ -530,15 +541,15 @@ def feSquareSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `feSquare`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower feSquareSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def feSquareSurface : List Go.Surface.SStmt :=
   fromExternal go "feSquareGeneric(v, x)"
 
--- `Go.lower` refuses `feSquare` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `feSquare` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower feSquareSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `Element.carryPropagate` (fe_arm64_noasm.go) -/
 
@@ -552,15 +563,15 @@ def elementCarryPropagateSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.carryPropagate`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower elementCarryPropagateSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def elementCarryPropagateSurface : List Go.Surface.SStmt :=
   fromExternal go "return v.carryPropagateGeneric()"
 
--- `Go.lower` refuses `Element.carryPropagate` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.carryPropagate` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower elementCarryPropagateSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `mul64` (fe_generic.go) -/
 
@@ -574,15 +585,15 @@ def mul64Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `mul64`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv); `#eval Go.lower mul64Surface`
-    shows why. -/
+    it at `define` (tools/refusals.tsv): one name and one value. -/
 def mul64Surface : List Go.Surface.SStmt :=
   fromExternal go "hi, lo := bits.Mul64(a, b);\nreturn uint128{lo, hi}"
 
--- `Go.lower` refuses `mul64` at `define`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `mul64` at `define`, as tools/refusals.tsv records:
+-- one name and one value.
 #guard (match Go.lower mul64Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "define"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("define", "one name and one value")
 
 /-! ### `addMul64` (fe_generic.go) -/
 
@@ -596,15 +607,15 @@ def addMul64Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `addMul64`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv); `#eval Go.lower addMul64Surface`
-    shows why. -/
+    it at `define` (tools/refusals.tsv): one name and one value. -/
 def addMul64Surface : List Go.Surface.SStmt :=
   fromExternal go "hi, lo := bits.Mul64(a, b);\nlo, c := bits.Add64(lo, v.lo, 0);\nhi, _ = bits.Add64(hi, v.hi, c);\nreturn uint128{lo, hi}"
 
--- `Go.lower` refuses `addMul64` at `define`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `addMul64` at `define`, as tools/refusals.tsv records:
+-- one name and one value.
 #guard (match Go.lower addMul64Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "define"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("define", "one name and one value")
 
 /-! ### `shiftRightBy51` (fe_generic.go) -/
 
@@ -618,15 +629,15 @@ def shiftRightBy51Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `shiftRightBy51`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower shiftRightBy51Surface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .hi. -/
 def shiftRightBy51Surface : List Go.Surface.SStmt :=
   fromExternal go "return (a.hi << (64 - 51)) | (a.lo >> 51)"
 
--- `Go.lower` refuses `shiftRightBy51` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `shiftRightBy51` at `sel`, as tools/refusals.tsv records:
+-- selector .hi.
 #guard (match Go.lower shiftRightBy51Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .hi")
 
 /-! ### `feMulGeneric` (fe_generic.go) -/
 
@@ -640,15 +651,15 @@ def feMulGenericSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `feMulGeneric`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower feMulGenericSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .l0. -/
 def feMulGenericSurface : List Go.Surface.SStmt :=
   fromExternal go "a0 := a.l0;\na1 := a.l1;\na2 := a.l2;\na3 := a.l3;\na4 := a.l4;\n\nb0 := b.l0;\nb1 := b.l1;\nb2 := b.l2;\nb3 := b.l3;\nb4 := b.l4;\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\na1_19 := a1 * 19;\na2_19 := a2 * 19;\na3_19 := a3 * 19;\na4_19 := a4 * 19;\n\n\nr0 := mul64(a0, b0);\nr0 = addMul64(r0, a1_19, b4);\nr0 = addMul64(r0, a2_19, b3);\nr0 = addMul64(r0, a3_19, b2);\nr0 = addMul64(r0, a4_19, b1);\n\n\nr1 := mul64(a0, b1);\nr1 = addMul64(r1, a1, b0);\nr1 = addMul64(r1, a2_19, b4);\nr1 = addMul64(r1, a3_19, b3);\nr1 = addMul64(r1, a4_19, b2);\n\n\nr2 := mul64(a0, b2);\nr2 = addMul64(r2, a1, b1);\nr2 = addMul64(r2, a2, b0);\nr2 = addMul64(r2, a3_19, b4);\nr2 = addMul64(r2, a4_19, b3);\n\n\nr3 := mul64(a0, b3);\nr3 = addMul64(r3, a1, b2);\nr3 = addMul64(r3, a2, b1);\nr3 = addMul64(r3, a3, b0);\nr3 = addMul64(r3, a4_19, b4);\n\n\nr4 := mul64(a0, b4);\nr4 = addMul64(r4, a1, b3);\nr4 = addMul64(r4, a2, b2);\nr4 = addMul64(r4, a3, b1);\nr4 = addMul64(r4, a4, b0);\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nc0 := shiftRightBy51(r0);\nc1 := shiftRightBy51(r1);\nc2 := shiftRightBy51(r2);\nc3 := shiftRightBy51(r3);\nc4 := shiftRightBy51(r4);\n\nrr0 := r0.lo&maskLow51Bits + c4*19;\nrr1 := r1.lo&maskLow51Bits + c0;\nrr2 := r2.lo&maskLow51Bits + c1;\nrr3 := r3.lo&maskLow51Bits + c2;\nrr4 := r4.lo&maskLow51Bits + c3;\n\n\n\n\n*v = Element{rr0, rr1, rr2, rr3, rr4};\nv.carryPropagate()"
 
--- `Go.lower` refuses `feMulGeneric` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `feMulGeneric` at `sel`, as tools/refusals.tsv records:
+-- selector .l0.
 #guard (match Go.lower feMulGenericSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .l0")
 
 /-! ### `feSquareGeneric` (fe_generic.go) -/
 
@@ -662,15 +673,15 @@ def feSquareGenericSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `feSquareGeneric`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower feSquareGenericSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .l0. -/
 def feSquareGenericSurface : List Go.Surface.SStmt :=
   fromExternal go "l0 := a.l0;\nl1 := a.l1;\nl2 := a.l2;\nl3 := a.l3;\nl4 := a.l4;\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nl0_2 := l0 * 2;\nl1_2 := l1 * 2;\n\nl1_38 := l1 * 38;\nl2_38 := l2 * 38;\nl3_38 := l3 * 38;\n\nl3_19 := l3 * 19;\nl4_19 := l4 * 19;\n\n\nr0 := mul64(l0, l0);\nr0 = addMul64(r0, l1_38, l4);\nr0 = addMul64(r0, l2_38, l3);\n\n\nr1 := mul64(l0_2, l1);\nr1 = addMul64(r1, l2_38, l4);\nr1 = addMul64(r1, l3_19, l3);\n\n\nr2 := mul64(l0_2, l2);\nr2 = addMul64(r2, l1, l1);\nr2 = addMul64(r2, l3_38, l4);\n\n\nr3 := mul64(l0_2, l3);\nr3 = addMul64(r3, l1_2, l2);\nr3 = addMul64(r3, l4_19, l4);\n\n\nr4 := mul64(l0_2, l4);\nr4 = addMul64(r4, l1_2, l3);\nr4 = addMul64(r4, l2, l2);\n\nc0 := shiftRightBy51(r0);\nc1 := shiftRightBy51(r1);\nc2 := shiftRightBy51(r2);\nc3 := shiftRightBy51(r3);\nc4 := shiftRightBy51(r4);\n\nrr0 := r0.lo&maskLow51Bits + c4*19;\nrr1 := r1.lo&maskLow51Bits + c0;\nrr2 := r2.lo&maskLow51Bits + c1;\nrr3 := r3.lo&maskLow51Bits + c2;\nrr4 := r4.lo&maskLow51Bits + c3;\n\n*v = Element{rr0, rr1, rr2, rr3, rr4};\nv.carryPropagate()"
 
--- `Go.lower` refuses `feSquareGeneric` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `feSquareGeneric` at `sel`, as tools/refusals.tsv records:
+-- selector .l0.
 #guard (match Go.lower feSquareGenericSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .l0")
 
 /-! ### `Element.carryPropagateGeneric` (fe_generic.go) -/
 
@@ -684,14 +695,14 @@ def elementCarryPropagateGenericSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Element.carryPropagateGeneric`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower elementCarryPropagateGenericSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .l0. -/
 def elementCarryPropagateGenericSurface : List Go.Surface.SStmt :=
   fromExternal go "c0 := v.l0 >> 51;\nc1 := v.l1 >> 51;\nc2 := v.l2 >> 51;\nc3 := v.l3 >> 51;\nc4 := v.l4 >> 51;\n\n\n\nv.l0 = v.l0&maskLow51Bits + c4*19;\nv.l1 = v.l1&maskLow51Bits + c0;\nv.l2 = v.l2&maskLow51Bits + c1;\nv.l3 = v.l3&maskLow51Bits + c2;\nv.l4 = v.l4&maskLow51Bits + c3;\n\nreturn v"
 
--- `Go.lower` refuses `Element.carryPropagateGeneric` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Element.carryPropagateGeneric` at `sel`, as tools/refusals.tsv records:
+-- selector .l0.
 #guard (match Go.lower elementCarryPropagateGenericSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .l0")
 
 end Go.Phase1.Edwards25519Field.Src

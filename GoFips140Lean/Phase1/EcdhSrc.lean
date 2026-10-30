@@ -31,11 +31,20 @@
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
   | function             | prefix              | lower  |
   |----------------------|---------------------|--------|
@@ -63,15 +72,15 @@ def privateKeyPublicKeySrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `PrivateKey.PublicKey`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower privateKeyPublicKeySurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def privateKeyPublicKeySurface : List Go.Surface.SStmt :=
   fromExternal go "return &priv.pub"
 
--- `Go.lower` refuses `PrivateKey.PublicKey` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `PrivateKey.PublicKey` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower privateKeyPublicKeySurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `P224` (ecdh.go) -/
 
@@ -85,15 +94,15 @@ def p224Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P224`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower p224Surface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def p224Surface : List Go.Surface.SStmt :=
   fromExternal go "return &Curve[*nistec.P224Point]{\n    curve:    p224,\n    newPoint: nistec.NewP224Point,\n    N:        p224Order,\n}"
 
--- `Go.lower` refuses `P224` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P224` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower p224Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `P256` (ecdh.go) -/
 
@@ -107,15 +116,15 @@ def p256Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P256`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower p256Surface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def p256Surface : List Go.Surface.SStmt :=
   fromExternal go "return &Curve[*nistec.P256Point]{\n    curve:    p256,\n    newPoint: nistec.NewP256Point,\n    N:        p256Order,\n}"
 
--- `Go.lower` refuses `P256` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P256` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower p256Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `P384` (ecdh.go) -/
 
@@ -129,15 +138,15 @@ def p384Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P384`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower p384Surface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def p384Surface : List Go.Surface.SStmt :=
   fromExternal go "return &Curve[*nistec.P384Point]{\n    curve:    p384,\n    newPoint: nistec.NewP384Point,\n    N:        p384Order,\n}"
 
--- `Go.lower` refuses `P384` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P384` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower p384Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `P521` (ecdh.go) -/
 
@@ -151,14 +160,14 @@ def p521Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P521`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower p521Surface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def p521Surface : List Go.Surface.SStmt :=
   fromExternal go "return &Curve[*nistec.P521Point]{\n    curve:    p521,\n    newPoint: nistec.NewP521Point,\n    N:        p521Order,\n}"
 
--- `Go.lower` refuses `P521` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P521` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower p521Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 end Go.Phase1.Ecdh.Src

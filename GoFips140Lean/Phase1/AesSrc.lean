@@ -41,11 +41,20 @@
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
   | function                    | prefix                     | lower      |
   |-----------------------------|----------------------------|------------|
@@ -85,15 +94,15 @@ def blockExpandedRoundKeysSizeSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `blockExpanded.roundKeysSize`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower blockExpandedRoundKeysSizeSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .rounds. -/
 def blockExpandedRoundKeysSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return (b.rounds + 1) * (128 / 32)"
 
--- `Go.lower` refuses `blockExpanded.roundKeysSize` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `blockExpanded.roundKeysSize` at `sel`, as tools/refusals.tsv records:
+-- selector .rounds.
 #guard (match Go.lower blockExpandedRoundKeysSizeSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .rounds")
 
 /-! ### `Block.BlockSize` (aes.go) -/
 
@@ -111,7 +120,9 @@ def blockBlockSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return BlockSize"
 
 set_option maxRecDepth 100000 in
-/-- `Block.BlockSize`'s body, translated onto the evaluated forms. -/
+/-- `Block.BlockSize`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def blockBlockSizeAst : List Go.GoStmt :=
   Go.lowered blockBlockSizeSurface (by decide)
 
@@ -127,15 +138,15 @@ def encryptBlockInternalSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `EncryptBlockInternal`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower encryptBlockInternalSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def encryptBlockInternalSurface : List Go.Surface.SStmt :=
   fromExternal go "encryptBlock(c, dst, src)"
 
--- `Go.lower` refuses `EncryptBlockInternal` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `EncryptBlockInternal` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower encryptBlockInternalSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `subw` (aes_generic.go) -/
 
@@ -153,7 +164,9 @@ def subwSurface : List Go.Surface.SStmt :=
   fromExternal go "return uint32(sbox0[w>>24])<<24 |\n    uint32(sbox0[w>>16&0xff])<<16 |\n    uint32(sbox0[w>>8&0xff])<<8 |\n    uint32(sbox0[w&0xff])"
 
 set_option maxRecDepth 100000 in
-/-- `subw`'s body, translated onto the evaluated forms. -/
+/-- `subw`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def subwAst : List Go.GoStmt :=
   Go.lowered subwSurface (by decide)
 
@@ -173,7 +186,9 @@ def rotwSurface : List Go.Surface.SStmt :=
   fromExternal go "return w<<8 | w>>24"
 
 set_option maxRecDepth 100000 in
-/-- `rotw`'s body, translated onto the evaluated forms. -/
+/-- `rotw`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def rotwAst : List Go.GoStmt :=
   Go.lowered rotwSurface (by decide)
 
@@ -189,15 +204,15 @@ def newBlockSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `newBlock`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower newBlockSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def newBlockSurface : List Go.Surface.SStmt :=
   fromExternal go "newBlockExpanded(&c.blockExpanded, key);\nreturn c"
 
--- `Go.lower` refuses `newBlock` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `newBlock` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower newBlockSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `encryptBlock` (aes_noasm.go) -/
 
@@ -211,15 +226,15 @@ def encryptBlockSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `encryptBlock`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower encryptBlockSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def encryptBlockSurface : List Go.Surface.SStmt :=
   fromExternal go "encryptBlockGeneric(&c.blockExpanded, dst, src)"
 
--- `Go.lower` refuses `encryptBlock` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `encryptBlock` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower encryptBlockSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `decryptBlock` (aes_noasm.go) -/
 
@@ -233,15 +248,15 @@ def decryptBlockSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `decryptBlock`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower decryptBlockSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def decryptBlockSurface : List Go.Surface.SStmt :=
   fromExternal go "decryptBlockGeneric(&c.blockExpanded, dst, src)"
 
--- `Go.lower` refuses `decryptBlock` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `decryptBlock` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower decryptBlockSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `checkGenericIsExpected` (aes_noasm.go) -/
 
@@ -258,7 +273,9 @@ def checkGenericIsExpectedSrc : String :=
 def checkGenericIsExpectedSurface : List Go.Surface.SStmt := []
 
 set_option maxRecDepth 100000 in
-/-- `checkGenericIsExpected`'s body, translated onto the evaluated forms. -/
+/-- `checkGenericIsExpected`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def checkGenericIsExpectedAst : List Go.GoStmt :=
   Go.lowered checkGenericIsExpectedSurface (by decide)
 
@@ -274,15 +291,15 @@ def newCBCEncrypterSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `NewCBCEncrypter`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower newCBCEncrypterSurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def newCBCEncrypterSurface : List Go.Surface.SStmt :=
   fromExternal go "return &CBCEncrypter{b: *b, iv: iv}"
 
--- `Go.lower` refuses `NewCBCEncrypter` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `NewCBCEncrypter` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower newCBCEncrypterSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `CBCEncrypter.BlockSize` (cbc.go) -/
 
@@ -300,7 +317,9 @@ def cBCEncrypterBlockSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return BlockSize"
 
 set_option maxRecDepth 100000 in
-/-- `CBCEncrypter.BlockSize`'s body, translated onto the evaluated forms. -/
+/-- `CBCEncrypter.BlockSize`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def cBCEncrypterBlockSizeAst : List Go.GoStmt :=
   Go.lowered cBCEncrypterBlockSizeSurface (by decide)
 
@@ -316,15 +335,15 @@ def newCBCDecrypterSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `NewCBCDecrypter`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower newCBCDecrypterSurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def newCBCDecrypterSurface : List Go.Surface.SStmt :=
   fromExternal go "return &CBCDecrypter{b: *b, iv: iv}"
 
--- `Go.lower` refuses `NewCBCDecrypter` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `NewCBCDecrypter` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower newCBCDecrypterSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `CBCDecrypter.BlockSize` (cbc.go) -/
 
@@ -342,7 +361,9 @@ def cBCDecrypterBlockSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return BlockSize"
 
 set_option maxRecDepth 100000 in
-/-- `CBCDecrypter.BlockSize`'s body, translated onto the evaluated forms. -/
+/-- `CBCDecrypter.BlockSize`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def cBCDecrypterBlockSizeAst : List Go.GoStmt :=
   Go.lowered cBCDecrypterBlockSizeSurface (by decide)
 
@@ -358,15 +379,15 @@ def cryptBlocksEncSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `cryptBlocksEnc`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower cryptBlocksEncSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def cryptBlocksEncSurface : List Go.Surface.SStmt :=
   fromExternal go "cryptBlocksEncGeneric(b, civ, dst, src)"
 
--- `Go.lower` refuses `cryptBlocksEnc` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `cryptBlocksEnc` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower cryptBlocksEncSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `cryptBlocksDec` (cbc_noasm.go) -/
 
@@ -380,15 +401,15 @@ def cryptBlocksDecSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `cryptBlocksDec`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower cryptBlocksDecSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def cryptBlocksDecSurface : List Go.Surface.SStmt :=
   fromExternal go "cryptBlocksDecGeneric(b, civ, dst, src)"
 
--- `Go.lower` refuses `cryptBlocksDec` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `cryptBlocksDec` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower cryptBlocksDecSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `NewCTR` (ctr.go) -/
 
@@ -402,15 +423,15 @@ def newCTRSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `NewCTR`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower newCTRSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def newCTRSurface : List Go.Surface.SStmt :=
   fromExternal go "c := newCTR(b, iv);\nreturn &c"
 
--- `Go.lower` refuses `NewCTR` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `NewCTR` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower newCTRSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `add128` (ctr.go) -/
 
@@ -424,14 +445,14 @@ def add128Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `add128`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv); `#eval Go.lower add128Surface`
-    shows why. -/
+    it at `define` (tools/refusals.tsv): one name and one value. -/
 def add128Surface : List Go.Surface.SStmt :=
   fromExternal go "lo, c := bits.Add64(lo, x, 0);\nhi, _ = bits.Add64(hi, 0, c);\nreturn lo, hi"
 
--- `Go.lower` refuses `add128` at `define`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `add128` at `define`, as tools/refusals.tsv records:
+-- one name and one value.
 #guard (match Go.lower add128Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "define"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("define", "one name and one value")
 
 end Go.Phase1.Aes.Src

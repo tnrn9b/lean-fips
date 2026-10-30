@@ -1,282 +1,282 @@
-fips140/aes/aes.go	-	EncryptBlockInternal	exprStmt
-fips140/aes/aes.go	blockExpanded	roundKeysSize	sel
-fips140/aes/aes_noasm.go	-	decryptBlock	exprStmt
-fips140/aes/aes_noasm.go	-	encryptBlock	exprStmt
-fips140/aes/aes_noasm.go	-	newBlock	exprStmt
-fips140/aes/cbc.go	-	NewCBCDecrypter	addrOf
-fips140/aes/cbc.go	-	NewCBCEncrypter	addrOf
-fips140/aes/cbc_noasm.go	-	cryptBlocksDec	exprStmt
-fips140/aes/cbc_noasm.go	-	cryptBlocksEnc	exprStmt
-fips140/aes/ctr.go	-	NewCTR	call
-fips140/aes/ctr.go	-	add128	define
-fips140/aes/gcm/cmac.go	-	NewCMAC	addrOf
-fips140/aes/gcm/ctrkdf.go	-	NewCounterKDF	addrOf
-fips140/aes/gcm/gcm.go	GCM	NonceSize	sel
-fips140/aes/gcm/gcm.go	GCM	Overhead	sel
-fips140/aes/gcm/gcm_noasm.go	-	seal	exprStmt
-fips140/aes/gcm/ghash.go	-	ghashAdd	composite
-fips140/alias/alias.go	-	InexactOverlap	binop
-fips140/bigmod/nat.go	-	bigEndianUint	call
-fips140/bigmod/nat.go	-	ctEq	define
-fips140/bigmod/nat.go	-	ctMask	call
-fips140/bigmod/nat.go	Modulus	BitLen	call
-fips140/bigmod/nat.go	Modulus	Nat	call
-fips140/bigmod/nat.go	Modulus	Size	binop
-fips140/bigmod/nat.go	Nat	Add	call
-fips140/bigmod/nat.go	Nat	ExpandFor	sel
-fips140/bigmod/nat.go	Nat	IsMinusOne	call
-fips140/bigmod/nat.go	Nat	IsOdd	sel
-fips140/bigmod/nat.go	Nat	SetUint	exprStmt
-fips140/bigmod/nat.go	Nat	Sub	call
-fips140/bigmod/nat.go	Nat	SubOne	call
-fips140/bigmod/nat.go	Nat	maybeSubtractModulus	call
-fips140/bigmod/nat.go	Nat	montgomeryReduction	call
-fips140/bigmod/nat.go	Nat	montgomeryRepresentation	sel
-fips140/bigmod/nat.go	Nat	resetFor	sel
-fips140/ecdh/ecdh.go	-	P224	addrOf
-fips140/ecdh/ecdh.go	-	P256	addrOf
-fips140/ecdh/ecdh.go	-	P384	addrOf
-fips140/ecdh/ecdh.go	-	P521	addrOf
-fips140/ecdh/ecdh.go	PrivateKey	PublicKey	addrOf
-fips140/ecdsa/cast.go	-	testPrivateKey	addrOf
-fips140/ecdsa/ecdsa.go	-	P224	call
-fips140/ecdsa/ecdsa.go	-	P256	call
-fips140/ecdsa/ecdsa.go	-	P384	call
-fips140/ecdsa/ecdsa.go	-	P521	call
-fips140/ecdsa/ecdsa.go	PrivateKey	PublicKey	addrOf
-fips140/edwards25519/edwards25519.go	-	NewGeneratorPoint	call
-fips140/edwards25519/edwards25519.go	-	NewIdentityPoint	call
-fips140/edwards25519/edwards25519.go	Point	Add	exprStmt
-fips140/edwards25519/edwards25519.go	Point	Equal	exprStmt
-fips140/edwards25519/edwards25519.go	Point	Negate	exprStmt
-fips140/edwards25519/edwards25519.go	Point	Set	assign
-fips140/edwards25519/edwards25519.go	Point	Subtract	exprStmt
-fips140/edwards25519/edwards25519.go	Point	fromP1xP1	exprStmt
-fips140/edwards25519/edwards25519.go	Point	fromP2	exprStmt
-fips140/edwards25519/edwards25519.go	affineCached	CondNeg	exprStmt
-fips140/edwards25519/edwards25519.go	affineCached	FromP3	exprStmt
-fips140/edwards25519/edwards25519.go	affineCached	Select	exprStmt
-fips140/edwards25519/edwards25519.go	affineCached	Zero	exprStmt
-fips140/edwards25519/edwards25519.go	projCached	CondNeg	exprStmt
-fips140/edwards25519/edwards25519.go	projCached	FromP3	exprStmt
-fips140/edwards25519/edwards25519.go	projCached	Select	exprStmt
-fips140/edwards25519/edwards25519.go	projCached	Zero	exprStmt
-fips140/edwards25519/edwards25519.go	projP1xP1	Add	varSpec
-fips140/edwards25519/edwards25519.go	projP1xP1	AddAffine	varSpec
-fips140/edwards25519/edwards25519.go	projP1xP1	Double	varSpec
-fips140/edwards25519/edwards25519.go	projP1xP1	Sub	varSpec
-fips140/edwards25519/edwards25519.go	projP1xP1	SubAffine	varSpec
-fips140/edwards25519/edwards25519.go	projP2	FromP1xP1	exprStmt
-fips140/edwards25519/edwards25519.go	projP2	FromP3	exprStmt
-fips140/edwards25519/edwards25519.go	projP2	Zero	exprStmt
-fips140/edwards25519/field/fe.go	-	mul51	define
-fips140/edwards25519/field/fe.go	Element	Absolute	call
-fips140/edwards25519/field/fe.go	Element	Add	assign
-fips140/edwards25519/field/fe.go	Element	Equal	define
-fips140/edwards25519/field/fe.go	Element	Invert	varSpec
-fips140/edwards25519/field/fe.go	Element	IsNegative	call
-fips140/edwards25519/field/fe.go	Element	Mult32	define
-fips140/edwards25519/field/fe.go	Element	Multiply	exprStmt
-fips140/edwards25519/field/fe.go	Element	Negate	call
-fips140/edwards25519/field/fe.go	Element	One	assign
-fips140/edwards25519/field/fe.go	Element	Select	call
-fips140/edwards25519/field/fe.go	Element	Set	assign
-fips140/edwards25519/field/fe.go	Element	SqrtRatio	call
-fips140/edwards25519/field/fe.go	Element	Square	exprStmt
-fips140/edwards25519/field/fe.go	Element	Subtract	assign
-fips140/edwards25519/field/fe.go	Element	Swap	call
-fips140/edwards25519/field/fe.go	Element	Zero	assign
-fips140/edwards25519/field/fe.go	Element	reduce	exprStmt
-fips140/edwards25519/field/fe_amd64_noasm.go	-	feMul	exprStmt
-fips140/edwards25519/field/fe_amd64_noasm.go	-	feSquare	exprStmt
-fips140/edwards25519/field/fe_arm64_noasm.go	Element	carryPropagate	call
-fips140/edwards25519/field/fe_generic.go	-	addMul64	define
-fips140/edwards25519/field/fe_generic.go	-	feMulGeneric	sel
-fips140/edwards25519/field/fe_generic.go	-	feSquareGeneric	sel
-fips140/edwards25519/field/fe_generic.go	-	mul64	define
-fips140/edwards25519/field/fe_generic.go	-	shiftRightBy51	sel
-fips140/edwards25519/field/fe_generic.go	Element	carryPropagateGeneric	sel
-fips140/edwards25519/scalar.go	-	NewScalar	addrOf
-fips140/edwards25519/scalar.go	Scalar	Add	exprStmt
-fips140/edwards25519/scalar.go	Scalar	Equal	varDecl
-fips140/edwards25519/scalar.go	Scalar	Multiply	exprStmt
-fips140/edwards25519/scalar.go	Scalar	MultiplyAdd	call
-fips140/edwards25519/scalar.go	Scalar	Negate	exprStmt
-fips140/edwards25519/scalar.go	Scalar	Set	assign
-fips140/edwards25519/scalar.go	Scalar	Subtract	exprStmt
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarAdd	assign
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarCmovznzU64	assign
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarFromMontgomery	assign
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarMul	assign
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarNonzero	assign
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarOpp	assign
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarSub	assign
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarToMontgomery	assign
-fips140/edwards25519/tables.go	affineLookupTable	FromP3	exprStmt
-fips140/edwards25519/tables.go	nafLookupTable5	FromP3	exprStmt
-fips140/edwards25519/tables.go	nafLookupTable5	SelectInto	assign
-fips140/edwards25519/tables.go	nafLookupTable8	FromP3	exprStmt
-fips140/edwards25519/tables.go	nafLookupTable8	SelectInto	assign
-fips140/edwards25519/tables.go	projLookupTable	FromP3	exprStmt
-fips140/hmac/hmac.go	-	MarkAsUsedInKDF	assign
-fips140/hmac/hmac.go	HMAC	BlockSize	call
-fips140/hmac/hmac.go	HMAC	Size	call
-fips140/indicator.go	-	RecordNonApproved	exprStmt
-fips140/indicator.go	-	ResetServiceIndicator	exprStmt
-fips140/indicator.go	-	ServiceIndicator	call
-fips140/mlkem/field.go	-	compress	binop
-fips140/mlkem/field.go	-	decompress	call
-fips140/mlkem/field.go	-	fieldAdd	call
-fips140/mlkem/field.go	-	fieldAddMul	call
-fips140/mlkem/field.go	-	fieldMul	call
-fips140/mlkem/field.go	-	fieldMulSub	call
-fips140/mlkem/field.go	-	fieldReduce	call
-fips140/mlkem/field.go	-	fieldReduceOnce	call
-fips140/mlkem/field.go	-	fieldSub	call
-fips140/mlkem/mlkem1024.go	-	GenerateKeyInternal1024	addrOf
-fips140/mlkem/mlkem1024.go	DecapsulationKey1024	EncapsulationKey	addrOf
-fips140/mlkem/mlkem768.go	-	GenerateKeyInternal768	addrOf
-fips140/mlkem/mlkem768.go	DecapsulationKey768	EncapsulationKey	addrOf
-fips140/nistec/fiat/p224.go	-	p224InvertEndianness	binop
-fips140/nistec/fiat/p224.go	P224Element	Add	exprStmt
-fips140/nistec/fiat/p224.go	P224Element	Equal	call
-fips140/nistec/fiat/p224.go	P224Element	Mul	exprStmt
-fips140/nistec/fiat/p224.go	P224Element	One	exprStmt
-fips140/nistec/fiat/p224.go	P224Element	Select	exprStmt
-fips140/nistec/fiat/p224.go	P224Element	Set	assign
-fips140/nistec/fiat/p224.go	P224Element	Square	exprStmt
-fips140/nistec/fiat/p224.go	P224Element	Sub	exprStmt
-fips140/nistec/fiat/p224_fiat64.go	-	p224Add	assign
-fips140/nistec/fiat/p224_fiat64.go	-	p224CmovznzU64	assign
-fips140/nistec/fiat/p224_fiat64.go	-	p224FromMontgomery	assign
-fips140/nistec/fiat/p224_fiat64.go	-	p224Mul	assign
-fips140/nistec/fiat/p224_fiat64.go	-	p224Selectznz	exprStmt
-fips140/nistec/fiat/p224_fiat64.go	-	p224Square	assign
-fips140/nistec/fiat/p224_fiat64.go	-	p224Sub	assign
-fips140/nistec/fiat/p224_fiat64.go	-	p224ToMontgomery	assign
-fips140/nistec/fiat/p256.go	-	p256InvertEndianness	binop
-fips140/nistec/fiat/p256.go	P256Element	Add	exprStmt
-fips140/nistec/fiat/p256.go	P256Element	Equal	call
-fips140/nistec/fiat/p256.go	P256Element	Mul	exprStmt
-fips140/nistec/fiat/p256.go	P256Element	One	exprStmt
-fips140/nistec/fiat/p256.go	P256Element	Select	exprStmt
-fips140/nistec/fiat/p256.go	P256Element	Set	assign
-fips140/nistec/fiat/p256.go	P256Element	Square	exprStmt
-fips140/nistec/fiat/p256.go	P256Element	Sub	exprStmt
-fips140/nistec/fiat/p256_fiat64.go	-	p256Add	assign
-fips140/nistec/fiat/p256_fiat64.go	-	p256CmovznzU64	assign
-fips140/nistec/fiat/p256_fiat64.go	-	p256FromMontgomery	assign
-fips140/nistec/fiat/p256_fiat64.go	-	p256Mul	assign
-fips140/nistec/fiat/p256_fiat64.go	-	p256Selectznz	exprStmt
-fips140/nistec/fiat/p256_fiat64.go	-	p256Square	assign
-fips140/nistec/fiat/p256_fiat64.go	-	p256Sub	assign
-fips140/nistec/fiat/p256_fiat64.go	-	p256ToMontgomery	assign
-fips140/nistec/fiat/p384.go	-	p384InvertEndianness	binop
-fips140/nistec/fiat/p384.go	P384Element	Add	exprStmt
-fips140/nistec/fiat/p384.go	P384Element	Equal	call
-fips140/nistec/fiat/p384.go	P384Element	Mul	exprStmt
-fips140/nistec/fiat/p384.go	P384Element	One	exprStmt
-fips140/nistec/fiat/p384.go	P384Element	Select	exprStmt
-fips140/nistec/fiat/p384.go	P384Element	Set	assign
-fips140/nistec/fiat/p384.go	P384Element	Square	exprStmt
-fips140/nistec/fiat/p384.go	P384Element	Sub	exprStmt
-fips140/nistec/fiat/p384_fiat64.go	-	p384Add	assign
-fips140/nistec/fiat/p384_fiat64.go	-	p384CmovznzU64	assign
-fips140/nistec/fiat/p384_fiat64.go	-	p384FromMontgomery	assign
-fips140/nistec/fiat/p384_fiat64.go	-	p384Mul	assign
-fips140/nistec/fiat/p384_fiat64.go	-	p384Selectznz	exprStmt
-fips140/nistec/fiat/p384_fiat64.go	-	p384Square	assign
-fips140/nistec/fiat/p384_fiat64.go	-	p384Sub	assign
-fips140/nistec/fiat/p384_fiat64.go	-	p384ToMontgomery	assign
-fips140/nistec/fiat/p521.go	-	p521InvertEndianness	binop
-fips140/nistec/fiat/p521.go	P521Element	Add	exprStmt
-fips140/nistec/fiat/p521.go	P521Element	Equal	call
-fips140/nistec/fiat/p521.go	P521Element	Mul	exprStmt
-fips140/nistec/fiat/p521.go	P521Element	One	exprStmt
-fips140/nistec/fiat/p521.go	P521Element	Select	exprStmt
-fips140/nistec/fiat/p521.go	P521Element	Set	assign
-fips140/nistec/fiat/p521.go	P521Element	Square	exprStmt
-fips140/nistec/fiat/p521.go	P521Element	Sub	exprStmt
-fips140/nistec/fiat/p521_fiat64.go	-	p521Add	assign
-fips140/nistec/fiat/p521_fiat64.go	-	p521CmovznzU64	assign
-fips140/nistec/fiat/p521_fiat64.go	-	p521FromBytes	call
-fips140/nistec/fiat/p521_fiat64.go	-	p521FromMontgomery	assign
-fips140/nistec/fiat/p521_fiat64.go	-	p521Mul	assign
-fips140/nistec/fiat/p521_fiat64.go	-	p521Selectznz	exprStmt
-fips140/nistec/fiat/p521_fiat64.go	-	p521Square	assign
-fips140/nistec/fiat/p521_fiat64.go	-	p521Sub	assign
-fips140/nistec/fiat/p521_fiat64.go	-	p521ToBytes	call
-fips140/nistec/fiat/p521_fiat64.go	-	p521ToMontgomery	assign
-fips140/nistec/p224.go	-	NewP224Point	addrOf
-fips140/nistec/p224.go	-	p224Polynomial	exprStmt
-fips140/nistec/p224.go	-	p224Sqrt	sel
-fips140/nistec/p224.go	P224Point	Add	sel
-fips140/nistec/p224.go	P224Point	Double	sel
-fips140/nistec/p224.go	P224Point	Select	exprStmt
-fips140/nistec/p224.go	P224Point	Set	exprStmt
-fips140/nistec/p224.go	P224Point	SetGenerator	exprStmt
-fips140/nistec/p256.go	-	NewP256Point	addrOf
-fips140/nistec/p256.go	-	boothW5	ret
-fips140/nistec/p256.go	-	boothW6	ret
-fips140/nistec/p256.go	-	p256Polynomial	exprStmt
-fips140/nistec/p256.go	-	p256Sqrt	define
-fips140/nistec/p256.go	P256Point	Add	addrOf
-fips140/nistec/p256.go	P256Point	AddAffine	addrOf
-fips140/nistec/p256.go	P256Point	Double	addrOf
-fips140/nistec/p256.go	P256Point	Negate	sel
-fips140/nistec/p256.go	P256Point	Select	exprStmt
-fips140/nistec/p256.go	P256Point	Set	exprStmt
-fips140/nistec/p256.go	P256Point	SetGenerator	exprStmt
-fips140/nistec/p256.go	p256AffinePoint	Negate	sel
-fips140/nistec/p256.go	p256AffinePoint	Projective	addrOf
-fips140/nistec/p384.go	-	NewP384Point	addrOf
-fips140/nistec/p384.go	-	p384Polynomial	exprStmt
-fips140/nistec/p384.go	-	p384Sqrt	sel
-fips140/nistec/p384.go	P384Point	Add	sel
-fips140/nistec/p384.go	P384Point	Double	sel
-fips140/nistec/p384.go	P384Point	Select	exprStmt
-fips140/nistec/p384.go	P384Point	Set	exprStmt
-fips140/nistec/p384.go	P384Point	SetGenerator	exprStmt
-fips140/nistec/p521.go	-	NewP521Point	addrOf
-fips140/nistec/p521.go	-	p521Polynomial	exprStmt
-fips140/nistec/p521.go	-	p521Sqrt	sel
-fips140/nistec/p521.go	P521Point	Add	sel
-fips140/nistec/p521.go	P521Point	Double	sel
-fips140/nistec/p521.go	P521Point	Select	exprStmt
-fips140/nistec/p521.go	P521Point	Set	exprStmt
-fips140/nistec/p521.go	P521Point	SetGenerator	exprStmt
-fips140/pbkdf2/pbkdf2.go	-	divRoundUp	binop
-fips140/rsa/cast.go	-	testPrivateKey	define
-fips140/rsa/rsa.go	PrivateKey	PublicKey	addrOf
-fips140/rsa/rsa.go	PublicKey	Size	binop
-fips140/sha256/sha256.go	-	New	call
-fips140/sha256/sha256.go	-	New224	call
-fips140/sha256/sha256.go	Digest	Size	unop
-fips140/sha256/sha256block_noasm.go	-	block	exprStmt
-fips140/sha3/hashes.go	-	New224	addrOf
-fips140/sha3/hashes.go	-	New256	addrOf
-fips140/sha3/hashes.go	-	New384	addrOf
-fips140/sha3/hashes.go	-	New512	addrOf
-fips140/sha3/hashes.go	-	NewLegacyKeccak256	addrOf
-fips140/sha3/hashes.go	-	NewLegacyKeccak512	addrOf
-fips140/sha3/sha3.go	Digest	BlockSize	sel
-fips140/sha3/sha3.go	Digest	Clone	deref
-fips140/sha3/sha3.go	Digest	Size	sel
-fips140/sha3/sha3.go	Digest	padAndPermute	compound
-fips140/sha3/sha3.go	Digest	permute	exprStmt
-fips140/sha3/sha3_noasm.go	-	keccakF1600	exprStmt
-fips140/sha3/shake.go	-	NewCShake128	binop
-fips140/sha3/shake.go	-	NewCShake256	binop
-fips140/sha3/shake.go	-	NewShake128	addrOf
-fips140/sha3/shake.go	-	NewShake256	addrOf
-fips140/sha3/shake.go	SHAKE	BlockSize	call
-fips140/sha3/shake.go	SHAKE	Clone	deref
-fips140/sha3/shake.go	SHAKE	Size	call
-fips140/sha512/sha512.go	-	New	addrOf
-fips140/sha512/sha512.go	-	New384	addrOf
-fips140/sha512/sha512.go	-	New512_224	addrOf
-fips140/sha512/sha512.go	-	New512_256	addrOf
-fips140/sha512/sha512.go	Digest	Size	sel
-fips140/sha512/sha512block_noasm.go	-	block	exprStmt
-fips140/tls13/tls13.go	EarlySecret	EarlyExporterMasterSecret	addrOf
-fips140/tls13/tls13.go	MasterSecret	ExporterMasterSecret	addrOf
+fips140/aes/aes.go	-	EncryptBlockInternal	exprStmt	expression statement
+fips140/aes/aes.go	blockExpanded	roundKeysSize	sel	selector .rounds
+fips140/aes/aes_noasm.go	-	decryptBlock	exprStmt	expression statement
+fips140/aes/aes_noasm.go	-	encryptBlock	exprStmt	expression statement
+fips140/aes/aes_noasm.go	-	newBlock	exprStmt	expression statement
+fips140/aes/cbc.go	-	NewCBCDecrypter	addrOf	address-of
+fips140/aes/cbc.go	-	NewCBCEncrypter	addrOf	address-of
+fips140/aes/cbc_noasm.go	-	cryptBlocksDec	exprStmt	expression statement
+fips140/aes/cbc_noasm.go	-	cryptBlocksEnc	exprStmt	expression statement
+fips140/aes/ctr.go	-	NewCTR	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/aes/ctr.go	-	add128	define	one name and one value
+fips140/aes/gcm/cmac.go	-	NewCMAC	addrOf	address-of
+fips140/aes/gcm/ctrkdf.go	-	NewCounterKDF	addrOf	address-of
+fips140/aes/gcm/gcm.go	GCM	NonceSize	sel	selector .nonceSize
+fips140/aes/gcm/gcm.go	GCM	Overhead	sel	selector .tagSize
+fips140/aes/gcm/gcm_noasm.go	-	seal	exprStmt	expression statement
+fips140/aes/gcm/ghash.go	-	ghashAdd	composite	composite literal
+fips140/alias/alias.go	-	InexactOverlap	binop	operator ||
+fips140/bigmod/nat.go	-	bigEndianUint	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/bigmod/nat.go	-	ctEq	define	one name and one value
+fips140/bigmod/nat.go	-	ctMask	call	call of uint (want len, min or a conversion)
+fips140/bigmod/nat.go	Modulus	BitLen	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/bigmod/nat.go	Modulus	Nat	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/bigmod/nat.go	Modulus	Size	binop	operator /
+fips140/bigmod/nat.go	Nat	Add	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/bigmod/nat.go	Nat	ExpandFor	sel	selector .limbs
+fips140/bigmod/nat.go	Nat	IsMinusOne	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/bigmod/nat.go	Nat	IsOdd	sel	selector .limbs
+fips140/bigmod/nat.go	Nat	SetUint	exprStmt	expression statement
+fips140/bigmod/nat.go	Nat	Sub	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/bigmod/nat.go	Nat	SubOne	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/bigmod/nat.go	Nat	maybeSubtractModulus	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/bigmod/nat.go	Nat	montgomeryReduction	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/bigmod/nat.go	Nat	montgomeryRepresentation	sel	selector .rr
+fips140/bigmod/nat.go	Nat	resetFor	sel	selector .limbs
+fips140/ecdh/ecdh.go	-	P224	addrOf	address-of
+fips140/ecdh/ecdh.go	-	P256	addrOf	address-of
+fips140/ecdh/ecdh.go	-	P384	addrOf	address-of
+fips140/ecdh/ecdh.go	-	P521	addrOf	address-of
+fips140/ecdh/ecdh.go	PrivateKey	PublicKey	addrOf	address-of
+fips140/ecdsa/cast.go	-	testPrivateKey	addrOf	address-of
+fips140/ecdsa/ecdsa.go	-	P224	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/ecdsa/ecdsa.go	-	P256	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/ecdsa/ecdsa.go	-	P384	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/ecdsa/ecdsa.go	-	P521	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/ecdsa/ecdsa.go	PrivateKey	PublicKey	addrOf	address-of
+fips140/edwards25519/edwards25519.go	-	NewGeneratorPoint	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/edwards25519/edwards25519.go	-	NewIdentityPoint	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/edwards25519/edwards25519.go	Point	Add	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	Point	Equal	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	Point	Negate	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	Point	Set	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/edwards25519.go	Point	Subtract	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	Point	fromP1xP1	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	Point	fromP2	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	affineCached	CondNeg	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	affineCached	FromP3	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	affineCached	Select	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	affineCached	Zero	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	projCached	CondNeg	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	projCached	FromP3	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	projCached	Select	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	projCached	Zero	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	projP1xP1	Add	varSpec	a var declaration other than `var x T` (several names, or initial values)
+fips140/edwards25519/edwards25519.go	projP1xP1	AddAffine	varSpec	a var declaration other than `var x T` (several names, or initial values)
+fips140/edwards25519/edwards25519.go	projP1xP1	Double	varSpec	a var declaration other than `var x T` (several names, or initial values)
+fips140/edwards25519/edwards25519.go	projP1xP1	Sub	varSpec	a var declaration other than `var x T` (several names, or initial values)
+fips140/edwards25519/edwards25519.go	projP1xP1	SubAffine	varSpec	a var declaration other than `var x T` (several names, or initial values)
+fips140/edwards25519/edwards25519.go	projP2	FromP1xP1	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	projP2	FromP3	exprStmt	expression statement
+fips140/edwards25519/edwards25519.go	projP2	Zero	exprStmt	expression statement
+fips140/edwards25519/field/fe.go	-	mul51	define	one name and one value
+fips140/edwards25519/field/fe.go	Element	Absolute	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/edwards25519/field/fe.go	Element	Add	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/field/fe.go	Element	Equal	define	one name and one value
+fips140/edwards25519/field/fe.go	Element	Invert	varSpec	a var declaration other than `var x T` (several names, or initial values)
+fips140/edwards25519/field/fe.go	Element	IsNegative	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/edwards25519/field/fe.go	Element	Mult32	define	one name and one value
+fips140/edwards25519/field/fe.go	Element	Multiply	exprStmt	expression statement
+fips140/edwards25519/field/fe.go	Element	Negate	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/edwards25519/field/fe.go	Element	One	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/field/fe.go	Element	Select	call	call of mask64Bits (want len, min or a conversion)
+fips140/edwards25519/field/fe.go	Element	Set	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/field/fe.go	Element	SqrtRatio	call	call of new (want len, min or a conversion)
+fips140/edwards25519/field/fe.go	Element	Square	exprStmt	expression statement
+fips140/edwards25519/field/fe.go	Element	Subtract	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/field/fe.go	Element	Swap	call	call of mask64Bits (want len, min or a conversion)
+fips140/edwards25519/field/fe.go	Element	Zero	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/field/fe.go	Element	reduce	exprStmt	expression statement
+fips140/edwards25519/field/fe_amd64_noasm.go	-	feMul	exprStmt	expression statement
+fips140/edwards25519/field/fe_amd64_noasm.go	-	feSquare	exprStmt	expression statement
+fips140/edwards25519/field/fe_arm64_noasm.go	Element	carryPropagate	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/edwards25519/field/fe_generic.go	-	addMul64	define	one name and one value
+fips140/edwards25519/field/fe_generic.go	-	feMulGeneric	sel	selector .l0
+fips140/edwards25519/field/fe_generic.go	-	feSquareGeneric	sel	selector .l0
+fips140/edwards25519/field/fe_generic.go	-	mul64	define	one name and one value
+fips140/edwards25519/field/fe_generic.go	-	shiftRightBy51	sel	selector .hi
+fips140/edwards25519/field/fe_generic.go	Element	carryPropagateGeneric	sel	selector .l0
+fips140/edwards25519/scalar.go	-	NewScalar	addrOf	address-of
+fips140/edwards25519/scalar.go	Scalar	Add	exprStmt	expression statement
+fips140/edwards25519/scalar.go	Scalar	Equal	varDecl	type (want one of the seven basic types)
+fips140/edwards25519/scalar.go	Scalar	Multiply	exprStmt	expression statement
+fips140/edwards25519/scalar.go	Scalar	MultiplyAdd	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/edwards25519/scalar.go	Scalar	Negate	exprStmt	expression statement
+fips140/edwards25519/scalar.go	Scalar	Set	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/scalar.go	Scalar	Subtract	exprStmt	expression statement
+fips140/edwards25519/scalar_fiat.go	-	fiatScalarAdd	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/scalar_fiat.go	-	fiatScalarCmovznzU64	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/scalar_fiat.go	-	fiatScalarFromMontgomery	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/scalar_fiat.go	-	fiatScalarMul	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/scalar_fiat.go	-	fiatScalarNonzero	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/scalar_fiat.go	-	fiatScalarOpp	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/scalar_fiat.go	-	fiatScalarSub	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/scalar_fiat.go	-	fiatScalarToMontgomery	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/tables.go	affineLookupTable	FromP3	exprStmt	expression statement
+fips140/edwards25519/tables.go	nafLookupTable5	FromP3	exprStmt	expression statement
+fips140/edwards25519/tables.go	nafLookupTable5	SelectInto	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/tables.go	nafLookupTable8	FromP3	exprStmt	expression statement
+fips140/edwards25519/tables.go	nafLookupTable8	SelectInto	assign	one target (a name or x[i]) and one value
+fips140/edwards25519/tables.go	projLookupTable	FromP3	exprStmt	expression statement
+fips140/hmac/hmac.go	-	MarkAsUsedInKDF	assign	one target (a name or x[i]) and one value
+fips140/hmac/hmac.go	HMAC	BlockSize	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/hmac/hmac.go	HMAC	Size	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/indicator.go	-	RecordNonApproved	exprStmt	expression statement
+fips140/indicator.go	-	ResetServiceIndicator	exprStmt	expression statement
+fips140/indicator.go	-	ServiceIndicator	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/mlkem/field.go	-	compress	binop	operator /
+fips140/mlkem/field.go	-	decompress	call	call of fieldElement (want len, min or a conversion)
+fips140/mlkem/field.go	-	fieldAdd	call	call of uint16 (want len, min or a conversion)
+fips140/mlkem/field.go	-	fieldAddMul	call	call of fieldReduce (want len, min or a conversion)
+fips140/mlkem/field.go	-	fieldMul	call	call of fieldReduce (want len, min or a conversion)
+fips140/mlkem/field.go	-	fieldMulSub	call	call of fieldReduce (want len, min or a conversion)
+fips140/mlkem/field.go	-	fieldReduce	call	call of uint16 (want len, min or a conversion)
+fips140/mlkem/field.go	-	fieldReduceOnce	call	call of fieldElement (want len, min or a conversion)
+fips140/mlkem/field.go	-	fieldSub	call	call of uint16 (want len, min or a conversion)
+fips140/mlkem/mlkem1024.go	-	GenerateKeyInternal1024	addrOf	address-of
+fips140/mlkem/mlkem1024.go	DecapsulationKey1024	EncapsulationKey	addrOf	address-of
+fips140/mlkem/mlkem768.go	-	GenerateKeyInternal768	addrOf	address-of
+fips140/mlkem/mlkem768.go	DecapsulationKey768	EncapsulationKey	addrOf	address-of
+fips140/nistec/fiat/p224.go	-	p224InvertEndianness	binop	operator /
+fips140/nistec/fiat/p224.go	P224Element	Add	exprStmt	expression statement
+fips140/nistec/fiat/p224.go	P224Element	Equal	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/nistec/fiat/p224.go	P224Element	Mul	exprStmt	expression statement
+fips140/nistec/fiat/p224.go	P224Element	One	exprStmt	expression statement
+fips140/nistec/fiat/p224.go	P224Element	Select	exprStmt	expression statement
+fips140/nistec/fiat/p224.go	P224Element	Set	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p224.go	P224Element	Square	exprStmt	expression statement
+fips140/nistec/fiat/p224.go	P224Element	Sub	exprStmt	expression statement
+fips140/nistec/fiat/p224_fiat64.go	-	p224Add	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p224_fiat64.go	-	p224CmovznzU64	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p224_fiat64.go	-	p224FromMontgomery	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p224_fiat64.go	-	p224Mul	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p224_fiat64.go	-	p224Selectznz	exprStmt	expression statement
+fips140/nistec/fiat/p224_fiat64.go	-	p224Square	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p224_fiat64.go	-	p224Sub	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p224_fiat64.go	-	p224ToMontgomery	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p256.go	-	p256InvertEndianness	binop	operator /
+fips140/nistec/fiat/p256.go	P256Element	Add	exprStmt	expression statement
+fips140/nistec/fiat/p256.go	P256Element	Equal	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/nistec/fiat/p256.go	P256Element	Mul	exprStmt	expression statement
+fips140/nistec/fiat/p256.go	P256Element	One	exprStmt	expression statement
+fips140/nistec/fiat/p256.go	P256Element	Select	exprStmt	expression statement
+fips140/nistec/fiat/p256.go	P256Element	Set	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p256.go	P256Element	Square	exprStmt	expression statement
+fips140/nistec/fiat/p256.go	P256Element	Sub	exprStmt	expression statement
+fips140/nistec/fiat/p256_fiat64.go	-	p256Add	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p256_fiat64.go	-	p256CmovznzU64	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p256_fiat64.go	-	p256FromMontgomery	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p256_fiat64.go	-	p256Mul	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p256_fiat64.go	-	p256Selectznz	exprStmt	expression statement
+fips140/nistec/fiat/p256_fiat64.go	-	p256Square	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p256_fiat64.go	-	p256Sub	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p256_fiat64.go	-	p256ToMontgomery	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p384.go	-	p384InvertEndianness	binop	operator /
+fips140/nistec/fiat/p384.go	P384Element	Add	exprStmt	expression statement
+fips140/nistec/fiat/p384.go	P384Element	Equal	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/nistec/fiat/p384.go	P384Element	Mul	exprStmt	expression statement
+fips140/nistec/fiat/p384.go	P384Element	One	exprStmt	expression statement
+fips140/nistec/fiat/p384.go	P384Element	Select	exprStmt	expression statement
+fips140/nistec/fiat/p384.go	P384Element	Set	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p384.go	P384Element	Square	exprStmt	expression statement
+fips140/nistec/fiat/p384.go	P384Element	Sub	exprStmt	expression statement
+fips140/nistec/fiat/p384_fiat64.go	-	p384Add	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p384_fiat64.go	-	p384CmovznzU64	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p384_fiat64.go	-	p384FromMontgomery	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p384_fiat64.go	-	p384Mul	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p384_fiat64.go	-	p384Selectznz	exprStmt	expression statement
+fips140/nistec/fiat/p384_fiat64.go	-	p384Square	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p384_fiat64.go	-	p384Sub	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p384_fiat64.go	-	p384ToMontgomery	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p521.go	-	p521InvertEndianness	binop	operator /
+fips140/nistec/fiat/p521.go	P521Element	Add	exprStmt	expression statement
+fips140/nistec/fiat/p521.go	P521Element	Equal	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/nistec/fiat/p521.go	P521Element	Mul	exprStmt	expression statement
+fips140/nistec/fiat/p521.go	P521Element	One	exprStmt	expression statement
+fips140/nistec/fiat/p521.go	P521Element	Select	exprStmt	expression statement
+fips140/nistec/fiat/p521.go	P521Element	Set	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p521.go	P521Element	Square	exprStmt	expression statement
+fips140/nistec/fiat/p521.go	P521Element	Sub	exprStmt	expression statement
+fips140/nistec/fiat/p521_fiat64.go	-	p521Add	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p521_fiat64.go	-	p521CmovznzU64	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p521_fiat64.go	-	p521FromBytes	call	call of p521Uint1 (want len, min or a conversion)
+fips140/nistec/fiat/p521_fiat64.go	-	p521FromMontgomery	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p521_fiat64.go	-	p521Mul	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p521_fiat64.go	-	p521Selectznz	exprStmt	expression statement
+fips140/nistec/fiat/p521_fiat64.go	-	p521Square	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p521_fiat64.go	-	p521Sub	assign	one target (a name or x[i]) and one value
+fips140/nistec/fiat/p521_fiat64.go	-	p521ToBytes	call	call of p521Uint1 (want len, min or a conversion)
+fips140/nistec/fiat/p521_fiat64.go	-	p521ToMontgomery	assign	one target (a name or x[i]) and one value
+fips140/nistec/p224.go	-	NewP224Point	addrOf	address-of
+fips140/nistec/p224.go	-	p224Polynomial	exprStmt	expression statement
+fips140/nistec/p224.go	-	p224Sqrt	sel	selector .P224Element
+fips140/nistec/p224.go	P224Point	Add	sel	selector .x
+fips140/nistec/p224.go	P224Point	Double	sel	selector .x
+fips140/nistec/p224.go	P224Point	Select	exprStmt	expression statement
+fips140/nistec/p224.go	P224Point	Set	exprStmt	expression statement
+fips140/nistec/p224.go	P224Point	SetGenerator	exprStmt	expression statement
+fips140/nistec/p256.go	-	NewP256Point	addrOf	address-of
+fips140/nistec/p256.go	-	boothW5	ret	at most one result
+fips140/nistec/p256.go	-	boothW6	ret	at most one result
+fips140/nistec/p256.go	-	p256Polynomial	exprStmt	expression statement
+fips140/nistec/p256.go	-	p256Sqrt	define	one name and one value
+fips140/nistec/p256.go	P256Point	Add	addrOf	address-of
+fips140/nistec/p256.go	P256Point	AddAffine	addrOf	address-of
+fips140/nistec/p256.go	P256Point	Double	addrOf	address-of
+fips140/nistec/p256.go	P256Point	Negate	sel	selector .P256Element
+fips140/nistec/p256.go	P256Point	Select	exprStmt	expression statement
+fips140/nistec/p256.go	P256Point	Set	exprStmt	expression statement
+fips140/nistec/p256.go	P256Point	SetGenerator	exprStmt	expression statement
+fips140/nistec/p256.go	p256AffinePoint	Negate	sel	selector .P256Element
+fips140/nistec/p256.go	p256AffinePoint	Projective	addrOf	address-of
+fips140/nistec/p384.go	-	NewP384Point	addrOf	address-of
+fips140/nistec/p384.go	-	p384Polynomial	exprStmt	expression statement
+fips140/nistec/p384.go	-	p384Sqrt	sel	selector .P384Element
+fips140/nistec/p384.go	P384Point	Add	sel	selector .x
+fips140/nistec/p384.go	P384Point	Double	sel	selector .x
+fips140/nistec/p384.go	P384Point	Select	exprStmt	expression statement
+fips140/nistec/p384.go	P384Point	Set	exprStmt	expression statement
+fips140/nistec/p384.go	P384Point	SetGenerator	exprStmt	expression statement
+fips140/nistec/p521.go	-	NewP521Point	addrOf	address-of
+fips140/nistec/p521.go	-	p521Polynomial	exprStmt	expression statement
+fips140/nistec/p521.go	-	p521Sqrt	sel	selector .P521Element
+fips140/nistec/p521.go	P521Point	Add	sel	selector .x
+fips140/nistec/p521.go	P521Point	Double	sel	selector .x
+fips140/nistec/p521.go	P521Point	Select	exprStmt	expression statement
+fips140/nistec/p521.go	P521Point	Set	exprStmt	expression statement
+fips140/nistec/p521.go	P521Point	SetGenerator	exprStmt	expression statement
+fips140/pbkdf2/pbkdf2.go	-	divRoundUp	binop	operator /
+fips140/rsa/cast.go	-	testPrivateKey	define	one name and one value
+fips140/rsa/rsa.go	PrivateKey	PublicKey	addrOf	address-of
+fips140/rsa/rsa.go	PublicKey	Size	binop	operator /
+fips140/sha256/sha256.go	-	New	call	call of new (want len, min or a conversion)
+fips140/sha256/sha256.go	-	New224	call	call of new (want len, min or a conversion)
+fips140/sha256/sha256.go	Digest	Size	unop	operator !
+fips140/sha256/sha256block_noasm.go	-	block	exprStmt	expression statement
+fips140/sha3/hashes.go	-	New224	addrOf	address-of
+fips140/sha3/hashes.go	-	New256	addrOf	address-of
+fips140/sha3/hashes.go	-	New384	addrOf	address-of
+fips140/sha3/hashes.go	-	New512	addrOf	address-of
+fips140/sha3/hashes.go	-	NewLegacyKeccak256	addrOf	address-of
+fips140/sha3/hashes.go	-	NewLegacyKeccak512	addrOf	address-of
+fips140/sha3/sha3.go	Digest	BlockSize	sel	selector .rate
+fips140/sha3/sha3.go	Digest	Clone	deref	dereference (the evaluated tree has no pointers)
+fips140/sha3/sha3.go	Digest	Size	sel	selector .outputLen
+fips140/sha3/sha3.go	Digest	padAndPermute	compound	target (want a name)
+fips140/sha3/sha3.go	Digest	permute	exprStmt	expression statement
+fips140/sha3/sha3_noasm.go	-	keccakF1600	exprStmt	expression statement
+fips140/sha3/shake.go	-	NewCShake128	binop	operator &&
+fips140/sha3/shake.go	-	NewCShake256	binop	operator &&
+fips140/sha3/shake.go	-	NewShake128	addrOf	address-of
+fips140/sha3/shake.go	-	NewShake256	addrOf	address-of
+fips140/sha3/shake.go	SHAKE	BlockSize	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/sha3/shake.go	SHAKE	Clone	deref	dereference (the evaluated tree has no pointers)
+fips140/sha3/shake.go	SHAKE	Size	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/sha512/sha512.go	-	New	addrOf	address-of
+fips140/sha512/sha512.go	-	New384	addrOf	address-of
+fips140/sha512/sha512.go	-	New512_224	addrOf	address-of
+fips140/sha512/sha512.go	-	New512_256	addrOf	address-of
+fips140/sha512/sha512.go	Digest	Size	sel	selector .size
+fips140/sha512/sha512block_noasm.go	-	block	exprStmt	expression statement
+fips140/tls13/tls13.go	EarlySecret	EarlyExporterMasterSecret	addrOf	address-of
+fips140/tls13/tls13.go	MasterSecret	ExporterMasterSecret	addrOf	address-of

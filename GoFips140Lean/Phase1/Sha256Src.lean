@@ -33,11 +33,20 @@
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
   | function         | prefix          | lower      |
   |------------------|-----------------|------------|
@@ -65,15 +74,15 @@ def newSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `New`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower newSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of new (want len, min or a conversion). -/
 def newSurface : List Go.Surface.SStmt :=
   fromExternal go "d := new(Digest);\nd.Reset();\nreturn d"
 
--- `Go.lower` refuses `New` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `New` at `call`, as tools/refusals.tsv records:
+-- call of new (want len, min or a conversion).
 #guard (match Go.lower newSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of new (want len, min or a conversion)")
 
 /-! ### `New224` (sha256.go) -/
 
@@ -87,15 +96,15 @@ def new224Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `New224`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower new224Surface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): call of new (want len, min or a conversion). -/
 def new224Surface : List Go.Surface.SStmt :=
   fromExternal go "d := new(Digest);\nd.is224 = true;\nd.Reset();\nreturn d"
 
--- `Go.lower` refuses `New224` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `New224` at `call`, as tools/refusals.tsv records:
+-- call of new (want len, min or a conversion).
 #guard (match Go.lower new224Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "call of new (want len, min or a conversion)")
 
 /-! ### `Digest.Size` (sha256.go) -/
 
@@ -109,15 +118,15 @@ def digestSizeSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `Digest.Size`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `unop` (tools/refusals.tsv); `#eval Go.lower digestSizeSurface`
-    shows why. -/
+    it at `unop` (tools/refusals.tsv): operator !. -/
 def digestSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "if !d.is224 {\n    return size\n};\nreturn size224"
 
--- `Go.lower` refuses `Digest.Size` at `unop`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `Digest.Size` at `unop`, as tools/refusals.tsv records:
+-- operator !.
 #guard (match Go.lower digestSizeSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "unop"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("unop", "operator !")
 
 /-! ### `Digest.BlockSize` (sha256.go) -/
 
@@ -135,7 +144,9 @@ def digestBlockSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return blockSize"
 
 set_option maxRecDepth 100000 in
-/-- `Digest.BlockSize`'s body, translated onto the evaluated forms. -/
+/-- `Digest.BlockSize`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def digestBlockSizeAst : List Go.GoStmt :=
   Go.lowered digestBlockSizeSurface (by decide)
 
@@ -151,14 +162,14 @@ def blockSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `block`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower blockSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def blockSurface : List Go.Surface.SStmt :=
   fromExternal go "blockGeneric(dig, p)"
 
--- `Go.lower` refuses `block` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `block` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower blockSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 end Go.Phase1.Sha256.Src

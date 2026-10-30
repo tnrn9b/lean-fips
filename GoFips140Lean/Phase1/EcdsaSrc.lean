@@ -35,11 +35,20 @@
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
   | function                                                  | prefix                                                   | lower      |
   |-----------------------------------------------------------|----------------------------------------------------------|------------|
@@ -70,15 +79,15 @@ def testPrivateKeySrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `testPrivateKey`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower testPrivateKeySurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def testPrivateKeySurface : List Go.Surface.SStmt :=
   fromExternal go "return &PrivateKey{\n    pub: PublicKey{\n        curve: p256,\n        q: []byte{\n            0x04,\n            0x42, 0x25, 0x48, 0xF8, 0x8F, 0xB7, 0x82, 0xFF,\n            0xB5, 0xEC, 0xA3, 0x74, 0x44, 0x52, 0xC7, 0x2A,\n            0x1E, 0x55, 0x8F, 0xBD, 0x6F, 0x73, 0xBE, 0x5E,\n            0x48, 0xE9, 0x32, 0x32, 0xCC, 0x45, 0xC5, 0xB1,\n            0x6C, 0x4C, 0xD1, 0x0C, 0x4C, 0xB8, 0xD5, 0xB8,\n            0xA1, 0x71, 0x39, 0xE9, 0x48, 0x82, 0xC8, 0x99,\n            0x25, 0x72, 0x99, 0x34, 0x25, 0xF4, 0x14, 0x19,\n            0xAB, 0x7E, 0x90, 0xA4, 0x2A, 0x49, 0x42, 0x72},\n    },\n    d: []byte{\n        0xE6, 0xCB, 0x5B, 0xDD, 0x80, 0xAA, 0x45, 0xAE,\n        0x9C, 0x95, 0xE8, 0xC1, 0x54, 0x76, 0x67, 0x9F,\n        0xFE, 0xC9, 0x53, 0xC1, 0x68, 0x51, 0xE7, 0x11,\n        0xE7, 0x43, 0x93, 0x95, 0x89, 0xC6, 0x4F, 0xC1,\n    },\n}"
 
--- `Go.lower` refuses `testPrivateKey` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `testPrivateKey` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower testPrivateKeySurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `PrivateKey.PublicKey` (ecdsa.go) -/
 
@@ -92,15 +101,15 @@ def privateKeyPublicKeySrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `PrivateKey.PublicKey`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower privateKeyPublicKeySurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def privateKeyPublicKeySurface : List Go.Surface.SStmt :=
   fromExternal go "return &priv.pub"
 
--- `Go.lower` refuses `PrivateKey.PublicKey` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `PrivateKey.PublicKey` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower privateKeyPublicKeySurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `P224` (ecdsa.go) -/
 
@@ -114,15 +123,15 @@ def p224Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P224`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower p224Surface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def p224Surface : List Go.Surface.SStmt :=
   fromExternal go "return _P224()"
 
--- `Go.lower` refuses `P224` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P224` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower p224Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `P256` (ecdsa.go) -/
 
@@ -136,15 +145,15 @@ def p256Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P256`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower p256Surface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def p256Surface : List Go.Surface.SStmt :=
   fromExternal go "return _P256()"
 
--- `Go.lower` refuses `P256` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P256` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower p256Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `P384` (ecdsa.go) -/
 
@@ -158,15 +167,15 @@ def p384Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P384`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower p384Surface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def p384Surface : List Go.Surface.SStmt :=
   fromExternal go "return _P384()"
 
--- `Go.lower` refuses `P384` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P384` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower p384Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `P521` (ecdsa.go) -/
 
@@ -180,15 +189,15 @@ def p521Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P521`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower p521Surface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def p521Surface : List Go.Surface.SStmt :=
   fromExternal go "return _P521()"
 
--- `Go.lower` refuses `P521` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P521` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower p521Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `plainPersonalizationString.isPersonalizationString` (hmacdrbg.go) -/
 
@@ -205,7 +214,9 @@ def plainPersonalizationStringIsPersonalizationStringSrc : String :=
 def plainPersonalizationStringIsPersonalizationStringSurface : List Go.Surface.SStmt := []
 
 set_option maxRecDepth 100000 in
-/-- `plainPersonalizationString.isPersonalizationString`'s body, translated onto the evaluated forms. -/
+/-- `plainPersonalizationString.isPersonalizationString`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def plainPersonalizationStringIsPersonalizationStringAst : List Go.GoStmt :=
   Go.lowered plainPersonalizationStringIsPersonalizationStringSurface (by decide)
 
@@ -224,7 +235,9 @@ def blockAlignedPersonalizationStringIsPersonalizationStringSrc : String :=
 def blockAlignedPersonalizationStringIsPersonalizationStringSurface : List Go.Surface.SStmt := []
 
 set_option maxRecDepth 100000 in
-/-- `blockAlignedPersonalizationString.isPersonalizationString`'s body, translated onto the evaluated forms. -/
+/-- `blockAlignedPersonalizationString.isPersonalizationString`'s body, translated onto the evaluated forms: a translation
+    of the syntax only (pointers, package-level names, receivers and
+    types are not modelled; see the module header). -/
 def blockAlignedPersonalizationStringIsPersonalizationStringAst : List Go.GoStmt :=
   Go.lowered blockAlignedPersonalizationStringIsPersonalizationStringSurface (by decide)
 

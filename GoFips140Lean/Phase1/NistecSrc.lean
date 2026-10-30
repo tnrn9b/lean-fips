@@ -37,11 +37,20 @@
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
   | function                   | prefix                    | lower    |
   |----------------------------|---------------------------|----------|
@@ -102,15 +111,15 @@ def newP224PointSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `NewP224Point`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower newP224PointSurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def newP224PointSurface : List Go.Surface.SStmt :=
   fromExternal go "return &P224Point{\n    x: new(fiat.P224Element),\n    y: new(fiat.P224Element).One(),\n    z: new(fiat.P224Element),\n}"
 
--- `Go.lower` refuses `NewP224Point` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `NewP224Point` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower newP224PointSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `P224Point.SetGenerator` (p224.go) -/
 
@@ -124,15 +133,15 @@ def p224PointSetGeneratorSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P224Point.SetGenerator`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p224PointSetGeneratorSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p224PointSetGeneratorSurface : List Go.Surface.SStmt :=
   fromExternal go "p.x.SetBytes([]byte{0xb7, 0xe, 0xc, 0xbd, 0x6b, 0xb4, 0xbf, 0x7f, 0x32, 0x13, 0x90, 0xb9, 0x4a, 0x3, 0xc1, 0xd3, 0x56, 0xc2, 0x11, 0x22, 0x34, 0x32, 0x80, 0xd6, 0x11, 0x5c, 0x1d, 0x21});\np.y.SetBytes([]byte{0xbd, 0x37, 0x63, 0x88, 0xb5, 0xf7, 0x23, 0xfb, 0x4c, 0x22, 0xdf, 0xe6, 0xcd, 0x43, 0x75, 0xa0, 0x5a, 0x7, 0x47, 0x64, 0x44, 0xd5, 0x81, 0x99, 0x85, 0x0, 0x7e, 0x34});\np.z.One();\nreturn p"
 
--- `Go.lower` refuses `P224Point.SetGenerator` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P224Point.SetGenerator` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p224PointSetGeneratorSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `P224Point.Set` (p224.go) -/
 
@@ -146,15 +155,15 @@ def p224PointSetSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P224Point.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p224PointSetSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p224PointSetSurface : List Go.Surface.SStmt :=
   fromExternal go "p.x.Set(q.x);\np.y.Set(q.y);\np.z.Set(q.z);\nreturn p"
 
--- `Go.lower` refuses `P224Point.Set` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P224Point.Set` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p224PointSetSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `p224Polynomial` (p224.go) -/
 
@@ -168,15 +177,15 @@ def p224PolynomialSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `p224Polynomial`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p224PolynomialSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p224PolynomialSurface : List Go.Surface.SStmt :=
   fromExternal go "y2.Square(x);\ny2.Mul(y2, x);\n\nthreeX := new(fiat.P224Element).Add(x, x);\nthreeX.Add(threeX, x);\ny2.Sub(y2, threeX);\n\nreturn y2.Add(y2, p224B())"
 
--- `Go.lower` refuses `p224Polynomial` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `p224Polynomial` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p224PolynomialSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `P224Point.Add` (p224.go) -/
 
@@ -190,15 +199,15 @@ def p224PointAddSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P224Point.Add`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower p224PointAddSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .x. -/
 def p224PointAddSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(fiat.P224Element).Mul(p1.x, p2.x);\nt1 := new(fiat.P224Element).Mul(p1.y, p2.y);\nt2 := new(fiat.P224Element).Mul(p1.z, p2.z);\nt3 := new(fiat.P224Element).Add(p1.x, p1.y);\nt4 := new(fiat.P224Element).Add(p2.x, p2.y);\nt3.Mul(t3, t4);\nt4.Add(t0, t1);\nt3.Sub(t3, t4);\nt4.Add(p1.y, p1.z);\nx3 := new(fiat.P224Element).Add(p2.y, p2.z);\nt4.Mul(t4, x3);\nx3.Add(t1, t2);\nt4.Sub(t4, x3);\nx3.Add(p1.x, p1.z);\ny3 := new(fiat.P224Element).Add(p2.x, p2.z);\nx3.Mul(x3, y3);\ny3.Add(t0, t2);\ny3.Sub(x3, y3);\nz3 := new(fiat.P224Element).Mul(p224B(), t2);\nx3.Sub(y3, z3);\nz3.Add(x3, x3);\nx3.Add(x3, z3);\nz3.Sub(t1, x3);\nx3.Add(t1, x3);\ny3.Mul(p224B(), y3);\nt1.Add(t2, t2);\nt2.Add(t1, t2);\ny3.Sub(y3, t2);\ny3.Sub(y3, t0);\nt1.Add(y3, y3);\ny3.Add(t1, y3);\nt1.Add(t0, t0);\nt0.Add(t1, t0);\nt0.Sub(t0, t2);\nt1.Mul(t4, y3);\nt2.Mul(t0, y3);\ny3.Mul(x3, z3);\ny3.Add(y3, t2);\nx3.Mul(t3, x3);\nx3.Sub(x3, t1);\nz3.Mul(t4, z3);\nt1.Mul(t3, t0);\nz3.Add(z3, t1);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
 
--- `Go.lower` refuses `P224Point.Add` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P224Point.Add` at `sel`, as tools/refusals.tsv records:
+-- selector .x.
 #guard (match Go.lower p224PointAddSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .x")
 
 /-! ### `P224Point.Double` (p224.go) -/
 
@@ -212,15 +221,15 @@ def p224PointDoubleSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P224Point.Double`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower p224PointDoubleSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .x. -/
 def p224PointDoubleSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(fiat.P224Element).Square(p.x);\nt1 := new(fiat.P224Element).Square(p.y);\nt2 := new(fiat.P224Element).Square(p.z);\nt3 := new(fiat.P224Element).Mul(p.x, p.y);\nt3.Add(t3, t3);\nz3 := new(fiat.P224Element).Mul(p.x, p.z);\nz3.Add(z3, z3);\ny3 := new(fiat.P224Element).Mul(p224B(), t2);\ny3.Sub(y3, z3);\nx3 := new(fiat.P224Element).Add(y3, y3);\ny3.Add(x3, y3);\nx3.Sub(t1, y3);\ny3.Add(t1, y3);\ny3.Mul(x3, y3);\nx3.Mul(x3, t3);\nt3.Add(t2, t2);\nt2.Add(t2, t3);\nz3.Mul(p224B(), z3);\nz3.Sub(z3, t2);\nz3.Sub(z3, t0);\nt3.Add(z3, z3);\nz3.Add(z3, t3);\nt3.Add(t0, t0);\nt0.Add(t3, t0);\nt0.Sub(t0, t2);\nt0.Mul(t0, z3);\ny3.Add(y3, t0);\nt0.Mul(p.y, p.z);\nt0.Add(t0, t0);\nz3.Mul(t0, z3);\nx3.Sub(x3, z3);\nz3.Mul(t0, t1);\nz3.Add(z3, z3);\nz3.Add(z3, z3);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
 
--- `Go.lower` refuses `P224Point.Double` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P224Point.Double` at `sel`, as tools/refusals.tsv records:
+-- selector .x.
 #guard (match Go.lower p224PointDoubleSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .x")
 
 /-! ### `P224Point.Select` (p224.go) -/
 
@@ -234,15 +243,15 @@ def p224PointSelectSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P224Point.Select`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p224PointSelectSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p224PointSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "q.x.Select(p1.x, p2.x, cond);\nq.y.Select(p1.y, p2.y, cond);\nq.z.Select(p1.z, p2.z, cond);\nreturn q"
 
--- `Go.lower` refuses `P224Point.Select` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P224Point.Select` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p224PointSelectSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `p224Sqrt` (p224.go) -/
 
@@ -256,15 +265,15 @@ def p224SqrtSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `p224Sqrt`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower p224SqrtSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .P224Element. -/
 def p224SqrtSurface : List Go.Surface.SStmt :=
   fromExternal go "candidate := new(fiat.P224Element);\np224SqrtCandidate(candidate, x);\nsquare := new(fiat.P224Element).Square(candidate);\nif square.Equal(x) != 1 {\n    return false\n};\ne.Set(candidate);\nreturn true"
 
--- `Go.lower` refuses `p224Sqrt` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `p224Sqrt` at `sel`, as tools/refusals.tsv records:
+-- selector .P224Element.
 #guard (match Go.lower p224SqrtSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .P224Element")
 
 /-! ### `NewP256Point` (p256.go) -/
 
@@ -278,15 +287,15 @@ def newP256PointSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `NewP256Point`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower newP256PointSurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def newP256PointSurface : List Go.Surface.SStmt :=
   fromExternal go "p := &P256Point{};\np.y.One();\nreturn p"
 
--- `Go.lower` refuses `NewP256Point` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `NewP256Point` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower newP256PointSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `P256Point.SetGenerator` (p256.go) -/
 
@@ -300,15 +309,15 @@ def p256PointSetGeneratorSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P256Point.SetGenerator`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p256PointSetGeneratorSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p256PointSetGeneratorSurface : List Go.Surface.SStmt :=
   fromExternal go "p.x.SetBytes([]byte{0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47, 0xf8, 0xbc, 0xe6, 0xe5, 0x63, 0xa4, 0x40, 0xf2, 0x77, 0x3, 0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0, 0xf4, 0xa1, 0x39, 0x45, 0xd8, 0x98, 0xc2, 0x96});\np.y.SetBytes([]byte{0x4f, 0xe3, 0x42, 0xe2, 0xfe, 0x1a, 0x7f, 0x9b, 0x8e, 0xe7, 0xeb, 0x4a, 0x7c, 0xf, 0x9e, 0x16, 0x2b, 0xce, 0x33, 0x57, 0x6b, 0x31, 0x5e, 0xce, 0xcb, 0xb6, 0x40, 0x68, 0x37, 0xbf, 0x51, 0xf5});\np.z.One();\nreturn p"
 
--- `Go.lower` refuses `P256Point.SetGenerator` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P256Point.SetGenerator` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p256PointSetGeneratorSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `P256Point.Set` (p256.go) -/
 
@@ -322,15 +331,15 @@ def p256PointSetSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P256Point.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p256PointSetSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p256PointSetSurface : List Go.Surface.SStmt :=
   fromExternal go "p.x.Set(&q.x);\np.y.Set(&q.y);\np.z.Set(&q.z);\nreturn p"
 
--- `Go.lower` refuses `P256Point.Set` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P256Point.Set` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p256PointSetSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `p256Polynomial` (p256.go) -/
 
@@ -344,15 +353,15 @@ def p256PolynomialSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `p256Polynomial`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p256PolynomialSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p256PolynomialSurface : List Go.Surface.SStmt :=
   fromExternal go "y2.Square(x);\ny2.Mul(y2, x);\n\nthreeX := new(fiat.P256Element).Add(x, x);\nthreeX.Add(threeX, x);\ny2.Sub(y2, threeX);\n\nreturn y2.Add(y2, p256B())"
 
--- `Go.lower` refuses `p256Polynomial` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `p256Polynomial` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p256PolynomialSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `P256Point.Add` (p256.go) -/
 
@@ -366,15 +375,15 @@ def p256PointAddSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P256Point.Add`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower p256PointAddSurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def p256PointAddSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(fiat.P256Element).Mul(&p1.x, &p2.x);\nt1 := new(fiat.P256Element).Mul(&p1.y, &p2.y);\nt2 := new(fiat.P256Element).Mul(&p1.z, &p2.z);\nt3 := new(fiat.P256Element).Add(&p1.x, &p1.y);\nt4 := new(fiat.P256Element).Add(&p2.x, &p2.y);\nt3.Mul(t3, t4);\nt4.Add(t0, t1);\nt3.Sub(t3, t4);\nt4.Add(&p1.y, &p1.z);\nx3 := new(fiat.P256Element).Add(&p2.y, &p2.z);\nt4.Mul(t4, x3);\nx3.Add(t1, t2);\nt4.Sub(t4, x3);\nx3.Add(&p1.x, &p1.z);\ny3 := new(fiat.P256Element).Add(&p2.x, &p2.z);\nx3.Mul(x3, y3);\ny3.Add(t0, t2);\ny3.Sub(x3, y3);\nz3 := new(fiat.P256Element).Mul(p256B(), t2);\nx3.Sub(y3, z3);\nz3.Add(x3, x3);\nx3.Add(x3, z3);\nz3.Sub(t1, x3);\nx3.Add(t1, x3);\ny3.Mul(p256B(), y3);\nt1.Add(t2, t2);\nt2.Add(t1, t2);\ny3.Sub(y3, t2);\ny3.Sub(y3, t0);\nt1.Add(y3, y3);\ny3.Add(t1, y3);\nt1.Add(t0, t0);\nt0.Add(t1, t0);\nt0.Sub(t0, t2);\nt1.Mul(t4, y3);\nt2.Mul(t0, y3);\ny3.Mul(x3, z3);\ny3.Add(y3, t2);\nx3.Mul(t3, x3);\nx3.Sub(x3, t1);\nz3.Mul(t4, z3);\nt1.Mul(t3, t0);\nz3.Add(z3, t1);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
 
--- `Go.lower` refuses `P256Point.Add` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P256Point.Add` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower p256PointAddSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `P256Point.Double` (p256.go) -/
 
@@ -388,15 +397,15 @@ def p256PointDoubleSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P256Point.Double`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower p256PointDoubleSurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def p256PointDoubleSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(fiat.P256Element).Square(&p.x);\nt1 := new(fiat.P256Element).Square(&p.y);\nt2 := new(fiat.P256Element).Square(&p.z);\nt3 := new(fiat.P256Element).Mul(&p.x, &p.y);\nt3.Add(t3, t3);\nz3 := new(fiat.P256Element).Mul(&p.x, &p.z);\nz3.Add(z3, z3);\ny3 := new(fiat.P256Element).Mul(p256B(), t2);\ny3.Sub(y3, z3);\nx3 := new(fiat.P256Element).Add(y3, y3);\ny3.Add(x3, y3);\nx3.Sub(t1, y3);\ny3.Add(t1, y3);\ny3.Mul(x3, y3);\nx3.Mul(x3, t3);\nt3.Add(t2, t2);\nt2.Add(t2, t3);\nz3.Mul(p256B(), z3);\nz3.Sub(z3, t2);\nz3.Sub(z3, t0);\nt3.Add(z3, z3);\nz3.Add(z3, t3);\nt3.Add(t0, t0);\nt0.Add(t3, t0);\nt0.Sub(t0, t2);\nt0.Mul(t0, z3);\ny3.Add(y3, t0);\nt0.Mul(&p.y, &p.z);\nt0.Add(t0, t0);\nz3.Mul(t0, z3);\nx3.Sub(x3, z3);\nz3.Mul(t0, t1);\nz3.Add(z3, z3);\nz3.Add(z3, z3);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
 
--- `Go.lower` refuses `P256Point.Double` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P256Point.Double` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower p256PointDoubleSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `p256AffinePoint.Projective` (p256.go) -/
 
@@ -410,15 +419,15 @@ def p256AffinePointProjectiveSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `p256AffinePoint.Projective`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower p256AffinePointProjectiveSurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def p256AffinePointProjectiveSurface : List Go.Surface.SStmt :=
   fromExternal go "pp := &P256Point{x: p.x, y: p.y};\npp.z.One();\nreturn pp"
 
--- `Go.lower` refuses `p256AffinePoint.Projective` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `p256AffinePoint.Projective` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower p256AffinePointProjectiveSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `P256Point.AddAffine` (p256.go) -/
 
@@ -432,15 +441,15 @@ def p256PointAddAffineSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P256Point.AddAffine`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower p256PointAddAffineSurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def p256PointAddAffineSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(fiat.P256Element).Mul(&p1.x, &p2.x);\nt1 := new(fiat.P256Element).Mul(&p1.y, &p2.y);\nt3 := new(fiat.P256Element).Add(&p2.x, &p2.y);\nt4 := new(fiat.P256Element).Add(&p1.x, &p1.y);\nt3.Mul(t3, t4);\nt4.Add(t0, t1);\nt3.Sub(t3, t4);\nt4.Mul(&p2.y, &p1.z);\nt4.Add(t4, &p1.y);\ny3 := new(fiat.P256Element).Mul(&p2.x, &p1.z);\ny3.Add(y3, &p1.x);\nz3 := new(fiat.P256Element).Mul(p256B(), &p1.z);\nx3 := new(fiat.P256Element).Sub(y3, z3);\nz3.Add(x3, x3);\nx3.Add(x3, z3);\nz3.Sub(t1, x3);\nx3.Add(t1, x3);\ny3.Mul(p256B(), y3);\nt1.Add(&p1.z, &p1.z);\nt2 := new(fiat.P256Element).Add(t1, &p1.z);\ny3.Sub(y3, t2);\ny3.Sub(y3, t0);\nt1.Add(y3, y3);\ny3.Add(t1, y3);\nt1.Add(t0, t0);\nt0.Add(t1, t0);\nt0.Sub(t0, t2);\nt1.Mul(t4, y3);\nt2.Mul(t0, y3);\ny3.Mul(x3, z3);\ny3.Add(y3, t2);\nx3.Mul(t3, x3);\nx3.Sub(x3, t1);\nz3.Mul(t4, z3);\nt1.Mul(t3, t0);\nz3.Add(z3, t1);\n\nq.x.Select(&p1.x, x3, infinity);\nq.y.Select(&p1.y, y3, infinity);\nq.z.Select(&p1.z, z3, infinity);\nreturn q"
 
--- `Go.lower` refuses `P256Point.AddAffine` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P256Point.AddAffine` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower p256PointAddAffineSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `P256Point.Select` (p256.go) -/
 
@@ -454,15 +463,15 @@ def p256PointSelectSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P256Point.Select`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p256PointSelectSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p256PointSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "q.x.Select(&p1.x, &p2.x, cond);\nq.y.Select(&p1.y, &p2.y, cond);\nq.z.Select(&p1.z, &p2.z, cond);\nreturn q"
 
--- `Go.lower` refuses `P256Point.Select` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P256Point.Select` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p256PointSelectSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `boothW5` (p256.go) -/
 
@@ -476,15 +485,15 @@ def boothW5Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `boothW5`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `ret` (tools/refusals.tsv); `#eval Go.lower boothW5Surface`
-    shows why. -/
+    it at `ret` (tools/refusals.tsv): at most one result. -/
 def boothW5Surface : List Go.Surface.SStmt :=
   fromExternal go "s := ^((in >> 5) - 1);\nd := (1 << 6) - in - 1;\nd = (d & s) | (in & (^s));\nd = (d >> 1) + (d & 1);\nreturn uint8(d), int(s & 1)"
 
--- `Go.lower` refuses `boothW5` at `ret`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `boothW5` at `ret`, as tools/refusals.tsv records:
+-- at most one result.
 #guard (match Go.lower boothW5Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "ret"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("ret", "at most one result")
 
 /-! ### `P256Point.Negate` (p256.go) -/
 
@@ -498,15 +507,15 @@ def p256PointNegateSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P256Point.Negate`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower p256PointNegateSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .P256Element. -/
 def p256PointNegateSurface : List Go.Surface.SStmt :=
   fromExternal go "negY := new(fiat.P256Element);\nnegY.Sub(negY, &p.y);\np.y.Select(negY, &p.y, cond);\nreturn p"
 
--- `Go.lower` refuses `P256Point.Negate` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P256Point.Negate` at `sel`, as tools/refusals.tsv records:
+-- selector .P256Element.
 #guard (match Go.lower p256PointNegateSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .P256Element")
 
 /-! ### `boothW6` (p256.go) -/
 
@@ -520,15 +529,15 @@ def boothW6Src : String :=
 
 set_option maxRecDepth 100000 in
 /-- `boothW6`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `ret` (tools/refusals.tsv); `#eval Go.lower boothW6Surface`
-    shows why. -/
+    it at `ret` (tools/refusals.tsv): at most one result. -/
 def boothW6Surface : List Go.Surface.SStmt :=
   fromExternal go "s := ^((in >> 6) - 1);\nd := (1 << 7) - in - 1;\nd = (d & s) | (in & (^s));\nd = (d >> 1) + (d & 1);\nreturn uint8(d), int(s & 1)"
 
--- `Go.lower` refuses `boothW6` at `ret`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `boothW6` at `ret`, as tools/refusals.tsv records:
+-- at most one result.
 #guard (match Go.lower boothW6Surface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "ret"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("ret", "at most one result")
 
 /-! ### `p256AffinePoint.Negate` (p256.go) -/
 
@@ -542,15 +551,15 @@ def p256AffinePointNegateSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `p256AffinePoint.Negate`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower p256AffinePointNegateSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .P256Element. -/
 def p256AffinePointNegateSurface : List Go.Surface.SStmt :=
   fromExternal go "negY := new(fiat.P256Element);\nnegY.Sub(negY, &p.y);\np.y.Select(negY, &p.y, cond);\nreturn p"
 
--- `Go.lower` refuses `p256AffinePoint.Negate` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `p256AffinePoint.Negate` at `sel`, as tools/refusals.tsv records:
+-- selector .P256Element.
 #guard (match Go.lower p256AffinePointNegateSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .P256Element")
 
 /-! ### `p256Sqrt` (p256.go) -/
 
@@ -564,15 +573,15 @@ def p256SqrtSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `p256Sqrt`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv); `#eval Go.lower p256SqrtSurface`
-    shows why. -/
+    it at `define` (tools/refusals.tsv): one name and one value. -/
 def p256SqrtSurface : List Go.Surface.SStmt :=
   fromExternal go "t0, t1 := new(fiat.P256Element), new(fiat.P256Element);\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\np256Square(t0, x, 1);\nt0.Mul(x, t0);\np256Square(t1, t0, 2);\nt0.Mul(t0, t1);\np256Square(t1, t0, 4);\nt0.Mul(t0, t1);\np256Square(t1, t0, 8);\nt0.Mul(t0, t1);\np256Square(t1, t0, 16);\nt0.Mul(t0, t1);\np256Square(t0, t0, 32);\nt0.Mul(x, t0);\np256Square(t0, t0, 96);\nt0.Mul(x, t0);\np256Square(t0, t0, 94);\n\n\nt1.Square(t0);\nif t1.Equal(x) != 1 {\n    return false\n};\ne.Set(t0);\nreturn true"
 
--- `Go.lower` refuses `p256Sqrt` at `define`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `p256Sqrt` at `define`, as tools/refusals.tsv records:
+-- one name and one value.
 #guard (match Go.lower p256SqrtSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "define"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("define", "one name and one value")
 
 /-! ### `NewP384Point` (p384.go) -/
 
@@ -586,15 +595,15 @@ def newP384PointSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `NewP384Point`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower newP384PointSurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def newP384PointSurface : List Go.Surface.SStmt :=
   fromExternal go "return &P384Point{\n    x: new(fiat.P384Element),\n    y: new(fiat.P384Element).One(),\n    z: new(fiat.P384Element),\n}"
 
--- `Go.lower` refuses `NewP384Point` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `NewP384Point` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower newP384PointSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `P384Point.SetGenerator` (p384.go) -/
 
@@ -608,15 +617,15 @@ def p384PointSetGeneratorSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P384Point.SetGenerator`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p384PointSetGeneratorSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p384PointSetGeneratorSurface : List Go.Surface.SStmt :=
   fromExternal go "p.x.SetBytes([]byte{0xaa, 0x87, 0xca, 0x22, 0xbe, 0x8b, 0x5, 0x37, 0x8e, 0xb1, 0xc7, 0x1e, 0xf3, 0x20, 0xad, 0x74, 0x6e, 0x1d, 0x3b, 0x62, 0x8b, 0xa7, 0x9b, 0x98, 0x59, 0xf7, 0x41, 0xe0, 0x82, 0x54, 0x2a, 0x38, 0x55, 0x2, 0xf2, 0x5d, 0xbf, 0x55, 0x29, 0x6c, 0x3a, 0x54, 0x5e, 0x38, 0x72, 0x76, 0xa, 0xb7});\np.y.SetBytes([]byte{0x36, 0x17, 0xde, 0x4a, 0x96, 0x26, 0x2c, 0x6f, 0x5d, 0x9e, 0x98, 0xbf, 0x92, 0x92, 0xdc, 0x29, 0xf8, 0xf4, 0x1d, 0xbd, 0x28, 0x9a, 0x14, 0x7c, 0xe9, 0xda, 0x31, 0x13, 0xb5, 0xf0, 0xb8, 0xc0, 0xa, 0x60, 0xb1, 0xce, 0x1d, 0x7e, 0x81, 0x9d, 0x7a, 0x43, 0x1d, 0x7c, 0x90, 0xea, 0xe, 0x5f});\np.z.One();\nreturn p"
 
--- `Go.lower` refuses `P384Point.SetGenerator` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P384Point.SetGenerator` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p384PointSetGeneratorSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `P384Point.Set` (p384.go) -/
 
@@ -630,15 +639,15 @@ def p384PointSetSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P384Point.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p384PointSetSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p384PointSetSurface : List Go.Surface.SStmt :=
   fromExternal go "p.x.Set(q.x);\np.y.Set(q.y);\np.z.Set(q.z);\nreturn p"
 
--- `Go.lower` refuses `P384Point.Set` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P384Point.Set` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p384PointSetSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `p384Polynomial` (p384.go) -/
 
@@ -652,15 +661,15 @@ def p384PolynomialSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `p384Polynomial`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p384PolynomialSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p384PolynomialSurface : List Go.Surface.SStmt :=
   fromExternal go "y2.Square(x);\ny2.Mul(y2, x);\n\nthreeX := new(fiat.P384Element).Add(x, x);\nthreeX.Add(threeX, x);\ny2.Sub(y2, threeX);\n\nreturn y2.Add(y2, p384B())"
 
--- `Go.lower` refuses `p384Polynomial` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `p384Polynomial` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p384PolynomialSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `P384Point.Add` (p384.go) -/
 
@@ -674,15 +683,15 @@ def p384PointAddSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P384Point.Add`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower p384PointAddSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .x. -/
 def p384PointAddSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(fiat.P384Element).Mul(p1.x, p2.x);\nt1 := new(fiat.P384Element).Mul(p1.y, p2.y);\nt2 := new(fiat.P384Element).Mul(p1.z, p2.z);\nt3 := new(fiat.P384Element).Add(p1.x, p1.y);\nt4 := new(fiat.P384Element).Add(p2.x, p2.y);\nt3.Mul(t3, t4);\nt4.Add(t0, t1);\nt3.Sub(t3, t4);\nt4.Add(p1.y, p1.z);\nx3 := new(fiat.P384Element).Add(p2.y, p2.z);\nt4.Mul(t4, x3);\nx3.Add(t1, t2);\nt4.Sub(t4, x3);\nx3.Add(p1.x, p1.z);\ny3 := new(fiat.P384Element).Add(p2.x, p2.z);\nx3.Mul(x3, y3);\ny3.Add(t0, t2);\ny3.Sub(x3, y3);\nz3 := new(fiat.P384Element).Mul(p384B(), t2);\nx3.Sub(y3, z3);\nz3.Add(x3, x3);\nx3.Add(x3, z3);\nz3.Sub(t1, x3);\nx3.Add(t1, x3);\ny3.Mul(p384B(), y3);\nt1.Add(t2, t2);\nt2.Add(t1, t2);\ny3.Sub(y3, t2);\ny3.Sub(y3, t0);\nt1.Add(y3, y3);\ny3.Add(t1, y3);\nt1.Add(t0, t0);\nt0.Add(t1, t0);\nt0.Sub(t0, t2);\nt1.Mul(t4, y3);\nt2.Mul(t0, y3);\ny3.Mul(x3, z3);\ny3.Add(y3, t2);\nx3.Mul(t3, x3);\nx3.Sub(x3, t1);\nz3.Mul(t4, z3);\nt1.Mul(t3, t0);\nz3.Add(z3, t1);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
 
--- `Go.lower` refuses `P384Point.Add` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P384Point.Add` at `sel`, as tools/refusals.tsv records:
+-- selector .x.
 #guard (match Go.lower p384PointAddSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .x")
 
 /-! ### `P384Point.Double` (p384.go) -/
 
@@ -696,15 +705,15 @@ def p384PointDoubleSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P384Point.Double`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower p384PointDoubleSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .x. -/
 def p384PointDoubleSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(fiat.P384Element).Square(p.x);\nt1 := new(fiat.P384Element).Square(p.y);\nt2 := new(fiat.P384Element).Square(p.z);\nt3 := new(fiat.P384Element).Mul(p.x, p.y);\nt3.Add(t3, t3);\nz3 := new(fiat.P384Element).Mul(p.x, p.z);\nz3.Add(z3, z3);\ny3 := new(fiat.P384Element).Mul(p384B(), t2);\ny3.Sub(y3, z3);\nx3 := new(fiat.P384Element).Add(y3, y3);\ny3.Add(x3, y3);\nx3.Sub(t1, y3);\ny3.Add(t1, y3);\ny3.Mul(x3, y3);\nx3.Mul(x3, t3);\nt3.Add(t2, t2);\nt2.Add(t2, t3);\nz3.Mul(p384B(), z3);\nz3.Sub(z3, t2);\nz3.Sub(z3, t0);\nt3.Add(z3, z3);\nz3.Add(z3, t3);\nt3.Add(t0, t0);\nt0.Add(t3, t0);\nt0.Sub(t0, t2);\nt0.Mul(t0, z3);\ny3.Add(y3, t0);\nt0.Mul(p.y, p.z);\nt0.Add(t0, t0);\nz3.Mul(t0, z3);\nx3.Sub(x3, z3);\nz3.Mul(t0, t1);\nz3.Add(z3, z3);\nz3.Add(z3, z3);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
 
--- `Go.lower` refuses `P384Point.Double` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P384Point.Double` at `sel`, as tools/refusals.tsv records:
+-- selector .x.
 #guard (match Go.lower p384PointDoubleSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .x")
 
 /-! ### `P384Point.Select` (p384.go) -/
 
@@ -718,15 +727,15 @@ def p384PointSelectSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P384Point.Select`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p384PointSelectSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p384PointSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "q.x.Select(p1.x, p2.x, cond);\nq.y.Select(p1.y, p2.y, cond);\nq.z.Select(p1.z, p2.z, cond);\nreturn q"
 
--- `Go.lower` refuses `P384Point.Select` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P384Point.Select` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p384PointSelectSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `p384Sqrt` (p384.go) -/
 
@@ -740,15 +749,15 @@ def p384SqrtSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `p384Sqrt`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower p384SqrtSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .P384Element. -/
 def p384SqrtSurface : List Go.Surface.SStmt :=
   fromExternal go "candidate := new(fiat.P384Element);\np384SqrtCandidate(candidate, x);\nsquare := new(fiat.P384Element).Square(candidate);\nif square.Equal(x) != 1 {\n    return false\n};\ne.Set(candidate);\nreturn true"
 
--- `Go.lower` refuses `p384Sqrt` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `p384Sqrt` at `sel`, as tools/refusals.tsv records:
+-- selector .P384Element.
 #guard (match Go.lower p384SqrtSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .P384Element")
 
 /-! ### `NewP521Point` (p521.go) -/
 
@@ -762,15 +771,15 @@ def newP521PointSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `NewP521Point`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv); `#eval Go.lower newP521PointSurface`
-    shows why. -/
+    it at `addrOf` (tools/refusals.tsv): address-of. -/
 def newP521PointSurface : List Go.Surface.SStmt :=
   fromExternal go "return &P521Point{\n    x: new(fiat.P521Element),\n    y: new(fiat.P521Element).One(),\n    z: new(fiat.P521Element),\n}"
 
--- `Go.lower` refuses `NewP521Point` at `addrOf`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `NewP521Point` at `addrOf`, as tools/refusals.tsv records:
+-- address-of.
 #guard (match Go.lower newP521PointSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "addrOf"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-! ### `P521Point.SetGenerator` (p521.go) -/
 
@@ -784,15 +793,15 @@ def p521PointSetGeneratorSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P521Point.SetGenerator`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p521PointSetGeneratorSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p521PointSetGeneratorSurface : List Go.Surface.SStmt :=
   fromExternal go "p.x.SetBytes([]byte{0x0, 0xc6, 0x85, 0x8e, 0x6, 0xb7, 0x4, 0x4, 0xe9, 0xcd, 0x9e, 0x3e, 0xcb, 0x66, 0x23, 0x95, 0xb4, 0x42, 0x9c, 0x64, 0x81, 0x39, 0x5, 0x3f, 0xb5, 0x21, 0xf8, 0x28, 0xaf, 0x60, 0x6b, 0x4d, 0x3d, 0xba, 0xa1, 0x4b, 0x5e, 0x77, 0xef, 0xe7, 0x59, 0x28, 0xfe, 0x1d, 0xc1, 0x27, 0xa2, 0xff, 0xa8, 0xde, 0x33, 0x48, 0xb3, 0xc1, 0x85, 0x6a, 0x42, 0x9b, 0xf9, 0x7e, 0x7e, 0x31, 0xc2, 0xe5, 0xbd, 0x66});\np.y.SetBytes([]byte{0x1, 0x18, 0x39, 0x29, 0x6a, 0x78, 0x9a, 0x3b, 0xc0, 0x4, 0x5c, 0x8a, 0x5f, 0xb4, 0x2c, 0x7d, 0x1b, 0xd9, 0x98, 0xf5, 0x44, 0x49, 0x57, 0x9b, 0x44, 0x68, 0x17, 0xaf, 0xbd, 0x17, 0x27, 0x3e, 0x66, 0x2c, 0x97, 0xee, 0x72, 0x99, 0x5e, 0xf4, 0x26, 0x40, 0xc5, 0x50, 0xb9, 0x1, 0x3f, 0xad, 0x7, 0x61, 0x35, 0x3c, 0x70, 0x86, 0xa2, 0x72, 0xc2, 0x40, 0x88, 0xbe, 0x94, 0x76, 0x9f, 0xd1, 0x66, 0x50});\np.z.One();\nreturn p"
 
--- `Go.lower` refuses `P521Point.SetGenerator` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P521Point.SetGenerator` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p521PointSetGeneratorSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `P521Point.Set` (p521.go) -/
 
@@ -806,15 +815,15 @@ def p521PointSetSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P521Point.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p521PointSetSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p521PointSetSurface : List Go.Surface.SStmt :=
   fromExternal go "p.x.Set(q.x);\np.y.Set(q.y);\np.z.Set(q.z);\nreturn p"
 
--- `Go.lower` refuses `P521Point.Set` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P521Point.Set` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p521PointSetSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `p521Polynomial` (p521.go) -/
 
@@ -828,15 +837,15 @@ def p521PolynomialSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `p521Polynomial`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p521PolynomialSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p521PolynomialSurface : List Go.Surface.SStmt :=
   fromExternal go "y2.Square(x);\ny2.Mul(y2, x);\n\nthreeX := new(fiat.P521Element).Add(x, x);\nthreeX.Add(threeX, x);\ny2.Sub(y2, threeX);\n\nreturn y2.Add(y2, p521B())"
 
--- `Go.lower` refuses `p521Polynomial` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `p521Polynomial` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p521PolynomialSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `P521Point.Add` (p521.go) -/
 
@@ -850,15 +859,15 @@ def p521PointAddSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P521Point.Add`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower p521PointAddSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .x. -/
 def p521PointAddSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(fiat.P521Element).Mul(p1.x, p2.x);\nt1 := new(fiat.P521Element).Mul(p1.y, p2.y);\nt2 := new(fiat.P521Element).Mul(p1.z, p2.z);\nt3 := new(fiat.P521Element).Add(p1.x, p1.y);\nt4 := new(fiat.P521Element).Add(p2.x, p2.y);\nt3.Mul(t3, t4);\nt4.Add(t0, t1);\nt3.Sub(t3, t4);\nt4.Add(p1.y, p1.z);\nx3 := new(fiat.P521Element).Add(p2.y, p2.z);\nt4.Mul(t4, x3);\nx3.Add(t1, t2);\nt4.Sub(t4, x3);\nx3.Add(p1.x, p1.z);\ny3 := new(fiat.P521Element).Add(p2.x, p2.z);\nx3.Mul(x3, y3);\ny3.Add(t0, t2);\ny3.Sub(x3, y3);\nz3 := new(fiat.P521Element).Mul(p521B(), t2);\nx3.Sub(y3, z3);\nz3.Add(x3, x3);\nx3.Add(x3, z3);\nz3.Sub(t1, x3);\nx3.Add(t1, x3);\ny3.Mul(p521B(), y3);\nt1.Add(t2, t2);\nt2.Add(t1, t2);\ny3.Sub(y3, t2);\ny3.Sub(y3, t0);\nt1.Add(y3, y3);\ny3.Add(t1, y3);\nt1.Add(t0, t0);\nt0.Add(t1, t0);\nt0.Sub(t0, t2);\nt1.Mul(t4, y3);\nt2.Mul(t0, y3);\ny3.Mul(x3, z3);\ny3.Add(y3, t2);\nx3.Mul(t3, x3);\nx3.Sub(x3, t1);\nz3.Mul(t4, z3);\nt1.Mul(t3, t0);\nz3.Add(z3, t1);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
 
--- `Go.lower` refuses `P521Point.Add` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P521Point.Add` at `sel`, as tools/refusals.tsv records:
+-- selector .x.
 #guard (match Go.lower p521PointAddSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .x")
 
 /-! ### `P521Point.Double` (p521.go) -/
 
@@ -872,15 +881,15 @@ def p521PointDoubleSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P521Point.Double`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower p521PointDoubleSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .x. -/
 def p521PointDoubleSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(fiat.P521Element).Square(p.x);\nt1 := new(fiat.P521Element).Square(p.y);\nt2 := new(fiat.P521Element).Square(p.z);\nt3 := new(fiat.P521Element).Mul(p.x, p.y);\nt3.Add(t3, t3);\nz3 := new(fiat.P521Element).Mul(p.x, p.z);\nz3.Add(z3, z3);\ny3 := new(fiat.P521Element).Mul(p521B(), t2);\ny3.Sub(y3, z3);\nx3 := new(fiat.P521Element).Add(y3, y3);\ny3.Add(x3, y3);\nx3.Sub(t1, y3);\ny3.Add(t1, y3);\ny3.Mul(x3, y3);\nx3.Mul(x3, t3);\nt3.Add(t2, t2);\nt2.Add(t2, t3);\nz3.Mul(p521B(), z3);\nz3.Sub(z3, t2);\nz3.Sub(z3, t0);\nt3.Add(z3, z3);\nz3.Add(z3, t3);\nt3.Add(t0, t0);\nt0.Add(t3, t0);\nt0.Sub(t0, t2);\nt0.Mul(t0, z3);\ny3.Add(y3, t0);\nt0.Mul(p.y, p.z);\nt0.Add(t0, t0);\nz3.Mul(t0, z3);\nx3.Sub(x3, z3);\nz3.Mul(t0, t1);\nz3.Add(z3, z3);\nz3.Add(z3, z3);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
 
--- `Go.lower` refuses `P521Point.Double` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P521Point.Double` at `sel`, as tools/refusals.tsv records:
+-- selector .x.
 #guard (match Go.lower p521PointDoubleSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .x")
 
 /-! ### `P521Point.Select` (p521.go) -/
 
@@ -894,15 +903,15 @@ def p521PointSelectSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `P521Point.Select`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv); `#eval Go.lower p521PointSelectSurface`
-    shows why. -/
+    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def p521PointSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "q.x.Select(p1.x, p2.x, cond);\nq.y.Select(p1.y, p2.y, cond);\nq.z.Select(p1.z, p2.z, cond);\nreturn q"
 
--- `Go.lower` refuses `P521Point.Select` at `exprStmt`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `P521Point.Select` at `exprStmt`, as tools/refusals.tsv records:
+-- expression statement.
 #guard (match Go.lower p521PointSelectSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "exprStmt"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-! ### `p521Sqrt` (p521.go) -/
 
@@ -916,14 +925,14 @@ def p521SqrtSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `p521Sqrt`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv); `#eval Go.lower p521SqrtSurface`
-    shows why. -/
+    it at `sel` (tools/refusals.tsv): selector .P521Element. -/
 def p521SqrtSurface : List Go.Surface.SStmt :=
   fromExternal go "candidate := new(fiat.P521Element);\np521SqrtCandidate(candidate, x);\nsquare := new(fiat.P521Element).Square(candidate);\nif square.Equal(x) != 1 {\n    return false\n};\ne.Set(candidate);\nreturn true"
 
--- `Go.lower` refuses `p521Sqrt` at `sel`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `p521Sqrt` at `sel`, as tools/refusals.tsv records:
+-- selector .P521Element.
 #guard (match Go.lower p521SqrtSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "sel"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("sel", "selector .P521Element")
 
 end Go.Phase1.Nistec.Src

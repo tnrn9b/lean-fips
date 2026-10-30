@@ -762,23 +762,43 @@ package takes a numeric suffix in source order; none occurs today).
 **`--check-scope SET`** exits 1 unless the manifest's functions are the set.
 One function is outside it: `ConstantTimeCopy`, which the inventory places in
 Phase 2 (its panic message is a string literal). It keeps its derivation; a
-manifest function outside the set is accepted only when it is translated,
-and is printed as a note. Everything else is a difference.
+manifest function outside the set is accepted only when it is a derivation
+made before Phase 1, that is, a function of a derived file in the Phase 0
+form (no `translate` key: `constant_time.go`), and is printed as a note. A
+function a Phase 1 file lists under `translate` has no exemption: dropping
+`fips140/aes/aes.go Block BlockSize` from the set fails the check (a
+selftest pins that). Everything else is a difference.
 
 **The generated modules** hold, per function, `<prefix>GoSrc` (byte-exact),
 `<prefix>Src` (normalized) and `<prefix>Surface` (parsed). 42 functions
 translate (`lower` succeeds): the six of `constant_time.go`, and 36 Phase 1
-functions (trivial accessors such as `Digest.BlockSize`, the five empty
-bodies, `subw`, `rotw`, `reverseBits`, and the fiat `SetOne`/`ToBytes`/
-`FromBytes`), which the manifest lists under `translate` and whose
-`<prefix>Ast` is emitted. The other 282 are refused by `lower`.
+functions (methods such as `Digest.BlockSize`, the five empty bodies, `subw`,
+`rotw`, `reverseBits`, and the fiat `SetOne`/`ToBytes`/`FromBytes`), which
+the manifest lists under `translate` and whose `<prefix>Ast` is emitted. The
+other 282 are refused by `lower`.
+
+**Those 36 `<prefix>Ast`s are translations of the SYNTAX only.** `lower`
+ignores types and scope, so a successful `lower` says nothing about meaning:
+the fiat `SetOne`/`ToBytes`/`FromBytes` write through pointer parameters
+(`out1[0] = x` on a `*[N]T`), which the evaluated tree treats as local
+values; `subw` reads the package global `sbox0`; the `BlockSize`,
+`NonceSize` and `Overhead` methods return package constants, which are
+unbound names there; and receivers are ordinary names. Pointers,
+package-level names, receivers and types are not modelled until piece 2. No
+theorem may rely on these definitions, and none does. The generated module
+headers and each such definition's docstring say so. The six
+`constant_time.go` translations are different: their equality theorems pin
+them, and they are unchanged.
 
 **`tools/refusals.tsv`** has one line per refused function,
-`file TAB receiver TAB name TAB construct`, keyed like the set, sorted. The
+`file TAB receiver TAB name TAB construct TAB detail`, keyed like the set,
+sorted; `construct` and `detail` are `Go.Refusal`'s two fields (the detail is
+`lower`'s human-readable reason). The
 normalizer holds it to the manifest (a refused function must have exactly one
 line, a translated one none, every line a manifest function), writes each
-construct into its module's header table and next to the function, and emits
-a `#guard` that `Go.lower` refuses that function at that construct. So a
+construct into its module's header table, both fields next to the function,
+and emits a `#guard` that `Go.lower` refuses that function with that
+construct and detail. So a
 change in `lower` fails `lake build` at the function, and a change to the
 table that is not regenerated fails `--check`. By construct: exprStmt 88,
 assign 50, call 46, addrOf 39, sel 25, binop 11, define 9, varSpec 6, ret 2,

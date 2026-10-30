@@ -31,11 +31,20 @@
   * `<prefix>Ast` — only for a function the manifest lists under `translate`:
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
 
+  **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
+  ignores types and scope: a pointer parameter written through (`*out1 = x`,
+  `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
+  (`sbox0`, a size constant) as an unbound variable, and a receiver as an
+  ordinary name. Pointers, package-level names, receivers and types are not
+  modelled until piece 2. No theorem may rely on these definitions, and none
+  does; the six `constant_time.go` translations, which their equality
+  theorems pin, are a separate module.
+
   For every other function `Go.lower` refuses the surface tree today. The
-  construct it refuses at is recorded in tools/refusals.tsv, repeated in the
-  table below and next to each function, and checked by a `#guard`, so a
-  change in what `lower` does fails the build here. To see the full reason
-  for one function, elaborate `#eval Go.lower <prefix>Surface`.
+  construct it refuses at and `lower`'s reason are recorded in
+  tools/refusals.tsv; the construct is repeated in the table below, both
+  are given next to each function, and both are checked by a `#guard`, so a
+  change in what `lower` does fails the build here.
 
   | function        | prefix          | lower  |
   |-----------------|-----------------|--------|
@@ -61,15 +70,15 @@ def hMACSizeSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `HMAC.Size`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower hMACSizeSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def hMACSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return h.outer.Size()"
 
--- `Go.lower` refuses `HMAC.Size` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `HMAC.Size` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower hMACSizeSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `HMAC.BlockSize` (hmac.go) -/
 
@@ -83,15 +92,15 @@ def hMACBlockSizeSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `HMAC.BlockSize`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv); `#eval Go.lower hMACBlockSizeSurface`
-    shows why. -/
+    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
 def hMACBlockSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return h.inner.BlockSize()"
 
--- `Go.lower` refuses `HMAC.BlockSize` at `call`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `HMAC.BlockSize` at `call`, as tools/refusals.tsv records:
+-- callee or arity (want len(e), min(a, b) or T(e)).
 #guard (match Go.lower hMACBlockSizeSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "call"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-! ### `MarkAsUsedInKDF` (hmac.go) -/
 
@@ -105,14 +114,14 @@ def markAsUsedInKDFSrc : String :=
 
 set_option maxRecDepth 100000 in
 /-- `MarkAsUsedInKDF`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv); `#eval Go.lower markAsUsedInKDFSurface`
-    shows why. -/
+    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
 def markAsUsedInKDFSurface : List Go.Surface.SStmt :=
   fromExternal go "h.forHKDF = true"
 
--- `Go.lower` refuses `MarkAsUsedInKDF` at `assign`, as tools/refusals.tsv records.
+-- `Go.lower` refuses `MarkAsUsedInKDF` at `assign`, as tools/refusals.tsv records:
+-- one target (a name or x[i]) and one value.
 #guard (match Go.lower markAsUsedInKDFSurface with
-  | .error r => some r.construct
-  | .ok _ => none) = some "assign"
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 end Go.Phase1.Hmac.Src
