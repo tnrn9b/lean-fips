@@ -42,8 +42,15 @@ class Rewrite:
 class Function:
     name: str
     prefix: str
-    params: list[str]
+    params: list[str] | None
     rewrites: list[Rewrite]
+    receiver: str = "-"
+
+    @property
+    def key(self) -> str:
+        """`Name` for a plain function, `Recv.Name` for a method: how the
+        function is named in messages, in `translate` and in the AST table."""
+        return self.name if self.receiver == "-" else "%s.%s" % (self.receiver, self.name)
 
 
 @dataclass(frozen=True)
@@ -55,6 +62,22 @@ class PinnedFile:
     lean_module: str | None
     lean_namespace: str | None
     functions: list[Function]
+    translate: list[str] | None = None
+
+    def translates(self, fn: Function) -> bool:
+        """Is `fn` one whose `<prefix>Ast` is emitted? With no `translate`
+        list, every function of the file is (the Phase 0 form)."""
+        return self.translate is None or fn.key in self.translate
+
+    @property
+    def set_path(self) -> str:
+        """The file's path below crypto/internal/, as tools/phase1-set.tsv
+        writes it: `package` is the package path below fips140, and
+        `fips140` names the root package itself."""
+        base = os.path.basename(self.path)
+        if self.package == "fips140":
+            return "fips140/%s" % base
+        return "fips140/%s/%s" % (self.package, base)
 
 
 def _get(table, key, typ, where, required=True, default=None):
@@ -92,8 +115,10 @@ def _tables(table, key, where, required=True):
     return val
 
 
-def _string_list(table, key, where):
-    val = _get(table, key, list, where)
+def _string_list(table, key, where, required=True):
+    val = _get(table, key, list, where, required=required)
+    if val is None:
+        return None
     if not all(isinstance(v, str) for v in val):
         raise ManifestError("%s: key %r must be a list of str" % (where, key))
     return val
@@ -113,7 +138,7 @@ def _rewrite(table, where):
 def _function(table, where):
     name = _get(table, "name", str, where)
     where = "%s (%s)" % (where, name)
-    _no_unknown_keys(table, {"name", "prefix", "params", "rewrite"}, where,
+    _no_unknown_keys(table, {"name", "receiver", "prefix", "params", "rewrite"}, where,
                      "[[file.function]]")
     rewrites = [
         _rewrite(r, "%s rewrite[%d]" % (where, k))
@@ -122,8 +147,9 @@ def _function(table, where):
     return Function(
         name=name,
         prefix=_get(table, "prefix", str, where),
-        params=_string_list(table, "params", where),
+        params=_string_list(table, "params", where, required=False),
         rewrites=rewrites,
+        receiver=_get(table, "receiver", str, where, required=False, default="-"),
     )
 
 
@@ -133,7 +159,8 @@ def _file(table, index):
     where = "%s (%s)" % (where, path)
     _no_unknown_keys(
         table,
-        {"path", "sha256", "package", "out", "lean_module", "lean_namespace", "function"},
+        {"path", "sha256", "package", "out", "lean_module", "lean_namespace", "function",
+         "translate"},
         where, "[[file]]",
     )
     functions = [
@@ -152,9 +179,14 @@ def _file(table, index):
                 )
     seen = set()
     for fn in functions:
-        if fn.name in seen:
-            raise ManifestError("%s: duplicate function %r" % (where, fn.name))
-        seen.add(fn.name)
+        if fn.key in seen:
+            raise ManifestError("%s: duplicate function %r" % (where, fn.key))
+        seen.add(fn.key)
+    translate = _string_list(table, "translate", where, required=False)
+    for t in translate or []:
+        if t not in seen:
+            raise ManifestError(
+                "%s: translate names %r, which is not a function of this file" % (where, t))
     return PinnedFile(
         path=path,
         sha256=_get(table, "sha256", str, where),
@@ -163,6 +195,7 @@ def _file(table, index):
         lean_module=_get(table, "lean_module", str, where, required=False),
         lean_namespace=_get(table, "lean_namespace", str, where, required=False),
         functions=functions,
+        translate=translate,
     )
 
 
@@ -175,16 +208,33 @@ def load_manifest(path: str) -> list[PinnedFile]:
     _no_unknown_keys(data, {"file"}, path, "top level")
     tables = _tables(data, "file", path)
     files = [_file(t, k) for k, t in enumerate(tables)]
+    # Files that share an `out` are one generated module: one Go package, one
+    # Lean module and one namespace.
+    by_out = {}
+    for pf in files:
+        if pf.out is None:
+            continue
+        first = by_out.setdefault(pf.out, pf)
+        for key in ("package", "lean_module", "lean_namespace"):
+            if getattr(pf, key) != getattr(first, key):
+                raise ManifestError(
+                    "%s and %s share out %r but differ in %r (%r, %r)"
+                    % (first.path, pf.path, pf.out, key,
+                       getattr(first, key), getattr(pf, key)))
+    # A prefix names definitions in its file's namespace, so it must be unique
+    # within that namespace (and may recur in another).
     owner = {}
     for pf in files:
         for fn in pf.functions:
-            if fn.prefix in owner:
+            k = (pf.lean_namespace, fn.prefix)
+            if k in owner:
                 raise ManifestError(
-                    "duplicate Lean prefix %r: %s (%s) and %s (%s) would define "
-                    "the same names" % (fn.prefix, owner[fn.prefix][0],
-                                        owner[fn.prefix][1], pf.path, fn.name)
+                    "duplicate Lean prefix %r in namespace %s: %s (%s) and %s (%s) "
+                    "would define the same names"
+                    % (fn.prefix, pf.lean_namespace, owner[k][0], owner[k][1],
+                       pf.path, fn.key)
                 )
-            owner[fn.prefix] = (pf.path, fn.name)
+            owner[k] = (pf.path, fn.key)
     return files
 
 

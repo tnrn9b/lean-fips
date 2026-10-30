@@ -733,6 +733,67 @@ and `uint` likewise, and `bool(true) && !false = true`. The two wrap-at-64-bits
 guards for A1 follow from the two `unsafe.Sizeof` lines (8 bytes each) rather than
 from a printed wrapped value.
 
+## The Phase 1 function set and its files (Phase 1, Task 7)
+
+**The set.** `tools/fips-inventory/report.py --phase1-set` prints one line
+per function that is representable after Phase 1 (the cumulative set the
+report's "Phase 1" line counts), as `<file below crypto/internal/>`, TAB, the
+receiver's base type or `-`, TAB, the name, sorted. `run.sh` writes it to
+`out/phase1-set.tsv`; `tools/phase1-set.tsv` is the committed copy. On
+go1.24.7 it has 323 lines across 56 files, the total the report prints
+(`Phase 1: +314  323 functions (40.4%), 13909 lines (60.6%)`).
+
+**The pins.** Every file holding a Phase 1 function is copied unmodified to
+`reference/go1.24.7/<package path below fips140>/<file>.go` (55 new files;
+`constant_time.go` keeps its flat path), with its sha256 in the manifest. The
+README there carries the Go licence and the fiat-crypto licence.
+
+**The manifest** grew from 2 files and 6 functions to 57 files and 324
+functions. New keys: `receiver` on a method; `params` is now optional (only a
+function that is run needs it); `translate` on a file, the functions whose
+`<prefix>Ast` is emitted (no key means all, the Phase 0 form). Files that
+share an `out` form one generated module per Go package
+(`GoFips140Lean/Phase1/<Pkg>Src.lean`, namespace `Go.Phase1.<Pkg>.Src`) and
+must agree on `package`, module and namespace. A prefix must be unique within
+its namespace, not across the manifest. Prefixes follow the rule in the
+manifest's header (`P256Element.Add` is `p256ElementAdd`; a clash within a
+package takes a numeric suffix in source order; none occurs today).
+
+**`--check-scope SET`** exits 1 unless the manifest's functions are the set.
+One function is outside it: `ConstantTimeCopy`, which the inventory places in
+Phase 2 (its panic message is a string literal). It keeps its derivation; a
+manifest function outside the set is accepted only when it is translated,
+and is printed as a note. Everything else is a difference.
+
+**The generated modules** hold, per function, `<prefix>GoSrc` (byte-exact),
+`<prefix>Src` (normalized) and `<prefix>Surface` (parsed). 42 functions
+translate (`lower` succeeds): the six of `constant_time.go`, and 36 Phase 1
+functions (trivial accessors such as `Digest.BlockSize`, the five empty
+bodies, `subw`, `rotw`, `reverseBits`, and the fiat `SetOne`/`ToBytes`/
+`FromBytes`), which the manifest lists under `translate` and whose
+`<prefix>Ast` is emitted. The other 282 are refused by `lower`.
+
+**`tools/refusals.tsv`** has one line per refused function,
+`file TAB receiver TAB name TAB construct`, keyed like the set, sorted. The
+normalizer holds it to the manifest (a refused function must have exactly one
+line, a translated one none, every line a manifest function), writes each
+construct into its module's header table and next to the function, and emits
+a `#guard` that `Go.lower` refuses that function at that construct. So a
+change in `lower` fails `lake build` at the function, and a change to the
+table that is not regenerated fails `--check`. By construct: exprStmt 88,
+assign 50, call 46, addrOf 39, sel 25, binop 11, define 9, varSpec 6, ret 2,
+deref 2, composite 1, varDecl 1, unop 1, compound 1.
+
+**The AST table** names each entry `<package>.<key>` (`nistec.P256Point.Add`,
+`subtle.ConstantTimeCompare`), so names are unique across packages. The six
+`subtle` entries were renamed from their bare Go names; both oracle sides
+take the name from `--fragments`, so nothing compares the old spelling.
+
+**Both oracles cover the manifest.** `tools/oracle-check.sh bodies` already
+read every manifest file beside the purego tree, so it now compares the 55
+new pins too; `asts` compares all 324 functions. CI runs `--check-scope` as
+well.
+
 ## DSLean vendoring (Lean 4.33 to 4.35 port)
 
 `DSLean/` and `DSLean.lean` were copied from `TWISTED-lean/lean/` (CC BY 4.0,

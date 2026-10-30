@@ -8,7 +8,30 @@
 # reference/go1.24.7/README.md.
 #
 # A file with an `out` is derived: the normalizer generates `out` from the
-# listed functions. A file without one is pinned only.
+# listed functions. A file without one is pinned only. Files that share an
+# `out` are one Go package and form one generated module; they must agree on
+# `package`, `lean_module` and `lean_namespace`.
+#
+# `package` is the Go package path below crypto/internal/fips140 (`fips140`
+# for the root package). With the file's base name it gives the path that
+# tools/phase1-set.tsv uses, and `normalize-go.py --check-scope` holds the
+# manifest's functions to that set.
+#
+# Per function: `name`; `receiver`, the receiver's base type name for a
+# method (absent for a plain function); `prefix`, the Lean name prefix, unique
+# within the namespace; and `params`, the parameter names `runFn` binds, given
+# only for a function that is run. The prefix rule for Phase 1 files: the Go
+# name with its first letter lowered; for a method, the receiver's base type
+# so lowered followed by the method name with its first letter raised
+# (`P256Element.Add` is `p256ElementAdd`). When two functions of one package
+# get the same prefix, the second and later take a numeric suffix (`init2`)
+# in source order.
+#
+# `translate` lists the functions (by `Name` or `Recv.Name`) whose
+# `<prefix>Ast` is emitted; `lower` must accept them. A file with no
+# `translate` key translates every function (constant_time.go, the Phase 0
+# form). Every function that is not translated has a line in
+# tools/refusals.tsv naming the construct `lower` refuses.
 #
 # Per function, `rewrite` entries are the FRAGMENT REWRITES: deliberate,
 # non-mechanical substitutions forced by holes in the `GoExpr` fragment. They
@@ -71,3 +94,1934 @@ path = "reference/go1.24.7/xor.go"
 sha256 = "7ee3aa840d46884e788f1fa42fc9d276dd8272fc44f9df3f57bf6467291f13c0"
 package = "subtle"
 # no out, no functions: pinned, not derived
+
+[[file]]
+path = "reference/go1.24.7/aes/aes.go"
+sha256 = "3f7a470932a6f1e2bc9fa5f03be3a60f7c2edd557ec4a58ecb25fcab71b83ddc"
+package = "aes"
+out = "GoFips140Lean/Phase1/AesSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesSrc"
+lean_namespace = "Go.Phase1.Aes.Src"
+translate = ["Block.BlockSize"]
+
+[[file.function]]
+name = "roundKeysSize"
+receiver = "blockExpanded"
+prefix = "blockExpandedRoundKeysSize"
+
+[[file.function]]
+name = "BlockSize"
+receiver = "Block"
+prefix = "blockBlockSize"
+
+[[file.function]]
+name = "EncryptBlockInternal"
+prefix = "encryptBlockInternal"
+
+[[file]]
+path = "reference/go1.24.7/aes/aes_generic.go"
+sha256 = "a33d0a61c315c185f168987c7a2f4035d78b1059e9981cf750b7bdf15f91af08"
+package = "aes"
+out = "GoFips140Lean/Phase1/AesSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesSrc"
+lean_namespace = "Go.Phase1.Aes.Src"
+translate = ["subw", "rotw"]
+
+[[file.function]]
+name = "subw"
+prefix = "subw"
+
+[[file.function]]
+name = "rotw"
+prefix = "rotw"
+
+[[file]]
+path = "reference/go1.24.7/aes/aes_noasm.go"
+sha256 = "8647ca404ea9300cce387f7d5419367f8c801e7e0c9a8dd263eb1f069a9e8b24"
+package = "aes"
+out = "GoFips140Lean/Phase1/AesSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesSrc"
+lean_namespace = "Go.Phase1.Aes.Src"
+translate = ["checkGenericIsExpected"]
+
+[[file.function]]
+name = "newBlock"
+prefix = "newBlock"
+
+[[file.function]]
+name = "encryptBlock"
+prefix = "encryptBlock"
+
+[[file.function]]
+name = "decryptBlock"
+prefix = "decryptBlock"
+
+[[file.function]]
+name = "checkGenericIsExpected"
+prefix = "checkGenericIsExpected"
+
+[[file]]
+path = "reference/go1.24.7/aes/cbc.go"
+sha256 = "2539041bc7e23663d4f6953f40ce9751130db2d28d6f8548beca56636f35b5d5"
+package = "aes"
+out = "GoFips140Lean/Phase1/AesSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesSrc"
+lean_namespace = "Go.Phase1.Aes.Src"
+translate = ["CBCEncrypter.BlockSize", "CBCDecrypter.BlockSize"]
+
+[[file.function]]
+name = "NewCBCEncrypter"
+prefix = "newCBCEncrypter"
+
+[[file.function]]
+name = "BlockSize"
+receiver = "CBCEncrypter"
+prefix = "cBCEncrypterBlockSize"
+
+[[file.function]]
+name = "NewCBCDecrypter"
+prefix = "newCBCDecrypter"
+
+[[file.function]]
+name = "BlockSize"
+receiver = "CBCDecrypter"
+prefix = "cBCDecrypterBlockSize"
+
+[[file]]
+path = "reference/go1.24.7/aes/cbc_noasm.go"
+sha256 = "d4bdaa6cd785d444157fd552748f5f5e53e4d13e456b0e7a29537781b96c1eec"
+package = "aes"
+out = "GoFips140Lean/Phase1/AesSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesSrc"
+lean_namespace = "Go.Phase1.Aes.Src"
+translate = []
+
+[[file.function]]
+name = "cryptBlocksEnc"
+prefix = "cryptBlocksEnc"
+
+[[file.function]]
+name = "cryptBlocksDec"
+prefix = "cryptBlocksDec"
+
+[[file]]
+path = "reference/go1.24.7/aes/ctr.go"
+sha256 = "3db57d363c1e78e2d796ae31d4d8b51b892c467bf34fc5364764cc9d4a16072c"
+package = "aes"
+out = "GoFips140Lean/Phase1/AesSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesSrc"
+lean_namespace = "Go.Phase1.Aes.Src"
+translate = []
+
+[[file.function]]
+name = "NewCTR"
+prefix = "newCTR"
+
+[[file.function]]
+name = "add128"
+prefix = "add128"
+
+[[file]]
+path = "reference/go1.24.7/aes/gcm/cmac.go"
+sha256 = "e0b6f3315d99d67b39b2f8e8b9f5c1040094503c2410c03f3cf5a43dba616990"
+package = "aes/gcm"
+out = "GoFips140Lean/Phase1/AesGcmSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesGcmSrc"
+lean_namespace = "Go.Phase1.AesGcm.Src"
+translate = []
+
+[[file.function]]
+name = "NewCMAC"
+prefix = "newCMAC"
+
+[[file]]
+path = "reference/go1.24.7/aes/gcm/ctrkdf.go"
+sha256 = "1e4258249d95d6e3d13f9df6549382b72b603565646f787a4c59c95efa4fa6f9"
+package = "aes/gcm"
+out = "GoFips140Lean/Phase1/AesGcmSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesGcmSrc"
+lean_namespace = "Go.Phase1.AesGcm.Src"
+translate = []
+
+[[file.function]]
+name = "NewCounterKDF"
+prefix = "newCounterKDF"
+
+[[file]]
+path = "reference/go1.24.7/aes/gcm/gcm.go"
+sha256 = "bcb49a1b0727d616f716d1a2d6c67f8eb63d9095ab24b1424797ba08cd43427f"
+package = "aes/gcm"
+out = "GoFips140Lean/Phase1/AesGcmSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesGcmSrc"
+lean_namespace = "Go.Phase1.AesGcm.Src"
+translate = []
+
+[[file.function]]
+name = "NonceSize"
+receiver = "GCM"
+prefix = "gCMNonceSize"
+
+[[file.function]]
+name = "Overhead"
+receiver = "GCM"
+prefix = "gCMOverhead"
+
+[[file]]
+path = "reference/go1.24.7/aes/gcm/gcm_noasm.go"
+sha256 = "cfdf828aa34498dd358b86e7711abed4a6302eb1d09b0ade74951d51bedcd8b3"
+package = "aes/gcm"
+out = "GoFips140Lean/Phase1/AesGcmSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesGcmSrc"
+lean_namespace = "Go.Phase1.AesGcm.Src"
+translate = ["checkGenericIsExpected", "initGCM"]
+
+[[file.function]]
+name = "checkGenericIsExpected"
+prefix = "checkGenericIsExpected"
+
+[[file.function]]
+name = "initGCM"
+prefix = "initGCM"
+
+[[file.function]]
+name = "seal"
+prefix = "seal"
+
+[[file]]
+path = "reference/go1.24.7/aes/gcm/gcm_nonces.go"
+sha256 = "de2e1479e89ac8f082f9643d4e2e399a58e918b5084adaa11fda5b6b08b42cfb"
+package = "aes/gcm"
+out = "GoFips140Lean/Phase1/AesGcmSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesGcmSrc"
+lean_namespace = "Go.Phase1.AesGcm.Src"
+translate = ["GCMWithCounterNonce.NonceSize", "GCMWithCounterNonce.Overhead", "GCMForTLS12.NonceSize", "GCMForTLS12.Overhead", "GCMForTLS13.NonceSize", "GCMForTLS13.Overhead", "GCMForSSH.NonceSize", "GCMForSSH.Overhead"]
+
+[[file.function]]
+name = "NonceSize"
+receiver = "GCMWithCounterNonce"
+prefix = "gCMWithCounterNonceNonceSize"
+
+[[file.function]]
+name = "Overhead"
+receiver = "GCMWithCounterNonce"
+prefix = "gCMWithCounterNonceOverhead"
+
+[[file.function]]
+name = "NonceSize"
+receiver = "GCMForTLS12"
+prefix = "gCMForTLS12NonceSize"
+
+[[file.function]]
+name = "Overhead"
+receiver = "GCMForTLS12"
+prefix = "gCMForTLS12Overhead"
+
+[[file.function]]
+name = "NonceSize"
+receiver = "GCMForTLS13"
+prefix = "gCMForTLS13NonceSize"
+
+[[file.function]]
+name = "Overhead"
+receiver = "GCMForTLS13"
+prefix = "gCMForTLS13Overhead"
+
+[[file.function]]
+name = "NonceSize"
+receiver = "GCMForSSH"
+prefix = "gCMForSSHNonceSize"
+
+[[file.function]]
+name = "Overhead"
+receiver = "GCMForSSH"
+prefix = "gCMForSSHOverhead"
+
+[[file]]
+path = "reference/go1.24.7/aes/gcm/ghash.go"
+sha256 = "905a27c113c3837adbeb21f87e8acbe12abf2bfb5c018d0042930f691fdcba08"
+package = "aes/gcm"
+out = "GoFips140Lean/Phase1/AesGcmSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesGcmSrc"
+lean_namespace = "Go.Phase1.AesGcm.Src"
+translate = ["reverseBits"]
+
+[[file.function]]
+name = "reverseBits"
+prefix = "reverseBits"
+
+[[file.function]]
+name = "ghashAdd"
+prefix = "ghashAdd"
+
+[[file]]
+path = "reference/go1.24.7/alias/alias.go"
+sha256 = "e73a5572bfd89d59cf941c0a98a4442170146c543e630b9a1063808f96ccae2a"
+package = "alias"
+out = "GoFips140Lean/Phase1/AliasSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AliasSrc"
+lean_namespace = "Go.Phase1.Alias.Src"
+translate = []
+
+[[file.function]]
+name = "InexactOverlap"
+prefix = "inexactOverlap"
+
+[[file]]
+path = "reference/go1.24.7/bigmod/nat.go"
+sha256 = "52dfd03c563c99a8b93906f6b2aa273e51346fef8662f91439603ad128cf0f95"
+package = "bigmod"
+out = "GoFips140Lean/Phase1/BigmodSrc.lean"
+lean_module = "GoFips140Lean.Phase1.BigmodSrc"
+lean_namespace = "Go.Phase1.Bigmod.Src"
+translate = ["not", "minusInverseModW"]
+
+[[file.function]]
+name = "not"
+prefix = "not"
+
+[[file.function]]
+name = "ctMask"
+prefix = "ctMask"
+
+[[file.function]]
+name = "ctEq"
+prefix = "ctEq"
+
+[[file.function]]
+name = "bigEndianUint"
+prefix = "bigEndianUint"
+
+[[file.function]]
+name = "SetUint"
+receiver = "Nat"
+prefix = "natSetUint"
+
+[[file.function]]
+name = "IsMinusOne"
+receiver = "Nat"
+prefix = "natIsMinusOne"
+
+[[file.function]]
+name = "IsOdd"
+receiver = "Nat"
+prefix = "natIsOdd"
+
+[[file.function]]
+name = "minusInverseModW"
+prefix = "minusInverseModW"
+
+[[file.function]]
+name = "Size"
+receiver = "Modulus"
+prefix = "modulusSize"
+
+[[file.function]]
+name = "BitLen"
+receiver = "Modulus"
+prefix = "modulusBitLen"
+
+[[file.function]]
+name = "Nat"
+receiver = "Modulus"
+prefix = "modulusNat"
+
+[[file.function]]
+name = "ExpandFor"
+receiver = "Nat"
+prefix = "natExpandFor"
+
+[[file.function]]
+name = "resetFor"
+receiver = "Nat"
+prefix = "natResetFor"
+
+[[file.function]]
+name = "maybeSubtractModulus"
+receiver = "Nat"
+prefix = "natMaybeSubtractModulus"
+
+[[file.function]]
+name = "Sub"
+receiver = "Nat"
+prefix = "natSub"
+
+[[file.function]]
+name = "SubOne"
+receiver = "Nat"
+prefix = "natSubOne"
+
+[[file.function]]
+name = "Add"
+receiver = "Nat"
+prefix = "natAdd"
+
+[[file.function]]
+name = "montgomeryRepresentation"
+receiver = "Nat"
+prefix = "natMontgomeryRepresentation"
+
+[[file.function]]
+name = "montgomeryReduction"
+receiver = "Nat"
+prefix = "natMontgomeryReduction"
+
+[[file]]
+path = "reference/go1.24.7/ecdh/ecdh.go"
+sha256 = "6690c004dca1adf964f603bf170eb136b1e0aa2088b282cc3b7133e287be6d31"
+package = "ecdh"
+out = "GoFips140Lean/Phase1/EcdhSrc.lean"
+lean_module = "GoFips140Lean.Phase1.EcdhSrc"
+lean_namespace = "Go.Phase1.Ecdh.Src"
+translate = []
+
+[[file.function]]
+name = "PublicKey"
+receiver = "PrivateKey"
+prefix = "privateKeyPublicKey"
+
+[[file.function]]
+name = "P224"
+prefix = "p224"
+
+[[file.function]]
+name = "P256"
+prefix = "p256"
+
+[[file.function]]
+name = "P384"
+prefix = "p384"
+
+[[file.function]]
+name = "P521"
+prefix = "p521"
+
+[[file]]
+path = "reference/go1.24.7/ecdsa/cast.go"
+sha256 = "eed1d45a16e619fdcb53f4dbdb28f1f1f1e3d0dc7026706ed10e25e1b6cf0039"
+package = "ecdsa"
+out = "GoFips140Lean/Phase1/EcdsaSrc.lean"
+lean_module = "GoFips140Lean.Phase1.EcdsaSrc"
+lean_namespace = "Go.Phase1.Ecdsa.Src"
+translate = []
+
+[[file.function]]
+name = "testPrivateKey"
+prefix = "testPrivateKey"
+
+[[file]]
+path = "reference/go1.24.7/ecdsa/ecdsa.go"
+sha256 = "638bb1c9284d06fc83f16fda123e82501a75f6f2dc7dd8a5f3fb7ce1eb611e97"
+package = "ecdsa"
+out = "GoFips140Lean/Phase1/EcdsaSrc.lean"
+lean_module = "GoFips140Lean.Phase1.EcdsaSrc"
+lean_namespace = "Go.Phase1.Ecdsa.Src"
+translate = []
+
+[[file.function]]
+name = "PublicKey"
+receiver = "PrivateKey"
+prefix = "privateKeyPublicKey"
+
+[[file.function]]
+name = "P224"
+prefix = "p224"
+
+[[file.function]]
+name = "P256"
+prefix = "p256"
+
+[[file.function]]
+name = "P384"
+prefix = "p384"
+
+[[file.function]]
+name = "P521"
+prefix = "p521"
+
+[[file]]
+path = "reference/go1.24.7/ecdsa/hmacdrbg.go"
+sha256 = "fa886a3e71fe16cf790c209c8ee8bfc22bd7e28e6ff7e9a6da49a86898cad0d5"
+package = "ecdsa"
+out = "GoFips140Lean/Phase1/EcdsaSrc.lean"
+lean_module = "GoFips140Lean.Phase1.EcdsaSrc"
+lean_namespace = "Go.Phase1.Ecdsa.Src"
+translate = ["plainPersonalizationString.isPersonalizationString", "blockAlignedPersonalizationString.isPersonalizationString"]
+
+[[file.function]]
+name = "isPersonalizationString"
+receiver = "plainPersonalizationString"
+prefix = "plainPersonalizationStringIsPersonalizationString"
+
+[[file.function]]
+name = "isPersonalizationString"
+receiver = "blockAlignedPersonalizationString"
+prefix = "blockAlignedPersonalizationStringIsPersonalizationString"
+
+[[file]]
+path = "reference/go1.24.7/edwards25519/edwards25519.go"
+sha256 = "6bc3d5ea48276f302a7d55999f5c24986012f8d65ed1749b483f641bbef7bc18"
+package = "edwards25519"
+out = "GoFips140Lean/Phase1/Edwards25519Src.lean"
+lean_module = "GoFips140Lean.Phase1.Edwards25519Src"
+lean_namespace = "Go.Phase1.Edwards25519.Src"
+translate = []
+
+[[file.function]]
+name = "Zero"
+receiver = "projP2"
+prefix = "projP2Zero"
+
+[[file.function]]
+name = "NewIdentityPoint"
+prefix = "newIdentityPoint"
+
+[[file.function]]
+name = "NewGeneratorPoint"
+prefix = "newGeneratorPoint"
+
+[[file.function]]
+name = "Zero"
+receiver = "projCached"
+prefix = "projCachedZero"
+
+[[file.function]]
+name = "Zero"
+receiver = "affineCached"
+prefix = "affineCachedZero"
+
+[[file.function]]
+name = "Set"
+receiver = "Point"
+prefix = "pointSet"
+
+[[file.function]]
+name = "FromP1xP1"
+receiver = "projP2"
+prefix = "projP2FromP1xP1"
+
+[[file.function]]
+name = "FromP3"
+receiver = "projP2"
+prefix = "projP2FromP3"
+
+[[file.function]]
+name = "fromP1xP1"
+receiver = "Point"
+prefix = "pointFromP1xP1"
+
+[[file.function]]
+name = "fromP2"
+receiver = "Point"
+prefix = "pointFromP2"
+
+[[file.function]]
+name = "FromP3"
+receiver = "projCached"
+prefix = "projCachedFromP3"
+
+[[file.function]]
+name = "FromP3"
+receiver = "affineCached"
+prefix = "affineCachedFromP3"
+
+[[file.function]]
+name = "Add"
+receiver = "Point"
+prefix = "pointAdd"
+
+[[file.function]]
+name = "Subtract"
+receiver = "Point"
+prefix = "pointSubtract"
+
+[[file.function]]
+name = "Add"
+receiver = "projP1xP1"
+prefix = "projP1xP1Add"
+
+[[file.function]]
+name = "Sub"
+receiver = "projP1xP1"
+prefix = "projP1xP1Sub"
+
+[[file.function]]
+name = "AddAffine"
+receiver = "projP1xP1"
+prefix = "projP1xP1AddAffine"
+
+[[file.function]]
+name = "SubAffine"
+receiver = "projP1xP1"
+prefix = "projP1xP1SubAffine"
+
+[[file.function]]
+name = "Double"
+receiver = "projP1xP1"
+prefix = "projP1xP1Double"
+
+[[file.function]]
+name = "Negate"
+receiver = "Point"
+prefix = "pointNegate"
+
+[[file.function]]
+name = "Equal"
+receiver = "Point"
+prefix = "pointEqual"
+
+[[file.function]]
+name = "Select"
+receiver = "projCached"
+prefix = "projCachedSelect"
+
+[[file.function]]
+name = "Select"
+receiver = "affineCached"
+prefix = "affineCachedSelect"
+
+[[file.function]]
+name = "CondNeg"
+receiver = "projCached"
+prefix = "projCachedCondNeg"
+
+[[file.function]]
+name = "CondNeg"
+receiver = "affineCached"
+prefix = "affineCachedCondNeg"
+
+[[file]]
+path = "reference/go1.24.7/edwards25519/scalar.go"
+sha256 = "30d0eb5d57d0c9f2dab796e06690f4fa6c8ffc06d31bfeedd3ed9daa9de3ed92"
+package = "edwards25519"
+out = "GoFips140Lean/Phase1/Edwards25519Src.lean"
+lean_module = "GoFips140Lean.Phase1.Edwards25519Src"
+lean_namespace = "Go.Phase1.Edwards25519.Src"
+translate = []
+
+[[file.function]]
+name = "NewScalar"
+prefix = "newScalar"
+
+[[file.function]]
+name = "MultiplyAdd"
+receiver = "Scalar"
+prefix = "scalarMultiplyAdd"
+
+[[file.function]]
+name = "Add"
+receiver = "Scalar"
+prefix = "scalarAdd"
+
+[[file.function]]
+name = "Subtract"
+receiver = "Scalar"
+prefix = "scalarSubtract"
+
+[[file.function]]
+name = "Negate"
+receiver = "Scalar"
+prefix = "scalarNegate"
+
+[[file.function]]
+name = "Multiply"
+receiver = "Scalar"
+prefix = "scalarMultiply"
+
+[[file.function]]
+name = "Set"
+receiver = "Scalar"
+prefix = "scalarSet"
+
+[[file.function]]
+name = "Equal"
+receiver = "Scalar"
+prefix = "scalarEqual"
+
+[[file]]
+path = "reference/go1.24.7/edwards25519/scalar_fiat.go"
+sha256 = "a9bc7ecfd7715467b3fcb3924ecddb9f4200324c1db4d1f804c4fa3e94fe896f"
+package = "edwards25519"
+out = "GoFips140Lean/Phase1/Edwards25519Src.lean"
+lean_module = "GoFips140Lean.Phase1.Edwards25519Src"
+lean_namespace = "Go.Phase1.Edwards25519.Src"
+translate = ["fiatScalarToBytes", "fiatScalarFromBytes"]
+
+[[file.function]]
+name = "fiatScalarCmovznzU64"
+prefix = "fiatScalarCmovznzU64"
+
+[[file.function]]
+name = "fiatScalarMul"
+prefix = "fiatScalarMul"
+
+[[file.function]]
+name = "fiatScalarAdd"
+prefix = "fiatScalarAdd"
+
+[[file.function]]
+name = "fiatScalarSub"
+prefix = "fiatScalarSub"
+
+[[file.function]]
+name = "fiatScalarOpp"
+prefix = "fiatScalarOpp"
+
+[[file.function]]
+name = "fiatScalarNonzero"
+prefix = "fiatScalarNonzero"
+
+[[file.function]]
+name = "fiatScalarFromMontgomery"
+prefix = "fiatScalarFromMontgomery"
+
+[[file.function]]
+name = "fiatScalarToMontgomery"
+prefix = "fiatScalarToMontgomery"
+
+[[file.function]]
+name = "fiatScalarToBytes"
+prefix = "fiatScalarToBytes"
+
+[[file.function]]
+name = "fiatScalarFromBytes"
+prefix = "fiatScalarFromBytes"
+
+[[file]]
+path = "reference/go1.24.7/edwards25519/tables.go"
+sha256 = "e4339a43fbdd62b45f5bf496473bb156fc72cf16e309d5e4355c0c22bdf4f0df"
+package = "edwards25519"
+out = "GoFips140Lean/Phase1/Edwards25519Src.lean"
+lean_module = "GoFips140Lean.Phase1.Edwards25519Src"
+lean_namespace = "Go.Phase1.Edwards25519.Src"
+translate = []
+
+[[file.function]]
+name = "FromP3"
+receiver = "projLookupTable"
+prefix = "projLookupTableFromP3"
+
+[[file.function]]
+name = "FromP3"
+receiver = "affineLookupTable"
+prefix = "affineLookupTableFromP3"
+
+[[file.function]]
+name = "FromP3"
+receiver = "nafLookupTable5"
+prefix = "nafLookupTable5FromP3"
+
+[[file.function]]
+name = "FromP3"
+receiver = "nafLookupTable8"
+prefix = "nafLookupTable8FromP3"
+
+[[file.function]]
+name = "SelectInto"
+receiver = "nafLookupTable5"
+prefix = "nafLookupTable5SelectInto"
+
+[[file.function]]
+name = "SelectInto"
+receiver = "nafLookupTable8"
+prefix = "nafLookupTable8SelectInto"
+
+[[file]]
+path = "reference/go1.24.7/edwards25519/field/fe.go"
+sha256 = "65bf4608408313c7792ce004948b84c311b8b8399fc1e5bdee72fef06b114514"
+package = "edwards25519/field"
+out = "GoFips140Lean/Phase1/Edwards25519FieldSrc.lean"
+lean_module = "GoFips140Lean.Phase1.Edwards25519FieldSrc"
+lean_namespace = "Go.Phase1.Edwards25519Field.Src"
+translate = ["mask64Bits"]
+
+[[file.function]]
+name = "Zero"
+receiver = "Element"
+prefix = "elementZero"
+
+[[file.function]]
+name = "One"
+receiver = "Element"
+prefix = "elementOne"
+
+[[file.function]]
+name = "reduce"
+receiver = "Element"
+prefix = "elementReduce"
+
+[[file.function]]
+name = "Add"
+receiver = "Element"
+prefix = "elementAdd"
+
+[[file.function]]
+name = "Subtract"
+receiver = "Element"
+prefix = "elementSubtract"
+
+[[file.function]]
+name = "Negate"
+receiver = "Element"
+prefix = "elementNegate"
+
+[[file.function]]
+name = "Invert"
+receiver = "Element"
+prefix = "elementInvert"
+
+[[file.function]]
+name = "Set"
+receiver = "Element"
+prefix = "elementSet"
+
+[[file.function]]
+name = "Equal"
+receiver = "Element"
+prefix = "elementEqual"
+
+[[file.function]]
+name = "mask64Bits"
+prefix = "mask64Bits"
+
+[[file.function]]
+name = "Select"
+receiver = "Element"
+prefix = "elementSelect"
+
+[[file.function]]
+name = "Swap"
+receiver = "Element"
+prefix = "elementSwap"
+
+[[file.function]]
+name = "IsNegative"
+receiver = "Element"
+prefix = "elementIsNegative"
+
+[[file.function]]
+name = "Absolute"
+receiver = "Element"
+prefix = "elementAbsolute"
+
+[[file.function]]
+name = "Multiply"
+receiver = "Element"
+prefix = "elementMultiply"
+
+[[file.function]]
+name = "Square"
+receiver = "Element"
+prefix = "elementSquare"
+
+[[file.function]]
+name = "Mult32"
+receiver = "Element"
+prefix = "elementMult32"
+
+[[file.function]]
+name = "mul51"
+prefix = "mul51"
+
+[[file.function]]
+name = "SqrtRatio"
+receiver = "Element"
+prefix = "elementSqrtRatio"
+
+[[file]]
+path = "reference/go1.24.7/edwards25519/field/fe_amd64_noasm.go"
+sha256 = "3f3d670d4da11ac2e68a8dfd69d869f955ea9a85264cf88ee55184e61f74ba2e"
+package = "edwards25519/field"
+out = "GoFips140Lean/Phase1/Edwards25519FieldSrc.lean"
+lean_module = "GoFips140Lean.Phase1.Edwards25519FieldSrc"
+lean_namespace = "Go.Phase1.Edwards25519Field.Src"
+translate = []
+
+[[file.function]]
+name = "feMul"
+prefix = "feMul"
+
+[[file.function]]
+name = "feSquare"
+prefix = "feSquare"
+
+[[file]]
+path = "reference/go1.24.7/edwards25519/field/fe_arm64_noasm.go"
+sha256 = "1995aa783f7049cf6ced51c125303b15b78f746fb7b67dbb92784d6b2ef4787a"
+package = "edwards25519/field"
+out = "GoFips140Lean/Phase1/Edwards25519FieldSrc.lean"
+lean_module = "GoFips140Lean.Phase1.Edwards25519FieldSrc"
+lean_namespace = "Go.Phase1.Edwards25519Field.Src"
+translate = []
+
+[[file.function]]
+name = "carryPropagate"
+receiver = "Element"
+prefix = "elementCarryPropagate"
+
+[[file]]
+path = "reference/go1.24.7/edwards25519/field/fe_generic.go"
+sha256 = "424a42481fba6cfb06c762d213e2418e036d43fdd6b07f326567701a2e3d58f6"
+package = "edwards25519/field"
+out = "GoFips140Lean/Phase1/Edwards25519FieldSrc.lean"
+lean_module = "GoFips140Lean.Phase1.Edwards25519FieldSrc"
+lean_namespace = "Go.Phase1.Edwards25519Field.Src"
+translate = []
+
+[[file.function]]
+name = "mul64"
+prefix = "mul64"
+
+[[file.function]]
+name = "addMul64"
+prefix = "addMul64"
+
+[[file.function]]
+name = "shiftRightBy51"
+prefix = "shiftRightBy51"
+
+[[file.function]]
+name = "feMulGeneric"
+prefix = "feMulGeneric"
+
+[[file.function]]
+name = "feSquareGeneric"
+prefix = "feSquareGeneric"
+
+[[file.function]]
+name = "carryPropagateGeneric"
+receiver = "Element"
+prefix = "elementCarryPropagateGeneric"
+
+[[file]]
+path = "reference/go1.24.7/indicator.go"
+sha256 = "ac100029d7762a3281f76275f88b284c670fa097b3e86ff1860a3cbf73764c6c"
+package = "fips140"
+out = "GoFips140Lean/Phase1/Fips140Src.lean"
+lean_module = "GoFips140Lean.Phase1.Fips140Src"
+lean_namespace = "Go.Phase1.Fips140.Src"
+translate = []
+
+[[file.function]]
+name = "ResetServiceIndicator"
+prefix = "resetServiceIndicator"
+
+[[file.function]]
+name = "ServiceIndicator"
+prefix = "serviceIndicator"
+
+[[file.function]]
+name = "RecordNonApproved"
+prefix = "recordNonApproved"
+
+[[file]]
+path = "reference/go1.24.7/hmac/hmac.go"
+sha256 = "75812cc8d4b396e08ff34ed5f97d13a50b8171b413b9dcb863d5a75b603a90be"
+package = "hmac"
+out = "GoFips140Lean/Phase1/HmacSrc.lean"
+lean_module = "GoFips140Lean.Phase1.HmacSrc"
+lean_namespace = "Go.Phase1.Hmac.Src"
+translate = []
+
+[[file.function]]
+name = "Size"
+receiver = "HMAC"
+prefix = "hMACSize"
+
+[[file.function]]
+name = "BlockSize"
+receiver = "HMAC"
+prefix = "hMACBlockSize"
+
+[[file.function]]
+name = "MarkAsUsedInKDF"
+prefix = "markAsUsedInKDF"
+
+[[file]]
+path = "reference/go1.24.7/mlkem/field.go"
+sha256 = "4fdeb5c52751fd3a90e3445ced26855d54a8093105bd974b63ab1eff6d41fed3"
+package = "mlkem"
+out = "GoFips140Lean/Phase1/MlkemSrc.lean"
+lean_module = "GoFips140Lean.Phase1.MlkemSrc"
+lean_namespace = "Go.Phase1.Mlkem.Src"
+translate = []
+
+[[file.function]]
+name = "fieldReduceOnce"
+prefix = "fieldReduceOnce"
+
+[[file.function]]
+name = "fieldAdd"
+prefix = "fieldAdd"
+
+[[file.function]]
+name = "fieldSub"
+prefix = "fieldSub"
+
+[[file.function]]
+name = "fieldReduce"
+prefix = "fieldReduce"
+
+[[file.function]]
+name = "fieldMul"
+prefix = "fieldMul"
+
+[[file.function]]
+name = "fieldMulSub"
+prefix = "fieldMulSub"
+
+[[file.function]]
+name = "fieldAddMul"
+prefix = "fieldAddMul"
+
+[[file.function]]
+name = "compress"
+prefix = "compress"
+
+[[file.function]]
+name = "decompress"
+prefix = "decompress"
+
+[[file]]
+path = "reference/go1.24.7/mlkem/mlkem1024.go"
+sha256 = "9ce3848f1027ef795fbe8d6a6e4e2fdcbeb5cc27a5c469eee3f19082c910cc92"
+package = "mlkem"
+out = "GoFips140Lean/Phase1/MlkemSrc.lean"
+lean_module = "GoFips140Lean.Phase1.MlkemSrc"
+lean_namespace = "Go.Phase1.Mlkem.Src"
+translate = []
+
+[[file.function]]
+name = "EncapsulationKey"
+receiver = "DecapsulationKey1024"
+prefix = "decapsulationKey1024EncapsulationKey"
+
+[[file.function]]
+name = "GenerateKeyInternal1024"
+prefix = "generateKeyInternal1024"
+
+[[file]]
+path = "reference/go1.24.7/mlkem/mlkem768.go"
+sha256 = "a5f6b1ca2ffe2a6a85cb4043bd4af6ba6b5363f1c444d8870ea5813278e17cd4"
+package = "mlkem"
+out = "GoFips140Lean/Phase1/MlkemSrc.lean"
+lean_module = "GoFips140Lean.Phase1.MlkemSrc"
+lean_namespace = "Go.Phase1.Mlkem.Src"
+translate = []
+
+[[file.function]]
+name = "EncapsulationKey"
+receiver = "DecapsulationKey768"
+prefix = "decapsulationKey768EncapsulationKey"
+
+[[file.function]]
+name = "GenerateKeyInternal768"
+prefix = "generateKeyInternal768"
+
+[[file]]
+path = "reference/go1.24.7/nistec/p224.go"
+sha256 = "df6fe07de41188bcdfd05f0f8af6b8b2457daa7f9b72bf7c347086fc7785cfda"
+package = "nistec"
+out = "GoFips140Lean/Phase1/NistecSrc.lean"
+lean_module = "GoFips140Lean.Phase1.NistecSrc"
+lean_namespace = "Go.Phase1.Nistec.Src"
+translate = []
+
+[[file.function]]
+name = "NewP224Point"
+prefix = "newP224Point"
+
+[[file.function]]
+name = "SetGenerator"
+receiver = "P224Point"
+prefix = "p224PointSetGenerator"
+
+[[file.function]]
+name = "Set"
+receiver = "P224Point"
+prefix = "p224PointSet"
+
+[[file.function]]
+name = "p224Polynomial"
+prefix = "p224Polynomial"
+
+[[file.function]]
+name = "Add"
+receiver = "P224Point"
+prefix = "p224PointAdd"
+
+[[file.function]]
+name = "Double"
+receiver = "P224Point"
+prefix = "p224PointDouble"
+
+[[file.function]]
+name = "Select"
+receiver = "P224Point"
+prefix = "p224PointSelect"
+
+[[file.function]]
+name = "p224Sqrt"
+prefix = "p224Sqrt"
+
+[[file]]
+path = "reference/go1.24.7/nistec/p256.go"
+sha256 = "a1376533b094345a426113ea7cd01cf687f149b643782b30ecb11fd257349ab2"
+package = "nistec"
+out = "GoFips140Lean/Phase1/NistecSrc.lean"
+lean_module = "GoFips140Lean.Phase1.NistecSrc"
+lean_namespace = "Go.Phase1.Nistec.Src"
+translate = []
+
+[[file.function]]
+name = "NewP256Point"
+prefix = "newP256Point"
+
+[[file.function]]
+name = "SetGenerator"
+receiver = "P256Point"
+prefix = "p256PointSetGenerator"
+
+[[file.function]]
+name = "Set"
+receiver = "P256Point"
+prefix = "p256PointSet"
+
+[[file.function]]
+name = "p256Polynomial"
+prefix = "p256Polynomial"
+
+[[file.function]]
+name = "Add"
+receiver = "P256Point"
+prefix = "p256PointAdd"
+
+[[file.function]]
+name = "Double"
+receiver = "P256Point"
+prefix = "p256PointDouble"
+
+[[file.function]]
+name = "Projective"
+receiver = "p256AffinePoint"
+prefix = "p256AffinePointProjective"
+
+[[file.function]]
+name = "AddAffine"
+receiver = "P256Point"
+prefix = "p256PointAddAffine"
+
+[[file.function]]
+name = "Select"
+receiver = "P256Point"
+prefix = "p256PointSelect"
+
+[[file.function]]
+name = "boothW5"
+prefix = "boothW5"
+
+[[file.function]]
+name = "Negate"
+receiver = "P256Point"
+prefix = "p256PointNegate"
+
+[[file.function]]
+name = "boothW6"
+prefix = "boothW6"
+
+[[file.function]]
+name = "Negate"
+receiver = "p256AffinePoint"
+prefix = "p256AffinePointNegate"
+
+[[file.function]]
+name = "p256Sqrt"
+prefix = "p256Sqrt"
+
+[[file]]
+path = "reference/go1.24.7/nistec/p384.go"
+sha256 = "0173772b41597ff83a0d8a2b336d3ff1abab62202912ffd9852c1cd70a88b391"
+package = "nistec"
+out = "GoFips140Lean/Phase1/NistecSrc.lean"
+lean_module = "GoFips140Lean.Phase1.NistecSrc"
+lean_namespace = "Go.Phase1.Nistec.Src"
+translate = []
+
+[[file.function]]
+name = "NewP384Point"
+prefix = "newP384Point"
+
+[[file.function]]
+name = "SetGenerator"
+receiver = "P384Point"
+prefix = "p384PointSetGenerator"
+
+[[file.function]]
+name = "Set"
+receiver = "P384Point"
+prefix = "p384PointSet"
+
+[[file.function]]
+name = "p384Polynomial"
+prefix = "p384Polynomial"
+
+[[file.function]]
+name = "Add"
+receiver = "P384Point"
+prefix = "p384PointAdd"
+
+[[file.function]]
+name = "Double"
+receiver = "P384Point"
+prefix = "p384PointDouble"
+
+[[file.function]]
+name = "Select"
+receiver = "P384Point"
+prefix = "p384PointSelect"
+
+[[file.function]]
+name = "p384Sqrt"
+prefix = "p384Sqrt"
+
+[[file]]
+path = "reference/go1.24.7/nistec/p521.go"
+sha256 = "71ded1413b913cfb3e20aaa244dd380b4f22e450eadc2b9e00cb5d54efa4be67"
+package = "nistec"
+out = "GoFips140Lean/Phase1/NistecSrc.lean"
+lean_module = "GoFips140Lean.Phase1.NistecSrc"
+lean_namespace = "Go.Phase1.Nistec.Src"
+translate = []
+
+[[file.function]]
+name = "NewP521Point"
+prefix = "newP521Point"
+
+[[file.function]]
+name = "SetGenerator"
+receiver = "P521Point"
+prefix = "p521PointSetGenerator"
+
+[[file.function]]
+name = "Set"
+receiver = "P521Point"
+prefix = "p521PointSet"
+
+[[file.function]]
+name = "p521Polynomial"
+prefix = "p521Polynomial"
+
+[[file.function]]
+name = "Add"
+receiver = "P521Point"
+prefix = "p521PointAdd"
+
+[[file.function]]
+name = "Double"
+receiver = "P521Point"
+prefix = "p521PointDouble"
+
+[[file.function]]
+name = "Select"
+receiver = "P521Point"
+prefix = "p521PointSelect"
+
+[[file.function]]
+name = "p521Sqrt"
+prefix = "p521Sqrt"
+
+[[file]]
+path = "reference/go1.24.7/nistec/fiat/p224.go"
+sha256 = "c2861a6931c9e353dbcb23f8946b4d7649e06bb1c3cd8d75c0234d3fec14c3f7"
+package = "nistec/fiat"
+out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
+lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
+lean_namespace = "Go.Phase1.NistecFiat.Src"
+translate = []
+
+[[file.function]]
+name = "One"
+receiver = "P224Element"
+prefix = "p224ElementOne"
+
+[[file.function]]
+name = "Equal"
+receiver = "P224Element"
+prefix = "p224ElementEqual"
+
+[[file.function]]
+name = "Set"
+receiver = "P224Element"
+prefix = "p224ElementSet"
+
+[[file.function]]
+name = "Add"
+receiver = "P224Element"
+prefix = "p224ElementAdd"
+
+[[file.function]]
+name = "Sub"
+receiver = "P224Element"
+prefix = "p224ElementSub"
+
+[[file.function]]
+name = "Mul"
+receiver = "P224Element"
+prefix = "p224ElementMul"
+
+[[file.function]]
+name = "Square"
+receiver = "P224Element"
+prefix = "p224ElementSquare"
+
+[[file.function]]
+name = "Select"
+receiver = "P224Element"
+prefix = "p224ElementSelect"
+
+[[file.function]]
+name = "p224InvertEndianness"
+prefix = "p224InvertEndianness"
+
+[[file]]
+path = "reference/go1.24.7/nistec/fiat/p224_fiat64.go"
+sha256 = "30d46e72f3469e490080b1fca557c95c39d09e5256c8bec623b8d95053aa56f0"
+package = "nistec/fiat"
+out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
+lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
+lean_namespace = "Go.Phase1.NistecFiat.Src"
+translate = ["p224SetOne", "p224ToBytes", "p224FromBytes"]
+
+[[file.function]]
+name = "p224CmovznzU64"
+prefix = "p224CmovznzU64"
+
+[[file.function]]
+name = "p224Mul"
+prefix = "p224Mul"
+
+[[file.function]]
+name = "p224Square"
+prefix = "p224Square"
+
+[[file.function]]
+name = "p224Add"
+prefix = "p224Add"
+
+[[file.function]]
+name = "p224Sub"
+prefix = "p224Sub"
+
+[[file.function]]
+name = "p224SetOne"
+prefix = "p224SetOne"
+
+[[file.function]]
+name = "p224FromMontgomery"
+prefix = "p224FromMontgomery"
+
+[[file.function]]
+name = "p224ToMontgomery"
+prefix = "p224ToMontgomery"
+
+[[file.function]]
+name = "p224Selectznz"
+prefix = "p224Selectznz"
+
+[[file.function]]
+name = "p224ToBytes"
+prefix = "p224ToBytes"
+
+[[file.function]]
+name = "p224FromBytes"
+prefix = "p224FromBytes"
+
+[[file]]
+path = "reference/go1.24.7/nistec/fiat/p256.go"
+sha256 = "5947e77b724ffcf0d3a63e3166496fe5e0a511c33b696740660610bc23946d8d"
+package = "nistec/fiat"
+out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
+lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
+lean_namespace = "Go.Phase1.NistecFiat.Src"
+translate = []
+
+[[file.function]]
+name = "One"
+receiver = "P256Element"
+prefix = "p256ElementOne"
+
+[[file.function]]
+name = "Equal"
+receiver = "P256Element"
+prefix = "p256ElementEqual"
+
+[[file.function]]
+name = "Set"
+receiver = "P256Element"
+prefix = "p256ElementSet"
+
+[[file.function]]
+name = "Add"
+receiver = "P256Element"
+prefix = "p256ElementAdd"
+
+[[file.function]]
+name = "Sub"
+receiver = "P256Element"
+prefix = "p256ElementSub"
+
+[[file.function]]
+name = "Mul"
+receiver = "P256Element"
+prefix = "p256ElementMul"
+
+[[file.function]]
+name = "Square"
+receiver = "P256Element"
+prefix = "p256ElementSquare"
+
+[[file.function]]
+name = "Select"
+receiver = "P256Element"
+prefix = "p256ElementSelect"
+
+[[file.function]]
+name = "p256InvertEndianness"
+prefix = "p256InvertEndianness"
+
+[[file]]
+path = "reference/go1.24.7/nistec/fiat/p256_fiat64.go"
+sha256 = "f01a239cc66c1c6b8dd98e66bfa69b4e72f899431fdb63393e84e003705923ac"
+package = "nistec/fiat"
+out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
+lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
+lean_namespace = "Go.Phase1.NistecFiat.Src"
+translate = ["p256SetOne", "p256ToBytes", "p256FromBytes"]
+
+[[file.function]]
+name = "p256CmovznzU64"
+prefix = "p256CmovznzU64"
+
+[[file.function]]
+name = "p256Mul"
+prefix = "p256Mul"
+
+[[file.function]]
+name = "p256Square"
+prefix = "p256Square"
+
+[[file.function]]
+name = "p256Add"
+prefix = "p256Add"
+
+[[file.function]]
+name = "p256Sub"
+prefix = "p256Sub"
+
+[[file.function]]
+name = "p256SetOne"
+prefix = "p256SetOne"
+
+[[file.function]]
+name = "p256FromMontgomery"
+prefix = "p256FromMontgomery"
+
+[[file.function]]
+name = "p256ToMontgomery"
+prefix = "p256ToMontgomery"
+
+[[file.function]]
+name = "p256Selectznz"
+prefix = "p256Selectznz"
+
+[[file.function]]
+name = "p256ToBytes"
+prefix = "p256ToBytes"
+
+[[file.function]]
+name = "p256FromBytes"
+prefix = "p256FromBytes"
+
+[[file]]
+path = "reference/go1.24.7/nistec/fiat/p384.go"
+sha256 = "ffaf3a5aa2aac1d2d2201e53442da8de01c097d82be9c5d9f20a57a989e9d73f"
+package = "nistec/fiat"
+out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
+lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
+lean_namespace = "Go.Phase1.NistecFiat.Src"
+translate = []
+
+[[file.function]]
+name = "One"
+receiver = "P384Element"
+prefix = "p384ElementOne"
+
+[[file.function]]
+name = "Equal"
+receiver = "P384Element"
+prefix = "p384ElementEqual"
+
+[[file.function]]
+name = "Set"
+receiver = "P384Element"
+prefix = "p384ElementSet"
+
+[[file.function]]
+name = "Add"
+receiver = "P384Element"
+prefix = "p384ElementAdd"
+
+[[file.function]]
+name = "Sub"
+receiver = "P384Element"
+prefix = "p384ElementSub"
+
+[[file.function]]
+name = "Mul"
+receiver = "P384Element"
+prefix = "p384ElementMul"
+
+[[file.function]]
+name = "Square"
+receiver = "P384Element"
+prefix = "p384ElementSquare"
+
+[[file.function]]
+name = "Select"
+receiver = "P384Element"
+prefix = "p384ElementSelect"
+
+[[file.function]]
+name = "p384InvertEndianness"
+prefix = "p384InvertEndianness"
+
+[[file]]
+path = "reference/go1.24.7/nistec/fiat/p384_fiat64.go"
+sha256 = "ae73b0595e98904ba4ecba94f70a2d48264eba31b42329f9de3642b663e8c249"
+package = "nistec/fiat"
+out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
+lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
+lean_namespace = "Go.Phase1.NistecFiat.Src"
+translate = ["p384SetOne", "p384ToBytes", "p384FromBytes"]
+
+[[file.function]]
+name = "p384CmovznzU64"
+prefix = "p384CmovznzU64"
+
+[[file.function]]
+name = "p384Mul"
+prefix = "p384Mul"
+
+[[file.function]]
+name = "p384Square"
+prefix = "p384Square"
+
+[[file.function]]
+name = "p384Add"
+prefix = "p384Add"
+
+[[file.function]]
+name = "p384Sub"
+prefix = "p384Sub"
+
+[[file.function]]
+name = "p384SetOne"
+prefix = "p384SetOne"
+
+[[file.function]]
+name = "p384FromMontgomery"
+prefix = "p384FromMontgomery"
+
+[[file.function]]
+name = "p384ToMontgomery"
+prefix = "p384ToMontgomery"
+
+[[file.function]]
+name = "p384Selectznz"
+prefix = "p384Selectznz"
+
+[[file.function]]
+name = "p384ToBytes"
+prefix = "p384ToBytes"
+
+[[file.function]]
+name = "p384FromBytes"
+prefix = "p384FromBytes"
+
+[[file]]
+path = "reference/go1.24.7/nistec/fiat/p521.go"
+sha256 = "9ecaeed724ae4328ed859e023c4d1372340969e070cd574ddbf106ad6e331244"
+package = "nistec/fiat"
+out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
+lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
+lean_namespace = "Go.Phase1.NistecFiat.Src"
+translate = []
+
+[[file.function]]
+name = "One"
+receiver = "P521Element"
+prefix = "p521ElementOne"
+
+[[file.function]]
+name = "Equal"
+receiver = "P521Element"
+prefix = "p521ElementEqual"
+
+[[file.function]]
+name = "Set"
+receiver = "P521Element"
+prefix = "p521ElementSet"
+
+[[file.function]]
+name = "Add"
+receiver = "P521Element"
+prefix = "p521ElementAdd"
+
+[[file.function]]
+name = "Sub"
+receiver = "P521Element"
+prefix = "p521ElementSub"
+
+[[file.function]]
+name = "Mul"
+receiver = "P521Element"
+prefix = "p521ElementMul"
+
+[[file.function]]
+name = "Square"
+receiver = "P521Element"
+prefix = "p521ElementSquare"
+
+[[file.function]]
+name = "Select"
+receiver = "P521Element"
+prefix = "p521ElementSelect"
+
+[[file.function]]
+name = "p521InvertEndianness"
+prefix = "p521InvertEndianness"
+
+[[file]]
+path = "reference/go1.24.7/nistec/fiat/p521_fiat64.go"
+sha256 = "4652518959edafa431e88ebf3765dc0ae33d4af271cfbc57da0ece735bfdee37"
+package = "nistec/fiat"
+out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
+lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
+lean_namespace = "Go.Phase1.NistecFiat.Src"
+translate = ["p521SetOne"]
+
+[[file.function]]
+name = "p521CmovznzU64"
+prefix = "p521CmovznzU64"
+
+[[file.function]]
+name = "p521Mul"
+prefix = "p521Mul"
+
+[[file.function]]
+name = "p521Square"
+prefix = "p521Square"
+
+[[file.function]]
+name = "p521Add"
+prefix = "p521Add"
+
+[[file.function]]
+name = "p521Sub"
+prefix = "p521Sub"
+
+[[file.function]]
+name = "p521SetOne"
+prefix = "p521SetOne"
+
+[[file.function]]
+name = "p521FromMontgomery"
+prefix = "p521FromMontgomery"
+
+[[file.function]]
+name = "p521ToMontgomery"
+prefix = "p521ToMontgomery"
+
+[[file.function]]
+name = "p521Selectznz"
+prefix = "p521Selectznz"
+
+[[file.function]]
+name = "p521ToBytes"
+prefix = "p521ToBytes"
+
+[[file.function]]
+name = "p521FromBytes"
+prefix = "p521FromBytes"
+
+[[file]]
+path = "reference/go1.24.7/pbkdf2/pbkdf2.go"
+sha256 = "b8c64e6131636d999fb1b8d0885540a90ce76de87da7244ab6b742dbccacf536"
+package = "pbkdf2"
+out = "GoFips140Lean/Phase1/Pbkdf2Src.lean"
+lean_module = "GoFips140Lean.Phase1.Pbkdf2Src"
+lean_namespace = "Go.Phase1.Pbkdf2.Src"
+translate = []
+
+[[file.function]]
+name = "divRoundUp"
+prefix = "divRoundUp"
+
+[[file]]
+path = "reference/go1.24.7/rsa/cast.go"
+sha256 = "a67fc5342bc97a553a442b57aac38b254e865b02cc32c411b5a530ec3e94ace7"
+package = "rsa"
+out = "GoFips140Lean/Phase1/RsaSrc.lean"
+lean_module = "GoFips140Lean.Phase1.RsaSrc"
+lean_namespace = "Go.Phase1.Rsa.Src"
+translate = []
+
+[[file.function]]
+name = "testPrivateKey"
+prefix = "testPrivateKey"
+
+[[file]]
+path = "reference/go1.24.7/rsa/rsa.go"
+sha256 = "e217becaad834f1d382d032a4f7b027d428a8584604623c413a869917b717e0b"
+package = "rsa"
+out = "GoFips140Lean/Phase1/RsaSrc.lean"
+lean_module = "GoFips140Lean.Phase1.RsaSrc"
+lean_namespace = "Go.Phase1.Rsa.Src"
+translate = []
+
+[[file.function]]
+name = "Size"
+receiver = "PublicKey"
+prefix = "publicKeySize"
+
+[[file.function]]
+name = "PublicKey"
+receiver = "PrivateKey"
+prefix = "privateKeyPublicKey"
+
+[[file]]
+path = "reference/go1.24.7/sha256/sha256.go"
+sha256 = "25831dcfd27f53c86d87ba9a3a9ef6851654b0aa4ec30e40f07b3714d7371b6d"
+package = "sha256"
+out = "GoFips140Lean/Phase1/Sha256Src.lean"
+lean_module = "GoFips140Lean.Phase1.Sha256Src"
+lean_namespace = "Go.Phase1.Sha256.Src"
+translate = ["Digest.BlockSize"]
+
+[[file.function]]
+name = "New"
+prefix = "new"
+
+[[file.function]]
+name = "New224"
+prefix = "new224"
+
+[[file.function]]
+name = "Size"
+receiver = "Digest"
+prefix = "digestSize"
+
+[[file.function]]
+name = "BlockSize"
+receiver = "Digest"
+prefix = "digestBlockSize"
+
+[[file]]
+path = "reference/go1.24.7/sha256/sha256block_noasm.go"
+sha256 = "b481697aa528de27d61b405f4cdc5f5ab262c0a64d291a6d8e17ecf2e6f0793d"
+package = "sha256"
+out = "GoFips140Lean/Phase1/Sha256Src.lean"
+lean_module = "GoFips140Lean.Phase1.Sha256Src"
+lean_namespace = "Go.Phase1.Sha256.Src"
+translate = []
+
+[[file.function]]
+name = "block"
+prefix = "block"
+
+[[file]]
+path = "reference/go1.24.7/sha3/hashes.go"
+sha256 = "54ead343dbdbd9bf2caf56c4e6920efd6be56f9425ed643d17a885256f7942b8"
+package = "sha3"
+out = "GoFips140Lean/Phase1/Sha3Src.lean"
+lean_module = "GoFips140Lean.Phase1.Sha3Src"
+lean_namespace = "Go.Phase1.Sha3.Src"
+translate = []
+
+[[file.function]]
+name = "New224"
+prefix = "new224"
+
+[[file.function]]
+name = "New256"
+prefix = "new256"
+
+[[file.function]]
+name = "New384"
+prefix = "new384"
+
+[[file.function]]
+name = "New512"
+prefix = "new512"
+
+[[file.function]]
+name = "NewLegacyKeccak256"
+prefix = "newLegacyKeccak256"
+
+[[file.function]]
+name = "NewLegacyKeccak512"
+prefix = "newLegacyKeccak512"
+
+[[file]]
+path = "reference/go1.24.7/sha3/sha3.go"
+sha256 = "2a31912e14f26727f954dea795e41eec88046db51ae32434650cce77627f2771"
+package = "sha3"
+out = "GoFips140Lean/Phase1/Sha3Src.lean"
+lean_module = "GoFips140Lean.Phase1.Sha3Src"
+lean_namespace = "Go.Phase1.Sha3.Src"
+translate = []
+
+[[file.function]]
+name = "BlockSize"
+receiver = "Digest"
+prefix = "digestBlockSize"
+
+[[file.function]]
+name = "Size"
+receiver = "Digest"
+prefix = "digestSize"
+
+[[file.function]]
+name = "Clone"
+receiver = "Digest"
+prefix = "digestClone"
+
+[[file.function]]
+name = "permute"
+receiver = "Digest"
+prefix = "digestPermute"
+
+[[file.function]]
+name = "padAndPermute"
+receiver = "Digest"
+prefix = "digestPadAndPermute"
+
+[[file]]
+path = "reference/go1.24.7/sha3/sha3_noasm.go"
+sha256 = "7bdfb3b03def7c63138d054cdfb3ad23f73263f1d52fa531c9bea1d3609be1b4"
+package = "sha3"
+out = "GoFips140Lean/Phase1/Sha3Src.lean"
+lean_module = "GoFips140Lean.Phase1.Sha3Src"
+lean_namespace = "Go.Phase1.Sha3.Src"
+translate = []
+
+[[file.function]]
+name = "keccakF1600"
+prefix = "keccakF1600"
+
+[[file]]
+path = "reference/go1.24.7/sha3/shake.go"
+sha256 = "3b25fdbeb3308516c1a42d6a5b0e059c45f38d9b7ff7471a2762b00dd95b49d9"
+package = "sha3"
+out = "GoFips140Lean/Phase1/Sha3Src.lean"
+lean_module = "GoFips140Lean.Phase1.Sha3Src"
+lean_namespace = "Go.Phase1.Sha3.Src"
+translate = []
+
+[[file.function]]
+name = "BlockSize"
+receiver = "SHAKE"
+prefix = "sHAKEBlockSize"
+
+[[file.function]]
+name = "Size"
+receiver = "SHAKE"
+prefix = "sHAKESize"
+
+[[file.function]]
+name = "Clone"
+receiver = "SHAKE"
+prefix = "sHAKEClone"
+
+[[file.function]]
+name = "NewShake128"
+prefix = "newShake128"
+
+[[file.function]]
+name = "NewShake256"
+prefix = "newShake256"
+
+[[file.function]]
+name = "NewCShake128"
+prefix = "newCShake128"
+
+[[file.function]]
+name = "NewCShake256"
+prefix = "newCShake256"
+
+[[file]]
+path = "reference/go1.24.7/sha512/sha512.go"
+sha256 = "784ea262f740ee497cd3797e89ec588236c08f0bfba7f5e6a5863fc9eeaf47c5"
+package = "sha512"
+out = "GoFips140Lean/Phase1/Sha512Src.lean"
+lean_module = "GoFips140Lean.Phase1.Sha512Src"
+lean_namespace = "Go.Phase1.Sha512.Src"
+translate = ["Digest.BlockSize"]
+
+[[file.function]]
+name = "New"
+prefix = "new"
+
+[[file.function]]
+name = "New512_224"
+prefix = "new512_224"
+
+[[file.function]]
+name = "New512_256"
+prefix = "new512_256"
+
+[[file.function]]
+name = "New384"
+prefix = "new384"
+
+[[file.function]]
+name = "Size"
+receiver = "Digest"
+prefix = "digestSize"
+
+[[file.function]]
+name = "BlockSize"
+receiver = "Digest"
+prefix = "digestBlockSize"
+
+[[file]]
+path = "reference/go1.24.7/sha512/sha512block_noasm.go"
+sha256 = "868546eb72313abd97c42d04409e991966abc0f1de6b9812c24f75e0f1453a83"
+package = "sha512"
+out = "GoFips140Lean/Phase1/Sha512Src.lean"
+lean_module = "GoFips140Lean.Phase1.Sha512Src"
+lean_namespace = "Go.Phase1.Sha512.Src"
+translate = []
+
+[[file.function]]
+name = "block"
+prefix = "block"
+
+[[file]]
+path = "reference/go1.24.7/tls13/tls13.go"
+sha256 = "64a7edba77a60f232a338309c34a2597fea289e7358710d58032efa90318d9fd"
+package = "tls13"
+out = "GoFips140Lean/Phase1/Tls13Src.lean"
+lean_module = "GoFips140Lean.Phase1.Tls13Src"
+lean_namespace = "Go.Phase1.Tls13.Src"
+translate = []
+
+[[file.function]]
+name = "ExporterMasterSecret"
+receiver = "MasterSecret"
+prefix = "masterSecretExporterMasterSecret"
+
+[[file.function]]
+name = "EarlyExporterMasterSecret"
+receiver = "EarlySecret"
+prefix = "earlySecretEarlyExporterMasterSecret"
+

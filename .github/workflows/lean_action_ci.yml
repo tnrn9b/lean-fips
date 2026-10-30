@@ -14,15 +14,26 @@ jobs:
 
       # The embedded Go source text is GENERATED, never hand-written: Task 9's
       # ruling is that the normalization must be checked-in code that is
-      # APPLIED. `--check` fails if GoFips140Lean/Fips140/SubtleSrc.lean is not
-      # what tools/normalize-go.py emits from the pinned source right now, and
-      # the script's own sha256 gate (on the ORIGINAL pinned file, not on any
-      # normalized form) fails if the pinned source has moved.
+      # APPLIED. `--check` fails if any generated module
+      # (GoFips140Lean/Fips140/SubtleSrc.lean, GoFips140Lean/Phase1/*Src.lean,
+      # GoFips140Lean/Generated/AstTable.lean) is not what
+      # tools/normalize-go.py emits from the pinned sources and
+      # tools/refusals.tsv right now, and the script's own sha256 gate (on the
+      # ORIGINAL pinned file, not on any normalized form) fails if a pinned
+      # source has moved.
       #
       # This runs BEFORE the build, so a hand edit to the generated file is
       # reported as what it is rather than as a mysterious proof failure.
       - name: Check the generated Go source text is current
         run: python3 tools/normalize-go.py --check
+
+      # The manifest's functions must be exactly the Phase 1 set the
+      # inventory computes on go1.24.7 (tools/phase1-set.tsv, the committed
+      # copy of tools/fips-inventory/out/phase1-set.tsv). A function outside
+      # the set is accepted only when it is translated (the Phase 0
+      # derivations), and is printed as a note.
+      - name: Check the manifest holds exactly the Phase 1 set
+        run: python3 tools/normalize-go.py --check-scope tools/phase1-set.tsv
 
       # `--check` cannot catch a bug in the generator itself: it re-runs the
       # same generator and diffs, so a mis-sliced body reproduces identically
@@ -35,7 +46,8 @@ jobs:
       # toolchain is only a test oracle here; it never produces a derived
       # definition. go1.24.7 is the version of record (tools/purego-files.sh
       # also refuses any tree whose pinned sources differ). The first step
-      # compares every function body's byte range over the whole purego tree;
+      # compares every function body's byte range over the whole purego tree
+      # and every file the manifest pins;
       # the second proves that comparison can fail, by mutating the
       # normalizer's side and requiring the run to be caught.
       - uses: actions/setup-go@v7
@@ -62,8 +74,8 @@ jobs:
         with:
           test: true
 
-      # The AST oracle. `lake exe print-asts` prints every derived `<name>Ast`
-      # as an s-expression; `go-oracle asts` prints the same s-expressions for
+      # The AST oracle, over every manifest function. `lake exe print-asts`
+      # prints every parsed `<prefix>Surface` as an s-expression; `go-oracle asts` prints the same s-expressions for
       # the normalized Go text using go/parser; the two are diffed. Go only
       # compares, it never produces a derived definition. It runs after
       # `lean-action` (which builds the library) and under the go1.24.7
