@@ -32,6 +32,12 @@ jobs:
       - name: Check the generated Go source text is current
         run: python3 tools/normalize-go.py --check
 
+      # The shallow `p256Mul` reference (GoFips140Lean/Phase1/P256MulRef.lean)
+      # is generated from the normalized body above by tools/shallow-go.py;
+      # `--check` fails if it is not what the script writes now.
+      - name: Check the generated shallow reference is current
+        run: python3 tools/shallow-go.py --check
+
       # The manifest's functions must be exactly the Phase 1 set the
       # inventory computes on go1.24.7 (tools/phase1-set.tsv, the committed
       # copy of tools/fips-inventory/out/phase1-set.tsv). A function outside
