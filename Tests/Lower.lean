@@ -2,7 +2,7 @@ import GoFips140Lean.Go.Lower
 import GoFips140Lean.Go.Sexp
 import GoFips140Lean.Fips140.SubtleSrc
 
-/-! # The translation from the surface tree (Phase 1, Task 1)
+/-! # The translation from the surface tree (Phase 1)
 
 `Go.lower` maps the Go-shaped tree the grammar parses into back onto the
 evaluated forms. On today's fragment it must reproduce, constructor for
@@ -85,7 +85,7 @@ def exprLowersTo (e : SExpr) (g : GoExpr) : Bool :=
 #guard refusedAs [SStmt.varDecl "_" (.basic "uint64")] "varDecl"
 #guard refusedAs [SStmt.forCount "_" (.ident "n") [SStmt.ret []]] "forCount"
 
-/-! ## The forms Task 4 parses and the evaluated tree does not have
+/-! ## The forms the grammar parses and the evaluated tree does not have
 
 Each parses (`Tests/GrammarExpr.lean` pins the trees) and `lower` refuses it
 by name. -/
@@ -118,7 +118,7 @@ builders used to turn each into `Go.rejectStmt`, refused only when executed;
 
 #guard refusedAs (fromExternal go "a + b = c") "assign"
 #guard refusedAs (fromExternal go "len(x) = c") "assign"
--- RE-PINNED in the Task 5 review: `lower` reports `Surface.rejectStmt` as
+-- RE-PINNED when the refusals were reclassified: `lower` reports `Surface.rejectStmt` as
 -- `"rejectStmt"`, no longer as `"define"`.
 #guard refusedAs (fromExternal go "a + b := c") "rejectStmt"
 #guard refusedAs (fromExternal go "a + b |= c") "compound"
@@ -153,9 +153,9 @@ unchanged.
   succeeds, discharged `by decide` at each use, as `Go.lowered` is. So a
   guard that reads a parse through `lx` can never pass on a `lower` refusal,
   in particular an `evalExpr (lx …) = none` guard always tests the evaluator,
-  as it says. (Until Phase 1, Task 4, a refusal became the identifier
+  as it says. (Until Phase 1, a refusal became the identifier
   `<refused: construct>`, which an `= none` guard could not tell from the
-  evaluator's own refusal.) Since Task 4 the grammar parses calls,
+  evaluator's own refusal.) Since Phase 1 the grammar parses calls,
   selectors and operators that `lower` refuses; read those with
   `exprRefusedAs` instead.
 * `ls` lowers a statement-list parse statement by statement, recursing into

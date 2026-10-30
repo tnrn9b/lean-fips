@@ -19,7 +19,7 @@ directory, and exposes:
 THE CATEGORY RULES describe the evaluated fragment as it stood when the
 roadmap was written: seven integer types plus []byte; arithmetic and bitwise
 operators without / % && ||; `if c { return e }` and one fixed panic; a counted
-`for`; no calls beyond len, min and seven conversions. Phase 1 piece 1 widened
+`for`; no calls beyond len, min and seven conversions. Phase 1 widened
 the grammar, not the evaluated fragment, so these rules change only where a
 category no longer applies: a counted `for` body may now hold any number of
 statements (`blockBody`), so `for-multi-stmt-body` is no longer a CONTROL-FLOW
@@ -27,7 +27,7 @@ trigger. Removing it moved no function between phases on go1.24.7 (the
 Phase 1 set is unchanged at 323).
 
 THE PARSE GAPS (`PARSE_GAP_FEATURES`, `parse_gaps`) are a HAND-KEPT COPY of the
-grammar's reach, after Phase 1 piece 1. The grammar parses: calls of any
+grammar's reach, after Phase 1. The grammar parses: calls of any
 arity, including zero; selectors; index; every unary and binary operator,
 including `/ % && ||` and `&^`; `&e` and `*e`; composite literals (named,
 `[N]T`, `[]T`, generic and elided types; positional, keyed and trailing-comma
@@ -89,7 +89,7 @@ def cats(f):
        or F.get('param-other-slice') or F.get('result-other-slice') or F.get('localvar-other-slice') or F.get('result-byteslice') or F.get('localvar-byteslice'):
         B.add('SLICING+BUILTINS')
     # 6 control flow beyond today's (a multi-statement counted-for body is not:
-    #   Phase 1 piece 1 parses it, and it adds no control flow)
+    #   Phase 1 parses it, and it adds no control flow)
     if any(F.get(k) for k in ('else','else-if','if-init','if-general-body','switch','for-range','for-cond-only','for-infinite',
                               'for-3clause-noncounted','branch-break','branch-continue','branch-goto','label')):
         B.add('CONTROL-FLOW')

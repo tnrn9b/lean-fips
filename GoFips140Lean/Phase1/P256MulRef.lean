@@ -154,7 +154,7 @@ def p256MulRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
   let (x173, x181, x174, x165, x176, x167, x178, x169, x180, x171) := p256MulHead a b
   p256MulTail cmovznz x173 x181 x174 x165 x176 x167 x178 x169 x180 x171
 
-/-- fiat's `p256Mul`, with piece 4's `cmov` as the conditional move. -/
+/-- fiat's `p256Mul`, with the generic `cmov` as the conditional move. -/
 def p256MulRef (a b : Vector UInt64 4) : Vector UInt64 4 :=
   p256MulRefWith cmov a b
 

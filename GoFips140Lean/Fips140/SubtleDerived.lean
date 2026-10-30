@@ -5,14 +5,14 @@
 
   ## Six, not seven
 
-  The brief and the plan both say "the seven functions". `constant_time.go`
+  The design notes say "the seven functions". `constant_time.go`
   contains SIX: `ConstantTimeCompare`, `ConstantTimeSelect`,
   `ConstantTimeByteEq`, `ConstantTimeEq`, `ConstantTimeCopy` and
   `ConstantTimeLessOrEq`. The seventh name in the plan's prose is `XORBytes`,
   which lives in a DIFFERENT file (`crypto/internal/fips140/subtle/xor.go`)
   and which `NOTES.md` has recorded from the start as "not embedded — needs
-  the aliasing story", with Task 11 owning it. So six is the whole of this
-  file's subject, and the count in the brief is an error in the brief rather
+  the aliasing story", which is treated separately below. So six is the whole of this
+  file's subject, and the count of seven is an error in the notes rather
   than a missing function here.
 
   ## What "derived" means, and what it does not
@@ -25,11 +25,11 @@
     function OF THE MODEL, computed from the source text, with no
     transliteration step anywhere in it.
   * `<name>_derived_eq` says `<name>Derived` agrees with
-    `Go.Fips140.Subtle.Legacy.<name>` — the reviewed, KAT-tested
+    `Go.Fips140.Subtle.Legacy.<name>` — the hand-checked, KAT-tested
     transliteration. Two independent routes from one Go source, and they
     agree.
 
-  **The bridge theorems name `Legacy.*` ON PURPOSE.** Task 10 makes the
+  **The bridge theorems name `Legacy.*` ON PURPOSE.** The differential KAT makes the
   derived definitions authoritative. If the transliterations were deleted at
   that point, or if a derived definition took one of their names, every bridge
   theorem below would become `rfl` and the evidence it carries would be
@@ -38,9 +38,9 @@
 
   ## `Store` has no `DecidableEq`, so no bridge statement compares one
 
-  `Go.Store` holds `arrays : Nat → Array UInt8` (a Task 4 decision, so that
+  `Go.Store` holds `arrays : Nat → Array UInt8` (a design decision, so that
   aliasing is observable), and a function field has no `DecidableEq` and no
-  `Repr`. Task 6 hit this and had to restate its guards through projections.
+  `Repr`. The statement semantics hit this and had to restate their guards through projections.
 
   Every bridge statement below is therefore built out of VALUES or
   PROJECTIONS and never out of a `Store`:
@@ -51,13 +51,13 @@
     its bridge goes through `arrOf`, which projects ONE backing array by
     index. That is an `Array UInt8`, which does have `DecidableEq`.
 
-  None of these statements is closed by `decide`, which the brief's Step 1
+  None of these statements is closed by `decide`, which the original plan's first step
   suggests: `decide` on a `Store` cannot even be stated, and on the value
   functions the domains are 2^16 at smallest and 2^192 at largest. The four
   scalar bodies close by `rfl` instead — `runFn` on a fully-applied parse is a
   closed computation — and the two loop bodies take the induction below.
 
-  ## Review Focus 1 is load-bearing here
+  ## operator precedence is load-bearing here
 
   `ConstantTimeSelect`'s body is `^(v-1)&x | (v-1)&y`. Its bridge theorem is
   the Go-precedence claim in its sharpest form: the hand-written definition
@@ -91,7 +91,7 @@ def noStore : Store := { arrays := fun _ => #[] }
 /-- `x` in backing array 0, `y` in array 1, everything else empty. Distinct
     bases, so the two slices do NOT alias — which is the case the hand-written
     `constantTimeCopy` is sound for (see its FAITHFULNESS CAVEAT). The aliased
-    case is treated in the section "Review Focus 5: ALIASING, over the STORE
+    case is treated in the section "ALIASING, over the STORE
     MODEL" below, with `Derived.copy_alias_backward_cascades` as the
     measurement. -/
 def twoStore (x y : Array UInt8) : Store :=
@@ -158,7 +158,7 @@ theorem byteEq_derived_eq (x y : UInt8) :
 theorem eq_derived_eq (x y : Int32) :
     eqDerived x y = some (.i64 (Legacy.constantTimeEq x y)) := by rfl
 
-/-- `ConstantTimeSelect` derived = transliterated. **This is Review Focus 1's
+/-- `ConstantTimeSelect` derived = transliterated. **This is operator precedence's
     guard at the strongest point in the development**: the Go body is
     `^(v-1)&x | (v-1)&y`, with `&` binding tighter than `|` as Go specifies
     and NOT as C would have it, and the right-hand side spells the intended
@@ -187,7 +187,7 @@ theorem lessOrEq_derived_eq (x y : Int64) :
   slack that a better proof would remove. Go's loop counter here is an `int`,
   which is `int64` on a 64-bit target (Prelude A1), so `forCount` binds it as
   `GoValue.i64`. At `k = 2^63` the counter's `Int64.ofNat k` is NEGATIVE, and
-  `countOf` returns `none` on a negative signed count by a deliberate Task 5
+  `countOf` returns `none` on a negative signed count by a deliberate
   decision — so `x[i]` is refused and the model's answer is
   `.error .typeError`, not an index.
 
@@ -469,7 +469,7 @@ def cmpList : List GoStmt :=
         (.lit 31))) ]
 
 /-- The parse really is `cmpList`. This is also the EXACT-AST assertion the
-    controller's replacement for the brief's Step 4 asks for, in theorem form
+    replacement for a `toExternal` round-trip asks for, in theorem form
     rather than as a `#guard`. -/
 theorem compareAst_eq : compareAst = cmpList := by rfl
 
@@ -609,7 +609,7 @@ theorem compare_derived_eq_of_ne (x y : Array UInt8)
 
 /-- **`ConstantTimeCompare` derived = transliterated**, both cases, with only
     the `int64`-range side conditions. The headline bridge for this function:
-    `compare_derived_eq`, named as the brief asks. -/
+    `compare_derived_eq`, named accordingly. -/
 theorem compare_derived_eq (x y : Array UInt8)
     (hx : x.size < 2 ^ 63) (hy : y.size < 2 ^ 63) :
     compareDerived x y = some (.i64 (Legacy.constantTimeCompare x y)) := by
@@ -627,7 +627,7 @@ theorem compare_derived_eq (x y : Array UInt8)
 
   `xmask := byte(v - 1)` and `ymask := byte(^(v - 1))`, so at `v = 1` they are
   `0x00` and `0xFF` and `x[i]&0 | y[i]&0xFF` is `y[i]`. The names suggest the
-  other way round and three of Task 6's own expectations were backwards before
+  other way round and three of the own expectations were backwards before
   it checked. `xm` and `ym` below are the two mask expressions as Lean
   functions, and the bridge carries the polarity through rather than restating
   it.
@@ -638,7 +638,7 @@ theorem compare_derived_eq (x y : Array UInt8)
   hand-written `constantTimeCopy` is only a faithful model in that case (see
   its FAITHFULNESS CAVEAT), so a bridge over aliased slices would be comparing
   the derived definition against something already known to be wrong. The
-  section "Review Focus 5: ALIASING, over the STORE MODEL" below owns that
+  section "ALIASING, over the STORE MODEL" below owns that
   case. Stated here rather than left implicit in the choice of store. -/
 
 /-- `ConstantTimeCopy`'s loop body. -/
@@ -657,7 +657,7 @@ def xm (v : Int64) : UInt8 := int_to_byte (v - 1)
 def ym (v : Int64) : UInt8 := int_to_byte (~~~ (v - 1))
 
 /-- The masks' polarity, pinned rather than reasoned from the names. Matches
-    Task 6's own pinned mask guards in `Tests/SemanticsStmt.lean`. -/
+    the own pinned mask guards in `Tests/SemanticsStmt.lean`. -/
 theorem mask_polarity : (xm 1, ym 1, xm 0, ym 0) = (0, 255, 255, 0) := by rfl
 
 /-- The copy loop's environment. `n` is the slice LENGTH, which is FIXED
@@ -1096,11 +1096,11 @@ theorem copy_panics_of_ne (v : Int64) (x y : Array UInt8)
 
 /-! # The derived definitions are authoritative
 
-  **Task 10's re-pointing, and what it could and could not be.**
+  **the re-pointing, and what it could and could not be.**
 
-  The brief's Step 3 says to "make the bodies in `Subtle.lean` the derived
-  ones". Taken literally that is impossible here, and a controller ruling
-  already settled why: Task 9 moved the hand-written transliterations into
+  The original plan said to "make the bodies in `Subtle.lean` the derived
+  ones". Taken literally that is impossible here, and an earlier design decision
+  already settled why: the derivation moved the hand-written transliterations into
   `Go.Fips140.Subtle.Legacy` precisely so that making a derived definition take
   a transliteration's NAME could not happen, because every
   `<name>_derived_eq` bridge would then collapse to `rfl` and the evidence it
@@ -1108,7 +1108,7 @@ theorem copy_panics_of_ne (v : Int64) (x y : Array UInt8)
   destroyed by a rename rather than by a decision. See the `Legacy` note in
   `Fips140/Subtle.lean`.
 
-  There is also a hard type obstruction on top of the ruling. The derived
+  There is also a hard type obstruction on top of that decision. The derived
   definitions do not have the transliterations' types and cannot be given
   them:
 
@@ -1124,12 +1124,12 @@ theorem copy_panics_of_ne (v : Int64) (x y : Array UInt8)
   `∀ x y, constantTimeByteEq x y = if x = y then 1 else 0`, a statement about
   an `int`; the derived counterpart is about an `Option GoValue` and would need
   `some (.i64 …)` on the right. So re-pointing by substitution would change
-  every spec statement's text, and the brief's own Step 3 forbids that: "keeping
+  every spec statement's text, and the original plan itself forbids that: "keeping
   every existing spec statement textually unchanged".
 
-  **So the re-pointing that actually remained after Task 9 is this section.**
+  **So the re-pointing that actually remained after the derivation is this section.**
   What makes a definition authoritative is not whose name it wears but what
-  the project's EVIDENCE is attached to, and after Task 9 the differential KAT
+  the project's EVIDENCE is attached to, and after the derivation the differential KAT
   — the only evidence tying anything here to the real Go implementation —
   still ran against `Legacy.*` alone. This section attaches it to the derived
   definitions too, so every KAT vector now constrains BOTH routes. Nothing was
@@ -1184,7 +1184,7 @@ theorem eq_derived_kat :
 set_option maxRecDepth 1000000 in
 set_option maxHeartbeats 1000000 in
 /-- `ConstantTimeSelect`: the derived definition matches Go on every vector.
-    **Review Focus 1 against real Go answers**: these vectors came from the
+    **operator precedence against real Go answers**: these vectors came from the
     stdlib function, so a grammar that associated `^(v-1)&x | (v-1)&y` as C or
     Lean would fail here and not only at `select_derived_eq`. -/
 theorem select_derived_kat :
@@ -1259,7 +1259,7 @@ theorem copy_derived_kat (v : Int64 × Array UInt8 × Array UInt8 × Array UInt8
 
 /-! ## The plain-`foldl` reading of the loop, for `ConstantTimeCompare`
 
-  **Added in Task 10's fix round 1, and the reason it is HERE and not in
+  **Added later, and the reason it is HERE and not in
   `Tests/` is that the axiom gate imports `GoFips140Lean` alone.** A theorem
   the gate cannot see is a theorem whose axiom footprint nobody checks, and
   these four carry the development's only instance of
@@ -1379,7 +1379,7 @@ theorem compare_pure_fold (x y : Array UInt8) (hxy : x.size = y.size)
     (GoValue.i64 (Int64.ofNat x.size)) x.size (accT x y) (AccShape x y)
     rfl rfl hb ⟨acc, rfl⟩ (accT_pure x y hxy h63)
 
-/-! # Review Focus 5: ALIASING, over the STORE MODEL
+/-! # ALIASING, over the STORE MODEL
 
   **This section is the task's real content, and the reason the store model
   exists at all.**
@@ -1435,7 +1435,7 @@ theorem compare_pure_fold (x y : Array UInt8) (hxy : x.size = y.size)
 
   `Legacy.constantTimeCopy`'s caveat used to end "Callers in this module never alias;
   that obligation is discharged outside Lean." **That is a statement about
-  test coverage, not a guarantee**, and it is exactly the shape of error Task 6
+  test coverage, not a guarantee**, and it is exactly the shape of error the statement semantics
   made: enumerating how a body could move a slice HEADER and concluding about
   the bound's VALUE, which coincided for the only shape the source used.
 
@@ -1706,7 +1706,7 @@ theorem alias_loop (v : Int64) (a : Array UInt8) (h63 : a.size < 2 ^ 63) :
 
 /-- **EXACT ALIASING MAKES `ConstantTimeCopy` THE IDENTITY, FOR EVERY `v`.**
 
-    The headline of Review Focus 5's first half, over the store model where
+    The headline of the first half, over the store model where
     "exactly aliased" means what it means in Go: two slice headers over one
     backing array. The only hypothesis is the `2 ^ 63` size bound every loop
     bridge in this file carries, and there is NO `v = 0 ∨ v = 1` — the
@@ -1794,7 +1794,7 @@ theorem copy_alias_backward_cascades :
     ∧ copyAliasBackward 1 #[1, 2, 3, 4] 3 ≠ some #[1, 1, 2, 3] := by
   refine ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
 
-/-- **Aliased is DISTINGUISHABLE from non-aliased** — Review Focus 5's literal
+/-- **Aliased is DISTINGUISHABLE from non-aliased** — the literal
     requirement, over the store model.
 
     Same `v`, same slice lengths, same initial contents of `x`; the only
@@ -1898,14 +1898,14 @@ theorem compare_alias_self :
   ## FOUR independent fragment violations, each MEASURED
 
   Every one of these was run, not predicted. The measurements are reproduced
-  in `.work/.../task-11-report.md` with the exact error text.
+  in NOTES.md ("The remaining specs, aliasing over the store model, and `XORBytes`") with the exact error text.
 
   1. **The normalizer REFUSES the body.** `check_fragment_safe` rejects any
      body containing `//`, and the trailing `// arch-specific` comment trips
      it. The refusal is CORRECT, not an over-reach: running `mechanical` on
      the body anyway puts the separator INSIDE the comment —
      `xorBytes(…, n) // arch-specific;` — which is one of the three
-     miscompiles that guard was written for. The brief anticipated this
+     miscompiles that guard was written for. This was anticipated
      possibility; it is realised.
 
   2. **FUNCTION CALLS have no grammar constructor.** `GoExpr` has
@@ -1932,9 +1932,9 @@ theorem compare_alias_self :
   Measured: `if n > len(dst) { panic("subtle.XORBytes: dst too short") }` gives
   `Syntax error in input: some (expected '("subtle:')`.
 
-  ## The brief's third hazard did NOT materialise, and is reported anyway
+  ## The third anticipated hazard did NOT materialise, and is reported anyway
 
-  The brief warned that `extract_body`'s brace matcher guards string literals
+  It was anticipated that `extract_body`'s brace matcher guards string literals
   but not RUNE literals, so a `'{'` would confuse it. `XORBytes`' body contains
   no rune literal, and `extract_body` returned the correct 311 bytes.
   **The hazard is real and remains unfixed; it just is not triggered here.**
@@ -1951,7 +1951,7 @@ theorem compare_alias_self :
   * `XORBytes.Overlaps` / `XORBytes.ExactOverlap` — the aliasing predicate, as
     a Lean definition over `SliceRef`, matching `alias.InexactOverlap`'s own
     definition at go1.24.7 (also fetched and pinned in the report). This is
-    Review Focus 5's second half: exact overlap ACCEPTED, inexact overlap
+    the second half: exact overlap ACCEPTED, inexact overlap
     PANICS.
   * `XORBytes.result` — what the arch-specific core computes, written as the
     pointwise XOR rather than derived, with the declaration marked. It is an
@@ -2033,7 +2033,7 @@ def InexactOverlap (a b : SliceRef) : Prop :=
     or y may overlap exactly or not at all, otherwise XORBytes may panic."
 
     This is the Go DOC COMMENT as a Lean predicate, and stating it is the
-    point of Review Focus 5's second half. It is **strictly STRONGER than the
+    point of the second half. It is **strictly STRONGER than the
     body's guard**: the body tests `alias.InexactOverlap(dst[:n], x[:n])` on
     headers truncated to `n`, while `Pre` takes no `n` and tests the full
     headers. Witness: `InexactOverlap ⟨0,0,10⟩ ⟨0,5,3⟩` holds, so
@@ -2081,7 +2081,7 @@ def result (dst x y : Array UInt8) (cnt : Nat) : Array UInt8 :=
 
 end XORBytes
 
-/-- **Review Focus 5's second half, as the aliasing PRECONDITION rather than
+/-- **the second half, as the aliasing PRECONDITION rather than
     as behaviour**: exact overlap satisfies `XORBytes.Pre`, inexact overlap
     does not.
 
@@ -2141,7 +2141,7 @@ theorem xorBytes_pre_stronger_than_body :
   constructor <;> decide
 
 /-- `XORBytes`' length rule on the empty case: `n = 0` and the Go body returns
-    0 before touching anything. Review Focus 4's empty-slice case for this
+    0 before touching anything. the empty-slice case for this
     function. -/
 theorem xorBytes_empty : XORBytes.n ⟨0, 0, 0⟩ ⟨0, 0, 5⟩ = 0 := by rfl
 

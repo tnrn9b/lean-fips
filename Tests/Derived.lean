@@ -1,7 +1,7 @@
 import GoFips140Lean.Fips140.SubtleDerived
 import Tests.GrammarStmt
 
-/-! # Derived definitions (Task 9)
+/-! # Derived definitions
 
 Each of the six functions in `crypto/internal/fips140/subtle/constant_time.go`
 is derived from the Go source text — normalized by `tools/normalize-go.py`,
@@ -10,13 +10,13 @@ hand-written transliteration now living in `Go.Fips140.Subtle.Legacy`.
 
 **Six, not seven.** The plan's prose says seven; the file holds six. The
 seventh name is `XORBytes`, which lives in `xor.go` and which `NOTES.md` has
-recorded from the start as not embedded, with Task 11 owning it. See the
+recorded from the start as not embedded, handled separately. See the
 header of `GoFips140Lean/Fips140/SubtleDerived.lean`.
 
-## This file implements the CONTROLLER'S REPLACEMENT for the brief's Step 4
+## This file implements the REPLACEMENT for a `toExternal` round-trip
 
-The brief asks for a `toExternal` round-trip — `toExternal go <ast> = <src>`.
-That is not achievable and the controller ruled it replaced. The replacement
+The original plan asked for a `toExternal` round-trip — `toExternal go <ast> = <src>`.
+That is not achievable so it was replaced. The replacement
 is three things, and the first two are here:
 
 **(a) An explicit EXACT-AST assertion per function.** Below, as `#guard`s
@@ -26,18 +26,18 @@ check than a round-trip in ONE specific way, stated plainly rather than
 glossed: they fix the tree the parser produces, but they cannot catch a RULE
 THAT PARSES CORRECTLY AND IS NON-INJECTIVE — two different Go texts mapping to
 one tree. A print-direction check would have caught that; nothing here does.
-The differential KAT (Task 10) is what carries the Go-versus-model evidence
+The differential KAT is what carries the Go-versus-model evidence
 instead.
 
 **(b) `containsRejectList <ast> = false` for every function.** Load-bearing,
-not belt-and-braces. Task 8 established that `containsReject` is OPT-IN: a
+not belt-and-braces. The rejection corpus established that `containsReject` is OPT-IN: a
 `rejectStmt` in a position control never reaches — dead code after a `return`,
 a zero-iteration loop body — is NOT refused by `evalStmts`, and the program
 runs to a clean, plausible answer with an out-of-fragment statement sitting in
-its AST. Without these six assertions Task 8's fix buys nothing. The sentinel
+its AST. Without these six assertions the fix buys nothing. The sentinel
 must also stay unique; `Tests/Rejection.lean` owns that.
 
-**(c)** The differential KAT, which is Task 10's.
+**(c)** The differential KAT, which is separate.
 
 ## The normalizer is CHECKED-IN CODE, APPLIED
 
@@ -76,7 +76,7 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
           (.lit 1))
         (.lit 63))) ]
 
--- **Review Focus 1.** `^(v-1)&x | (v-1)&y` associates as GO does: `&` binds
+-- **operator precedence.** `^(v-1)&x | (v-1)&y` associates as GO does: `&` binds
 -- tighter than `|`, which is the opposite of C. A grammar that read it the C
 -- way would produce `.and (.bnot …) (.or (.var "x") (.and …))` and fail here.
 #guard selectAst =
@@ -119,10 +119,10 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
             (.bin .and (.index (.var "x") (.var "i")) (.var "xmask"))
             (.bin .and (.index (.var "y") (.var "i")) (.var "ymask"))) ] ]
 
-/-! ### The parses agree with Task 8's and Task 6's own fixtures
+/-! ### The parses agree with the and the own fixtures
 
   `Tests/GrammarStmt.lean` parses `ConstantTimeCompare` and `ConstantTimeCopy`
-  from hand-typed text and checks the result against Task 6's hand-built
+  from hand-typed text and checks the result against the hand-built
   fixtures. These two guards say the GENERATED text parses to the same trees,
   so the normalizer did not quietly change what the earlier tasks pinned.
   `copyParsed` has no trailing `.retVoid`, matching the note in
@@ -181,13 +181,13 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
 
 /-! ### `ConstantTimeCompare`, through the derived definition
 
-  Review Focus 4 among them: two empty slices give 1, because the loop runs
+  the empty-slice case among them: two empty slices give 1, because the loop runs
   zero times. A loop that ran even one iteration would index `x[0]` and be
   refused, so `some (.i64 1)` can only come from zero iterations. -/
 
 #guard compareDerived #[1, 2, 3] #[1, 2, 3] = some (.i64 1)
 #guard compareDerived #[1, 2, 3] #[1, 2, 4] = some (.i64 0)
--- Review Focus 4: empty.
+-- empty.
 #guard compareDerived #[] #[] = some (.i64 1)
 -- one element, both ways
 #guard compareDerived #[1] #[1] = some (.i64 1)
@@ -201,7 +201,7 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
 
   **The mask polarity runs opposite to the names** and is checked here rather
   than reasoned about: `v = 1` COPIES `y` into `x`, because `xmask` is `0x00`
-  and `ymask` is `0xFF` at `v = 1`. Matches Task 6's pinned mask guards. -/
+  and `ymask` is `0xFF` at `v = 1`. Matches the pinned mask guards. -/
 
 #guard (xm 1, ym 1) = (0, 255)
 #guard (xm 0, ym 0) = (255, 0)
@@ -210,7 +210,7 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
 #guard copyDerived 1 #[1, 2, 3] #[9, 9, 9] = some #[9, 9, 9]
 -- v = 0: x is kept.
 #guard copyDerived 0 #[1, 2, 3] #[9, 9, 9] = some #[1, 2, 3]
--- Review Focus 4 for the copy: empty slices, zero iterations, no panic.
+-- the empty-slice case for the copy: empty slices, zero iterations, no panic.
 #guard copyDerived 1 #[] #[] = some #[]
 #guard copyDerived 0 #[] #[] = some #[]
 -- y is never written, whichever way the selection goes.
@@ -244,7 +244,7 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
     This rewrite is checked and not merely asserted.
   * `typed-zero` — `return 0` becomes `return int(0)`, because an untyped
     constant has no type under the fragment's leaf-determined typing rule
-    (Task 5's Review Focus 3: fail, do not default) and `evalStmts` refuses
+    (the fail, do not default) and `evalStmts` refuses
     the untyped tree. `Tests/GrammarStmt.lean` pins both the parse and the
     refusal. -/
 

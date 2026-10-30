@@ -1,7 +1,7 @@
 import GoFips140Lean.Go.Syntax
 import GoFips140Lean.Go.Value
 
-/-! # Go AST and value types (Task 4)
+/-! # Go AST and value types
 
 Pure type definitions, so the checks here are about the instances: `DecidableEq`
 and `Repr` must exist and must work on the nested inductive `GoStmt`, whose

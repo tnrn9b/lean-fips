@@ -28,7 +28,7 @@ def declareExternal (cat : Name) (patterns : Array (TSyntax `stx)) (target : TSy
 
 /-- GOFIPS: the spelling `goLexicalScan` gives Go's decrement token `--`.
 A rule for `x--` must be written against this atom, as the Go grammar's
-decrement rule `x "~-~"` is (Phase 1, Task 5). `~` is not a Go operator
+decrement rule `x "~-~"` is (Phase 1). `~` is not a Go operator
 outside type constraints, so `~-~` never occurs in a Go function body, and
 the scan refuses an input that already contains it. It neither begins nor
 ends with `-`, so no rewrite can leave a `--` behind: Go's `---` becomes
@@ -440,7 +440,7 @@ where
   peels them off again), so those are skipped, and their binder types, which
   are the metavariables' types, are checked instead.
 
-  GOFIPS (Phase 1, Task 6): and the spine blank `spine` must not sit under an
+  GOFIPS (Phase 1): and the spine blank `spine` must not sit under an
   `.mdata` node (an annotation, such as `no_index`). `ExprPattern.unify` does
   not descend into `.mdata`, so upstream never elaborates a blank there; the
   loop would elaborate it anyway, which could only change which error an

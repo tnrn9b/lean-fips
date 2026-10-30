@@ -19,7 +19,7 @@ Steps use checkbox (`- [ ]`) syntax for tracking. Tasks run in order. Each one e
 - Every new theorem is listed by name in `tools/check-axioms.sh`'s `THEOREMS`, and `tools/check-axioms.sh` passes after every task. The declared count stays at 1.
 - `lake build` is warning-free (`lake build 2>&1 | grep -i warning` prints nothing), and `lake test` passes.
 - Functional correctness only.
-- Tracked files and commit messages follow the wording rules for files shared with co-workers; no commit trailers.
+- Files are shared with co-workers. Neither files nor commit messages may describe how they were produced, and commits carry no trailers. Stage files explicitly.
 
 ## Review Focus
 

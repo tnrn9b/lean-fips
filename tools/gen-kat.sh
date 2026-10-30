@@ -68,7 +68,7 @@ if [[ "$SHA" != "$PIN_CT" || "$XSHA" != "$PIN_XOR" ]]; then
   echo "gen-kat: module cache and will not do.)" >&2
   echo "gen-kat: Do NOT re-baseline by editing the pin: the derived Lean definitions" >&2
   echo "gen-kat: are built from reference/go1.24.7/, and moving the pin means" >&2
-  echo "gen-kat: re-deriving them (tools/normalize-go.py) and re-reviewing." >&2
+  echo "gen-kat: re-deriving them (tools/normalize-go.py) and re-checking." >&2
   exit 1
 fi
 

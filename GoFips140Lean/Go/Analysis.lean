@@ -82,7 +82,7 @@ def GoPlace.root? : GoPlace → Option String
   `len` does not.
 
   So "every store read sits under a `len`" is equivalent here to "there is no
-  `.index` anywhere", and the two remedies the review offered collapse into
+  `.index` anywhere", and the two remedies offered collapse into
   one check. `.index` is used as the marker because it is the syntactic form
   of the thing that actually reads the store, so it stays correct if `len`'s
   own rule is ever revisited. -/
@@ -343,7 +343,7 @@ def addrShadowFree (params : List String) (body : List GoStmt) : Bool :=
 
   The single predicate `Go/Semantics.lean`'s `forCount` case applies. It is
   here rather than there because it is a question about syntax, and keeping it
-  next to the two axes it combines means a reviewer checks one definition
+  next to the two axes it combines means a reader checks one definition
   rather than reconstructing the conjunction from the evaluator. -/
 
 /-- May `for i := 0; i < bound; i++ { body }` be modelled by evaluating

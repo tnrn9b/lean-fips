@@ -2,7 +2,7 @@ import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Semantics
 import Tests.Lower
 
-/-! # Statement grammar (Task 8)
+/-! # Statement grammar
 
 **Since Phase 1 the grammar parses into the surface tree** (`Go/Surface.lean`).
 Every parse below is read through `GoTest.lx` or `GoTest.ls`
@@ -13,9 +13,9 @@ refuses, and `GoTest.ls` marks that statement `Go.rejectStmt`; the derivation
 itself (`Go.lowered`) refuses the whole body instead.
 
 The `go` category now parses Go STATEMENT text into `List Go.GoStmt`. The
-headline check is the one the brief asks for: the full body of
+headline check is the one the design asks for: the full body of
 `ConstantTimeCompare`, parsed from its own source text, against the
-`compareBody` fixture Task 6 built by hand. Two independent routes to the same
+`compareBody` fixture built by hand. Two independent routes to the same
 AST — one a transliteration, one a parse — and they agree exactly.
 
 ## Four constraints on the input text, all forced and all pinned
@@ -38,7 +38,7 @@ rejects precisely that. Measured, all three positions:
 | `for i := 0; i < n; i++ { v = q; }` (before `}`) | `some (expected '}')` |
 | `if a < b { return int(0); }` (before `}`) | `some (expected '}')` |
 
-So "apply Go's own lexer rule" is the wrong description of what Task 9 must
+So "apply Go's own lexer rule" is the wrong description of what the normalizer must
 do, and acting on it would fail on every block in the file.
 
 **The justification is not that it is Go's rule, but that both forms are
@@ -52,12 +52,12 @@ other side: gofmt considers them redundant, not wrong.
 
 The separator was forced. A bare juxtaposition rule makes the EXPRESSION
 grammar ambiguous — `1 - 2 ^ 3` acquires a second reading, `1 - 2` then unary
-`^ 3`, and 37 guards in `Tests/GrammarExpr.lean` break, Review Focus 1's own
+`^ 3`, and 37 guards in `Tests/GrammarExpr.lean` break, the own
 among them. A newline atom is not available (`invalid atom`). The note on the
 sequencing rule in `Go/Grammar.lean` has the measurements.
 
-**For Task 9** this means the embedded source cannot be byte-identical to the
-stdlib file. The controller's ruling is that the input is the stdlib text
+**For the normalizer** this means the embedded source cannot be byte-identical to the
+stdlib file. The design is that the input is the stdlib text
 under a normalization of exactly two steps — `;` as a separator between
 consecutive statements at the same nesting level, and tab expansion — with
 the normalization performed by checked-in code that is APPLIED rather than
@@ -71,16 +71,16 @@ uses spaces. `Tests/Rejection.lean` pins the refusal.
 
 **3. `ConstantTimeByteEq(v, 0)` is inlined.** `GoExpr` has no call
 constructor, so the call is replaced by its own body
-`int((uint32(v^0) - 1) >> 31)`. Task 6's `compareBody` made the same
+`int((uint32(v^0) - 1) >> 31)`. the `compareBody` made the same
 substitution for the same reason, so the two agree on it.
 
 **4. A loop body holds `;`-separated statements, and cannot be empty.** Not
 a deviation but a LIMIT on the empty body: `for … { }` is ordinary Go and
 does not parse, since there is no statement for it to produce. A body of
-several statements parses since Phase 1, Task 8, separated by `;` exactly as
+several statements parses since Phase 1, separated by `;` exactly as
 constraint 1 says (between statements, never before the `}`); a
 newline-separated body is refused like any other newline-separated list.
-Until Task 8 a body held exactly one statement: the sequencing rule must sit
+Until Phase 1 a body held exactly one statement: the sequencing rule must sit
 below the delimited-slot floor of 60 or `var v byte` mis-parses, and the
 `for` body slot is delimited. DSLean change 10, the block-body slot, lets
 that one slot take a sequence when the closing `}` follows and leaves it
@@ -89,8 +89,8 @@ argument that no previously accepted tree changes, and
 `Tests/Rejection.lean` for the refusals that stay.
 
 And one constraint that is not a deviation: `return 0` is spelled
-`return int(0)`, because a bare `.lit` has no type (Task 5's
-leaf-determined-types rule) and `evalStmts` refuses it. Task 6's fixture has
+`return int(0)`, because a bare `.lit` has no type (the
+leaf-determined-types rule) and `evalStmts` refuses it. the fixture has
 `.conv .int (.lit 0)` for the same reason. The untyped spelling parses to the
 untyped tree and is refused on evaluation — checked below, so the rule is
 visible rather than worked around. -/
@@ -126,7 +126,7 @@ def tPan (r : Except GoPanic (Option GoValue × Store)) : Option GoPanic :=
   | .ok _ => none
   | .error p => some p
 
-/-! ## Task 6's hand-built `compareBody`, restated
+/-! ## the hand-built `compareBody`, restated
 
   Copied from `Tests/SemanticsStmt.lean` rather than imported, so this file
   states independently what it expects and an edit to one cannot silently
@@ -143,7 +143,7 @@ def compareBodyHand : List GoStmt :=
         (.bin .sub (.conv .uint32 (.bin .xor (.var "v") (.lit 0))) (.lit 1))
         (.lit 31))) ]
 
-/-! ## The brief's headline check: `ConstantTimeCompare`'s full body
+/-! ## The headline check: `ConstantTimeCompare`'s full body
 
   ```go
   func ConstantTimeCompare(x, y []byte) int {
@@ -183,9 +183,9 @@ def compareParsed : List GoStmt :=
 
     return int((uint32(v^0) - 1) >> 31)") (by decide)
 
--- **The parse equals Task 6's hand-built fixture exactly** — constructor for
+-- **The parse equals the hand-built fixture exactly** — constructor for
 -- constructor, including the `.conv .int (.lit 0)` on the guard's return and
--- the inlined `ByteEq` tail. This is the brief's headline assertion.
+-- the inlined `ByteEq` tail. This is the headline assertion.
 #guard compareParsed = compareBodyHand
 
 -- No `rejectStmt` anywhere in it, reachable or not. The AST equality above
@@ -194,16 +194,16 @@ def compareParsed : List GoStmt :=
 -- refusal is not caught by running the body.
 #guard Go.containsRejectList compareParsed = false
 
-/-! ### … and the parse RUNS, giving Task 6's answers
+/-! ### … and the parse RUNS, giving the answers
 
-  The AST equality above is the real assertion. These re-derive Task 6's own
+  The AST equality above is the real assertion. These re-derive the own
   results THROUGH the parsed body, so a tree that matched but behaved
   differently could not slip past. -/
 
 #guard tRet (runFn compareParsed ["x", "y"] [tFullA, tFullB] tStore)
   = some (some (GoValue.i64 1))
 
--- Review Focus 4, through the parse: two empty slices give 1, because the
+-- the empty-slice case, through the parse: two empty slices give 1, because the
 -- loop runs zero times. A loop that ran once would index `x[0]` and be
 -- refused, so this answer can only come from zero iterations.
 #guard tRet (runFn compareParsed ["x", "y"] [tEmpty, tEmpty] tStore)
@@ -232,7 +232,7 @@ def compareParsed : List GoStmt :=
   }
   ```
 
-  Task 6's `copyBody` ends with a `.retVoid` that has no source text — Go's
+  the `copyBody` ends with a `.retVoid` that has no source text — Go's
   function body simply ends — so the parse is that fixture without it. Stated
   explicitly so the difference is deliberate rather than a surprise. -/
 
@@ -263,7 +263,7 @@ def copyParsed : List GoStmt :=
 #guard copyParsed = copyBodyHandNoVoid
 #guard Go.containsRejectList copyParsed = false
 
--- The trailing `.retVoid` really is the only difference from Task 6's
+-- The trailing `.retVoid` really is the only difference from the
 -- `copyBody`: append it and the two agree.
 #guard copyParsed ++ [GoStmt.retVoid] = copyBodyHandNoVoid ++ [GoStmt.retVoid]
 
@@ -337,7 +337,7 @@ def copyParsed : List GoStmt :=
 #guard (GoTest.ls (fromExternal go "return int(0)")) = [.ret (.conv .int (.lit 0))]
 -- A bare literal parses to the UNTYPED tree, which `evalStmts` then refuses.
 -- The grammar is a parser; the refusal is the semantics' business. This is
--- Task 5's Review Focus 3 (fail, do not default) seen through the grammar.
+-- Leaf-determined typing (fail, do not default) seen through the grammar.
 #guard (GoTest.ls (fromExternal go "return 0")) = [.ret (.lit 0)]
 #guard (match evalStmts { env := [], store := tStore }
     (GoTest.ls (fromExternal go "return 0")) with
@@ -367,7 +367,7 @@ def copyParsed : List GoStmt :=
 -- nested loops
 #guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { for j := 0; j < m; j++ { v |= q } }"))
   = [.forCount "i" (.var "n") [.forCount "j" (.var "m") [.compound .or "v" (.var "q")]]]
--- A loop body may hold several `;`-separated statements (Phase 1, Task 8,
+-- A loop body may hold several `;`-separated statements (Phase 1,
 -- the block-body slot; checked at the end of this file) and cannot be
 -- empty; the empty body is legal Go and is REFUSED here, pinned in
 -- `Tests/Rejection.lean`. See the note above `Precedence.stmtLevel`.
@@ -416,13 +416,13 @@ def copyParsed : List GoStmt :=
 
 /-! ## Expressions still parse as expressions
 
-  Adding the statement rules must not disturb Task 7's table — and the first
+  Adding the statement rules must not disturb the table — and the first
   attempt at the sequencing rule DID, in 37 places (see the header). These are
   a spot check in this file; `Tests/GrammarExpr.lean` is the real guard and
   passes in full. -/
 
 #guard (GoTest.lx (fromExternal go "a + b")) = .bin .add (.var "a") (.var "b")
--- Review Focus 1, the case the juxtaposition rule broke
+-- operator precedence, the case the juxtaposition rule broke
 #guard (GoTest.lx (fromExternal go "^(v-1)&x | (v-1)&y"))
   = .bin .or (.bin .and (.bnot (.bin .sub (.var "v") (.lit 1))) (.var "x"))
              (.bin .and (.bin .sub (.var "v") (.lit 1)) (.var "y"))
@@ -444,10 +444,10 @@ def copyParsed : List GoStmt :=
 #guard (GoTest.lx (fromExternal go "x")) = .var "x"
 #guard (GoTest.lx (fromExternal go "1")) = .lit 1
 
-/-! ## Phase 1 statements (Phase 1, Task 5)
+/-! ## Phase 1 statements (Phase 1)
 
   These guards pin the SURFACE tree, the tree `go-oracle asts` prints, as
-  Task 4's call and selector guards in `Tests/GrammarExpr.lean` do: `Go.lower`
+  the call and selector guards in `Tests/GrammarExpr.lean` do: `Go.lower`
   refuses every form in this section except `return` with at most one result
   and `var x T` at one of the seven basic types, because the evaluated tree has
   no multi-value assignment, increment, expression statement or multi-result
@@ -577,7 +577,7 @@ open Go.Surface
 
 end Task5
 
-/-! ## Forms the Phase 1 functions need (Phase 1, Task 7)
+/-! ## Forms the Phase 1 functions need (Phase 1)
 
   Parsing every Phase 1 function (`tools/phase1-set.tsv`) found four forms
   the grammar did not read, all accepted by go/parser:
@@ -666,7 +666,7 @@ open Go.Surface
 
 end Task7
 
-/-! ## Multi-statement loop bodies (Phase 1, Task 8)
+/-! ## Multi-statement loop bodies (Phase 1)
 
   A `for` body holds any number of `;`-separated statements since the
   block-body slot (DSLean change 10, `(blockBody := true)` on the `for` rule;

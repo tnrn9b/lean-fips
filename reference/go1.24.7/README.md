@@ -22,7 +22,7 @@ separator rule (see NOTES.md), never from a live GOROOT.
     go       go1.24.7
     sha256   7ee3aa840d46884e788f1fa42fc9d276dd8272fc44f9df3f57bf6467291f13c0
 
-Pinned by Task 11 so the `XORBytes` assessment refers to a fixed text, and for
+Pinned so the `XORBytes` assessment refers to a fixed text, and for
 the same reason as `constant_time.go`: this machine's GOROOT is go1.27.3 and
 must not be read instead.
 
@@ -33,7 +33,7 @@ constructor, and `tools/normalize-go.py`'s `check_fragment_safe` refuses the
 body outright over its `// arch-specific` line comment. All four were measured;
 the assessment is in `GoFips140Lean/Fips140/SubtleDerived.lean`'s `XORBytes`
 section and the measurements, with exact error text, are in
-`.work/sdd/2026-10-28-dslean-derived-go-embedding/task-11-report.md`.
+NOTES.md ("The remaining specs, aliasing over the store model, and `XORBytes`").
 
 So `tools/normalize-go.py` does NOT read this file, and `XORBytes`' Lean
 content is the aliasing PRECONDITION (`XORBytes.Pre`), the length rule

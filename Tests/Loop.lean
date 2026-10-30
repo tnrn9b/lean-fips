@@ -10,7 +10,7 @@
   Four things are pinned:
 
   1. **The theorem APPLIES to the two real loops.** `loopStep "i" accBody` is
-     DEFINITIONALLY Task 9's own `accStep`, and `loopStep "i" cpyBody` is its
+     DEFINITIONALLY the own `accStep`, and `loopStep "i" cpyBody` is its
      `cpyStep`. So the thing being folded in `forCount_eq_foldl` is exactly the
      step the `ConstantTimeCompare` and `ConstantTimeCopy` bridges induct over,
      not a parallel definition that happens to look like it.
@@ -27,7 +27,7 @@
   4. **The plain-`foldl` reading has a REAL instance.** Section 5 exercises
      `compare_pure_fold` — the library's instance for
      `ConstantTimeCompare`'s loop, with nothing left assumed beyond the two
-     side conditions Task 9's own bridges carry — and records why the EARLIER
+     side conditions the own bridges carry — and records why the EARLIER
      version of that theorem had no real instance at all.
 
   SCOPE: functional correctness only. Nothing here is about timing.
@@ -41,10 +41,10 @@ open Go Go.Fips140.Subtle.Derived
 
 /-! ## 1. The step being folded is the real loops' step -/
 
-/-- The compare loop's step, as `forCount` builds it, IS Task 9's `accStep`. -/
+/-- The compare loop's step, as `forCount` builds it, IS the `accStep`. -/
 theorem loopStep_accBody : loopStep "i" accBody = accStep := rfl
 
-/-- The copy loop's step, as `forCount` builds it, IS Task 9's `cpyStep`. -/
+/-- The copy loop's step, as `forCount` builds it, IS the `cpyStep`. -/
 theorem loopStep_cpyBody : loopStep "i" cpyBody = cpyStep := rfl
 
 /-! ## 2. The fold runs, on the real compare loop
@@ -126,7 +126,7 @@ theorem pan_loop_is_fold :
 
 /-! ## 4. Zero iterations
 
-  Review Focus 4's empty case, through the fold: an empty slice gives
+  the empty case, through the fold: an empty slice gives
   `List.range 0 = []`, so the fold is the identity on its accumulator and the
   loop leaves the state alone. Worth pinning because a fold over the WRONG
   index list — `range (n+1)`, say — would still typecheck and would still
@@ -148,7 +148,7 @@ theorem empty_loop_is_fold :
 
 /-! ## 5. The plain-`foldl` reading, and its REAL instance
 
-  ### FIX ROUND 1: this section used to be VACUOUS
+  ### this section used to be VACUOUS
 
   **It used to contain a theorem that constrained nothing, placed under a
   header promising to exclude exactly that.** It read
@@ -219,7 +219,7 @@ theorem compare_pure_fold_x3 :
 
 /-! ## 6. `hn` already implies the `< 2 ^ 63` bound
 
-  `loopBound_lt` is fix round 1's other addition: `forCount_eq_foldl` needing
+  `loopBound_lt` is a later addition: `forCount_eq_foldl` needing
   no arithmetic hypothesis is REDUNDANCY and not luck, because `hn` carries the
   fact already. Instantiated here on a real bound. -/
 

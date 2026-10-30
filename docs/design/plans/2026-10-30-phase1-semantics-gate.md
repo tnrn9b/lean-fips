@@ -1,6 +1,5 @@
 # Phase 1 piece 2a: gate semantics — implementation plan
 
-> Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Give the four nistec fiat files and the 20 Element `Add`/`Sub`/`Mul`/`Square`/`Select` methods a meaning in Lean. Check that meaning against Go, and measure first whether symbolic evaluation of `p256Mul` is fast enough to build piece 5 on.
 
@@ -28,7 +27,7 @@ A new `Go/Program.lean` holds a table of lowered functions and a fuel-indexed ca
   - the symbolic `p256Mul` theorem elaborates in under 60 s under `set_option maxHeartbeats 2000000`;
   - the full `lake build` grows by less than 10 minutes.
 - Known-answer values come from Go running the pinned code. Pinning is by the sha256 of each of the eight fiat source files, the same discipline as `tools/gen-kat.sh`. The Mac's go1.24.13 GOROOT has byte-identical copies, so it may generate. If any sha differs, generate with go1.24.7 in the container.
-- Tracked files and commit messages follow the wording rules for files shared with co-workers; no commit trailers.
+- Tracked files and commit messages are shared with co-workers. They must contain no description of how they were produced, no review or process narration, and no commit trailers.
 
 ## Review Focus
 
@@ -121,7 +120,7 @@ A new `Go/Program.lean` holds a table of lowered functions and a fuel-indexed ca
 
 ### Task 2: Typed layer (only if Task 1 records "typed layer")
 
-Skip this task, and note the skip in the ledger, if Task 1 records "direct".
+Skip this task, and note the skip in `NOTES.md`, if Task 1 records "direct".
 
 **Files:**
 - Modify: `tools/shallow-go.py` (all in-scope fiat functions), `tools/check-axioms.sh`

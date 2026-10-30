@@ -1,6 +1,6 @@
 import GoFips140Lean.Go.Semantics
 
-/-! # Statement semantics (Task 6)
+/-! # Statement semantics
 
 `evalStmts` runs a statement list; `runFn` binds named parameters and runs a
 function body. Both have a panic channel (`Except GoPanic`) that `evalExpr`
@@ -15,7 +15,7 @@ open Go
 /-! ## Comparing results
 
   `Store` is function-valued, so it has no `DecidableEq` and a result
-  containing one cannot be `#guard`ed directly. The brief's Step 1 writes
+  containing one cannot be `#guard`ed directly. The original plan writes
 
       #guard runFn compareBody ["x", "y"] [emptySlice, emptySlice] store0
         = .ok (some (GoValue.i64 1), store0)
@@ -90,7 +90,7 @@ def store0 : Store :=
       else if i = 3 then #[1, 2, 9, 4]
       else #[] }
 
-/-- A zero-length slice. Review Focus item 4's subject. -/
+/-- A zero-length slice. the subject. -/
 def emptySlice : GoValue := .sl ⟨0, 0, 0⟩
 /-- A second zero-length slice, over a different backing array. -/
 def emptySlice' : GoValue := .sl ⟨2, 0, 0⟩
@@ -114,7 +114,7 @@ def est : State := { env := [], store := store0 }
   `ConstantTimeCompare` and `ConstantTimeCopy` from
   `crypto/internal/fips140/subtle/constant_time.go`, as statement lists.
   `GoExpr` has no call constructor, so `ConstantTimeByteEq(v, 0)` is inlined
-  as its own body `int((uint32(v^0) - 1) >> 31)`, which Task 5 pinned.
+  as its own body `int((uint32(v^0) - 1) >> 31)`, which the expression semantics pinned.
 
   The loop counter in both is Go's `int` (`i := 0` with `len(x)` as the
   bound), so `forCount` binds it as `GoValue.i64`. -/
@@ -158,12 +158,12 @@ def copyBody : List GoStmt :=
             (.bin .and (.index (.var "y") (.var "i")) (.var "ymask"))) ]
   , .retVoid ]
 
-/-! ## The brief's two checks
+/-! ## The two basic checks
 
   Adapted as described under "Comparing results": the value component is
   compared, and the store is compared array by array where it matters. -/
 
--- Review Focus 4: a loop bounded by len of an empty slice runs zero
+-- a loop bounded by len of an empty slice runs zero
 -- iterations, and ConstantTimeCompare of two empty slices is 1.
 #guard retOf (runFn compareBody ["x", "y"] [emptySlice, emptySlice] store0)
   = some (some (GoValue.i64 1))
@@ -178,7 +178,7 @@ def copyBody : List GoStmt :=
 
 /-! ### The empty case is genuinely exercised, not short-circuited
 
-  Review Focus item 4 asks that the empty case not pass by accident. It does
+  the empty-slice case asks that the empty case not pass by accident. It does
   not: with `x` and `y` empty, a loop that ran even ONE iteration would
   evaluate `x[0]`, which `evalExpr` refuses out of bounds, and `runFn` would
   be `.error .typeError` rather than `.ok (some 1)`. So the `some (some 1)`
@@ -276,7 +276,7 @@ def copyBody : List GoStmt :=
   = some #[9, 9, 9, 9]
 -- A void function returns no value, and that is `some none`, not a panic.
 #guard retOf (runFn copyBody ["v", "x", "y"] [zero, fullA, fullC] store0) = some none
--- Review Focus 4 for the copy: empty slices mean zero iterations, no panic,
+-- the empty-slice case for the copy: empty slices mean zero iterations, no panic,
 -- and an untouched store.
 #guard retOf (runFn copyBody ["v", "x", "y"] [zero, emptySlice, emptySlice] store0)
   = some none
@@ -323,7 +323,7 @@ def copyBody : List GoStmt :=
 
 /-! ## Conditions must be `bool`
 
-  Go has no truthiness. Task 5's comparisons yield `GoValue.bool`, so a
+  Go has no truthiness. the comparisons yield `GoValue.bool`, so a
   numeric condition means the transliteration is wrong, and that is an error
   rather than a falsy value — which is the dangerous reading, because a
   numeric-as-falsy would silently skip a guard. -/
@@ -476,7 +476,7 @@ def copyBody : List GoStmt :=
 
   `x[i] = v` writes into the BACKING ARRAY, so the write is visible through
   every other slice over that array. That is what makes aliasing observable
-  (Review Focus item 5, Task 11's subject); it is pinned here because the
+  (aliasing, the subject); it is pinned here because the
   statement layer is where the write happens. -/
 
 #guard sArrOf (evalStmts { env := [("x", fullA)], store := store0 }
@@ -522,7 +522,7 @@ def copyBody : List GoStmt :=
 
   `forCount i bound body` is `for i := 0; i < bound; i++ { body }`.
   The counter is bound as `GoValue.i64` (Go's `int`) at each iteration — see
-  the implementation note, and hand-off 1 from Task 5: `len` is `int`, so a
+  the implementation note, and the hand-off from the expression semantics: `len` is `int`, so a
   counter of any other type would make `i < len(x)` ill-typed. -/
 
 -- The counter runs 0, 1, …, bound-1 and is an `int`, so it combines with
@@ -538,7 +538,7 @@ def copyBody : List GoStmt :=
     [ .forCount "i" (.conv .int (.lit 1))
         [ .assign "acc" (.bin .add (.var "i") (.conv .int64 (.lit 7))) ]
     , .ret (.var "acc") ]) = some (some (GoValue.i64 7))
--- ... and `i + int32` does NOT. This is hand-off 1 made visible: the counter
+-- ... and `i + int32` does NOT. This is that hand-off made visible: the counter
 -- is not an `int32`, and the fragment says so rather than coercing.
 #guard sPanOf (evalStmts { env := [("acc", .i32 0)], store := store0 }
     [ .forCount "i" (.conv .int (.lit 1))
@@ -558,7 +558,7 @@ def copyBody : List GoStmt :=
   = some GoPanic.typeError
 #guard sPanOf (evalStmts est [ .forCount "i" (.conv .uint64 (.lit 3)) [] ])
   = some GoPanic.typeError
--- An untyped-literal bound is refused: `.lit` has no type (Task 5's rule).
+-- An untyped-literal bound is refused: `.lit` has no type (the rule).
 #guard sPanOf (evalStmts est [ .forCount "i" (.lit 3) [] ])
   = some GoPanic.typeError
 -- A bool or slice bound is refused.

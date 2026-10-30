@@ -40,7 +40,7 @@ chain over `Go.Arith.mul64`, `add64` and `sub64`, one `let` per Go statement:
                                     observable.
 
 `p256MulRefWith` takes the conditional move as a parameter. Fiat's
-`p256CmovznzU64` computes a mask (`p256CmovznzU64Ref`), while piece 4 states
+`p256CmovznzU64` computes a mask (`p256CmovznzU64Ref`), while the generic arithmetic states
 its results with `Go.Arith.cmov`; the two agree for a condition of 0 or 1,
 which is a lemma, not a definitional equality. With the parameter, the
 evaluator's result is compared with `p256MulRefWith p256CmovznzU64Ref` by
@@ -503,7 +503,7 @@ def p256MulRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
   let (%s) := p256MulHead a b
   p256MulTail cmovznz %s
 
-/-- fiat's `p256Mul`, with piece 4's `cmov` as the conditional move. -/
+/-- fiat's `p256Mul`, with the generic `cmov` as the conditional move. -/
 def p256MulRef (a b : Vector UInt64 4) : Vector UInt64 4 :=
   p256MulRefWith cmov a b
 

@@ -32,7 +32,7 @@ anything that reads the GOROOT); bash.
 - Refuse loudly: no path skips a function and continues. `tools/oracle-check.sh` exits 1 for a disagreement or refusal and 2 when a check cannot run.
 - Every DSLean change is marked `-- GOFIPS` at its site and described in `NOTES.md`.
 - `lake build` warning-free (`lake build 2>&1 | grep -i warning` prints nothing); `lake test`, `python3 tools/normalize-go.py --selftest` and `--check` pass after every task.
-- Tracked files and commit messages follow the wording rules for files shared with co-workers; no commit trailers.
+- Files are shared with co-workers: files and commit messages must not describe how they were produced; no co-author or attribution trailers. Stage files explicitly by path.
 - go1.24.7 runs only where it is installed (the CI runner, or a machine with `/usr/local/go1.24.7`). The asts oracle may run on any Go; the bodies oracle and the inventory need the go1.24.7 tree.
 
 ## Decisions the plan makes where the spec is silent

@@ -3,13 +3,13 @@
 
   This file is TRUSTED. It is the whole of the correspondence between Go's
   semantics and Lean's, so everything below is stated as a named rule that can
-  be reviewed against the Go spec one line at a time, rather than relying on
+  be checked against the Go spec one line at a time, rather than relying on
   Lean's notation happening to agree with Go's.
 
   The rules are checked empirically by tools/goprobe-shift. Platforms
   actually probed: every case in the probe (including every case behind (A5)
-  and the three conversions of round 4) has been run on go1.24.7
-  linux/amd64. Round 4 was also run on go1.24.13 darwin/arm64, with the same
+  and the three conversions added later) has been run on go1.24.7
+  linux/amd64. Those were also run on go1.24.13 darwin/arm64, with the same
   values. Nothing has been re-run on darwin-arm64 at go1.24.7; the earlier
   darwin-arm64 runs were on other Go releases (see the probe's "Last run"
   line). The probe does not cover every case of A1-A4; its header says which
@@ -31,7 +31,7 @@
        conversions are named below. The last three (`int_to_u64`,
        `u64_to_u8`, `u8_to_u64`) were added on 2026-10-30 for the nistec
        fiat code (`Select`, `ToBytes`, `FromBytes`); tools/goprobe-shift's
-       round 4 probes each at its boundary values, run on go1.24.7
+       the later probes test each at its boundary values, run on go1.24.7
        linux/amd64 and on go1.24.13 darwin/arm64 with the same values.
   (A5) For a nonzero divisor, Go's `/` and `%` on each fragment integer type
        (uint8/byte, uint16, uint32, uint64, uint, int32, and int, which is
@@ -89,7 +89,7 @@ abbrev slice (α : Type) := Array α
 
 /-! ## Conversions
 
-  Named after the Go conversion they model, so a reviewer can check each
+  Named after the Go conversion they model, so a reader can check each
   against (A4) in isolation. -/
 
 /-- Go `uint32(x)` for `x : uint8`. Zero-extend. -/

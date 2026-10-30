@@ -1,7 +1,7 @@
 import GoFips140Lean.Go.Sexp
 import GoFips140Lean.Fips140.SubtleSrc
 
-/-! # The s-expression printer (Task 4)
+/-! # The s-expression printer
 
 `Go.stmtsToSexp` renders a derived `<name>Ast` (the evaluated tree). Until
 Phase 1 this was the format `go-oracle asts` produced; the oracle now compares

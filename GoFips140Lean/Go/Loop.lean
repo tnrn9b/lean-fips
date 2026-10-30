@@ -18,7 +18,7 @@
 
   ## Why a new file and not `Go/Semantics.lean`
 
-  The brief's file list says to modify `Go/Semantics.lean`. A Task 7 ruling
+  The original plan was to modify `Go/Semantics.lean`; a design decision
   froze that file, so the theorem lives here instead and `Semantics.lean` is
   untouched. Nothing is lost: `iterate` is already `def`ined there with `step`
   as a parameter, which is exactly the interface this proof needs, so no
@@ -56,7 +56,7 @@
     evaluates, to an `int`, giving `n` iterations. Without it the loop is
     `.error .typeError` and again there is nothing to equate.
 
-  **It does NOT carry the `< 2 ^ 63` bound that Task 9's two loop bridges
+  **It does NOT carry the `< 2 ^ 63` bound that the two loop bridges
   carry, and that is not an oversight.** That bound is there because those
   bridges relate the counter BACK TO A `Nat` INDEX: `countOf` refuses a
   negative signed count, `Int64.ofNat (2 ^ 63)` is negative, so `x[i]` is
@@ -67,7 +67,7 @@
   the fold. Adding the bound here would be stating a restriction the proof
   does not need, which is its own kind of dishonesty.
 
-  **Fix round 1 strengthened this from "not needed" to "redundant".**
+  **This was later strengthened from "not needed" to "redundant".**
   `loopBound_lt` below proves `loopBound bv = some n → n < 2 ^ 63`
   outright — `loopBound` goes through `Int64.toInt`, whose range is
   `[-2^63, 2^63)`, with the negative case clamped to `0` — so `hn` ALREADY
@@ -251,10 +251,10 @@ theorem forCount_iterate (st : State) (i : String) (bound : GoExpr)
 
 /-- **A `loopBound` is always below `2 ^ 63`**, so `forCount_eq_foldl`'s `hn`
     ALREADY IMPLIES `n < 2 ^ 63` for the iteration count. That is the same
-    NUMBER Task 9's two loop bridges carry as an explicit hypothesis, but on a
+    NUMBER the two loop bridges carry as an explicit hypothesis, but on a
     DIFFERENT QUANTITY; see the last paragraph.
 
-    Added in fix round 1, from the reviewer's own observation. It is strictly
+    Added later, from an independent observation. It is strictly
     stronger than this file's header argument: the header says the proof never
     reads the counter and so does not NEED the bound, which is true but leaves
     open that the bound might be independent information worth stating anyway.
@@ -263,10 +263,10 @@ theorem forCount_iterate (st : State) (i : String) (bound : GoExpr)
     `< 2 ^ 63` hypothesis here would be REDUNDANT rather than merely unused,
     which is a better reason to leave it out.
 
-    This does NOT make Task 9's bridges' bounds redundant, and the reason is
+    This does NOT make the bridges' bounds redundant, and the reason is
     which side of the conversion each bound sits on. `loopBound_lt` bounds the
     OUTPUT of `loopBound`, a count that has already been read back out of an
-    `Int64` (so it is below `2 ^ 63` by construction). Task 9's bounds
+    `Int64` (so it is below `2 ^ 63` by construction). the bounds
     (`x.size < 2 ^ 63` and the `k < 2 ^ 63` they induct to) constrain the INPUT
     of `Int64.ofNat`: they say the `Nat` index may be turned INTO a counter
     without wrapping negative, which is what `count_i` needs in order to read it
@@ -326,7 +326,7 @@ theorem forCount_eq_foldl (st : State) (i : String) (bound : GoExpr)
   most directly describes, so it is stated here too rather than left as a
   consequence a reader has to extract.
 
-  ### FIX ROUND 1: the hypothesis has to be RELATIVE TO AN INVARIANT
+  ### the hypothesis has to be RELATIVE TO AN INVARIANT
 
   **An earlier version of this section was wrong in a way worth recording,
   because the wrong version looks like the right one.** It asked for

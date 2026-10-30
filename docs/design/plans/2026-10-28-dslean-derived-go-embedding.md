@@ -1,6 +1,5 @@
 # DSLean-Derived Go Embedding Implementation Plan
 
-> Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the hand-written transliteration of `crypto/internal/fips140` functions with Lean definitions derived from the verbatim Go source, so the loop→fold step becomes a proved theorem and out-of-fragment Go is rejected rather than mistranslated.
 
@@ -425,7 +424,7 @@ Expected: FAIL.
 
 Each `Src` string must be byte-identical to the corresponding function body in `constant_time.go`. Add all seven functions and their bridge theorems.
 
-- [ ] **Step 4: Add the round-trip test** *(NOT DONE; REPLACED by controller ruling. `toExternal` cannot invert the statement rules, so `Tests/RoundTrip.lean` does not exist. The replacement is an exact-AST assertion per function in `Tests/Derived.lean`, the rejection corpus, and the differential KAT. See NOTES.md, "`toExternal` cannot round-trip, and the controller's ruling replaced Step 4", and Amendment 3 in the design spec.)*
+- [ ] **Step 4: Add the round-trip test** *(NOT DONE; REPLACED by a design decision. `toExternal` cannot invert the statement rules, so `Tests/RoundTrip.lean` does not exist. The replacement is an exact-AST assertion per function in `Tests/Derived.lean`, the rejection corpus, and the differential KAT. See NOTES.md, "`toExternal` cannot round-trip, so a replacement check stands in", and Amendment 3 in the design spec.)*
 
 `Tests/RoundTrip.lean` checks spec success criterion via the other direction: for each function whose rules are bijective, `toExternal go <parsed AST>` returns the original source string.
 

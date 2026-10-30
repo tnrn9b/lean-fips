@@ -2,7 +2,7 @@ import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Semantics
 import Tests.Lower
 
-/-! # Expression grammar (Task 7)
+/-! # Expression grammar
 
 **Since Phase 1 the grammar parses into the surface tree** (`Go/Surface.lean`).
 Every parse below is read through `GoTest.lx` or `GoTest.ls`
@@ -66,7 +66,7 @@ def gSel (v x y : Int64) : State :=
         (.bin .sub (.conv .uint32 (.bin .xor (.var "x") (.var "y"))) (.lit 1))
         (.lit 31))
 
--- and the parse evaluates, to the value Task 5 pinned for this body
+-- and the parse evaluates, to the value the expression semantics pinned for this body
 #guard evalExpr gEq (GoTest.lx (fromExternal go "int((uint32(x^y) - 1) >> 31)"))
   = some (GoValue.i64 1)
 #guard evalExpr { env := [("x", .u8 7), ("y", .u8 9)], store := gStore }
@@ -105,19 +105,19 @@ def gSel (v x y : Int64) : State :=
 #guard evalExpr { env := [("x32", .i32 5), ("y32", .i32 3)], store := gStore }
     (GoTest.lx (fromExternal go "int(((x32 - y32 - 1) >> 31) & 1)")) = some (GoValue.i64 0)
 
-/-! ## Review Focus 1: Go's operator precedence, which is not Lean's
+/-! ## Go's operator precedence, which is not Lean's
 
   Go has five binary levels, highest first: `* / % << >> & &^`, then
   `+ - | ^`, then the comparisons, then `&&`, then `||`. Two of those
   placements are where a C or Lean intuition gives the wrong tree: `&` binds
   TIGHTER than `+`, and `|` and `^` sit at the SAME level as `+`.
 
-  This is the brief's mandated guard. It is load-bearing: with DSLean's
+  This is the mandated guard. It is load-bearing: with DSLean's
   argument-precedence line left commented out as upstream ships it, the same
   input parses as `^((v-1) & (x | ((v-1)&y)))` — a single `bnot` at the root
   instead of an `or`. -/
 
--- Review Focus 1: ^(v-1)&x | (v-1)&y groups as ((^(v-1))&x) | ((v-1)&y)
+-- ^(v-1)&x | (v-1)&y groups as ((^(v-1))&x) | ((v-1)&y)
 #guard (GoTest.lx (fromExternal go "^(v-1)&x | (v-1)&y"))
   = .bin .or (.bin .and (.bnot (.bin .sub (.var "v") (.lit 1))) (.var "x"))
              (.bin .and (.bin .sub (.var "v") (.lit 1)) (.var "y"))
@@ -259,7 +259,7 @@ def gSel (v x y : Int64) : State :=
 -- the semantics' business and not the grammar's.
 #guard evalExpr gV (GoTest.lx (fromExternal go "a")) = some (GoValue.u32 5)
 #guard evalExpr gV (GoTest.lx (fromExternal go "nope")) = none
--- A bare literal has no type, so no value (Task 5's Review Focus 3).
+-- A bare literal has no type, so no value (leaf-determined typing).
 #guard evalExpr gV (GoTest.lx (fromExternal go "1")) = none
 
 /-! ## Every declared rule, parsed and evaluated
@@ -350,7 +350,7 @@ def gSel (v x y : Int64) : State :=
 #guard (GoTest.lx (fromExternal go "uint64(uint32(b))"))
   = .conv .uint64 (.conv .uint32 (.var "b"))
 #guard evalExpr gV (GoTest.lx (fromExternal go "uint64(uint32(b))")) = some (GoValue.u64 1)
--- a conversion types the literal it wraps (Task 5, clause 1)
+-- a conversion types the literal it wraps
 #guard evalExpr gV (GoTest.lx (fromExternal go "uint8(7)")) = some (GoValue.u8 7)
 #guard evalExpr gV (GoTest.lx (fromExternal go "a + uint32(6)")) = some (GoValue.u32 11)
 
@@ -371,7 +371,7 @@ def gSel (v x y : Int64) : State :=
 -- while `s[1]` and `s[(1 - 1)]` succeed, a parenthesis requirement Go does
 -- not have. Pinned by parse AND by evaluation — `s[1 - 1]` itself is `none`,
 -- because `1 - 1` is two untyped constants with nothing to type them
--- (Review Focus 3), so the evaluating guards use a typed left operand.
+-- (leaf-determined typing), so the evaluating guards use a typed left operand.
 #guard (GoTest.lx (fromExternal go "s[1 - 1]"))
   = .index (.var "s") (.bin .sub (.lit 1) (.lit 1))
 #guard evalExpr gV (GoTest.lx (fromExternal go "s[1 - 1]")) = none
@@ -402,14 +402,14 @@ def gSel (v x y : Int64) : State :=
 #guard (GoTest.lx (fromExternal go "min(len(s), len(t))"))
   = .min2 (.len (.var "s")) (.len (.var "t"))
 #guard evalExpr gV (GoTest.lx (fromExternal go "min(len(s), len(t))")) = some (GoValue.i64 2)
--- the sibling types the literal inside `min` too (Task 5, clause 2)
+-- the sibling types the literal inside `min` too
 #guard evalExpr gV (GoTest.lx (fromExternal go "min(a, 3)")) = some (GoValue.u32 3)
 
 /-! ## Negative literals
 
   **Go has no negative literal.** The spec's `int_lit` is unsigned; `-5` is a
   unary expression. So `-e` maps to `GoExpr.neg e` and nothing else, which is
-  the faithful structural map — and which interacts with Task 5's
+  the faithful structural map — and which interacts with the
   literal-coercion rule in a way that must be pinned by EVALUATION rather than
   by parsing, because the wrong spelling parses perfectly and then evaluates
   to `none`.
@@ -430,7 +430,7 @@ def gSel (v x y : Int64) : State :=
   sibling. `.neg (.lit 1)` is not a `.lit`, acquires a type from nowhere, and
   is `none`.
 
-  That is deliberate (Review Focus 3: leaf-determined types, fail rather than
+  That is deliberate (leaf-determined types, fail rather than
   default), so the fix is to type the constant, not to widen `litLike`. Each
   refused shape below is paired with the spelling that works, so the
   limitation and its remedy are pinned together and neither can drift. -/
@@ -475,7 +475,7 @@ def gSel (v x y : Int64) : State :=
 /-! ### `T(-n)` parses but does NOT evaluate
 
   The inner `neg` has no sibling to type its literal, so the literal stays
-  untyped and the whole expression is `none`. This is Task 5's Review Focus 3
+  untyped and the whole expression is `none`. This is the leaf-determined typing
   behaviour — fail, do not default — seen through the grammar. -/
 
 #guard (GoTest.lx (fromExternal go "int32(-5)")) = .conv .int32 (.neg (.lit 5))
@@ -553,7 +553,7 @@ def gSel (v x y : Int64) : State :=
 /-! ## Whitespace is not significant
 
   The same expression with and without spaces must give the same tree, since
-  the Go source text Task 9 embeds is not normalised. -/
+  the Go source text the derivation embeds is not normalised. -/
 
 #guard (GoTest.lx (fromExternal go "x^y")) = (GoTest.lx (fromExternal go "x ^ y"))
 #guard (GoTest.lx (fromExternal go "^(v-1)&x|(v-1)&y"))
@@ -561,7 +561,7 @@ def gSel (v x y : Int64) : State :=
 #guard (GoTest.lx (fromExternal go "int((uint32(x^y) - 1) >> 31)"))
   = (GoTest.lx (fromExternal go "int( ( uint32( x ^ y ) - 1 ) >> 31 )"))
 
-/-! ## Calls, selectors and the remaining operators (Phase 1, Task 4)
+/-! ## Calls, selectors and the remaining operators (Phase 1)
 
   These guards pin the SURFACE tree, the tree `go-oracle asts` prints, and not
   a lowered one: `Go.lower` refuses every form in this section except a call of
@@ -570,7 +570,7 @@ def gSel (v x y : Int64) : State :=
   in `Tests/Lower.lean` and `Tests/Rejection.lean`.
 
   `tools/oracle-fixtures/asts-fixtures.json` (named `asts-exprs.json` until
-  Task 5) holds nine expressions
+  an earlier phase) holds nine expressions
   and the precedence cases below, and `tools/oracle-check.sh asts` checks that
   go/parser reads each one as this grammar does. -/
 
@@ -695,7 +695,7 @@ open Go.Surface
 
 end Task4
 
-/-! ## Types, composite literals and the header rule (Phase 1, Task 6)
+/-! ## Types, composite literals and the header rule (Phase 1)
 
   The surface tree, as `go-oracle asts` prints it. Types parse as go/parser
   reads them: `T` and `pkg.T` are names (`SType.basic` for a predeclared

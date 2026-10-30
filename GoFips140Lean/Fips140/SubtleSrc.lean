@@ -7,7 +7,7 @@
       tools/normalize-go.py --emit
 
   and check for drift with `tools/normalize-go.py --check`, which CI runs. A
-  hand edit here is a defect by construction: the ruling for Task 9 is that the
+  hand edit here is a defect by construction: the rule is that the
   normalization is checked-in code that is APPLIED, never done by hand.
 
   Provenance

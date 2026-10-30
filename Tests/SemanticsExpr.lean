@@ -1,6 +1,6 @@
 import GoFips140Lean.Go.Semantics
 
-/-! # Expression semantics (Task 5)
+/-! # Expression semantics
 
 `evalExpr` is partial by design: `none` means "outside the fragment or
 ill-typed". The checks below pin the three semantic decisions that carry the
@@ -29,7 +29,7 @@ def stV : State :=
       , ("flag", .bool true), ("i1", .i64 1), ("im", .i64 (-1)) ]
   , store := tStore }
 
-/-! ## The brief's three checks -/
+/-! ## The three basic checks -/
 
 /-- `int((uint32(x^y) - 1) >> 31)`, the body of `ConstantTimeByteEq`. -/
 def byteEqBody : GoExpr :=
@@ -41,10 +41,10 @@ def byteEqBody : GoExpr :=
 -- the ConstantTimeByteEq body with x = y = 7 evaluates to 1
 #guard evalExpr stEq byteEqBody = some (GoValue.i64 1)
 
--- Review Focus 2: a shift at or beyond the operand width is not silently wrong
+-- a shift at or beyond the operand width is not silently wrong
 #guard evalExpr st0 (.bin .shr (.conv .uint64 (.lit 1)) (.lit 64)) = some (GoValue.u64 0)
 
--- Review Focus 3: an untyped constant with no determining context fails
+-- an untyped constant with no determining context fails
 #guard evalExpr st0 (.bin .add (.lit 1) (.lit 1)) = none
 
 /-! ## The literal-coercion rule
@@ -118,7 +118,7 @@ def byteEqBody : GoExpr :=
 #guard evalExpr stV (.bin .add (.var "b") (.lit 300)) = none
 #guard evalExpr stV (.bin .add (.var "px") (.lit 2147483648)) = none
 
--- Review Focus 3, the full shape: neither operand can type the other.
+-- leaf-determined typing, the full shape: neither operand can type the other.
 #guard evalExpr st0 (.bin .add (.lit 1) (.lit 1)) = none
 #guard evalExpr st0 (.bin .mul (.lit 2) (.lit 3)) = none
 #guard evalExpr st0 (.bin .eq (.lit 1) (.lit 1)) = none
@@ -150,7 +150,7 @@ def byteEqBody : GoExpr :=
 #guard evalExpr st0 (.bin .shr (.conv .uint64 (.lit 1)) (.lit 0))
   = some (GoValue.u64 1)
 
--- Review Focus 2, unsigned, at and beyond the width. Lean's `>>>` gives 1
+-- shift width, unsigned, at and beyond the width. Lean's `>>>` gives 1
 -- for the first of these; Go gives 0.
 #guard evalExpr st0 (.bin .shr (.conv .uint64 (.lit 1)) (.lit 64)) = some (GoValue.u64 0)
 #guard evalExpr st0 (.bin .shr (.conv .uint64 (.lit 18446744073709551615)) (.lit 64))
@@ -165,7 +165,7 @@ def byteEqBody : GoExpr :=
 #guard evalExpr st0 (.bin .shl (.conv .uint64 (.lit 1)) (.lit 64)) = some (GoValue.u64 0)
 #guard evalExpr st0 (.bin .shl (.conv .uint8 (.lit 255)) (.lit 8)) = some (GoValue.u8 0)
 
-/-! ### The signed case, which the brief's test does not reach
+/-! ### The signed case, which the basic test does not reach
 
   Go's `>>` on a signed operand is an arithmetic shift, so a count at or
   beyond the width saturates to the sign bit: `0` for a non-negative value,
@@ -327,8 +327,8 @@ def byteEqBody : GoExpr :=
 #guard evalExpr { env := [("w", .sl ⟨0, 0, 4⟩)], store := tStore }
     (.len (.var "w")) = some (GoValue.i64 4)
 
--- An empty slice: `len` is 0 and every index is out of bounds. (Review Focus
--- item 4 belongs to Task 6, but the expression layer must support it.)
+-- An empty slice: `len` is 0 and every index is out of bounds. (The loop
+-- semantics own the empty-slice case, but the expression layer must support it.)
 #guard evalExpr { env := [("e", .sl ⟨0, 0, 0⟩)], store := tStore }
     (.len (.var "e")) = some (GoValue.i64 0)
 #guard evalExpr { env := [("e", .sl ⟨0, 0, 0⟩)], store := tStore }
@@ -449,8 +449,8 @@ def ctEqBody : GoExpr :=
   = some (GoValue.i64 1)
 
 /-- `^(v-1)&x | (v-1)&y`, the body of `ConstantTimeSelect`, over `int`.
-    Operator precedence is Task 7's Review Focus item; this pins the AST's
-    meaning so that task has a fixed target. -/
+    Operator precedence is covered by the grammar tests; this pins the AST's
+    meaning so they have a fixed target. -/
 def ctSelectBody : GoExpr :=
   .bin .or
     (.bin .and (.bnot (.bin .sub (.var "v") (.lit 1))) (.var "x"))

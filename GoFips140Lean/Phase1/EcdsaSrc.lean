@@ -44,7 +44,7 @@
   `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
   (`sbox0`, a size constant) as an unbound variable, and a receiver as an
   ordinary name. Pointers, package-level names, receivers and types are not
-  modelled until piece 2. No theorem may rely on these definitions, and none
+  modelled until the gate semantics. No theorem may rely on these definitions, and none
   does; the six `constant_time.go` translations, which their equality
   theorems pin, are a separate module.
 

@@ -58,7 +58,7 @@ external chainsSum where
 
 #guard (fromExternal chainsSum "one ; one ; one ; one") == 4
 
-/-! ## A spine blank under `.mdata` takes upstream's path (Phase 1, Task 6)
+/-! ## A spine blank under `.mdata` takes upstream's path (Phase 1)
 
 `ExprPattern.unify` does not descend into an `.mdata` node, so upstream never
 elaborates a blank that sits under one (here `no_index a`): the blank stays a

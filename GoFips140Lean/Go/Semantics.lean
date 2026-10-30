@@ -60,7 +60,7 @@ namespace Go
 
   The fragment has five integer types. Rather than repeat thirteen operator
   rules five times, the width-specific Lean operators are bundled once per
-  width and the rules are written once against the bundle. A reviewer checking
+  width and the rules are written once against the bundle. A reader checking
   this file against the Go spec reads the five records below to see which Lean
   operator models which Go operator at which width, and then reads `binVal`
   once.
@@ -142,7 +142,7 @@ def i64Ops : IntOps Int64 :=
 
   * `evalExpr st (.lit 1) = none` — a bare literal has no type.
   * `bin .add (.lit 1) (.lit 1) = none` — neither operand can type the other.
-    This is Review Focus item 3, and it falls out of rule 2 rather than needing
+    This is leaf-determined typing, and it falls out of rule 2 rather than needing
     a special case: the rule evaluates the non-literal operand first, and for
     two literals that operand is itself a literal, which is `none`.
   * `bnot (.lit 1)` and `neg (.lit 1)` are `none` — a unary operator has no
@@ -208,7 +208,7 @@ def coerceLitToType (t : GoType) (n : Nat) : Option GoValue :=
 
   * `x << n` for `n ≥ width` is 0, at every type, signed or unsigned.
   * `x >> n` for `n ≥ width`, x UNSIGNED, is 0 — shifting zeros in from the
-    top eventually leaves nothing. This is Review Focus item 2, and it is the
+    top eventually leaves nothing. This is shift width, and it is the
     case Lean disagrees with: `(1 : UInt64) >>> 64` is 1 in Lean, because
     Lean's `UIntN.shiftRight` reduces the count modulo the width. Checked
     against the real toolchain: Go's `uint64(1) >> 64` is 0.
@@ -372,7 +372,7 @@ def negVal : GoValue → Option GoValue
 
   `andNot` is Go's `&^`: `x &^ y` clears the bits of `x` that are set in `y`,
   i.e. `x & ^y`. Only `eq` and `lt` are primitive; the other four comparisons
-  are derived from them, so a reviewer checks two orders per width rather than
+  are derived from them, so a reader checks two orders per width rather than
   six. Equality is also defined on bools and on slice headers; ordering is
   not. Ordering matches Go (`<` is not defined on `bool` or on a slice).
   Equality on bools matches Go too, but equality on slice headers is
@@ -659,7 +659,7 @@ mutual
     in the `.bin` and `.min2` cases: when exactly one operand is syntactically
     a `.lit`, the other is evaluated first and its type is given to the
     literal. When both are literals, neither can type the other and the result
-    is `none` — this is Review Focus item 3.
+    is `none` — this is leaf-determined typing.
 
     Mutual with `resolvePlace`, which turns an addressable place into the
     location it names; `addr` and `load` are the two expressions that use
@@ -687,7 +687,7 @@ def evalExpr (st : State) : GoExpr → Option GoValue
       | .shr => do shrVal (← evalExpr st l) (← natOperand r (evalExpr st r))
       | _ =>
           match litLike l, litLike r with
-          -- Review Focus 3: two untyped constants, neither can type the other.
+          -- two untyped constants, neither can type the other.
           | some _, some _ => none
           | some n, none => do
               let rv ← evalExpr st r
@@ -749,7 +749,7 @@ end
 
 /-! # Statements
 
-  Everything below this point is Task 6's: statement execution, the counted
+  Everything below this point is statement execution, the counted
   loop, and `runFn`. The expression layer above is unchanged.
 
   ## Two channels, not one
@@ -775,7 +775,7 @@ end
     assignment target would make the same Go fault report two different ways
     depending on where it sat. One reading, consistently.
 
-  A caller that sees `.ok` is therefore entitled to the same guarantee Task 5
+  A caller that sees `.ok` is therefore entitled to the same guarantee the expression evaluator
   established for `some`: the Go program ran to completion, and the value is
   what Go would have produced.
 
@@ -863,7 +863,7 @@ end
     **The type check is load-bearing.** Go's `x = e` requires `e` to have
     `x`'s type, and without the check a `compound` desugaring would fabricate
     a value of the wrong type into a declared variable: `v <= 1` evaluates to
-    `GoValue.bool` (Task 5: comparisons yield bools), so `compound .lt "v" e`
+    `GoValue.bool` (comparisons yield bools), so `compound .lt "v" e`
     on a `uint8` `v` would quietly rebind `v` to a bool. Go has no `<=`
     assignment operator, so that cannot arise from real source — but a
     grammar bug could emit it, and the model must refuse rather than change a
@@ -879,7 +879,7 @@ def envSet : List (String × GoValue) → String → GoValue →
 
 /-! ## The loop bound and its type
 
-  **This is hand-off 1 from Task 5, and it determines the loop's shape.**
+  **This is a hand-off from the expression evaluator, and it determines the loop's shape.**
 
   `len(x)` evaluates to `GoValue.i64`, because Go's `len` has type `int` and
   `int` is `int64` on a 64-bit target (Prelude A1). The Go source writes
@@ -1144,7 +1144,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
       .ok ({ st with env := env }, .fallthrough)
   -- `s[i] = e`: a write THROUGH the slice into its backing array, so it is
   -- visible through every other slice over that array. This is what makes
-  -- aliasing observable (Review Focus item 5, Task 11). Only `byte` elements
+  -- aliasing observable (aliasing). Only `byte` elements
   -- exist in the fragment. An out-of-range index is refused rather than
   -- fabricated, matching `evalExpr`'s treatment of a read.
   | .assignIdx s i e, _ => do
@@ -1165,7 +1165,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
           else .error .typeError
       | _, _ => .error .typeError
   -- `if c { return e }`. The condition must be a `bool`: Go has no truthiness,
-  -- and Task 5's comparisons already yield `GoValue.bool`. A numeric condition
+  -- and the comparisons already yield `GoValue.bool`. A numeric condition
   -- is an error, NOT a falsy value.
   | .ifReturn c e, _ => do
       match ← reqVal (evalExpr st c) with
@@ -1281,7 +1281,7 @@ def evalStmts (st : State) (ss : List GoStmt) (calls : Calls := Calls.none) :
   * **A type mismatch has nothing to check against, and that is deliberate.**
     The interface takes `params : List String` — names only, no declared
     types — so `runFn` cannot compare an argument's type to a parameter's.
-    Rather than invent a declared-types argument that Task 9 would have to
+    Rather than invent a declared-types argument that the derivation would have to
     supply from the parsed signature, an argument is bound AT THE TYPE OF THE
     VALUE PASSED, and a mismatch surfaces where it becomes observable: the
     first operator applied to it refuses, and `reqVal` turns that into
@@ -1307,7 +1307,7 @@ def allDistinct : List String → Bool
 /-- Apply a Go function body to arguments: bind the named parameters, run the
     body over `store`, and report the returned value and the final store.
 
-    This is the entry point Task 9 applies to parsed functions. The returned
+    This is the entry point applied to parsed functions. The returned
     `Option GoValue` is `none` for a void function (`ConstantTimeCopy`), whose
     whole effect is in the store. -/
 def runFn (body : List GoStmt) (params : List String) (args : List GoValue)

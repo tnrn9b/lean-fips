@@ -7,7 +7,7 @@ disagrees with the amendments, the amendments and `NOTES.md` are what shipped.
 
 ## Amendments
 
-Recorded after implementation. Each is a project ruling made when the design
+Recorded after implementation. Each is a project decision made when the design
 met the code, and each names the `NOTES.md` section that gives the measurements.
 
 1. **`Legacy` is retained as a second route.** Success criterion 1 says no
@@ -18,8 +18,8 @@ met the code, and each names the `NOTES.md` section that gives the measurements.
    transliterations would turn each bridge into `rfl` and discard the evidence
    it carries. Beyond them, `XORBytes.result` is a hand-written, DECLARED
    definition (marked `-- GOFIPS`), not derived. See "Why the transliterations
-   moved to `Legacy` rather than being deleted" and "CONTROLLER RULING HELD:
-   'make the derived definitions authoritative' is not a rename".
+   moved to `Legacy` rather than being deleted" and "'Make the derived definitions
+   authoritative' is not a rename".
 2. **`XORBytes` is declared, not modelled.** Success criterion 5 says its
    exclusion is "resolved rather than documented". Its aliasing half IS
    resolved (by measurement, over the store model). The `XORBytes` half is
@@ -32,7 +32,7 @@ met the code, and each names the `NOTES.md` section that gives the measurements.
    replaced by an exact-AST assertion per function, a rejection corpus, and the
    differential KAT. This is weaker in one stated way: it cannot catch a rule
    that parses correctly but non-injectively. See "`toExternal` cannot
-   round-trip, and the controller's ruling replaced Step 4".
+   round-trip, so a replacement check stands in".
 4. **Native tactics are allowed for theorems listed by name (Decision 2,
    2026-10-29).** This design's statements that the proofs reduce to the
    standard axioms, that the axiom gate runs with an empty allowlist, and (in the
@@ -68,7 +68,7 @@ text, using DSLean.
    body is derived from the verbatim Go source of the function it models.
    Specifications, lemmas and proofs remain hand-written — they are claims
    about the model, not the model itself. *(See Amendment 1: `Legacy` ships
-   by ruling.)*
+   by decision.)*
 2. Go outside the declared fragment is **rejected**, not silently
    mistranslated.
 3. The loop→fold correspondence is a proved theorem, not a declared rule.

@@ -1,6 +1,6 @@
 import DSLean
 
-/-! # Feasibility gate (Task 2)
+/-! # Feasibility gate
 
 `fromExternal` must be able to produce a value of a user-defined inductive type,
 rather than only a `Prop` or a numeral as `DSLean/Examples.lean` does.

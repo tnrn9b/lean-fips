@@ -2,7 +2,7 @@ import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Semantics
 import Tests.Lower
 
-/-! # The rejection corpus (Task 8)
+/-! # The rejection corpus
 
 **Since Phase 1 the grammar parses into the surface tree** (`Go/Surface.lean`).
 Every parse below is read through `GoTest.lx` or `GoTest.ls`
@@ -107,7 +107,7 @@ def rRefused (ss : List GoStmt) : Bool :=
   | .error _ => true
   | .ok _ => false
 
-/-! ## Class 1: the brief's five snippets
+/-! ## Class 1: the five specified snippets
 
   Each is ordinary, idiomatic Go that this fragment does not model. None may
   be mistranslated into something that happens to parse. -/
@@ -157,14 +157,14 @@ def rRefused (ss : List GoStmt) : Bool :=
   more than it looks: a grammar that dropped the second name would silently
   model a different function.
 
-  RE-PINNED in Phase 1, Task 4, which adds calls and the argument comma.
+  RE-PINNED in Phase 1, which adds calls and the argument comma.
   Before: a parse failure, "unexpected trailing characters , b := f()", since
   no rule read the comma. Now: the comma rule reads `a, b` as an argument
   list, the `:=` rule's name slot wants an expression, and the list fails to
-  elaborate there. Still refused before any tree exists; Task 5 adds the
+  elaborate there. Still refused before any tree exists; Phase 1 adds the
   multi-name rules.
 
-  RE-PINNED in Phase 1, Task 5, which adds them. Before: the elaboration
+  RE-PINNED in Phase 1, which adds them. Before: the elaboration
   failure "Type mismatch when filling in blank 'x': … expected to unify with
   ?m.1, got Surface.argsAppend (Surface.SExpr.ident "a")
   (Surface.SExpr.ident "b")." Now: it parses, to a `define` of BOTH names,
@@ -179,7 +179,7 @@ def rRefused (ss : List GoStmt) : Bool :=
 /-! ## Class 3: `a < b < c`, the mandated case
 
   Go rejects `a < b < c` outright: `<` is non-associative in Go's grammar and
-  `bool < c` is a type error. Task 7 found that this expression grammar
+  `bool < c` is a type error. Phase 1 found that this expression grammar
   PARSES it, as `.bin .lt (.bin .lt a b) c`, because the comparisons are
   declared left-associative at one level.
 
@@ -255,7 +255,7 @@ def rRefused (ss : List GoStmt) : Bool :=
 
 /-! ## The refusals the evaluator never reaches — and `containsReject`
 
-  **The gap in class 2, and the sharpest finding of this task's review.**
+  **The gap in class 2, and the sharpest finding about the rejection corpus.**
 
   `evalStmt` refuses `rejectStmt` only when it REACHES it. A `rejectStmt` in a
   position control never visits is therefore not refused at all: the program
@@ -268,7 +268,7 @@ def rRefused (ss : List GoStmt) : Bool :=
   the gap is real and not asserted), and that `containsReject` catches it
   anyway (so there is a remedy).
 
-  **Task 9 must assert `containsReject ast = false` beside each embedded
+  **The derivation must assert `containsReject ast = false` beside each embedded
   body.** A body whose unreachable corner is out of fragment is not a faithful
   embedding, even where the reachable part agrees with Go. -/
 
@@ -385,7 +385,7 @@ def rGuardStore : Store :=
 -- That is the right call but it is narrow, and worth saying why. A broader
 -- predicate ("any `varDecl` at a slice type") would also flag a genuine
 -- `var s []byte` in real Go source, which the fragment refuses on its own
--- terms (Task 6) and which is NOT a mistranslation. Keeping the sentinel
+-- terms and which is NOT a mistranslation. Keeping the sentinel
 -- exact keeps `containsReject` answering one question: did a BUILDER give
 -- up here? The cost is that the sentinel must stay unique, which these two
 -- guards are what protect.
@@ -399,7 +399,7 @@ def rGuardStore : Store :=
   The point of the predicate, applied to what this slice actually embeds.
   Both `ConstantTimeCompare` and `ConstantTimeCopy` parse with no `rejectStmt`
   anywhere — so the two headline parses in `Tests/GrammarStmt.lean` are not
-  merely equal to Task 6's fixtures but free of unreachable refusals too. -/
+  merely equal to the fixtures but free of unreachable refusals too. -/
 
 #guard Go.containsRejectList (GoTest.ls (fromExternal go "if len(x) != len(y) {
         return int(0)
@@ -422,13 +422,13 @@ def rGuardStore : Store :=
 /-! ## `s.field`, a dotted name: now a selector (was class 2)
 
   **Found by the mechanism, not predicted.** Lean's identifier parser accepts
-  a dot, because Lean's own names are hierarchical. So until Phase 1, Task 4,
+  a dot, because Lean's own names are hierarchical. So until Phase 1,
   `s.field` parsed as a SINGLE `GoExpr.var` whose name was the string
   `"s.field"`, and a program that first bound the name could read it back:
   `c.f := uint32(3); return c.f` evaluated to 3 although Go rejects that
   program.
 
-  RE-PINNED in Task 4, which fixes the defect (Review Focus 4). Before:
+  RE-PINNED in Phase 1, which fixes the defect (the empty-slice case). Before:
   `s.field` lowered to `.var "s.field"`, which evaluated to `none` for want
   of a binding, and `s.field = c` to `[.assign "s.field" (.var "c")]`. Now:
   `s.field` is the selector `sel (ident "s") "field"`, as go/parser reads it,
@@ -453,7 +453,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 
 /-! ## Class 1: statement forms just outside the fragment
 
-  The brief asks for one; there are several, and each is a shape a careless
+  One was asked for; there are several, and each is a shape a careless
   grammar would have swallowed. -/
 
 /-! ### `switch` — no constructor at all -/
@@ -504,7 +504,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
   refusal: a while loop silently read as a counted loop would terminate where
   Go's does not.
 
-  RE-PINNED in Phase 1, Task 6. Before: `for { v = q }` failed with
+  RE-PINNED in Phase 1. Before: `for { v = q }` failed with
   "some (expected go)", the `for` rule finding no init clause at `{`. Now:
   it fails with "some (expected forbidden token)": the `for` rule is a
   header rule (`header := true`), its init slot is parsed with `{`
@@ -550,7 +550,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go "goto done" : List Go.Surface.SStmt)
 
--- RE-PINNED in Phase 1, Task 6. Before: "unexpected trailing characters
+-- RE-PINNED in Phase 1. Before: "unexpected trailing characters
 -- { }", since nothing could follow the identifier `select`. Now: the
 -- composite-literal rule reads `select { }` as a literal whose type is
 -- `select`, and `Go.Surface.TypeOf` refuses a keyword as a type, so it
@@ -567,7 +567,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 /-! ## Expression shapes outside the evaluated fragment
 
   `GoExpr` has no call, no struct, no pointer and no slicing. Since Phase 1,
-  Task 4, the grammar parses calls, selectors, `!`, `&`, `/`, `%`, `&&` and
+  Phase 1, the grammar parses calls, selectors, `!`, `&`, `/`, `%`, `&&` and
   `||` into the surface tree as go/parser reads them, and `Go.lower` refuses
   each by name; that moved the shapes below from class 1 (no rule) to a
   refusal by `lower`, which the derivation applies to the whole body. -/
@@ -577,7 +577,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
   `GoExpr` has no call constructor, which is why `ConstantTimeCompare`'s
   `ConstantTimeByteEq(v, 0)` is inlined by hand rather than parsed.
 
-  RE-PINNED in Task 4. Before: both were parse failures, "unexpected
+  RE-PINNED in Phase 1. Before: both were parse failures, "unexpected
   trailing characters (v, 0)" and "unexpected trailing characters ()",
   because `len`, `min` and the conversions were rules with fixed heads and an
   arbitrary call was not. Now: both parse, to `call`, as go/parser reads
@@ -599,7 +599,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
   operators the fragment lacks, and a Go body using one must be refused
   rather than read as something else.
 
-  RE-PINNED in Task 4. Before: parse failures, "unexpected trailing
+  RE-PINNED in Phase 1. Before: parse failures, "unexpected trailing
   characters / b" and "… % b", since there was no rule. Now: both parse, at
   Go level 5 (`Tests/GrammarExpr.lean`), and `lower` refuses both. -/
 
@@ -614,7 +614,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
   short-circuit, which the fragment's strict `evalExpr` does not model, so
   admitting them to the evaluated tree would be wrong twice over.
 
-  RE-PINNED in Task 4. Before: parse failures, "unexpected trailing
+  RE-PINNED in Phase 1. Before: parse failures, "unexpected trailing
   characters && b" and "… || b", with their rungs vacant. Now: both parse at
   their own rungs, and `lower` refuses both. -/
 
@@ -628,23 +628,23 @@ Hint: Additional diagnostic information may be available using the `set_option d
   Go's logical NOT, address-of and dereference. None has an evaluated
   constructor. The fragment DOES have unary `^` (bitwise NOT) and unary `-`.
 
-  RE-PINNED in Task 4 for `!` and `&`. Before: parse failures,
+  RE-PINNED in Phase 1 for `!` and `&`. Before: parse failures,
   "some (expected go)". Now: `!b` is `unop "!"` and `&b` is `addrOf`, and
   `lower` refuses both (spike (c) moved `&b` the same way). `*b` stayed a
-  parse failure until Phase 1, Task 6; see its re-pin below. -/
+  parse failure until Phase 1; see its re-pin below. -/
 
 #guard (fromExternal go "!b" : Go.Surface.SExpr) = .unop "!" (.ident "b")
 #guard exprRefusedAs (fromExternal go "!b") "unop"
 #guard (fromExternal go "&b" : Go.Surface.SExpr) = .addrOf (.ident "b")
 #guard exprRefusedAs (fromExternal go "&b") "addrOf"
 
--- RE-PINNED in Phase 1, Task 6. Before: a parse failure, "some (expected
+-- RE-PINNED in Phase 1. Before: a parse failure, "some (expected
 -- go)", since no rule began with `*`. Then: the pointer-type rule `"*" t`
 -- read `*b` as the TYPE `*b` (a `Go.Surface.TypeE`), which is not an
 -- `SExpr`, so it failed at elaboration ("Type mismatch / Surface.ptrTo
 -- (Surface.SExpr.ident "b") / has type Surface.TypeE but is expected to have
 -- type Surface.SExpr").
--- RE-PINNED in Phase 1, Task 7. Now: `*b` is the dereference `deref b`, as
+-- RE-PINNED in Phase 1. Now: `*b` is the dereference `deref b`, as
 -- go/parser reads it (a `StarExpr` in expression position); the one `*` rule
 -- targets `Go.Surface.star`, which keeps a pointer-type reading for type
 -- positions. `lower` refuses it, since the evaluated tree has no pointers.
@@ -653,13 +653,13 @@ Hint: Additional diagnostic information may be available using the `set_option d
 
 /-! ### Slicing and a composite literal
 
-  (Field selection parses since Task 4 — see `s.field` above.) -/
+  (Field selection parses since Phase 1 — see `s.field` above.) -/
 
 /-- error: Syntax error in input: some (expected ']') -/
 #guard_msgs(error) in
 #check (fromExternal go "x[1:2]" : Go.Surface.SExpr)
 
--- RE-PINNED in Phase 1, Task 6. Before: a parse failure, "some (expected
+-- RE-PINNED in Phase 1. Before: a parse failure, "some (expected
 -- go)", since no rule began with `[`. Now: it parses to the slice literal
 -- go/parser reads, and `lower` refuses it, as it refuses every composite.
 #guard (fromExternal go "[]byte{1, 2}" : Go.Surface.SExpr)
@@ -678,7 +678,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 
 /-! ## Predeclared names are ordinary identifiers (was class 1)
 
-  Until Phase 1, Task 4, `len`, `min`, `int`, `byte`, `uint8`, `uint32`,
+  Until Phase 1, `len`, `min`, `int`, `byte`, `uint8`, `uint32`,
   `uint64`, `int32` and `int64` were declared as ATOMS, each the head of a
   rule, so none could be a variable name in text this grammar parsed, though
   Go permits them as identifiers (they are predeclared, not keywords).
@@ -762,7 +762,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
   loop, and it fails at the decrement itself, wanting `++`. The truncated
   text keeps the old message, so the two are now told apart.
 
-  RE-PINNED in Phase 1, Task 5, which adds the `x++` and `x--` statements.
+  RE-PINNED in Phase 1, which adds the `x++` and `x--` statements.
   The `for` rule's post clause is now a statement slot, parsed by those
   rules and checked by `Go.Surface.mkForCount` with the init and the
   condition (see the note there: an `x++` rule and a rule naming the `++`
@@ -787,17 +787,17 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard refusedAs (fromExternal go "for i := 0; i < n; i += 2 { v = q }") "rejectStmt"
 
 -- `refusedAs … "rejectStmt"`: `lower` names `Go.Surface.rejectStmt` (the
--- empty `define`) apart from `define` since the Task 5 review; until then
+-- empty `define`) apart from `define` since it was reclassified; until then
 -- these three guards and those below read `"define"`. An assignment in the
 -- post clause is refused the same way.
 #guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i = i + 1 { v = q }")) = true
 
 /-! ## A loop body holds `;`-separated statements, and cannot be empty
 
-  Until Phase 1, Task 8 a loop body held exactly one statement: the
+  Until Phase 1 a loop body held exactly one statement: the
   sequencing rule sits BELOW the delimited-slot floor of 60 (or `var v byte`
   mis-parses), and the `for` rule's `"{" body "}"` slot, being delimited,
-  refused it. Task 8 added DSLean change 10, the block-body slot: the `for`
+  refused it. Phase 1 added DSLean change 10, the block-body slot: the `for`
   rule carries `(blockBody := true)`, and its body slot is parsed as
   `atomic(body:0 lookahead("}")) <|> body:60`. The first alternative admits
   a `;`-separated sequence and is kept only when the closing `}` follows;
@@ -815,7 +815,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #check (fromExternal go "for i := 0; i < n; i++ { v |= q
     w = r }" : List Go.Surface.SStmt)
 
--- RE-PINNED in Phase 1, Task 8 (DSLean change 10, the block-body slot).
+-- RE-PINNED in Phase 1 (DSLean change 10, the block-body slot).
 -- Old behaviour: refused, `Syntax error in input: some (expected '}')`,
 -- pinned with `#guard_msgs` under the comment "A `;` separator inside the
 -- braces does not rescue it either". New behaviour: parses, to a
@@ -831,7 +831,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 /-! ### Expression items in a body (spike (a), rebuild item 10)
 
   An item of a body is parsed by the sequencing rule, whose operands are
-  statement lists or expressions (`Go.Surface.ToStmts`, Phase 1, Task 5). An
+  statement lists or expressions (`Go.Surface.ToStmts`, Phase 1). An
   expression that is not a call becomes `Go.Surface.rejectStmt`, which
   `lower` refuses. So `{ a + b; c = d }` and `{ c = d; a + b }` PARSE now and
   are refused by `lower`, by name, exactly as the one-item body `{ a + b }`
@@ -851,7 +851,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
   the `go` table that is the `for` body alone. A composite literal's element
   list is not a statement list, so its braces keep the plain delimited
   floor: a `;` inside them is refused, with the message it had before
-  Task 8. Measured with the change applied to EVERY `"{" x "}"` slot, these
+  Phase 1. Measured with the change applied to EVERY `"{" x "}"` slot, these
   inputs instead parsed and failed at elaboration ("failed to synthesize
   Go.Surface.ElemItems (List Go.Surface.SStmt)"); see NOTES.md, change 10.
   One guard per composite brace slot: the named type `T{…}`, the slice
@@ -887,7 +887,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
   statement END — including the last in a block — and all three of those
   positions are refused here.
 
-  So a Task 9 normalizer written as "apply Go's own lexer rule" would fail on
+  So a normalizer written as "apply Go's own lexer rule" would fail on
   every block in the file. The rule it must apply is the separator one. The
   header of `Tests/GrammarStmt.lean` states it, with the evidence that both
   forms are legal Go and mean the same thing (`go build`, `go vet` and a
@@ -929,7 +929,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
   while parsing `ConstantTimeCompare`: Lean's tokeniser refuses a tab inside
   the string literal it parses, so the tab-indented stdlib text cannot be
   handed to `fromExternal` as written. Pinned here because it bears directly
-  on Task 9's "byte-identical to the stdlib file" criterion. See NOTES.md. -/
+  on the "byte-identical to the stdlib file" criterion. See NOTES.md. -/
 
 /-- error: Syntax error in input: some (tabs are not allowed; please configure your editor to expand them) -/
 #guard_msgs(error) in
@@ -944,9 +944,9 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go "" : List Go.Surface.SStmt)
 
-/-! ## Dotted names, the blank identifier and argument lists (Phase 1, Task 4)
+/-! ## Dotted names, the blank identifier and argument lists (Phase 1)
 
-  **A dotted name is a selector, never one identifier** (Review Focus 4).
+  **A dotted name is a selector, never one identifier** (the empty-slice case).
   Lean's tokenizer reads `c.f` as ONE identifier token, so the fix is not in
   the rule table alone: DSLean never hands a dotted identifier to `identCast`.
   It re-parses the parts as `c . f`, which the grammar's selector rule reads
@@ -982,9 +982,9 @@ Hint: Additional diagnostic information may be available using the `set_option d
 
   `_` is a Lean token, not an identifier, so no expression rule can produce
   it; it is representable only as an assignment or define target, which
-  Task 5's multi-value rules add.
+  the multi-value rules add.
 
-  RE-PINNED in Phase 1, Task 5, which gives `_` a rule, `"_"`, whose target
+  RE-PINNED in Phase 1, which gives `_` a rule, `"_"`, whose target
   is `Go.Surface.Blank` rather than an expression, so that a target list can
   hold it. Before: all three failed in the PARSER, with "unexpected trailing
   characters _", "some (expected ')' or go)" and "some (expected go)",
@@ -1017,7 +1017,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
   EXPRESSION through and nothing else, so `f((a, b))`, which go/parser
   refuses, cannot flatten to `f(a, b)`. -/
 
--- RE-PINNED in Phase 1, Task 7, message only. Before: "Type mismatch when
+-- RE-PINNED in Phase 1, message only. Before: "Type mismatch when
 -- filling in blank 'args': Type mismatch when filling in blank 'e': Type
 -- mismatch when filling in blank 'e': expected to unify with ?m.5, got
 -- Surface.argsAppend (Surface.SExpr.ident "a") (Surface.SExpr.ident "b").".
@@ -1042,14 +1042,14 @@ Hint: Additional diagnostic information may be available using the `set_option d
 
 -- A KNOWN LIMITATION, pinned so it is not rediscovered: with a space after
 -- the dot the tokenizer gives `.` and `(T)`, `SelName` looks through the
--- parenthesis marker (`Go.Surface.paren`, since Phase 1, Task 6), and the
+-- parenthesis marker (`Go.Surface.paren`, since Phase 1), and the
 -- selector rule reads `x . (T)` as `x.T`. gofmt never writes
 -- that space, and `go-oracle asts` refuses a type assertion, so a body
 -- containing one fails `tools/oracle-check.sh asts` in either spelling. A
 -- field that is not an identifier at all has no `SelName` and fails.
 #guard (fromExternal go "x . (T)" : Go.Surface.SExpr) = .sel (.ident "x") "T"
 
--- RE-PINNED in Phase 1, Task 6 (message text only). Before, the failed goal
+-- RE-PINNED in Phase 1 (message text only). Before, the failed goal
 -- printed as `SelName (SExpr.binop "+" …)`; now the parenthesis rule leaves
 -- the marker `Go.Surface.paren` (equal to its operand in value), so the goal
 -- prints as `SelName (paren (SExpr.binop "+" …))`. Refused as before.
@@ -1075,12 +1075,12 @@ Hint: Additional diagnostic information may be available using the `set_option d
   | `x = s /- c -/ + 1` | `x = s + 1` |
 
   Now every one fails loudly. The scan rewrites `--` to the reserved spelling
-  `~-~` (no rule names it yet; Task 5 adds the decrement statement against
+  `~-~` (no rule names it yet; Phase 1 adds the decrement statement against
   it), and refuses a slash-minus pair, naming its byte offset. The
   normalizer writes such a pair as `a/ -b`, which Go reads identically, so
   real bodies still parse.
 
-  RE-PINNED in Phase 1, Task 5, which adds the decrement statement
+  RE-PINNED in Phase 1, which adds the decrement statement
   `x "~-~"`. Before: `x = a--b`, `x = a -- b; y = c` and `x = a---b` failed
   with "unexpected trailing characters ~-~b", "… ~-~ b; y = c" and
   "… ~-~-b", the parse stopping AT the decrement; `i--` failed with
@@ -1120,7 +1120,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go "x = a ~-~ b" : List Go.Surface.SStmt)
 
--- The decrement statement (re-pinned in Task 5, see above; until then it
+-- The decrement statement (re-pinned in Phase 1, see above; until then it
 -- failed to parse).
 #guard (fromExternal go "i--" : List Go.Surface.SStmt) = [.incDec (.ident "i") false]
 
@@ -1139,7 +1139,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard (fromExternal go "f(a, b,)" : Go.Surface.SExpr)
   = .call (.ident "f") [.ident "a", .ident "b"]
 
--- RE-PINNED in Phase 1, Task 7, messages only. Before, `f(a,,)` and
+-- RE-PINNED in Phase 1, messages only. Before, `f(a,,)` and
 -- `f(a,, b)` parsed as postfix commas and failed at elaboration ("Type
 -- mismatch when filling in blank 'args': failed to synthesize
 -- Surface.ToArgs Surface.TrailingArgs"), and `f(,)` failed with "some
@@ -1159,10 +1159,10 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go "f(,)" : Go.Surface.SExpr)
 
-/-! ## The blank identifier is a target and nothing else (Phase 1, Task 5)
+/-! ## The blank identifier is a target and nothing else (Phase 1)
 
   Spec Amendment 15: `_` is representable only as an assignment or define target.
-  Task 5's multi-value rules produce it there (`Tests/GrammarStmt.lean`).
+  the multi-value rules produce it there (`Tests/GrammarStmt.lean`).
   A define whose every name is `_` declares nothing, which Go's type checker
   refuses ("no new variables on left side of :="), and a `var` name is not a
   target at all; all three fail to parse here. -/
@@ -1212,7 +1212,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go "_++" : List Go.Surface.SStmt)
 
-/-! ## Only a call is an expression statement (Phase 1, Task 5)
+/-! ## Only a call is an expression statement (Phase 1)
 
   Go's parser accepts any expression as a statement and its type checker
   refuses all but calls and receives ("x + 1 (value of type int) is not
@@ -1240,9 +1240,9 @@ but is expected to have type
   = [.forCount "i" (.ident "n") [Go.Surface.rejectStmt]]
 #guard refusedAs (fromExternal go "for i := 0; i < n; i++ { x[i] }") "rejectStmt"
 
-/-! ## A dotted name in a multi-name define (Phase 1, Task 5)
+/-! ## A dotted name in a multi-name define (Phase 1)
 
-  `c.f := e` fails to parse (Review Focus 4). In a list of names the selector
+  `c.f := e` fails to parse (the empty-slice case). In a list of names the selector
   reaches the builder, which gives `Go.Surface.rejectStmt`, and `lower`
   refuses that wherever it sits; go/parser refuses it too ("non-name c.f on
   left side of :="). -/
@@ -1373,7 +1373,7 @@ but is expected to have type
 #guard (fromExternal go "x = !a" : List Go.Surface.SStmt)
   = [.assign [.ident "x"] [.unop "!" (.ident "a")]]
 
-/-! ## A literal's type is a type, never a keyword or a parenthesized expression (Phase 1, Task 6)
+/-! ## A literal's type is a type, never a keyword or a parenthesized expression (Phase 1)
 
   A composite literal's type is a name, `pkg.T`, `[N]T` or `[]T`, as
   go/parser's `isLiteralType` admits them. go/parser refuses a parenthesized
@@ -1461,7 +1461,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #check (fromExternal go "var x [n]uint64" : List Go.Surface.SStmt)
 
 -- `*T{}` is `*(T{})` to Go, a dereference; it is not the literal `(*T){}`.
--- RE-PINNED in Phase 1, Task 7. Before: no rule read a dereference, and it
+-- RE-PINNED in Phase 1. Before: no rule read a dereference, and it
 -- failed at elaboration ("Type mismatch when filling in blank 't': Type
 -- mismatch when filling in blank 't': expected to unify with ?m.1, got
 -- Surface.ptrTo (Surface.SExpr.ident "T")."). Now the `*` rule reads it as
@@ -1493,9 +1493,9 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard refusedAs (fromExternal go "var x [4]uint64") "varDecl"
 #guard refusedAs (fromExternal go "var p *T") "varDecl"
 
-/-! ## Dereference, generic types and `var` lists: what stays refused (Phase 1, Task 7)
+/-! ## Dereference, generic types and `var` lists: what stays refused (Phase 1)
 
-  The forms Task 7 added (`Tests/GrammarStmt.lean`, "Forms the Phase 1
+  The forms Phase 1 added (`Tests/GrammarStmt.lean`, "Forms the Phase 1
   functions need") leave these refused. -/
 
 -- A dereference is not a name: `*p := e` is refused by go/parser ("non-name

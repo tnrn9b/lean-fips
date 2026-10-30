@@ -1,6 +1,5 @@
 # Phase 0: Foundations Implementation Plan
 
-> Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make the derivation pipeline manifest-driven and checked from outside by a `go/parser` oracle, answer the three grammar questions Decision 1 rests on, and make the trusted-surface and policy changes Phase 1 needs.
 

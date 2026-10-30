@@ -60,7 +60,7 @@ hand-written. Neither changes how a derived definition is produced.
    positions). Both forms are legal Go with the same meaning; that was checked
    with `go build`, `go vet` and `gofmt -d` rather than argued.
 
-   STEP (b) IS A THIRD STEP THE TASK 9 RULING DID NOT NAME, and it is here
+   STEP (b) IS A THIRD STEP THE TWO-STEP RULE DID NOT NAME, and it is here
    because the parser forces it. ANY leading whitespace at input position 0 is
    refused, in BOTH the statement and the expression category. Measured, with
    everything else held fixed:
@@ -79,7 +79,7 @@ hand-written. Neither changes how a derived definition is produced.
    tab, so without this step five of six functions fail to parse. The step is
    whitespace-only and the grammar is whitespace-insensitive otherwise
    (Tests/GrammarStmt.lean pins that), so it cannot change a tree — but it is
-   an ADDITION to the ruling's two steps and is reported as one.
+   an ADDITION to the two steps and is reported as one.
 
 3. `Fragment` — `Src` after the per-function FRAGMENT REWRITES listed in
    the manifest (`tools/manifest.toml`). These are NOT mechanical and NOT
@@ -103,7 +103,7 @@ string can span lines and an inserted `;` would change its VALUE while the
 result still parses. So `check_fragment_safe` refuses any body containing one,
 naming the byte offset. Interpreted strings are fine (they cannot span
 lines). `constant_time.go` has no raw string; `xor.go` is a different file
-and Task 11 processes it, so this is an explicit refusal now rather than a
+and processing it is future work, so this is an explicit refusal now rather than a
 silent miscompile later.
 """
 
@@ -183,11 +183,11 @@ def extract_body(text, name, source="the pinned source", recv="-"):
 
     `GoSrc` is the only artefact in the development that advertises
     byte-exactness against the global constraint, so it has to actually be the
-    audit anchor a reviewer would take it for. The padding that used to be
+    audit anchor a reader would take it for. The padding that used to be
     removed here is removed by `mechanical`'s own explicit steps instead, where
     it is visible and documented.
 
-    LEDGER-580 (a brace in a rune literal slicing the body at the wrong place,
+    A bug (a brace in a rune literal slicing the body at the wrong place,
     silently) is fixed by the tokenizer, not by a rune special case.
     """
     data = text.encode("utf-8")
@@ -210,7 +210,7 @@ def extract_body(text, name, source="the pinned source", recv="-"):
 
 def net_depth(line):
     """The brace delta of one line, ignoring braces inside comments and
-    string, raw-string and rune literals (LEDGER-580)."""
+    string, raw-string and rune literals."""
     try:
         return goscan.brace_depth_outside_literals(line.encode("utf-8"))
     except goscan.GoScanError as e:
@@ -416,7 +416,7 @@ HEADER = '''/-
       tools/normalize-go.py --emit
 
   and check for drift with `tools/normalize-go.py --check`, which CI runs. A
-  hand edit here is a defect by construction: the ruling for Task 9 is that the
+  hand edit here is a defect by construction: the rule is that the
   normalization is checked-in code that is APPLIED, never done by hand.
 
   Provenance
@@ -621,7 +621,7 @@ PHASE1_HEADER = '''/-
   `out1[0] = x` on a `*[N]T`) is read as a local value, a package-level name
   (`sbox0`, a size constant) as an unbound variable, and a receiver as an
   ordinary name. Pointers, package-level names, receivers and types are not
-  modelled until piece 2. No theorem may rely on these definitions, and none
+  modelled until the gate semantics. No theorem may rely on these definitions, and none
   does; the six `constant_time.go` translations, which their equality
   theorems pin, are a separate module.
 
@@ -1037,7 +1037,7 @@ def emit_outs(built):
 # name, in the set file's own `file\treceiver\tname` format. Exactly one: the
 # Phase 0 derivation `ConstantTimeCopy`, which the inventory places in Phase 2
 # because its panic message is a string literal, and which keeps its
-# `<prefix>Ast`. Adding to this set must be a deliberate, reviewed edit.
+# `<prefix>Ast`. Adding to this set must be a deliberate edit.
 SCOPE_EXEMPT = frozenset({"fips140/subtle/constant_time.go\t-\tConstantTimeCopy"})
 
 
@@ -1530,7 +1530,7 @@ def selftest():
             return
         failures.append("%s\n    expected a refusal (SystemExit), got a result" % label)
 
-    # LEDGER-580: a body holding a rune literal that contains a brace.
+    # Regression: a body holding a rune literal that contains a brace.
     # Before the fix the `'}'` closed the function early and the slice
     # silently ended at `if c ==`.
     brace_close = "func F(c byte) int {\n\tif c == '}' {\n\t\treturn 1\n\t}\n\treturn 0\n}\n"

@@ -14,14 +14,14 @@
 # and fails if anything outside the allowed set appears: a footprint may hold
 # propext, Classical.choice and Quot.sound, plus the native axiom of a theorem
 # named in ALLOW_NATIVE. Adding to ALLOW_NATIVE has to be a deliberate edit,
-# reviewed, rather than something that drifts in unnoticed.
+# a deliberate edit, rather than something that drifts in unnoticed.
 #
 # Three further checks stand beside the footprints. ALLOW_AXIOMS makes the check
 # positive: a footprint may contain propext, Classical.choice and Quot.sound and
 # nothing else (bar a listed native axiom), so a hand-declared `axiom` fails by
 # name. TRUSTED_SHA256 pins the two files where the Go-to-Lean correspondence is
 # trusted (Go/Prelude.lean and Go/Semantics.lean), so a change to either is a
-# recorded, reviewed act and not something that drifts. And the [declared]
+# recorded, deliberate act and not something that drifts. And the [declared]
 # check counts the definitions marked `GOFIPS: declared` (a body written by hand
 # from documented behaviour, not derived from Go source) against DECLARED_COUNT
 # and fails if any theorem's statement names one: a theorem about a declared
@@ -58,7 +58,7 @@
 # Whoever adds it must extend this script with a third list and check file, the
 # same shape as the Tests half. The same applies to any new [[lean_lib]] — the
 # module check covers the GoFips140Lean/ subtree only, which is a real bound,
-# though adding a library root is a visible, reviewed lakefile edit.
+# though adding a library root is a visible, deliberate lakefile edit.
 #
 # Written for bash (3.2+, so macOS's /bin/bash works) rather than zsh, because
 # CI runs it on ubuntu-latest, which does not ship zsh.
@@ -77,14 +77,14 @@ export PATH="$HOME/.elan/bin:$PATH"
 # Such a theorem rests on Lean's compiler as well as its kernel.
 ALLOW_NATIVE=(
   # empty in Phase 0: every theorem is kernel-checked. Adding an entry here
-  # means accepting a native axiom for that theorem and must be a reviewed,
+  # means accepting a native axiom for that theorem and must be a deliberate,
   # deliberate change.
 )
 
 # The number of definitions whose docstring contains `GOFIPS: declared`. Today
 # that is `XORBytes.result` and the three `math/bits` stand-ins in
 # Go/Bits.lean (`bitsMul64`, `bitsAdd64`, `bitsSub64`, bound to
-# `Go.Arith.mul64`, `add64` and `sub64`). Changing the number is a reviewed act.
+# `Go.Arith.mul64`, `add64` and `sub64`). Changing the number is a deliberate act.
 DECLARED_COUNT=4
 
 # The ONLY axioms any theorem footprint may contain. This is an ALLOWLIST, and
@@ -99,7 +99,7 @@ DECLARED_COUNT=4
 #                         props, `omega`, the `Nat`/`BitVec` library).
 # Anything else is a postulate the kernel cannot check. Adding a name here means
 # accepting an unchecked assumption into every theorem's footprint, and must be
-# a reviewed, deliberate change -- as with ALLOW_NATIVE.
+# a deliberate change -- as with ALLOW_NATIVE.
 ALLOW_AXIOMS=(propext Classical.choice Quot.sound)
 
 THEOREMS=(
@@ -117,7 +117,7 @@ THEOREMS=(
   "Go.Fips140.Subtle.KAT.lessOrEq_kat"
   "Go.Fips140.Subtle.KAT.compare_kat"
   "Go.Fips140.Subtle.KAT.copy_kat"
-  # Phase 1, Task 1: the translation from the surface tree. `Go.lower` is on
+  # Phase 1: the translation from the surface tree. `Go.lower` is on
   # the derivation path (each `<prefix>Ast` is `Go.lowered <prefix>Surface _`),
   # so these six pin its effect on every function proved today: each says the
   # parsed surface tree lowers to exactly the evaluated tree the grammar
@@ -128,9 +128,9 @@ THEOREMS=(
   "Go.Fips140.Subtle.Src.eq_lower_eq"
   "Go.Fips140.Subtle.Src.copy_lower_eq"
   "Go.Fips140.Subtle.Src.lessOrEq_lower_eq"
-  # Task 9's bridge theorems: the derived definitions agree with the
+  # the bridge theorems: the derived definitions agree with the
   # hand-written transliterations now in Go.Fips140.Subtle.Legacy. These are
-  # the evidence that derivation reproduces the reviewed, KAT-tested
+  # the evidence that derivation reproduces the hand-checked, KAT-tested
   # embedding, so they belong in the gate alongside the specs and the KAT.
   #
   # The four scalar ones close by `rfl`. The two loop ones take an induction
@@ -150,7 +150,7 @@ THEOREMS=(
   # expected ones; see Tests/Derived.lean.
   "Go.Fips140.Subtle.Derived.compareAst_eq"
   "Go.Fips140.Subtle.Derived.copyAst_eq"
-  # Task 10's loop-to-fold theorem — spec SUCCESS CRITERION 3. The headline is
+  # the loop-to-fold theorem — spec SUCCESS CRITERION 3. The headline is
   # `forCount_eq_foldl`; `iterate_eq_foldl` is the induction it rests on and is
   # listed separately because it is the axiom-free core (the loop really is a
   # fold, with nothing assumed about the step), while the two `forCount` forms
@@ -163,12 +163,12 @@ THEOREMS=(
   "Go.forCount_eq_foldl"
   "Go.iterate_pure_eq_foldl"
   "Go.forCount_pure_eq_foldl"
-  # Fix round 1: `loopBound bv = some n` already IMPLIES `n < 2 ^ 63`, so
+  # `loopBound bv = some n` already IMPLIES `n < 2 ^ 63`, so
   # `forCount_eq_foldl` carrying no arithmetic hypothesis is redundancy rather
   # than luck. In the gate because it is the justification for an absent
   # hypothesis, which is exactly the kind of claim that should be checked.
   "Go.loopBound_lt"
-  # Fix round 1: the plain-`foldl` reading's hypothesis used to be
+  # the plain-`foldl` reading's hypothesis used to be
   # unsatisfiable for every real body. These are the two impossibility proofs
   # and the REAL instance that replaced the vacuous one, so a regression to the
   # `∀ s` form would show up here. They live in `Fips140/SubtleDerived.lean`
@@ -179,7 +179,7 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.accT_accEnv"
   "Go.Fips140.Subtle.Derived.accT_pure"
   "Go.Fips140.Subtle.Derived.compare_pure_fold"
-  # Task 10's re-pointing: the differential KAT, stated against the DERIVED
+  # the re-pointing: the differential KAT, stated against the DERIVED
   # definitions rather than only against the transliterations in `Legacy`. This
   # is what makes the derived route the one the project's Go-agreement evidence
   # is attached to. The four scalar ones `decide` the evaluator over the parsed
@@ -194,15 +194,15 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.compare_derived_kat"
   "Go.Fips140.Subtle.Derived.copy_derived_kat"
   # ---------------------------------------------------------------------------
-  # Task 11: the remaining three specs, plus Review Focus 5 over the store model.
+  # The remaining three specs, plus aliasing over the store model.
   #
   # EVERY ENTRY BELOW IS A LIBRARY THEOREM AND NOT A `Tests/` ONE. That was
   # forced when it was written: the library check file imports `GoFips140Lean`
   # alone and `Tests` is a separate lean_lib, so a theorem declared under
-  # `Tests/` had its axiom footprint checked by nobody. Task 10's fix round
-  # moved four theorems out of `Tests/` for exactly this reason; Task 11 put
-  # them in the library to begin with, and `Tests/Aliasing.lean` only RUNS them.
-  # Task 12 closed the hole itself (TEST_THEOREMS below), so the placement is
+  # `Tests/` had its axiom footprint checked by nobody. Four theorems
+  # were moved out of `Tests/` for exactly this reason; these were put
+  # in the library to begin with, and `Tests/Aliasing.lean` only RUNS them.
+  # TEST_THEOREMS later closed the hole itself (TEST_THEOREMS below), so the placement is
   # no longer forced; it stays because these are results, not test scaffolding.
   #
   # The two width-31/mask idiom lemmas. `sub_one_shiftRight_31` is the signed
@@ -237,7 +237,7 @@ THEOREMS=(
   #   * `constantTimeLessOrEq_outside_domain` — le(MinInt32, 0) = 0 while
   #     MinInt32 ≤ 0, so the domain hypothesis cannot be dropped;
   #   * `constantTimeCopy_undefined_v` — at v = 7 the result is neither x nor y,
-  #     so the brief's unconstrained Copy statement is FALSE and the
+  #     so the unconstrained Copy statement is FALSE and the
   #     `v = 0 ∨ v = 1` hypothesis is forced.
   "Go.Fips140.Subtle.constantTimeLessOrEq_corners"
   "Go.Fips140.Subtle.constantTimeLessOrEq_outside_domain"
@@ -245,11 +245,11 @@ THEOREMS=(
   "Go.Fips140.Subtle.constantTimeCompare_ne_size"
   "Go.Fips140.Subtle.constantTimeCopy_undefined_v"
   "Go.Fips140.Subtle.constantTimeCopy_empty"
-  # Review Focus 5 at the `Array` level — the most that model can say, and the
+  # aliasing at the `Array` level — the most that model can say, and the
   # foil for the store-model versions below.
   "Go.Fips140.Subtle.constantTimeCopy_alias_self"
   "Go.Fips140.Subtle.constantTimeCopy_alias_distinguishable"
-  # REVIEW FOCUS 5 OVER THE STORE MODEL — the task's real content, and the
+  # aliasing OVER THE STORE MODEL — the task's real content, and the
   # reason `SliceRef` + `Store` exists. `copy_alias_self` is the general
   # theorem (exact overlap is the identity, for EVERY v, with no
   # `v = 0 ∨ v = 1`); the rest are the step and induction it rests on, and the
@@ -277,7 +277,7 @@ THEOREMS=(
   # Compare cannot observe aliasing, and this is a DECIDABLE property of the
   # body (`writesStoreList cmpList = false`) rather than a claim about what
   # callers do. In the gate because it is the one place a "callers never do X"
-  # argument was REPLACED by a checkable fact, which is the discipline Task 6's
+  # argument was REPLACED by a checkable fact, which is the discipline an earlier
   # error demands.
   "Go.Fips140.Subtle.Derived.compare_writes_no_store"
   "Go.Fips140.Subtle.Derived.compare_alias_self"
@@ -293,7 +293,7 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.xorBytes_empty"
   "Go.Fips140.Subtle.Derived.xorBytes_short_dst"
   # ---------------------------------------------------------------------------
-  # Task 12: the library theorems this list was MISSING.
+  # The library theorems this list was MISSING.
   #
   # Found by ENUMERATING the library's theorem set from the elaborated
   # environment rather than by reading this list: 117 named theorems exist
@@ -319,7 +319,7 @@ THEOREMS=(
   # `Int32.toUInt32` that `Subtle.lean`'s Eq spec rewrites with.
   "Go.Idioms.sub_one_shiftRight_63"
   "Go.Idioms.int32_toUInt32_inj"
-  # Fips140/SubtleDerived.lean, Task 9: the `Compare` bridge's building blocks —
+  # Fips140/SubtleDerived.lean: the `Compare` bridge's building blocks —
   # the length guard, the loop step and its iteration, and the evaluator
   # equalities the two bridge theorems are assembled from.
   "Go.Fips140.Subtle.Derived.count_i"
@@ -352,7 +352,7 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.partialCopy_succ"
   "Go.Fips140.Subtle.Derived.legacyCopy_get?"
   "Go.Fips140.Subtle.Derived.copyDerived_eq_evalStmts"
-  # Phase 1 piece 4: the 64-bit word operations and their `toNat`
+  # Phase 1: the 64-bit word operations and their `toNat`
   # specifications (Arith/Word.lean).
   "Go.Arith.mul64_spec"
   "Go.Arith.add64_spec"
@@ -369,7 +369,7 @@ THEOREMS=(
   "Go.Arith.uint64_eq_one_of_toNat_eq_one"
   "Go.Arith.cmov_zero"
   "Go.Arith.cmov_one"
-  # Phase 1 piece 4: limb vectors and carry chains (Arith/Limbs.lean).
+  # Phase 1: limb vectors and carry chains (Arith/Limbs.lean).
   "Go.Arith.vhead_vcons"
   "Go.Arith.vtail_vcons"
   "Go.Arith.vcons_vhead_vtail"
@@ -390,12 +390,12 @@ THEOREMS=(
   "Go.Arith.val_vsnoc"
   "Go.Arith.val_zeroV"
   "Go.Arith.vhead_addChain"
-  # Phase 1 piece 4: generic modular add, sub and select
+  # Phase 1: generic modular add, sub and select
   # (Arith/ModArith.lean).
   "Go.Arith.modSelect_correct"
   "Go.Arith.modAdd_correct"
   "Go.Arith.modSub_correct"
-  # Phase 1 piece 4: word-by-word Montgomery multiplication and its row
+  # Phase 1: word-by-word Montgomery multiplication and its row
   # contract (Arith/Montgomery.lean).
   "Go.Arith.mul_pow64_left"
   "Go.Arith.mul_pow64_right"
@@ -410,7 +410,7 @@ THEOREMS=(
   "Go.Arith.montLoop_spec"
   "Go.Arith.montMul_correct"
   "Go.Arith.montSquare_correct"
-  # Phase 1 piece 4: the four curve instances (Arith/Curves.lean).
+  # Phase 1: the four curve instances (Arith/Curves.lean).
   "Go.Arith.Curves.p224.p_eq"
   "Go.Arith.Curves.p224.odd"
   "Go.Arith.Curves.p224.pos"
@@ -470,7 +470,7 @@ THEOREMS=(
 # declares ten named theorems, three of which carry real content, and for
 # eleven tasks nothing looked at them.
 #
-# The ruling was to close it two ways, and both are needed:
+# The decision was to close it two ways, and both are needed:
 #   1. CHECK today's ten: this list is `#print axioms`'d from a second check
 #      file that imports the Tests modules, against the same rules as the
 #      library (no sorryAx; a native axiom only for a theorem named in ALLOW_NATIVE).
@@ -495,7 +495,7 @@ TEST_THEOREMS=(
   "Tests.Loop.no_pure_f_for_copy"
   "Tests.Loop.compare_pure_fold_x3"
   "Tests.Loop.bound_lt_instance"
-  # Phase 1 piece 2a: fiat's `p256Mul` through the evaluator. Concrete
+  # Phase 1: fiat's `p256Mul` through the evaluator. Concrete
   # agreement with `montMul`, the symbolic definitional equality with the
   # generated reference (`kernel_rfl`, a kernel-only check), and the lemmas
   # that carry it from fiat's masked move to `cmov`.
@@ -720,7 +720,7 @@ check_modules() {
 # The [declared] check. A declared definition (docstring contains
 # `GOFIPS: declared`) is a body written by hand from documented behaviour, not
 # derived from Go source. Two things are checked: their number equals
-# DECLARED_COUNT, so a new one is a reviewed edit; and no theorem's statement
+# DECLARED_COUNT, so a new one is a deliberate edit; and no theorem's statement
 # mentions one, since a theorem about it unfolds a hand-written body and says
 # nothing about the Go code. The count is read once, from the library check
 # file ($1). The "names one" half covers library theorems ($1) and `Tests/`
@@ -756,9 +756,12 @@ check_declared() {
 #
 # So the freeze is a ceremony, not a habit: the sha256 of each file is recorded
 # here, and any edit -- a comment included -- fails the gate until the new sha
-# is recorded in the same reviewed commit. A docstring-only change still costs
+# is recorded in the same commit. A docstring-only change still costs
 # one line here; that is the price of the file being unable to move silently.
 #
+#   Prelude.lean    79ca4f45... 2026-10-30: comment-only change (wording in the
+#                   header and docstrings; no code or statement touched).
+#                   Before that:
 #   Prelude.lean    ae65b8c8... 2026-10-30: the header's probe provenance
 #                   restated (every case now run on go1.24.7 linux/amd64).
 #                   It was 7db9f8b9... before that, when three conversions
@@ -767,17 +770,20 @@ check_declared() {
 #                   and `u8_to_u64`, each probed by tools/goprobe-shift's
 #                   check4 (go1.24.7 linux/amd64 and go1.24.13
 #                   darwin/arm64). Before that:
-#   Prelude.lean    1ee57def... Phase 0 Task 8, in two commits that are one
+#   Prelude.lean    1ee57def... Phase 0, in two commits that are one
 #                   unfreeze: added the uint, uint16 and bool aliases and
 #                   assumption A5 (`/` and `%`), corrected the probe citation
 #                   and the aliasing/heap note (278ee307...), then listed A5's
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  0d3b6618... 2026-10-30: comment-only change (wording in
+#                   comments and docstrings; no code or statement touched).
+#                   Before that:
 #   Semantics.lean  c77b4e99... 2026-10-30: `convVal` uses Prelude's three
 #                   new conversions (and its docs count eleven rules). Before
 #                   that:
-#   Semantics.lean  c8054abe... Phase 1 piece 2a: arrays and one-field
+#   Semantics.lean  c8054abe... Phase 1: arrays and one-field
 #                   structs as values, frame-relative pointers and locations,
 #                   tuple assignment from the declared `math/bits` stand-ins,
 #                   and call statements through a `Calls` parameter, with
@@ -788,8 +794,8 @@ check_declared() {
 #
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
-  "ae65b8c880c8b9bdbf67997e989554f289acda635532c0d5ff776dee945b0bd9  GoFips140Lean/Go/Prelude.lean"
-  "c77b4e9968b0e68f6182c0b4539c2c3f75f234b0f0389a27f578b3b9fa735437  GoFips140Lean/Go/Semantics.lean"
+  "79ca4f4524be8a20e413cad98742f61447601bdcca4982bde74dd8cecf294732  GoFips140Lean/Go/Prelude.lean"
+  "0d3b661805383a6a16cb1c6ef9331a9bc329c3f01b4246b1b09db6a7aef282e7  GoFips140Lean/Go/Semantics.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships
@@ -810,7 +816,7 @@ check_trusted() {
     have="$(sha256_of "$path")"
     if [[ "$have" != "$want" ]]; then
       fail "[trusted] $path has sha256 $have, recorded $want.
-    $path is part of the TRUSTED SURFACE. Changing it is a deliberate, reviewed
+    $path is part of the TRUSTED SURFACE. Changing it is a deliberate
     act: it can change what every theorem means without touching a proof.
     If the change is intended, record the new sha256 in TRUSTED_SHA256 in
     tools/check-axioms.sh in the same commit, and say in the commit message what

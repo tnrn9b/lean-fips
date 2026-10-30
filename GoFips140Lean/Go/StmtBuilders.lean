@@ -2,7 +2,7 @@
   Go/StmtBuilders.lean — the functions the statement rules in `Go/Grammar.lean`
   target, instead of targeting `GoStmt` constructors directly.
 
-  Split out of `Grammar.lean` in Task 8's fix round so the grammar file holds
+  Split out of `Grammar.lean` in a later cleanup so the grammar file holds
   the rule table and this one holds the logic the rules call. Nothing here
   knows about DSLean; it is ordinary Lean over `Go/Surface.lean` and
   `Go/Syntax.lean`, which is why it can be unit-tested directly.
@@ -26,14 +26,14 @@
   than before: a non-name target used to become a `rejectStmt` that the
   evaluator refused only WHEN EXECUTED.
 
-  **What Task 4 added.** The expression builders the call, comma and selector
+  **What the first Phase 1 builders added.** The expression builders the call, comma and selector
   rules target (`Surface.ToArgs`, `Surface.argsAppend`, `Surface.selName`),
   and `Surface.NotSelector`, which the `:=` and `var` rules demand of their
   name so that a selector there fails to parse. `mkVarDecl` now takes the
   type as a parsed identifier, because the type names stopped being atoms
   (spec Amendment 2).
 
-  **What Task 5 added.** The blank identifier (`Blank`) and the target lists
+  **What the statement builders added.** The blank identifier (`Blank`) and the target lists
   that hold it (`Targets`); builders that take one item or a list for `=`,
   `:=`, `return` and the guarded `return` ("Statement builders over lists");
   call statements (`ToStmts`, `seq`); a statement post clause for
@@ -107,7 +107,7 @@ namespace Go
 
     `var x []byte` is the shape: Go's zero slice is `nil`, which the fragment
     does not have, so `evalStmts` returns `GoPanic.typeError` for it in every
-    state it is evaluated in. `Tests/SemanticsStmt.lean` pins that (Task 6)
+    state it is evaluated in. `Tests/SemanticsStmt.lean` pins that
     and `Tests/Rejection.lean` re-pins it in three states, so nothing here
     rests on a fact proved only elsewhere.
 
@@ -121,7 +121,7 @@ namespace Surface
 
 /-- The surface builders' refusal: a `define` with no names, which no Go text
     spells and which `Go.lower` refuses (`construct = "rejectStmt"`; until
-    the Task 5 review it was reported as `"define"`). The
+    an earlier version it was reported as `"define"`). The
     surface-tree counterpart of `Go.rejectStmt`, except that it is refused at
     translation time wherever it sits, reachable or not. -/
 def rejectStmt : SStmt := .define [] []
@@ -150,7 +150,7 @@ def rejectStmt : SStmt := .define [] []
     `Prop` class is a theorem, and `tools/check-axioms.sh` would count each
     one against the gate's fixed theorem list.
 
-    Since Phase 1, Task 5, the operand's type is implicit, so that the
+    Since Phase 1, the operand's type is implicit, so that the
     multi-name `:=` can demand it of a name list too; the list instances are
     with `mkDefine`, below. A selector INSIDE a list is not caught here (the
     list is matched by its type), so it reaches `mkDefine`, which gives
@@ -179,7 +179,7 @@ instance (e : SExpr) : NotSelector (SExpr.deref e) := ⟨⟩
     name as the target. -/
 def mkCompound (op : String) (x e : SExpr) : List SStmt := [.compound op x e]
 
-/-! ## Parentheses leave a marker (Phase 1, Task 6)
+/-! ## Parentheses leave a marker (Phase 1)
 
   The parenthesis rule targets `paren e`, which is `e`: every value is
   unchanged, and every runtime match (`lower`, the builders' `match`es, the
@@ -193,7 +193,7 @@ def mkCompound (op : String) (x e : SExpr) : List SStmt := [.compound op x e]
   everything they accepted or refused before, they accept or refuse now. -/
 
 /-- What the parenthesis rule accepts: an expression, passed through, and
-    since Phase 1, Task 7 a `TypeE`, which becomes the type in expression
+    since Phase 1 a `TypeE`, which becomes the type in expression
     position `SExpr.typeExpr`. go/parser reads `(*[4]uint64)(&x)`, a
     conversion, as a call whose function is a parenthesized type; that is the
     one place Go writes a type with no expression reading as an operand. -/
@@ -208,14 +208,14 @@ def paren {α : Type} [h : ParenArg α] (e : α) : SExpr := h.wrap e
 
 instance (e : SExpr) [NotSelector e] : NotSelector (paren e) := ⟨⟩
 
-/-! ## Types (Phase 1, Task 6)
+/-! ## Types (Phase 1)
 
   A type is parsed as go/parser parses one: a name (`T`, or `pkg.T`, which
   reaches here as a selector) is an ordinary expression, and `[N]T` and
   `[]T` have rules of their own, whose result is a `TypeE`, a type with no
   expression reading. So such a type can stand where Go allows one (a `var`
   type, a composite literal's type, an element type) and nowhere else. `*e`
-  is both a dereference and a pointer type since Phase 1, Task 7; see "`*e`"
+  is both a dereference and a pointer type since Phase 1; see "`*e`"
   below.
 
   A name is `SType.basic` if it is `bool` or one of the thirteen predeclared
@@ -299,14 +299,14 @@ def arrayOf (n : SExpr) [h : ArrayLen n] {α : Type} (t : α) [ht : TypeOf t fal
 /-- `[]T`. -/
 def sliceOf {α : Type} (t : α) [ht : TypeOf t false] : TypeE := ⟨.slice ht.toSType⟩
 
-/-- `*T`. Since Phase 1, Task 7 the grammar's `*` rule targets `star`
+/-- `*T`. Since Phase 1 the grammar's `*` rule targets `star`
     (below), which reads both a dereference and a pointer type; `ptrTo` is
     kept for the tests that build a pointer type directly. -/
 def ptrTo {α : Type} (t : α) [ht : TypeOf t false] : TypeE := ⟨.ptr ht.toSType⟩
 
 instance : ParenArg TypeE := ⟨fun t => .typeExpr t.t⟩
 
-/-! ## `*e`: a dereference or a pointer type (Phase 1, Task 7)
+/-! ## `*e`: a dereference or a pointer type (Phase 1)
 
   go/parser reads `*e` as one node, a `StarExpr`, whether it is a
   dereference (`*v = *u`, `return *d`) or a pointer type (`var p *T`,
@@ -322,7 +322,7 @@ instance : ParenArg TypeE := ⟨fun t => .typeExpr t.t⟩
     has no expression reading. In parentheses it becomes `SExpr.typeExpr`
     (`ParenArg`), so `(*[4]uint64)(&x)` is a call of a type, as in go/parser.
 
-  Until Task 7 the rule was `"*" t <==> ptrTo t`, a type only, at
+  Until Phase 1 the rule was `"*" t <==> ptrTo t`, a type only, at
   `typeLevel`, and `*p` where an expression was wanted failed to elaborate.
   The operand is now at `unaryLevel`, as for the other unary operators, so
   `*NewCMAC(b)` is `*(NewCMAC(b))` and `*v.x` is `*(v.x)`, as Go reads them;
@@ -354,7 +354,7 @@ instance {k₁ k₂ : Bool} (x i : SExpr) [hx : TypeOf x k₁] [hi : TypeOf i k�
     TypeOf (SExpr.index x i) (k₁ || k₂) :=
   ⟨.generic hx.toSType hi.toSType⟩
 
-/-! ## `var` with several names (Phase 1, Task 7)
+/-! ## `var` with several names (Phase 1)
 
   `var a, b, c T` cannot be read by giving the `var` rule a list slot: a name
   slot loose enough to take the comma list also takes `x[4]` in
@@ -398,10 +398,10 @@ def identName? : SExpr → Option String
     an ordinary call. A selector name does not reach here (`NotSelector`),
     nor does `_` (a `Blank`, not an `SExpr`), nor a type that is not one (a
     keyword, a call, a parenthesized name: `TypeOf`). Any other name shape
-    gives `rejectStmt`. Until Phase 1, Task 6 only the fourteen basic names
+    gives `rejectStmt`. Until Phase 1 only the fourteen basic names
     were admitted and any other type gave `rejectStmt`.
 
-    Since Phase 1, Task 7 the type slot may also hold the rest of a
+    Since Phase 1 the type slot may also hold the rest of a
     multi-name declaration (`VarTail`): `var a, b T` gives `varSpec`, and a
     later name that is not an identifier gives `rejectStmt`. -/
 def mkVarDecl (x : SExpr) {β : Type} (t : β) [NotSelector x] [h : VarTail t false] :
@@ -412,7 +412,7 @@ def mkVarDecl (x : SExpr) {β : Type} (t : β) [NotSelector x] [h : VarTail t fa
   | _, _ => [rejectStmt]
 
 
-/-! # Expression builders (Phase 1, Task 4)
+/-! # Expression builders (Phase 1)
 
   **Argument lists.** DSLean has one category per language, so a call's
   arguments cannot be a category of their own. The comma rule `a "," b`
@@ -423,7 +423,7 @@ def mkVarDecl (x : SExpr) {β : Type} (t : β) [NotSelector x] [h : VarTail t fa
   statement list, or anything else that is neither an expression nor an
   argument list, has no instance and fails to elaborate.
 
-  Since Task 5 the same comma also builds target lists holding `_`
+  Since Phase 1 the same comma also builds target lists holding `_`
   (`Blank`, `Targets`), and which list it builds is decided by type
   (`ArgsJoin`); see the table under "Statement builders over lists".
 
@@ -443,7 +443,7 @@ structure Blank where
 def blank : Blank := {}
 
 /-- A comma-separated list holding at least one `_`, as the comma rule builds
-    it (Phase 1, Task 5). `named` records whether the list also holds a
+    it (Phase 1). `named` records whether the list also holds a
     non-blank item, so that a define needing a new name can tell `a, _` from
     `_, _` by type. Each `_` is held as `ident "_"`. There is no `ValueArgs`
     or `CallArgs` instance, so such a list is a target list and nothing
@@ -454,7 +454,7 @@ structure Targets (named : Bool) where
 /-- The items of a list the comma rule builds as an argument or target list:
     one expression, `_`, an argument list, or a list holding `_`, each `_`
     held as `ident "_"`. Also what the target of `=` accepts (`mkAssign`).
-    Until Phase 1, Task 6 this was `ToArgs`'s field; it moved out when
+    Until Phase 1 this was `ToArgs`'s field; it moved out when
     composite elements joined the comma rule, because a keyed element has
     items the comma takes but no targets `=` may take. -/
 class ArgItems (α : Type) where
@@ -466,7 +466,7 @@ instance : ArgItems Blank := ⟨fun _ => [.ident "_"]⟩
 instance (n : Bool) : ArgItems (Targets n) := ⟨Targets.ts⟩
 
 /-- An item or a list of the comma rule: one expression, `_`, an argument
-    list, a list holding `_`, and since Phase 1, Task 6 a composite literal's
+    list, a list holding `_`, and since Phase 1 a composite literal's
     keyed element, an elided inner literal, or a list of elements. What the
     comma rule accepts as an operand; what it builds is decided by
     `ArgsJoin`. A statement list, a `TrailingArgs`, or anything else has no
@@ -518,7 +518,7 @@ class ValueArgs (α : Type) where
 instance : ValueArgs SExpr := ⟨fun e => [e]⟩
 instance : ValueArgs (List SExpr) := ⟨id⟩
 
-/-- `var x T = e` (Phase 1, Task 7), and `var a, b T = e1, e2`: the names are
+/-- `var x T = e` (Phase 1), and `var a, b T = e1, e2`: the names are
     checked as for `mkVarDecl`, and the values are one expression or a list
     (`ValueArgs`). -/
 def mkVarInit (x : SExpr) {β : Type} (t : β) {γ : Type} (e : γ) [NotSelector x]
@@ -536,7 +536,7 @@ structure TrailingArgs where
   args : List SExpr
 
 /-- What the trailing-comma rule builds: an argument list closed by a
-    trailing comma (`TrailingArgs`) from values, and since Phase 1, Task 6 a
+    trailing comma (`TrailingArgs`) from values, and since Phase 1 a
     list of composite elements closed by one (`TrailingElems`, below) from
     an element form. A list holding `_` has no instance, so `f(a, _,)` fails
     as `f(a, _)` does. -/
@@ -560,7 +560,7 @@ instance : CallArgs SExpr := ⟨fun e => [e]⟩
 instance : CallArgs (List SExpr) := ⟨id⟩
 instance : CallArgs TrailingArgs := ⟨TrailingArgs.args⟩
 
-/-! # Composite literals (Phase 1, Task 6)
+/-! # Composite literals (Phase 1)
 
   `T{…}`, `pkg.T{…}`, `[N]T{…}` and `[]T{…}`, with any number of elements,
   each positional (`e`) or keyed (`k: e`), an inner literal's type elided
@@ -655,7 +655,7 @@ def elided {α : Type} [ElemItems α] (es : α) : Elided := ⟨ElemItems.elems e
 /-- `T{e1, …}` or `pkg.T{e1, …}`: the trailing literal rule's target. The
     type is a name (`TypeOf`, so neither a keyword nor a parenthesized
     expression); a `TypeE` is not an `SExpr` and never reaches here. `*T{}`
-    is `*(T{})`, as Go reads it, since Phase 1, Task 7 (the `*` rule's
+    is `*(T{})`, as Go reads it, since Phase 1 (the `*` rule's
     operand takes the literal), and never the literal `(*T){}`. -/
 def mkComposite (t : SExpr) [h : TypeOf t false] {α : Type} [ElemItems α] (es : α) : SExpr :=
   .composite (some h.toSType) (ElemItems.elems es)
@@ -677,7 +677,7 @@ def mkTypedComposite0 (ty : TypeE) : SExpr := .composite (some ty.t) []
     a selector.
 
     **One limitation.** `SelName` looks through the parenthesis marker
-    (`paren`, since Phase 1, Task 6), so `x . (T)`,
+    (`paren`, since Phase 1), so `x . (T)`,
     a type assertion written with a space after the dot, reaches here as the
     identifier `T` and is read as the selector `x.T`. Written as Go writes it,
     `x.(T)`, it fails to parse, because Lean's tokenizer reads `.(` as one
@@ -689,14 +689,14 @@ class SelName (f : SExpr) where
   name : String
 
 instance (x : String) : SelName (.ident x) := ⟨x⟩
-/-- Through the parenthesis marker (Phase 1, Task 6), so that `x . (T)` is
+/-- Through the parenthesis marker (Phase 1), so that `x . (T)` is
     read as it was before the marker existed. -/
 instance (f : SExpr) [h : SelName f] : SelName (paren f) := ⟨h.name⟩
 
 /-- The selector rule's field name. See `SelName`. -/
 def selName (f : SExpr) [h : SelName f] : String := h.name
 
-/-! # Statement builders over lists (Phase 1, Task 5)
+/-! # Statement builders over lists (Phase 1)
 
   Multi-value assignment and define, multi-result `return` and the guarded
   `return` need NO rule of their own: the comma rule already builds the
@@ -817,14 +817,14 @@ instance : ToStmts SExpr := ⟨exprStmts⟩
 instance (f : SExpr) (args : List SExpr) : CoeDep SExpr (.call f args) (List SStmt) :=
   ⟨[.exprStmt (.call f args)]⟩
 
-/-- Through the parenthesis marker (Phase 1, Task 6): `(f())` alone is the
+/-- Through the parenthesis marker (Phase 1): `(f())` alone is the
     call statement it was before the marker existed. -/
 instance (e : SExpr) [h : CoeDep SExpr e (List SStmt)] : CoeDep SExpr (paren e) (List SStmt) :=
   ⟨h.coe⟩
 
 /-- The sequencing rule's target: the statements of `a`, then those of `b`.
     For two statement lists this is the append the rule targeted until
-    Task 5. -/
+    Phase 1. -/
 def seq {α β : Type} [ToStmts α] [ToStmts β] (a : α) (b : β) : List SStmt :=
   ToStmts.toStmts a ++ ToStmts.toStmts b
 
@@ -1000,7 +1000,7 @@ end Surface
     that same `i`, and `post` is `i++` for that same `i`. Otherwise
     `Surface.rejectStmt`.
 
-    Since Phase 1, Task 5, the post clause is a statement, parsed by the
+    Since Phase 1, the post clause is a statement, parsed by the
     increment rule like any other `x++`, and checked here; until then the
     rule named `"++"` itself and took the post variable as an expression.
     The two cannot coexist: the post slot is delimited, so it would take
@@ -1012,7 +1012,7 @@ end Surface
     The `.lit 0` test is on the UNTYPED literal, which is what `0` parses to —
     Go's `i := 0` gives `i` the type of `len(x)` (`int`) by inference, and
     `forCount` binds the counter as `GoValue.i64` for exactly that reason
-    (Task 6's hand-off 1). A typed `i := int(0)` is therefore NOT this loop
+    (the hand-off from the expression evaluator). A typed `i := int(0)` is therefore NOT this loop
     and is refused; `constant_time.go` writes the untyped form. -/
 def Surface.mkForCount {β : Type} (init : List Surface.SStmt) (cnd : Surface.SExpr)
     (post : List Surface.SStmt) (body : β) [hb : Surface.ToStmts β] :
@@ -1049,7 +1049,7 @@ def Surface.mkForCount {β : Type} (init : List Surface.SStmt) (cnd : Surface.SE
   `Tests/Rejection.lean` pins all four positions with it.
 
   **What this is and is not.** It is a check a caller must choose to run — it
-  does not change what `evalStmts` accepts. Task 9 should assert
+  does not change what `evalStmts` accepts. The derivation should assert
   `containsReject ast = false` next to each embedded body, because a body
   whose unreachable corner is out of fragment is not a faithful embedding even
   where the reachable part agrees with Go. -/

@@ -72,7 +72,7 @@ def runMul (a b : Vector UInt64 4) : Except GoPanic (Option GoValue × State) :=
 /-! ## Concrete inputs
 
   `R mod p` (the Montgomery form of 1), `p - 1`, and two values with the top
-  limb set, all reduced mod p. The expected value is piece 4's `montMul`
+  limb set, all reduced mod p. The expected value is the generic `montMul`
   at the P-256 instance of Arith/Curves.lean, whose `m'` is 1. -/
 
 def rModP : Vector UInt64 4 := #v[0x1, 0xffffffff00000000, 0xffffffffffffffff, 0xfffffffe]
@@ -97,7 +97,7 @@ def mm (a b : Vector UInt64 4) : Vector UInt64 4 :=
 #guard outArray (runMul rModP opB) == some (mm rModP opB)
 
 set_option maxRecDepth 100000 in
-/-- `p256Mul` through the evaluator agrees with piece 4's `montMul` on four
+/-- `p256Mul` through the evaluator agrees with the generic `montMul` on four
     concrete operand pairs, checked by the kernel. -/
 theorem p256Mul_concrete :
     outArray (runMul rModP rModP) = some (mm rModP rModP)
@@ -123,7 +123,7 @@ theorem allOnes_and (z : UInt64) : (0xffffffffffffffff : UInt64) &&& z = z := by
   rw [show (0xffffffffffffffff : UInt64).toBitVec = BitVec.allOnes 64 by decide]
   exact BitVec.allOnes_and
 
-/-- fiat's masked conditional move is piece 4's `cmov` for a condition of 0
+/-- fiat's masked conditional move is the generic `cmov` for a condition of 0
     or 1. -/
 theorem p256CmovznzU64Ref_eq_cmov {c : UInt64} (hc : c.toNat ≤ 1) (x y : UInt64) :
     p256CmovznzU64Ref c x y = cmov c x y := by

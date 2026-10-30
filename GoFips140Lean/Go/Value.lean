@@ -4,7 +4,7 @@
 
   Only type definitions live here. Slices are references into a store rather
   than Lean arrays, so that aliasing (two slices over one backing array) is
-  observable; see Review Focus item 5 in the plan.
+  observable; see aliasing in the plan.
 -/
 
 namespace Go

@@ -42,10 +42,10 @@ rev = "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
 name = "DSLean"
 globs = ["DSLean", "DSLean.+"]
 
-# The test files. Before Task 8's fix round these were in NO lake target and
+# The test files. Originally these were in NO lake target and
 # CI ran only `lake build`, so nothing executed them: a mutated, failing
 # `Tests/Rejection.lean` still let `lake build` exit 0. The rejection corpus
-# is the evidence for spec criterion 2 ("out-of-fragment Go is rejected, not
+# is the evidence for the spec's second success criterion ("out-of-fragment Go is rejected, not
 # silently mistranslated"), so a corpus nothing runs is no evidence at all.
 #
 # `testDriver` makes `lake test` build this library, which elaborates every

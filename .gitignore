@@ -1,6 +1,5 @@
 /.lake
 .build/
-.work/
 
 # Python bytecode from tools/normalize-go.py
 __pycache__/

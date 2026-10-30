@@ -13,11 +13,11 @@
   `Go/Sexp.lean` and `tools/go-oracle asts` share one vocabulary.
 
   Calls of any callee, `sel`, `addrOf` and the
-  operators `!`, `/`, `%`, `&&` and `||` have rules since Phase 1, Task 4;
+  operators `!`, `/`, `%`, `&&` and `||` have rules since Phase 1;
   `incDec`, `exprStmt` (for a call), the multi-name forms of `define`,
-  `assign`, `ret` and `ifReturn`, and `_` as a target since Task 5;
-  `composite` since Task 6; `deref`, `varSpec`, `SType.generic` and
-  `typeExpr` (a parenthesized pointer-to-array type) since Task 7. `lower`
+  `assign`, `ret` and `ifReturn`, and `_` as a target since Phase 1;
+  `composite` since Phase 1; `deref`, `varSpec`, `SType.generic` and
+  `typeExpr` (a parenthesized pointer-to-array type) since Phase 1. `lower`
   refuses each form the evaluated tree cannot express, by name, so a rule
   that produces one cannot be silently evaluated.
 
@@ -40,7 +40,7 @@ inductive SType where
   | ptr (t : SType)
   | slice (t : SType)
   /-- A generic type instantiated with one type argument, `T[A]`, as
-      go/parser reads `Curve[*nistec.P224Point]` (Phase 1, Task 7). -/
+      go/parser reads `Curve[*nistec.P224Point]` (Phase 1). -/
   | generic (t arg : SType)
   /-- A struct type, its fields in declaration order, as in
       `type P256Element struct { x p256MontgomeryDomainFieldElement }`. Only
@@ -138,7 +138,7 @@ instance : DecidableEq SType := SType.eqDec
     as a define target, as the name `"_"` in `SStmt.define`; never as an
     expression anywhere else. The grammar cannot produce it as an expression
     (`_` is a token to Lean's scanner, not an identifier, and its rule yields
-    `Go.Surface.Blank`, which only a target slot accepts); since Task 5 it
+    `Go.Surface.Blank`, which only a target slot accepts); since Phase 1 it
     produces it as a target. `lower` refuses
     `_` everywhere, each with its reason, because the evaluated tree can
     express none of the uses: as a value it has no meaning; as the target of
@@ -157,7 +157,7 @@ inductive SExpr where
   | composite (t : Option SType) (elems : List (Option SExpr × SExpr))
   | addrOf (e : SExpr)
   | typeExpr (t : SType)
-  /-- A dereference `*e` (Phase 1, Task 7). go/parser reads `*e` as one
+  /-- A dereference `*e` (Phase 1). go/parser reads `*e` as one
       node whether it is a dereference or a pointer type; in a type position
       the grammar reads it as `SType.ptr` instead (`Go.Surface.star`). -/
   | deref (e : SExpr)
@@ -167,7 +167,7 @@ inductive SExpr where
     `ifReturn` and `ifPanic` are the two guard forms the grammar admits. -/
 inductive SStmt where
   | varDecl (x : String) (t : SType)
-  /-- Any other `var` declaration (Phase 1, Task 7): several names, or
+  /-- Any other `var` declaration (Phase 1): several names, or
       initial values, `var a, b T` and `var x T = e`. `var x T` stays
       `varDecl`. -/
   | varSpec (xs : List String) (t : SType) (vals : List SExpr)

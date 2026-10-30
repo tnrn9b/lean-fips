@@ -2,7 +2,7 @@
   Shallow embedding of go1.24.7 crypto/internal/fips140/subtle/constant_time.go.
 
   Each definition is a transliteration of one Go function through Go.Prelude.
-  The Go source is reproduced in the docstring so a reviewer can diff the two
+  The Go source is reproduced in the docstring so a reader can diff the two
   by eye; that eyeball diff plus the differential KAT harness is the evidence
   that the embedding is faithful. The embedding itself is trusted.
 
@@ -28,8 +28,8 @@ open Go
 
   **Why these six definitions sit in a `Legacy` namespace.**
 
-  Task 9 derives each of them a second time, from the Go source text, and
-  bridges the two with a `<name>_derived_eq` theorem. Task 10 then makes the
+  `SubtleDerived.lean` derives each of them a second time, from the Go source text, and
+  bridges the two with a `<name>_derived_eq` theorem. It then makes the
   DERIVED definition authoritative. If the transliteration were deleted at
   that point, or if the derived definition simply took its name, every bridge
   theorem would become `rfl` and the evidence it carries — that two
@@ -38,7 +38,7 @@ open Go
 
   So the transliterations are kept, under their own namespace, and the bridge
   theorems in `Fips140/SubtleDerived.lean` point at `Legacy.*` by name. They
-  are the reviewed, KAT-tested artefact that derivation is checked against.
+  are the hand-checked, KAT-tested artefact that derivation is checked against.
 
   **The `export` below is what keeps the existing names working.** The specs
   in this file, `Fips140/SubtleKAT.lean` (AUTO-GENERATED — regenerating it
@@ -192,7 +192,7 @@ theorem constantTimeSelect_zero (x y : int) : constantTimeSelect 0 x y = y := by
   body is `((x32 - y32 - 1) >> 31) & 1`. `Go.Idioms.sub_one_shiftRight_31`
   says that expression is the SIGN BIT of `x32 - y32 - 1`, and that lemma
   needs no hypothesis at all. The hypothesis is spent entirely on the three
-  `Int.bmod` steps below, which is to say on ruling out WRAPAROUND:
+  `Int.bmod` steps below, which is to say on excluding WRAPAROUND:
 
   * `int32(x)` must not lose information — `hx32`, `hy32`;
   * `x32 - y32` must not wrap — needs both in `[0, 2^31)`, so the difference
@@ -286,7 +286,7 @@ theorem foldl_or_eq_zero : ∀ (l : List uint8) (a : uint8),
     **The size hypothesis is not slack.** `zipWith` truncates to the shorter
     list, so without it `#[]` and `#[1]` would satisfy the left side (the
     zipped list is empty, so "every element is zero" holds vacuously) and
-    refute the right. That is Review Focus 4's empty-slice case, and it is the
+    refute the right. That is the empty-slice case, and it is the
     reason `ConstantTimeCompare`'s own length guard exists in the Go source. -/
 theorem zipxor_zero_iff (x y : slice byte) (hs : x.size = y.size) :
     (∀ b ∈ List.zipWith (· ^^^ ·) x.toList y.toList, b = 0) ↔ x = y := by
@@ -314,11 +314,11 @@ theorem zipxor_zero_iff (x y : slice byte) (hs : x.size = y.size) :
 
     UNCONDITIONAL: no length hypothesis and no size bound. The length guard is
     inside the function, so the mismatched case is handled by the theorem
-    rather than excluded from it, and the `2 ^ 63` bounds that Task 9's loop
+    rather than excluded from it, and the `2 ^ 63` bounds that the loop
     BRIDGES carry are absent here because this is a statement about the
     transliteration alone, which never reads a loop counter back as a `Nat`.
 
-    Review Focus 4's `ConstantTimeCompare #[] #[] = 1` is the `x = y` branch at
+    the `ConstantTimeCompare #[] #[] = 1` is the `x = y` branch at
     the empty array; `constantTimeCompare_empty` below pins it by computation
     as well. -/
 theorem constantTimeCompare_spec (x y : slice byte) :
@@ -336,7 +336,7 @@ theorem constantTimeCompare_spec (x y : slice byte) :
   · rw [ite_eq_left (by simp [hs] : x.size ≠ y.size)]
     exact (ite_eq_right (fun hc => hs (by rw [hc]))).symm
 
-/-- Review Focus 4, pinned by computation: two EMPTY slices compare equal, so
+/-- the empty-slice case, pinned by computation: two EMPTY slices compare equal, so
     the loop runs zero iterations and the accumulator stays 0. -/
 theorem constantTimeCompare_empty : constantTimeCompare #[] #[] = 1 := by rfl
 
@@ -345,9 +345,9 @@ theorem constantTimeCompare_ne_size : constantTimeCompare #[] #[0] = 0 := by rfl
 
 /-! ### `ConstantTimeCopy`
 
-  **THE BRIEF'S STATEMENT IS FALSE AS WRITTEN, AND THIS IS THE CORRECTION.**
+  **THE UNCONSTRAINED STATEMENT IS FALSE AS WRITTEN, AND THIS IS THE CORRECTION.**
 
-  The brief asks for
+  The unconstrained form is
 
       constantTimeCopy v x y h = if v = 1 then y else x
 
@@ -360,7 +360,7 @@ theorem constantTimeCompare_ne_size : constantTimeCompare #[] #[0] = 0 := by rfl
   below as `constantTimeCopy_undefined_v`.
 
   This is not a defect in the model. The Go source says so itself: "Its
-  behavior is undefined if v takes any other value." The brief simply omitted
+  behavior is undefined if v takes any other value." The unconstrained form simply omits
   the hypothesis that comment corresponds to, exactly as it would have omitted
   `LessOrEq`'s domain if that one had not been flagged. So the theorem carries
   `v = 0 ∨ v = 1`, and the `v ∉ {0,1}` case is PINNED rather than quietly
@@ -442,7 +442,7 @@ theorem constantTimeCopy_undefined_v :
     ∧ constantTimeCopy 2 #[1, 2, 3] #[9, 9, 9] rfl = #[9, 8, 9] := by
   refine ⟨by rfl, by rfl⟩
 
-/-- Review Focus 4 for `ConstantTimeCopy`: the empty slice, where the loop runs
+/-- the empty-slice case for `ConstantTimeCopy`: the empty slice, where the loop runs
     zero iterations. -/
 theorem constantTimeCopy_empty (v : int) :
     constantTimeCopy v #[] #[] rfl = #[] := by rfl
@@ -467,7 +467,7 @@ theorem constantTimeCopy_empty (v : int) :
     proved or refuted.
 
   **This is why the store-model statements in `Fips140/SubtleDerived.lean` are
-  the real content of Review Focus 5** and these two theorems are its `Array`
+  the real content of aliasing** and these two theorems are its `Array`
   shadow. `Derived.copy_alias_self` is the store-model version of the first,
   and `Derived.copy_alias_shift_forward` and
   `Derived.copy_alias_backward_cascades` are the two partial-overlap cases
@@ -501,7 +501,7 @@ theorem constantTimeCopy_alias_self (v : int) (a : slice byte) :
     exact Go.Idioms.mask_recombine _ (int_to_byte (v - 1))
   · rw [Array.getElem?_eq_none (by simpa using hj), Array.getElem?_eq_none (by omega)]
 
-/-- The aliased case is DISTINGUISHABLE from the non-aliased one — Review
+/-- The aliased case is DISTINGUISHABLE from the non-aliased one — the
     Focus 5's requirement, in the weakest form the `Array` model can state.
 
     At `v = 1` and distinct contents the function returns `y`; at the same `v`

@@ -17,8 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The embedded Go source text is GENERATED, never hand-written: Task 9's
-      # ruling is that the normalization must be checked-in code that is
+      # The embedded Go source text is GENERATED, never hand-written: the
+      # rule is that the normalization must be checked-in code that is
       # APPLIED. `--check` fails if any generated module
       # (GoFips140Lean/Fips140/SubtleSrc.lean, GoFips140Lean/Phase1/*Src.lean,
       # GoFips140Lean/Generated/AstTable.lean) is not what
@@ -52,7 +52,7 @@ jobs:
       # `--check` cannot catch a bug in the generator itself: it re-runs the
       # same generator and diffs, so a mis-sliced body reproduces identically
       # and `--check` passes. `--selftest` exercises the brace/quote scanner on
-      # synthetic Go text (LEDGER-580: a rune literal holding a brace).
+      # synthetic Go text (a rune literal holding a brace).
       - name: Self-test the normalizer's scanner
         run: python3 tools/normalize-go.py --selftest
 
@@ -90,7 +90,7 @@ jobs:
       # `#guard_msgs` in them.
       #
       # This is load-bearing, not belt-and-braces. `lake build` does NOT run
-      # them: measured in Task 8's fix round, a deliberately broken
+      # them: measured once, a deliberately broken
       # `Tests/Rejection.lean` left `lake build` at exit 0 while `lake test`
       # went to exit 1. The rejection corpus is the evidence for spec
       # criterion 2, so without this line that evidence is never checked.

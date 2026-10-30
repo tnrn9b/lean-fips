@@ -1,5 +1,5 @@
 /-
-  Tests/Aliasing.lean — REVIEW FOCUS ITEM 5.
+  Tests/Aliasing.lean — aliasing.
 
   "Exact aliasing. `XORBytes` permits `dst` exactly overlapping `x` but panics
   on inexact overlap; `ConstantTimeCopy` with `x` and `y` aliased must be
@@ -16,7 +16,7 @@
   stated numbers by computation.
 
   That split is deliberate and it is the second time this project has had to
-  make it: Task 10's fix round moved four theorems out of `Tests/` for exactly
+  make it: a later cleanup moved four theorems out of `Tests/` for exactly
   this reason, and the note above `no_total_f_accBody` records why.
 
   ## WHAT IS PINNED HERE AND WHAT IS NOT, STATED PLAINLY
@@ -55,7 +55,7 @@
   measurement below.
 
   **The old sentence was a statement about test coverage, not a guarantee** —
-  the exact shape of Task 6's error, which enumerated how a body could change
+  the exact shape of the error, which enumerated how a body could change
   a slice HEADER and concluded about the bound's VALUE. So no such caveat is
   relied on anywhere below. Instead the case it waved away is PINNED:
   `copy_alias_backward_cascades` is a running counter-example that the `Array`
@@ -87,7 +87,7 @@ namespace Tests.Aliasing
 
   **The guard is opt-in and buys nothing unasserted**, so it is asserted here
   even though this file parses NO NEW GO TEXT: every aliasing claim below runs
-  `copyAst` or `compareAst`, the same parses Task 9 produced, and
+  `copyAst` or `compareAst`, the same parses the derivation produced, and
   `Tests/Derived.lean` already asserts this for all six. Re-asserting on the
   two this file actually executes means a regression that let a `.reject` node
   into either parse would fail HERE too, rather than only in a file a reader of
@@ -123,7 +123,7 @@ namespace Tests.Aliasing
 #guard copyAliasSelf 7 #[1, 2, 3] == some #[1, 2, 3]
 #guard copyAliasSelf 2 #[1, 2, 3] == some #[1, 2, 3]
 
--- The empty slice: zero iterations, Review Focus 4's case for this function.
+-- The empty slice: zero iterations, the case for this function.
 #guard copyAliasSelf 1 #[] == some #[]
 
 /-- The library theorem `copy_alias_self_undefined_v`, re-stated here so this
@@ -137,7 +137,7 @@ example : copyAliasSelf 7 #[1, 2, 3] = some #[1, 2, 3] :=
 
 /-! ## 2. ALIASED IS DISTINGUISHABLE FROM NON-ALIASED
 
-  Review Focus 5's literal requirement. Same `v`, same lengths, same initial
+  the literal requirement. Same `v`, same lengths, same initial
   contents of `x`; the ONLY difference is whether `y`'s backing array is `x`'s.
 
   Non-aliased at `v = 1` returns `y`. Aliased at `v = 1` returns `x`
@@ -263,7 +263,7 @@ example : ¬ XORBytes.Pre ⟨0, 0, 4⟩ ⟨0, 1, 4⟩ ⟨1, 0, 4⟩ := (xorBytes
 -- The length rule `n = min(len x, len y)`, which IS in the fragment.
 #guard XORBytes.n ⟨0, 0, 3⟩ ⟨0, 0, 5⟩ == 3
 #guard XORBytes.n ⟨0, 0, 5⟩ ⟨0, 0, 3⟩ == 3
--- Review Focus 4's empty case: `n = 0`, and the Go body returns 0 at once.
+-- the empty case: `n = 0`, and the Go body returns 0 at once.
 #guard XORBytes.n ⟨0, 0, 0⟩ ⟨0, 0, 5⟩ == 0
 
 -- The short-`dst` guard, as a predicate: `n = 3` exceeds `dst.len = 2`.
@@ -293,7 +293,7 @@ example : ¬ XORBytes.Pre ⟨0, 0, 4⟩ ⟨0, 1, 4⟩ ⟨1, 0, 4⟩ := (xorBytes
 example (v : int) (a : slice byte) : constantTimeCopy v a a rfl = a :=
   constantTimeCopy_alias_self v a
 
--- And the refutation of the brief's unconstrained Copy statement, which is why
+-- And the refutation of the unconstrained Copy statement, which is why
 -- `constantTimeCopy_spec` carries `v = 0 ∨ v = 1`.
 example : constantTimeCopy 7 #[1, 2, 3] #[9, 9, 9] rfl = #[9, 11, 11] :=
   (constantTimeCopy_undefined_v).1

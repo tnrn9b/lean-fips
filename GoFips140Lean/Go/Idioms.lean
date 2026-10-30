@@ -58,7 +58,7 @@ theorem sub_one_shiftRight_63 (u : UInt64) (hu : u.toNat < 4294967296) :
       0/1. The question is not whether `d` is zero but whether `d` is NEGATIVE,
       and there is NO range hypothesis: the statement holds for every `Int32`.
 
-    So the "same proof shape" the brief predicted is the right description of
+    So the "same proof shape" predicted earlier is the right description of
     the structure and the wrong description of the content: the sign-bit read
     needs `BitVec.sshiftRight'` and `BitVec.msb_eq_toInt`, where the unsigned
     one needed only `Nat` division. The shift count `31` is carried as an
