@@ -1,7 +1,16 @@
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Semantics
+import Tests.Lower
 
 /-! # The rejection corpus (Task 8)
+
+**Since Phase 1 the grammar parses into the surface tree** (`Go/Surface.lean`).
+Every parse below is read through `GoTest.lx` or `GoTest.ls`
+(`Tests/Lower.lean`), which lower it onto the evaluated tree, so the trees
+pinned here are the ones pinned before. Where a note says a text parses to
+`Go.rejectStmt`, it now parses to a surface statement that `Go.lower`
+refuses, and `GoTest.ls` marks that statement `Go.rejectStmt`; the derivation
+itself (`Go.lowered`) refuses the whole body instead.
 
 Spec success criterion 2: **out-of-fragment Go is rejected, not silently
 mistranslated.** This file is what makes that a property rather than an
@@ -15,10 +24,11 @@ that matches arbitrary input — an `e <==> e` identity, an `"anything" x`
 escape hatch — would make every check below pass vacuously while the property
 it protects quietly disappeared. Do not add one.
 
-The statement rules' targets are the PARTIAL builders `Go.mkAssign`,
-`mkDefine`, `mkCompound` and `mkVarDecl`, which is the other half of the same
-property: where the parser does admit a shape the fragment cannot model, the
-builder maps it to `Go.rejectStmt` rather than fabricating a plausible AST.
+The statement rules' targets are the builders `Go.Surface.mkAssign`,
+`mkDefine`, `mkCompound` and `mkVarDecl`, which with `Go.lower` are the other
+half of the same property: where the parser does admit a shape the fragment
+cannot model, the builder or `lower` refuses it rather than fabricating a
+plausible AST.
 The alternative measured first — a total `GoExpr → String` extractor —
 silently turned `a + b = c` into `assign "" (var "c")`.
 
@@ -109,7 +119,7 @@ def rRefused (ss : List GoStmt) : Bool :=
 
 /-- error: Syntax error in input: unexpected trailing characters f() -/
 #guard_msgs(error) in
-#check (fromExternal go "go f()" : List GoStmt)
+#check (fromExternal go "go f()" : List Go.Surface.SStmt)
 
 /-! ### `defer f()` — deferred calls
 
@@ -118,7 +128,7 @@ def rRefused (ss : List GoStmt) : Bool :=
 
 /-- error: Syntax error in input: unexpected trailing characters f() -/
 #guard_msgs(error) in
-#check (fromExternal go "defer f()" : List GoStmt)
+#check (fromExternal go "defer f()" : List Go.Surface.SStmt)
 
 /-! ### `for i := range x { }` — the range loop
 
@@ -129,7 +139,7 @@ def rRefused (ss : List GoStmt) : Bool :=
 
 /-- error: Syntax error in input: some (expected ';') -/
 #guard_msgs(error) in
-#check (fromExternal go "for i := range x { }" : List GoStmt)
+#check (fromExternal go "for i := range x { }" : List Go.Surface.SStmt)
 
 /-! ### `ch <- v` — channel send
 
@@ -138,7 +148,7 @@ def rRefused (ss : List GoStmt) : Bool :=
 
 /-- error: Syntax error in input: unexpected trailing characters <- v -/
 #guard_msgs(error) in
-#check (fromExternal go "ch <- v" : List GoStmt)
+#check (fromExternal go "ch <- v" : List Go.Surface.SStmt)
 
 /-! ### `a, b := f()` — multiple assignment
 
@@ -149,7 +159,7 @@ def rRefused (ss : List GoStmt) : Bool :=
 
 /-- error: Syntax error in input: unexpected trailing characters , b := f() -/
 #guard_msgs(error) in
-#check (fromExternal go "a, b := f()" : List GoStmt)
+#check (fromExternal go "a, b := f()" : List Go.Surface.SStmt)
 
 /-! ## Class 3: `a < b < c`, the mandated case
 
@@ -167,20 +177,20 @@ def rRefused (ss : List GoStmt) : Bool :=
   so a later change that made `bool < c` evaluate would break this file. -/
 
 -- It PARSES, left-associatively. This is the uncomfortable half.
-#guard (fromExternal go "a < b < c" : GoExpr)
+#guard (GoTest.lx (fromExternal go "a < b < c"))
   = .bin .lt (.bin .lt (.var "a") (.var "b")) (.var "c")
 -- And it is REFUSED: `bool < int` has no value.
-#guard evalExpr rEnv (fromExternal go "a < b < c") = none
+#guard evalExpr rEnv (GoTest.lx (fromExternal go "a < b < c")) = none
 -- The inner comparison alone is fine, so the refusal is about the chaining
 -- and not about the operands being unusable.
-#guard evalExpr rEnv (fromExternal go "a < b") = some (GoValue.bool true)
+#guard evalExpr rEnv (GoTest.lx (fromExternal go "a < b")) = some (GoValue.bool true)
 -- Every chained comparison behaves the same way, not just `<`.
-#guard evalExpr rEnv (fromExternal go "a == b == c") = none
-#guard evalExpr rEnv (fromExternal go "a <= b <= c") = none
-#guard evalExpr rEnv (fromExternal go "a > b > c") = none
+#guard evalExpr rEnv (GoTest.lx (fromExternal go "a == b == c")) = none
+#guard evalExpr rEnv (GoTest.lx (fromExternal go "a <= b <= c")) = none
+#guard evalExpr rEnv (GoTest.lx (fromExternal go "a > b > c")) = none
 -- A bool reaching an ARITHMETIC operator is refused too — the same rule from
 -- the other side: `(a < b) + 1` is not an int in Go either.
-#guard evalExpr rEnv (fromExternal go "(a < b) + int(1)") = none
+#guard evalExpr rEnv (GoTest.lx (fromExternal go "(a < b) + int(1)")) = none
 
 /-! ## Class 2: a non-identifier on the left of an assignment
 
@@ -200,16 +210,16 @@ def rRefused (ss : List GoStmt) : Bool :=
   slot is legitimately a `GoExpr`. -/
 
 -- They parse, to `rejectStmt`, NOT to a fabricated name.
-#guard (fromExternal go "a + b = c" : List GoStmt) = [Go.rejectStmt]
-#guard (fromExternal go "len(x) = c" : List GoStmt) = [Go.rejectStmt]
+#guard (GoTest.ls (fromExternal go "a + b = c")) = [Go.rejectStmt]
+#guard (GoTest.ls (fromExternal go "len(x) = c")) = [Go.rejectStmt]
 -- And `rejectStmt` is refused, so the parse cannot be used.
-#guard rRefused (fromExternal go "a + b = c") = true
-#guard rRefused (fromExternal go "len(x) = c") = true
+#guard rRefused (GoTest.ls (fromExternal go "a + b = c")) = true
+#guard rRefused (GoTest.ls (fromExternal go "len(x) = c")) = true
 -- Explicitly NOT the mistranslation the total extractor produced.
-#guard (fromExternal go "a + b = c" : List GoStmt) ≠ [.assign "" (.var "c")]
+#guard (GoTest.ls (fromExternal go "a + b = c")) ≠ [.assign "" (.var "c")]
 -- The same for `:=` and for a compound operator.
-#guard (fromExternal go "a + b := c" : List GoStmt) = [Go.rejectStmt]
-#guard (fromExternal go "a + b |= c" : List GoStmt) = [Go.rejectStmt]
+#guard (GoTest.ls (fromExternal go "a + b := c")) = [Go.rejectStmt]
+#guard (GoTest.ls (fromExternal go "a + b |= c")) = [Go.rejectStmt]
 
 -- `rejectStmt` really is refused in every state it is EXECUTED in, so the
 -- checks above rest on something solid rather than on a coincidence of
@@ -224,9 +234,9 @@ def rRefused (ss : List GoStmt) : Bool :=
 
 -- And the one that MUST still work, so the refusals above are not a blanket
 -- ban on a compound assignment target.
-#guard (fromExternal go "x[i] = c" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "x[i] = c"))
   = [.assignIdx (.var "x") (.var "i") (.var "c")]
-#guard (fromExternal go "a = c" : List GoStmt) = [.assign "a" (.var "c")]
+#guard (GoTest.ls (fromExternal go "a = c")) = [.assign "a" (.var "c")]
 
 /-! ## The refusals the evaluator never reaches — and `containsReject`
 
@@ -262,22 +272,22 @@ def rAccepted (st : State) (ss : List GoStmt) : Bool :=
 
   `e` is empty, so the body never runs and its `rejectStmt` is never seen. -/
 
-#guard (fromExternal go "for i := 0; i < len(e); i++ { a + b = c }" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "for i := 0; i < len(e); i++ { a + b = c }"))
   = [.forCount "i" (.len (.var "e")) [Go.rejectStmt]]
 -- Accepted when run: the gap, demonstrated rather than asserted.
-#guard rAccepted rEmptyState (fromExternal go "for i := 0; i < len(e); i++ { a + b = c }")
+#guard rAccepted rEmptyState (GoTest.ls (fromExternal go "for i := 0; i < len(e); i++ { a + b = c }"))
   = true
 -- Caught anyway. This is the check that must accompany a parse.
-#guard Go.containsRejectList (fromExternal go "for i := 0; i < len(e); i++ { a + b = c }")
+#guard Go.containsRejectList (GoTest.ls (fromExternal go "for i := 0; i < len(e); i++ { a + b = c }"))
   = true
 
 /-! ### Position 2: dead code after a `return` -/
 
-#guard rAccepted rEmptyState (fromExternal go "return int(7); a + b = c") = true
+#guard rAccepted rEmptyState (GoTest.ls (fromExternal go "return int(7); a + b = c")) = true
 -- It even returns a plausible value.
-#guard (match evalStmts rEmptyState (fromExternal go "return int(7); a + b = c") with
+#guard (match evalStmts rEmptyState (GoTest.ls (fromExternal go "return int(7); a + b = c")) with
   | .ok (_, v) => v | .error _ => none) = some (GoValue.i64 7)
-#guard Go.containsRejectList (fromExternal go "return int(7); a + b = c") = true
+#guard Go.containsRejectList (GoTest.ls (fromExternal go "return int(7); a + b = c")) = true
 
 /-! ### Position 3: after a guard that fires — the one that matters
 
@@ -289,9 +299,9 @@ def rAccepted (st : State) (ss : List GoStmt) : Bool :=
   This is the case that makes `containsReject` necessary rather than tidy. -/
 
 def rGuarded : List GoStmt :=
-  fromExternal go "if len(x) != len(y) { return int(0) };
+  GoTest.ls (fromExternal go "if len(x) != len(y) { return int(0) };
     a + b = c;
-    return int(1)"
+    return int(1)")
 
 def rGuardStore : Store :=
   { arrays := fun i => if i = 0 then #[1, 2, 3, 4] else if i = 1 then #[1, 2, 3, 4] else #[] }
@@ -319,10 +329,10 @@ def rGuardStore : Store :=
   the case that requires `containsReject` to RECURSE into loop bodies. -/
 
 #guard rAccepted rEmptyState
-    (fromExternal go "for i := 0; i < len(e); i++ { for j := 0; j <= n; j++ { a = b } }")
+    (GoTest.ls (fromExternal go "for i := 0; i < len(e); i++ { for j := 0; j <= n; j++ { a = b } }"))
   = true
 #guard Go.containsRejectList
-    (fromExternal go "for i := 0; i < len(e); i++ { for j := 0; j <= n; j++ { a = b } }")
+    (GoTest.ls (fromExternal go "for i := 0; i < len(e); i++ { for j := 0; j <= n; j++ { a = b } }"))
   = true
 
 /-! ### `containsReject` itself
@@ -376,23 +386,23 @@ def rGuardStore : Store :=
   anywhere — so the two headline parses in `Tests/GrammarStmt.lean` are not
   merely equal to Task 6's fixtures but free of unreachable refusals too. -/
 
-#guard Go.containsRejectList (fromExternal go "if len(x) != len(y) {
+#guard Go.containsRejectList (GoTest.ls (fromExternal go "if len(x) != len(y) {
         return int(0)
     };
     var v byte;
     for i := 0; i < len(x); i++ {
         v |= x[i] ^ y[i]
     };
-    return int((uint32(v^0) - 1) >> 31)") = false
+    return int((uint32(v^0) - 1) >> 31)")) = false
 
-#guard Go.containsRejectList (fromExternal go "if len(x) != len(y) {
+#guard Go.containsRejectList (GoTest.ls (fromExternal go "if len(x) != len(y) {
         panic(\"subtle: slices have different lengths\")
     };
     xmask := byte(v - 1);
     ymask := byte(^(v - 1));
     for i := 0; i < len(x); i++ {
         x[i] = x[i]&xmask | y[i]&ymask
-    }") = false
+    }")) = false
 
 /-! ## Class 2: `s.field`, a dotted name
 
@@ -410,18 +420,18 @@ def rGuardStore : Store :=
   refuse dotted names or map them to selectors, and a fragment that adds
   structs must not rely on this shape failing. -/
 
-#guard (fromExternal go "s.field" : GoExpr) = .var "s.field"
+#guard (GoTest.lx (fromExternal go "s.field")) = .var "s.field"
 -- Refused for want of a binding, in a state where plain `s` IS bound — so
 -- the refusal is about the dotted name and not about the state.
 #guard evalExpr { env := [("s", .i64 7)], store := rStore }
-    (fromExternal go "s.field") = none
+    (GoTest.lx (fromExternal go "s.field")) = none
 #guard evalExpr { env := [("s", .i64 7)], store := rStore }
-    (fromExternal go "s") = some (GoValue.i64 7)
+    (GoTest.lx (fromExternal go "s")) = some (GoValue.i64 7)
 -- As a statement target it is a `.var`, so it builds an `assign` — which is
 -- then refused, again for want of a binding. Stated because it is the one
 -- place a dotted name reaches an AST slot that expects a real name.
-#guard (fromExternal go "s.field = c" : List GoStmt) = [.assign "s.field" (.var "c")]
-#guard rRefused (fromExternal go "s.field = c") = true
+#guard (GoTest.ls (fromExternal go "s.field = c")) = [.assign "s.field" (.var "c")]
+#guard rRefused (GoTest.ls (fromExternal go "s.field = c")) = true
 
 /-! ## Class 1: statement forms just outside the fragment
 
@@ -432,7 +442,7 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: unexpected trailing characters v { case 1: return int(0) } -/
 #guard_msgs(error) in
-#check (fromExternal go "switch v { case 1: return int(0) }" : List GoStmt)
+#check (fromExternal go "switch v { case 1: return int(0) }" : List Go.Surface.SStmt)
 
 /-! ### A plain `if` whose body is neither a return nor a panic
 
@@ -446,7 +456,7 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: some (expected 'panic' or 'return') -/
 #guard_msgs(error) in
-#check (fromExternal go "if a < b { v = q }" : List GoStmt)
+#check (fromExternal go "if a < b { v = q }" : List Go.Surface.SStmt)
 
 /-! ### `else` and `else if` — no alternative branch
 
@@ -457,7 +467,7 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: unexpected trailing characters else { return int(1) } -/
 #guard_msgs(error) in
-#check (fromExternal go "if a < b { return int(0) } else { return int(1) }" : List GoStmt)
+#check (fromExternal go "if a < b { return int(0) } else { return int(1) }" : List Go.Surface.SStmt)
 
 /-! ### `if c { return }` — a VOID guarded return
 
@@ -467,7 +477,7 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
-#check (fromExternal go "if a < b { return }" : List GoStmt)
+#check (fromExternal go "if a < b { return }" : List Go.Surface.SStmt)
 
 /-! ### The unbounded and condition-only loops
 
@@ -478,11 +488,11 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
-#check (fromExternal go "for { v = q }" : List GoStmt)
+#check (fromExternal go "for { v = q }" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: some (expected ';') -/
 #guard_msgs(error) in
-#check (fromExternal go "for a < b { v = q }" : List GoStmt)
+#check (fromExternal go "for a < b { v = q }" : List Go.Surface.SStmt)
 
 /-! ### `break` and `continue` — no loop-control flow
 
@@ -492,11 +502,11 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
-#check (fromExternal go "break" : List GoStmt)
+#check (fromExternal go "break" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
-#check (fromExternal go "continue" : List GoStmt)
+#check (fromExternal go "continue" : List Go.Surface.SStmt)
 
 /-! ### `goto` and `select`
 
@@ -513,11 +523,11 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: unexpected trailing characters done -/
 #guard_msgs(error) in
-#check (fromExternal go "goto done" : List GoStmt)
+#check (fromExternal go "goto done" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: unexpected trailing characters { } -/
 #guard_msgs(error) in
-#check (fromExternal go "select { }" : List GoStmt)
+#check (fromExternal go "select { }" : List Go.Surface.SStmt)
 
 /-! ## Class 1: expression shapes outside the fragment
 
@@ -532,11 +542,11 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: unexpected trailing characters (v, 0) -/
 #guard_msgs(error) in
-#check (fromExternal go "ConstantTimeByteEq(v, 0)" : GoExpr)
+#check (fromExternal go "ConstantTimeByteEq(v, 0)" : Go.Surface.SExpr)
 
 /-- error: Syntax error in input: unexpected trailing characters () -/
 #guard_msgs(error) in
-#check (fromExternal go "f()" : GoExpr)
+#check (fromExternal go "f()" : Go.Surface.SExpr)
 
 /-! ### Division and remainder
 
@@ -547,11 +557,11 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: unexpected trailing characters / b -/
 #guard_msgs(error) in
-#check (fromExternal go "a / b" : GoExpr)
+#check (fromExternal go "a / b" : Go.Surface.SExpr)
 
 /-- error: Syntax error in input: unexpected trailing characters % b -/
 #guard_msgs(error) in
-#check (fromExternal go "a % b" : GoExpr)
+#check (fromExternal go "a % b" : Go.Surface.SExpr)
 
 /-! ### Logical `&&` and `||`
 
@@ -562,11 +572,11 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: unexpected trailing characters && b -/
 #guard_msgs(error) in
-#check (fromExternal go "a && b" : GoExpr)
+#check (fromExternal go "a && b" : Go.Surface.SExpr)
 
 /-- error: Syntax error in input: unexpected trailing characters || b -/
 #guard_msgs(error) in
-#check (fromExternal go "a || b" : GoExpr)
+#check (fromExternal go "a || b" : Go.Surface.SExpr)
 
 /-! ### Unary `!`, `&` and `*`
 
@@ -575,15 +585,15 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
-#check (fromExternal go "!b" : GoExpr)
+#check (fromExternal go "!b" : Go.Surface.SExpr)
 
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
-#check (fromExternal go "&b" : GoExpr)
+#check (fromExternal go "&b" : Go.Surface.SExpr)
 
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
-#check (fromExternal go "*b" : GoExpr)
+#check (fromExternal go "*b" : Go.Surface.SExpr)
 
 /-! ### Slicing and a composite literal
 
@@ -591,11 +601,11 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: some (expected ']') -/
 #guard_msgs(error) in
-#check (fromExternal go "x[1:2]" : GoExpr)
+#check (fromExternal go "x[1:2]" : Go.Surface.SExpr)
 
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
-#check (fromExternal go "[]byte{1, 2}" : GoExpr)
+#check (fromExternal go "[]byte{1, 2}" : Go.Surface.SExpr)
 
 /-! ### A string literal in an expression position
 
@@ -605,7 +615,7 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
-#check (fromExternal go "\"hello\"" : GoExpr)
+#check (fromExternal go "\"hello\"" : Go.Surface.SExpr)
 
 /-! ## Class 1: reserved names cannot be Go variables
 
@@ -620,19 +630,19 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: some (expected '(') -/
 #guard_msgs(error) in
-#check (fromExternal go "len = q" : List GoStmt)
+#check (fromExternal go "len = q" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: some (expected '(') -/
 #guard_msgs(error) in
-#check (fromExternal go "int := q" : List GoStmt)
+#check (fromExternal go "int := q" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: some (expected '(') -/
 #guard_msgs(error) in
-#check (fromExternal go "var uint32 byte" : List GoStmt)
+#check (fromExternal go "var uint32 byte" : List Go.Surface.SStmt)
 
 -- A name that merely CONTAINS a reserved name is an ordinary variable.
-#guard (fromExternal go "length = q" : List GoStmt) = [.assign "length" (.var "q")]
-#guard (fromExternal go "minimum := q" : List GoStmt) = [.define "minimum" (.var "q")]
+#guard (GoTest.ls (fromExternal go "length = q")) = [.assign "length" (.var "q")]
+#guard (GoTest.ls (fromExternal go "minimum := q")) = [.define "minimum" (.var "q")]
 
 /-! ## Class 2: the loop header is validated, not approximated
 
@@ -651,30 +661,30 @@ def rGuardStore : Store :=
   with Go on an ACCEPTED program — the worst outcome available. -/
 
 -- The real header is accepted and runs.
-#guard rRefused (fromExternal go "for i := 0; i < n; i++ { v |= q }") = false
-#guard (fromExternal go "for i := 0; i < n; i++ { v |= q }" : List GoStmt)
+#guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { v |= q }")) = false
+#guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { v |= q }"))
   = [.forCount "i" (.var "n") [.compound .or "v" (.var "q")]]
 
 -- A non-zero initialiser: refused.
-#guard (fromExternal go "for i := 1; i < n; i++ { v |= q }" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "for i := 1; i < n; i++ { v |= q }"))
   = [Go.rejectStmt]
-#guard rRefused (fromExternal go "for i := 1; i < n; i++ { v |= q }") = true
+#guard rRefused (GoTest.ls (fromExternal go "for i := 1; i < n; i++ { v |= q }")) = true
 -- The condition tests a DIFFERENT variable than the init binds: refused.
-#guard rRefused (fromExternal go "for i := 0; j < n; i++ { v |= q }") = true
+#guard rRefused (GoTest.ls (fromExternal go "for i := 0; j < n; i++ { v |= q }")) = true
 -- The post-statement increments a different variable: refused.
-#guard rRefused (fromExternal go "for i := 0; i < n; j++ { v |= q }") = true
+#guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; j++ { v |= q }")) = true
 -- The condition is not a `<` at all: refused. Each of these runs a different
 -- number of iterations than `forCount` models.
-#guard rRefused (fromExternal go "for i := 0; i <= n; i++ { v |= q }") = true
-#guard rRefused (fromExternal go "for i := 0; i != n; i++ { v |= q }") = true
-#guard rRefused (fromExternal go "for i := 0; i > n; i++ { v |= q }") = true
+#guard rRefused (GoTest.ls (fromExternal go "for i := 0; i <= n; i++ { v |= q }")) = true
+#guard rRefused (GoTest.ls (fromExternal go "for i := 0; i != n; i++ { v |= q }")) = true
+#guard rRefused (GoTest.ls (fromExternal go "for i := 0; i > n; i++ { v |= q }")) = true
 -- The init is an assignment rather than a definition: refused.
-#guard rRefused (fromExternal go "for i = 0; i < n; i++ { v |= q }") = true
+#guard rRefused (GoTest.ls (fromExternal go "for i = 0; i < n; i++ { v |= q }")) = true
 -- The condition's left operand is not a bare variable: refused.
-#guard rRefused (fromExternal go "for i := 0; i + 1 < n; i++ { v |= q }") = true
+#guard rRefused (GoTest.ls (fromExternal go "for i := 0; i + 1 < n; i++ { v |= q }")) = true
 -- A TYPED initialiser is not this loop either: `i := int(0)` is `.conv`, not
 -- `.lit 0`. `constant_time.go` writes the untyped form.
-#guard rRefused (fromExternal go "for i := int(0); i < n; i++ { v |= q }") = true
+#guard rRefused (GoTest.ls (fromExternal go "for i := int(0); i < n; i++ { v |= q }")) = true
 
 /-! ### `i--` and the other post-statements
 
@@ -685,11 +695,11 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: some (unexpected end of input; expected '++') -/
 #guard_msgs(error) in
-#check (fromExternal go "for i := 0; i < n; i-- { v = q }" : List GoStmt)
+#check (fromExternal go "for i := 0; i < n; i-- { v = q }" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: some (expected '++') -/
 #guard_msgs(error) in
-#check (fromExternal go "for i := 0; i < n; i += 2 { v = q }" : List GoStmt)
+#check (fromExternal go "for i := 0; i < n; i += 2 { v = q }" : List Go.Surface.SStmt)
 
 /-! ## A loop body holds exactly one statement
 
@@ -712,16 +722,16 @@ def rGuardStore : Store :=
 /-- error: Syntax error in input: some (expected '}') -/
 #guard_msgs(error) in
 #check (fromExternal go "for i := 0; i < n; i++ { v |= q
-    w = r }" : List GoStmt)
+    w = r }" : List Go.Surface.SStmt)
 
 -- A `;` separator inside the braces does not rescue it either.
 /-- error: Syntax error in input: some (expected '}') -/
 #guard_msgs(error) in
-#check (fromExternal go "for i := 0; i < n; i++ { v |= q; w = r }" : List GoStmt)
+#check (fromExternal go "for i := 0; i < n; i++ { v |= q; w = r }" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
-#check (fromExternal go "for i := 0; i < n; i++ { }" : List GoStmt)
+#check (fromExternal go "for i := 0; i < n; i++ { }" : List Go.Surface.SStmt)
 
 /-! ## Go's automatic semicolon insertion is NOT what this grammar accepts
 
@@ -739,19 +749,19 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: some (unexpected end of input) -/
 #guard_msgs(error) in
-#check (fromExternal go "a = b; c = d;" : List GoStmt)
+#check (fromExternal go "a = b; c = d;" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: some (expected '}') -/
 #guard_msgs(error) in
-#check (fromExternal go "for i := 0; i < n; i++ { v = q; }" : List GoStmt)
+#check (fromExternal go "for i := 0; i < n; i++ { v = q; }" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: some (expected '}') -/
 #guard_msgs(error) in
-#check (fromExternal go "if a < b { return int(0); }" : List GoStmt)
+#check (fromExternal go "if a < b { return int(0); }" : List Go.Surface.SStmt)
 
 -- The separator form, which MUST keep working — otherwise the refusals above
 -- would just mean the sequencing rule was broken.
-#guard (fromExternal go "a = b; c = d" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "a = b; c = d"))
   = [.assign "a" (.var "b"), .assign "c" (.var "d")]
 
 /-! ## Tabs
@@ -764,7 +774,7 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: some (tabs are not allowed; please configure your editor to expand them) -/
 #guard_msgs(error) in
-#check (fromExternal go "a\t+\tb" : GoExpr)
+#check (fromExternal go "a\t+\tb" : Go.Surface.SExpr)
 
 /-! ## The empty input
 
@@ -773,4 +783,4 @@ def rGuardStore : Store :=
 
 /-- error: Syntax error in input: some (unexpected end of input) -/
 #guard_msgs(error) in
-#check (fromExternal go "" : List GoStmt)
+#check (fromExternal go "" : List Go.Surface.SStmt)

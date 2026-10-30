@@ -4,22 +4,39 @@
 
   Split out of `Grammar.lean` in Task 8's fix round so the grammar file holds
   the rule table and this one holds the logic the rules call. Nothing here
-  knows about DSLean; it is ordinary Lean over `Go/Syntax.lean`, which is why
-  it can be unit-tested directly.
+  knows about DSLean; it is ordinary Lean over `Go/Surface.lean` and
+  `Go/Syntax.lean`, which is why it can be unit-tested directly.
 
   Two jobs, and both exist to keep out-of-fragment Go from being silently
   mistranslated:
 
-  * The `mk*` builders bridge a `GoExpr` slot to a `GoStmt` constructor that
-    wants a `String`, refusing rather than fabricating a name.
-  * `containsReject` lets a caller see a refusal that `evalStmt` would never
-    reach, which is the gap the builders alone do not close.
+  * The `Surface.mk*` builders bridge an `SExpr` slot to a surface statement
+    whose name slot is a `String` (`define`, `varDecl`), refusing rather than
+    fabricating a name. Their refusal is `Surface.rejectStmt`, which
+    `Go.lower` refuses, so it can never reach the evaluator.
+  * `rejectStmt` and `containsReject` are the evaluated tree's sentinel and
+    its finder, kept for the tests that pin how the evaluator treats a
+    refused statement.
+
+  **What moved in Phase 1.** The grammar now parses into the surface tree, so
+  the builders produce `Surface.SStmt`. `assign` and `compound` take `SExpr`
+  targets in the surface tree, so `mkAssign` and `mkCompound` are total and
+  the check that the target is a name (or, for `=`, an `x[i]`) is made by
+  `lower`, which refuses anything else at translation time. That is louder
+  than before: a non-name target used to become a `rejectStmt` that the
+  evaluator refused only WHEN EXECUTED.
 -/
 import GoFips140Lean.Go.Syntax
+import GoFips140Lean.Go.Surface
 
 namespace Go
 
 /-! # Statement builders: why the targets are functions, not constructors
+
+  The history below was measured against the evaluated tree, before the
+  grammar was retargeted; the same constraint holds for the surface tree,
+  where `SStmt.define` and `varDecl` hold `String` names while
+  `identCast := Go.Surface.SExpr.ident` makes a parsed identifier an `SExpr`.
 
   **The problem.** `GoStmt.assign`, `define`, `compound` and `varDecl` each
   hold a `String`, not a `GoExpr`. But `identCast := GoExpr.var` makes a
@@ -86,25 +103,33 @@ namespace Go
     the note above it has the four measured positions. -/
 def rejectStmt : GoStmt := .varDecl "" (.slice .byte)
 
-/-- `x = e`, when `x` really is an identifier. -/
-def mkAssign : GoExpr → GoExpr → List GoStmt
-  | .var x, e => [.assign x e]
-  | _, _ => [rejectStmt]
+namespace Surface
+
+/-- The surface builders' refusal: a `define` with no names, which no Go text
+    spells and which `Go.lower` refuses (`construct = "define"`). The
+    surface-tree counterpart of `Go.rejectStmt`, except that it is refused at
+    translation time wherever it sits, reachable or not. -/
+def rejectStmt : SStmt := .define [] []
+
+/-- `x = e`. Total: the surface `assign` takes `SExpr` targets, and `lower`
+    accepts only a name or `x[i]` there. -/
+def mkAssign (x e : SExpr) : List SStmt := [.assign [x] [e]]
 
 /-- `x := e`, when `x` really is an identifier. -/
-def mkDefine : GoExpr → GoExpr → List GoStmt
-  | .var x, e => [.define x e]
+def mkDefine : SExpr → SExpr → List SStmt
+  | .ident x, e => [.define [x] [e]]
   | _, _ => [rejectStmt]
 
-/-- `x op= e`, when `x` really is an identifier. -/
-def mkCompound (op : GoBinOp) : GoExpr → GoExpr → List GoStmt
-  | .var x, e => [.compound op x e]
-  | _, _ => [rejectStmt]
+/-- `x op= e`, with `op` Go's spelling (`"|="`). Total: `lower` accepts only a
+    name as the target. -/
+def mkCompound (op : String) (x e : SExpr) : List SStmt := [.compound op x e]
 
 /-- `var x T`, when `x` really is an identifier. -/
-def mkVarDecl (t : GoType) : GoExpr → List GoStmt
-  | .var x => [.varDecl x t]
+def mkVarDecl (t : SType) : SExpr → List SStmt
+  | .ident x => [.varDecl x t]
   | _ => [rejectStmt]
+
+end Surface
 
 /-! # Validating the `for` header
 
@@ -118,9 +143,8 @@ def mkVarDecl (t : GoType) : GoExpr → List GoStmt
 
   So the rule parses the three clauses generically — the init as a statement
   list, the condition as an expression, the post variable as a name — and
-  `mkForCount` checks them. Anything that is not the counted loop becomes
-  `rejectStmt`, which `evalStmts` refuses when executed — and which
-  `containsReject` finds whether executed or not.
+  `Surface.mkForCount` checks them. Anything that is not the counted loop
+  becomes `Surface.rejectStmt`, which `lower` refuses wherever it sits.
 
   **Why a refusal rather than an approximation.** `for i := 0; i <= n; i++`
   runs one more iteration than `forCount` models and `for i := 0; i < n; i--`
@@ -131,19 +155,20 @@ def mkVarDecl (t : GoType) : GoExpr → List GoStmt
 
 /-- `for init ; cond ; post++ { body }` as a `forCount`, if and only if it
     really is the counted loop: `init` is `i := 0`, `cond` is `i < bound` for
-    that same `i`, and `post` is that same `i`. Otherwise `rejectStmt`.
+    that same `i`, and `post` is that same `i`. Otherwise
+    `Surface.rejectStmt`.
 
     The `.lit 0` test is on the UNTYPED literal, which is what `0` parses to —
     Go's `i := 0` gives `i` the type of `len(x)` (`int`) by inference, and
     `forCount` binds the counter as `GoValue.i64` for exactly that reason
     (Task 6's hand-off 1). A typed `i := int(0)` is therefore NOT this loop
     and is refused; `constant_time.go` writes the untyped form. -/
-def mkForCount (init : List GoStmt) (cnd : GoExpr) (post : GoExpr)
-    (body : List GoStmt) : List GoStmt :=
+def Surface.mkForCount (init : List Surface.SStmt) (cnd : Surface.SExpr)
+    (post : Surface.SExpr) (body : List Surface.SStmt) : List Surface.SStmt :=
   match init, cnd, post with
-  | [.define i (.lit 0)], .bin .lt (.var j) bound, .var k =>
-      if i == j && i == k then [.forCount i bound body] else [rejectStmt]
-  | _, _, _ => [rejectStmt]
+  | [.define [i] [.lit 0]], .binop "<" (.ident j) bound, .ident k =>
+      if i == j && i == k then [.forCount i bound body] else [Surface.rejectStmt]
+  | _, _, _ => [Surface.rejectStmt]
 
 /-! # Finding the refusals the evaluator would never reach
 

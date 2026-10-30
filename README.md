@@ -61,7 +61,7 @@ oracle, by `tools/oracle-check.sh`, which compares what the project computes
 with what `go/parser` sees. Exit 0 is agreement, 1 is a disagreement (or a
 refusal), 2 is that the check could not run.
 
-    tools/oracle-check.sh asts                # each derived <name>Ast, printed by
+    tools/oracle-check.sh asts                # each parsed <name>Surface, printed by
                                               # `lake exe print-asts`, equals the AST
                                               # go/parser gives the normalized fragment
     tools/oracle-check.sh mutation-asts       # proves that comparison can fail
@@ -73,6 +73,24 @@ refusal), 2 is that the check could not run.
 (`tools/normalize-go.py --fragments`), so they take no GOROOT and run with any Go
 on `PATH` (the version used is printed on stderr). `bodies` and `mutation-bodies`
 read the real standard library and need a go1.24.7 GOROOT.
+
+### The s-expression format
+
+Both sides of `asts` print the Go-shaped surface tree the grammar parses into
+(`GoFips140Lean/Go/Surface.lean`), one line per function:
+`<GoName> TAB (stmt ...)`. Names, operators and strings are JSON-quoted;
+operators are Go's own spellings; a conversion is a call, as go/parser reads
+it. For example `return int((uint32(x^y) - 1) >> 31)` prints as
+
+    ((ret ((call (ident "int") ((binop ">>" (binop "-" (call (ident "uint32")
+      ((binop "^" (ident "x") (ident "y")))) (lit 1)) (lit 31)))))))
+
+(on one line). Statements are `(vardecl "x" type)`, `(define ("x" ...) (e ...))`,
+`(assign (e ...) (e ...))`, `(compound "op=" e e)`, `(ifreturn c (e ...))`,
+`(ifpanic c "msg")`, `(forcount "i" bound (stmt ...))` and `(ret (e ...))`;
+the full grammar is in the header of `GoFips140Lean/Go/Sexp.lean`. `Go.lower`
+(`GoFips140Lean/Go/Lower.lean`) then translates the surface tree onto the
+evaluated forms each derived `<name>Ast` holds.
 
 ## Licence
 

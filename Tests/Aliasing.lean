@@ -74,6 +74,7 @@
   Functional correctness only. Nothing here says anything about timing.
 -/
 import GoFips140Lean
+import Tests.Lower
 
 open Go
 open Go.Fips140.Subtle
@@ -103,7 +104,7 @@ namespace Tests.Aliasing
 #guard Go.containsRejectList cpyList = false
 #guard Go.containsRejectList cmpList = false
 -- Not vacuous: the checker does find a `.reject` when one is present.
-#guard Go.containsRejectList (fromExternal go "a + b = c") = true
+#guard Go.containsRejectList (GoTest.ls (fromExternal go "a + b = c")) = true
 
 /-! ## 1. `ConstantTimeCopy` with `x` and `y` EXACTLY ALIASED
 

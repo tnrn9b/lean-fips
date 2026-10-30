@@ -1,7 +1,16 @@
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Semantics
+import Tests.Lower
 
 /-! # Statement grammar (Task 8)
+
+**Since Phase 1 the grammar parses into the surface tree** (`Go/Surface.lean`).
+Every parse below is read through `GoTest.lx` or `GoTest.ls`
+(`Tests/Lower.lean`), which lower it onto the evaluated tree, so the trees
+pinned here are the ones pinned before. Where a note says a text parses to
+`Go.rejectStmt`, it now parses to a surface statement that `Go.lower`
+refuses, and `GoTest.ls` marks that statement `Go.rejectStmt`; the derivation
+itself (`Go.lowered`) refuses the whole body instead.
 
 The `go` category now parses Go STATEMENT text into `List Go.GoStmt`. The
 headline check is the one the brief asks for: the full body of
@@ -161,7 +170,7 @@ def compareBodyHand : List GoStmt :=
 /-- `ConstantTimeCompare`'s body, parsed. The single source of truth for this
     section; see the note above for why it is the parse and not the text. -/
 def compareParsed : List GoStmt :=
-  fromExternal go "if len(x) != len(y) {
+  Go.lowered (fromExternal go "if len(x) != len(y) {
         return int(0)
     };
 
@@ -171,7 +180,7 @@ def compareParsed : List GoStmt :=
         v |= x[i] ^ y[i]
     };
 
-    return int((uint32(v^0) - 1) >> 31)"
+    return int((uint32(v^0) - 1) >> 31)") (by decide)
 
 -- **The parse equals Task 6's hand-built fixture exactly** — constructor for
 -- constructor, including the `.conv .int (.lit 0)` on the guard's return and
@@ -240,7 +249,7 @@ def copyBodyHandNoVoid : List GoStmt :=
 /-- `ConstantTimeCopy`'s body, parsed. Parsed once for the same reason
     `compareParsed` is. -/
 def copyParsed : List GoStmt :=
-  fromExternal go "if len(x) != len(y) {
+  Go.lowered (fromExternal go "if len(x) != len(y) {
         panic(\"subtle: slices have different lengths\")
     };
 
@@ -248,7 +257,7 @@ def copyParsed : List GoStmt :=
     ymask := byte(^(v - 1));
     for i := 0; i < len(x); i++ {
         x[i] = x[i]&xmask | y[i]&ymask
-    }"
+    }") (by decide)
 
 #guard copyParsed = copyBodyHandNoVoid
 #guard Go.containsRejectList copyParsed = false
@@ -269,34 +278,34 @@ def copyParsed : List GoStmt :=
 
 /-! ## One check per statement rule -/
 
-#guard (fromExternal go "var v byte" : List GoStmt) = [.varDecl "v" .byte]
-#guard (fromExternal go "var v uint8" : List GoStmt) = [.varDecl "v" .uint8]
-#guard (fromExternal go "var v uint32" : List GoStmt) = [.varDecl "v" .uint32]
-#guard (fromExternal go "var v uint64" : List GoStmt) = [.varDecl "v" .uint64]
-#guard (fromExternal go "var v int32" : List GoStmt) = [.varDecl "v" .int32]
-#guard (fromExternal go "var v int64" : List GoStmt) = [.varDecl "v" .int64]
-#guard (fromExternal go "var v int" : List GoStmt) = [.varDecl "v" .int]
+#guard (GoTest.ls (fromExternal go "var v byte")) = [.varDecl "v" .byte]
+#guard (GoTest.ls (fromExternal go "var v uint8")) = [.varDecl "v" .uint8]
+#guard (GoTest.ls (fromExternal go "var v uint32")) = [.varDecl "v" .uint32]
+#guard (GoTest.ls (fromExternal go "var v uint64")) = [.varDecl "v" .uint64]
+#guard (GoTest.ls (fromExternal go "var v int32")) = [.varDecl "v" .int32]
+#guard (GoTest.ls (fromExternal go "var v int64")) = [.varDecl "v" .int64]
+#guard (GoTest.ls (fromExternal go "var v int")) = [.varDecl "v" .int]
 -- `byte` and `uint8` stay distinct here too, as they do in `GoType`.
-#guard (fromExternal go "var v byte" : List GoStmt)
-  ≠ (fromExternal go "var v uint8" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "var v byte"))
+  ≠ (GoTest.ls (fromExternal go "var v uint8"))
 
-#guard (fromExternal go "a := b" : List GoStmt) = [.define "a" (.var "b")]
-#guard (fromExternal go "a = b" : List GoStmt) = [.assign "a" (.var "b")]
+#guard (GoTest.ls (fromExternal go "a := b")) = [.define "a" (.var "b")]
+#guard (GoTest.ls (fromExternal go "a = b")) = [.assign "a" (.var "b")]
 -- `:=` and `=` are different statements, not one spelling of the other.
-#guard (fromExternal go "a := b" : List GoStmt) ≠ (fromExternal go "a = b" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "a := b")) ≠ (GoTest.ls (fromExternal go "a = b"))
 -- a compound right-hand side reaches the operand slot whole, which is what
 -- `stmtLevel` is chosen for
-#guard (fromExternal go "a = b ^ c" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "a = b ^ c"))
   = [.assign "a" (.bin .xor (.var "b") (.var "c"))]
-#guard (fromExternal go "a = ^(b - 1) & c | (b - 1) & d" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "a = ^(b - 1) & c | (b - 1) & d"))
   = [.assign "a"
       (.bin .or (.bin .and (.bnot (.bin .sub (.var "b") (.lit 1))) (.var "c"))
                 (.bin .and (.bin .sub (.var "b") (.lit 1)) (.var "d")))]
 
-#guard (fromExternal go "x[i] = q" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "x[i] = q"))
   = [.assignIdx (.var "x") (.var "i") (.var "q")]
 -- a computed index and a computed right-hand side
-#guard (fromExternal go "x[i - 1] = y[i] ^ q" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "x[i - 1] = y[i] ^ q"))
   = [.assignIdx (.var "x") (.bin .sub (.var "i") (.lit 1))
       (.bin .xor (.index (.var "y") (.var "i")) (.var "q"))]
 
@@ -307,57 +316,55 @@ def copyParsed : List GoStmt :=
   which is why `Tests/SemanticsStmt.lean`'s refusal of `.compound .lt` cannot
   arise from real source text. -/
 
-#guard (fromExternal go "v |= q" : List GoStmt) = [.compound .or "v" (.var "q")]
-#guard (fromExternal go "v ^= q" : List GoStmt) = [.compound .xor "v" (.var "q")]
-#guard (fromExternal go "v &= q" : List GoStmt) = [.compound .and "v" (.var "q")]
-#guard (fromExternal go "v &^= q" : List GoStmt) = [.compound .andNot "v" (.var "q")]
-#guard (fromExternal go "v += q" : List GoStmt) = [.compound .add "v" (.var "q")]
-#guard (fromExternal go "v -= q" : List GoStmt) = [.compound .sub "v" (.var "q")]
-#guard (fromExternal go "v *= q" : List GoStmt) = [.compound .mul "v" (.var "q")]
-#guard (fromExternal go "v <<= q" : List GoStmt) = [.compound .shl "v" (.var "q")]
-#guard (fromExternal go "v >>= q" : List GoStmt) = [.compound .shr "v" (.var "q")]
+#guard (GoTest.ls (fromExternal go "v |= q")) = [.compound .or "v" (.var "q")]
+#guard (GoTest.ls (fromExternal go "v ^= q")) = [.compound .xor "v" (.var "q")]
+#guard (GoTest.ls (fromExternal go "v &= q")) = [.compound .and "v" (.var "q")]
+#guard (GoTest.ls (fromExternal go "v &^= q")) = [.compound .andNot "v" (.var "q")]
+#guard (GoTest.ls (fromExternal go "v += q")) = [.compound .add "v" (.var "q")]
+#guard (GoTest.ls (fromExternal go "v -= q")) = [.compound .sub "v" (.var "q")]
+#guard (GoTest.ls (fromExternal go "v *= q")) = [.compound .mul "v" (.var "q")]
+#guard (GoTest.ls (fromExternal go "v <<= q")) = [.compound .shl "v" (.var "q")]
+#guard (GoTest.ls (fromExternal go "v >>= q")) = [.compound .shr "v" (.var "q")]
 -- `&^=` is one token, not `&` then `^=`.
-#guard (fromExternal go "v &^= q" : List GoStmt) ≠ (fromExternal go "v &= q" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "v &^= q")) ≠ (GoTest.ls (fromExternal go "v &= q"))
 -- the real accumulator from `ConstantTimeCompare`
-#guard (fromExternal go "v |= x[i] ^ y[i]" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "v |= x[i] ^ y[i]"))
   = [.compound .or "v"
       (.bin .xor (.index (.var "x") (.var "i")) (.index (.var "y") (.var "i")))]
 
-#guard (fromExternal go "return q" : List GoStmt) = [.ret (.var "q")]
-#guard (fromExternal go "return int(0)" : List GoStmt) = [.ret (.conv .int (.lit 0))]
+#guard (GoTest.ls (fromExternal go "return q")) = [.ret (.var "q")]
+#guard (GoTest.ls (fromExternal go "return int(0)")) = [.ret (.conv .int (.lit 0))]
 -- A bare literal parses to the UNTYPED tree, which `evalStmts` then refuses.
 -- The grammar is a parser; the refusal is the semantics' business. This is
 -- Task 5's Review Focus 3 (fail, do not default) seen through the grammar.
-#guard (fromExternal go "return 0" : List GoStmt) = [.ret (.lit 0)]
+#guard (GoTest.ls (fromExternal go "return 0")) = [.ret (.lit 0)]
 #guard (match evalStmts { env := [], store := tStore }
-    (fromExternal go "return 0" : List GoStmt) with
+    (GoTest.ls (fromExternal go "return 0")) with
   | .error p => some p | .ok _ => none) = some GoPanic.typeError
 -- and the typed spelling runs
 #guard (match evalStmts { env := [], store := tStore }
-    (fromExternal go "return int(0)" : List GoStmt) with
+    (GoTest.ls (fromExternal go "return int(0)")) with
   | .ok (_, v) => some v | .error _ => none) = some (some (GoValue.i64 0))
 
-#guard (fromExternal go "return" : List GoStmt) = [.retVoid]
+#guard (GoTest.ls (fromExternal go "return")) = [.retVoid]
 -- `return` with no operand is `retVoid`, a different statement from `ret`.
-#guard (fromExternal go "return" : List GoStmt) ≠ (fromExternal go "return q" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "return")) ≠ (GoTest.ls (fromExternal go "return q"))
 
-#guard (fromExternal go "if q != r { return int(0) }" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "if q != r { return int(0) }"))
   = [.ifReturn (.bin .ne (.var "q") (.var "r")) (.conv .int (.lit 0))]
 -- the real guard from `ConstantTimeCompare`
-#guard (fromExternal go "if len(x) != len(y) { return int(0) }" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "if len(x) != len(y) { return int(0) }"))
   = [.ifReturn (.bin .ne (.len (.var "x")) (.len (.var "y"))) (.conv .int (.lit 0))]
 -- `ifReturn` carries a VALUE and has no void form, so `if c { return }` is
 -- outside the fragment. Pinned in `Tests/Rejection.lean`.
 
-#guard (fromExternal go "if q != r { panic(\"subtle: slices have different lengths\") }"
-    : List GoStmt)
+#guard (GoTest.ls (fromExternal go "if q != r { panic(\"subtle: slices have different lengths\") }"))
   = [.ifPanic (.bin .ne (.var "q") (.var "r")) "subtle: slices have different lengths"]
 
-#guard (fromExternal go "for i := 0; i < len(x); i++ { v |= q }" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "for i := 0; i < len(x); i++ { v |= q }"))
   = [.forCount "i" (.len (.var "x")) [.compound .or "v" (.var "q")]]
 -- nested loops
-#guard (fromExternal go "for i := 0; i < n; i++ { for j := 0; j < m; j++ { v |= q } }"
-    : List GoStmt)
+#guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { for j := 0; j < m; j++ { v |= q } }"))
   = [.forCount "i" (.var "n") [.forCount "j" (.var "m") [.compound .or "v" (.var "q")]]]
 -- A loop body holds exactly ONE statement, and cannot be empty. Both limits
 -- are legal Go and both are REFUSED here, by a precedence conflict that
@@ -370,23 +377,23 @@ def copyParsed : List GoStmt :=
   A statement list is a sequence, separated by `;` (see deviation 1 in the
   header). Order is preserved and the list is FLAT, not right-nested. -/
 
-#guard (fromExternal go "a := b; c = d" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "a := b; c = d"))
   = [.define "a" (.var "b"), .assign "c" (.var "d")]
-#guard (fromExternal go "a := b; c = d; e = f" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "a := b; c = d; e = f"))
   = [.define "a" (.var "b"), .assign "c" (.var "d"), .assign "e" (.var "f")]
 -- four, so the flatness is not an artefact of two or three
-#guard (fromExternal go "a := b; c = d; e = f; g = h" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "a := b; c = d; e = f; g = h"))
   = [.define "a" (.var "b"), .assign "c" (.var "d"), .assign "e" (.var "f"),
      .assign "g" (.var "h")]
 -- order matters, so a reversed list is a different parse
-#guard (fromExternal go "a := b; c = d" : List GoStmt)
-  ≠ (fromExternal go "c = d; a := b" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "a := b; c = d"))
+  ≠ (GoTest.ls (fromExternal go "c = d; a := b"))
 -- a `return` in the middle still parses; that it STOPS execution is the
 -- semantics' business, pinned in `Tests/SemanticsStmt.lean`.
-#guard (fromExternal go "return q; w = r" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "return q; w = r"))
   = [.ret (.var "q"), .assign "w" (.var "r")]
 -- mixed statement kinds in one list
-#guard (fromExternal go "var v byte; v |= q; return v" : List GoStmt)
+#guard (GoTest.ls (fromExternal go "var v byte; v |= q; return v"))
   = [.varDecl "v" .byte, .compound .or "v" (.var "q"), .ret (.var "v")]
 
 /-! ## Whitespace is not significant
@@ -395,17 +402,17 @@ def copyParsed : List GoStmt :=
   tree — except for tabs, which Lean's tokeniser refuses outright (deviation 2
   in the header). -/
 
-#guard (fromExternal go "a := b; c = d" : List GoStmt)
-  = (fromExternal go "a := b;
-        c = d" : List GoStmt)
-#guard (fromExternal go "for i := 0; i < n; i++ { v |= q }" : List GoStmt)
-  = (fromExternal go "for i := 0;
+#guard (GoTest.ls (fromExternal go "a := b; c = d"))
+  = (GoTest.ls (fromExternal go "a := b;
+        c = d"))
+#guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { v |= q }"))
+  = (GoTest.ls (fromExternal go "for i := 0;
         i < n;
         i++ {
             v |= q
-        }" : List GoStmt)
-#guard (fromExternal go "v|=x[i]^y[i]" : List GoStmt)
-  = (fromExternal go "v |= x[i] ^ y[i]" : List GoStmt)
+        }"))
+#guard (GoTest.ls (fromExternal go "v|=x[i]^y[i]"))
+  = (GoTest.ls (fromExternal go "v |= x[i] ^ y[i]"))
 
 /-! ## Expressions still parse as expressions
 
@@ -414,25 +421,25 @@ def copyParsed : List GoStmt :=
   a spot check in this file; `Tests/GrammarExpr.lean` is the real guard and
   passes in full. -/
 
-#guard (fromExternal go "a + b" : GoExpr) = .bin .add (.var "a") (.var "b")
+#guard (GoTest.lx (fromExternal go "a + b")) = .bin .add (.var "a") (.var "b")
 -- Review Focus 1, the case the juxtaposition rule broke
-#guard (fromExternal go "^(v-1)&x | (v-1)&y" : GoExpr)
+#guard (GoTest.lx (fromExternal go "^(v-1)&x | (v-1)&y"))
   = .bin .or (.bin .and (.bnot (.bin .sub (.var "v") (.lit 1))) (.var "x"))
              (.bin .and (.bin .sub (.var "v") (.lit 1)) (.var "y"))
 -- the two shapes whose ambiguity killed juxtaposition: a binary operator that
 -- could also be read as the unary one starting a new statement
-#guard (fromExternal go "1 - 2 ^ 3" : GoExpr)
+#guard (GoTest.lx (fromExternal go "1 - 2 ^ 3"))
   = .bin .xor (.bin .sub (.lit 1) (.lit 2)) (.lit 3)
-#guard (fromExternal go "1 & 2 | 3 & 4" : GoExpr)
+#guard (GoTest.lx (fromExternal go "1 & 2 | 3 & 4"))
   = .bin .or (.bin .and (.lit 1) (.lit 2)) (.bin .and (.lit 3) (.lit 4))
-#guard (fromExternal go "^a ^ a" : GoExpr) = .bin .xor (.bnot (.var "a")) (.var "a")
-#guard (fromExternal go "int((uint32(x^y) - 1) >> 31)" : GoExpr)
+#guard (GoTest.lx (fromExternal go "^a ^ a")) = .bin .xor (.bnot (.var "a")) (.var "a")
+#guard (GoTest.lx (fromExternal go "int((uint32(x^y) - 1) >> 31)"))
   = .conv .int
       (.bin .shr
         (.bin .sub (.conv .uint32 (.bin .xor (.var "x") (.var "y"))) (.lit 1))
         (.lit 31))
-#guard (fromExternal go "x[i]" : GoExpr) = .index (.var "x") (.var "i")
-#guard (fromExternal go "min(a, b)" : GoExpr) = .min2 (.var "a") (.var "b")
-#guard (fromExternal go "len(s)" : GoExpr) = .len (.var "s")
-#guard (fromExternal go "x" : GoExpr) = .var "x"
-#guard (fromExternal go "1" : GoExpr) = .lit 1
+#guard (GoTest.lx (fromExternal go "x[i]")) = .index (.var "x") (.var "i")
+#guard (GoTest.lx (fromExternal go "min(a, b)")) = .min2 (.var "a") (.var "b")
+#guard (GoTest.lx (fromExternal go "len(s)")) = .len (.var "s")
+#guard (GoTest.lx (fromExternal go "x")) = .var "x"
+#guard (GoTest.lx (fromExternal go "1")) = .lit 1

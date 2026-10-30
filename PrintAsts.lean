@@ -4,7 +4,8 @@ import GoFips140Lean.Generated.AstTable
 /-! # `lake exe print-asts`
 
 Prints one line per entry of the generated `Go.Generated.astTable`, in table
-(= manifest) order:
+(= manifest) order, each the parsed surface tree `<prefix>Surface` in the
+format of `Go.Surface.stmtsToSexp` (`Go/Sexp.lean`):
 
     <GoName> TAB (stmt ...)
 
@@ -24,7 +25,7 @@ def mutateFirstLit (s : String) : Option String :=
 
 def main : IO UInt32 := do
   let lines := Go.Generated.astTable.map fun (name, ast) =>
-    name ++ "\t" ++ Go.stmtsToSexp ast ++ "\n"
+    name ++ "\t" ++ Go.Surface.stmtsToSexp ast ++ "\n"
   let out := String.join lines
   match (← IO.getEnv "PRINT_ASTS_MUTATE") with
   | none | some "" =>

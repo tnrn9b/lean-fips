@@ -1,15 +1,39 @@
 import GoFips140Lean.Go.Syntax
+import GoFips140Lean.Go.Surface
 
 /-
-  Go/Sexp.lean — an s-expression printer for the Go fragment's syntax trees.
+  Go/Sexp.lean — s-expression printers for the Go fragment's syntax trees.
 
-  The format is shared with `tools/go-oracle` (`go-oracle asts`), which renders
-  the SAME s-expressions from the normalized Go text using `go/parser`.
-  `tools/oracle-check.sh asts` diffs the two, so a derived `<name>Ast` that
-  differs from what Go's own parser sees in the fragment text fails CI.
+  ## The oracle format: the surface tree
 
-  Names and strings are JSON-quoted, numbers are decimal, separators are single
-  spaces:
+  `Go.Surface.stmtsToSexp` prints the surface tree (`Go/Surface.lean`), the
+  tree the grammar parses into. The format is shared with `tools/go-oracle`
+  (`go-oracle asts`), which renders the SAME s-expressions from the normalized
+  Go text using `go/parser`. `tools/oracle-check.sh asts` diffs the two, so a
+  derived `<name>Surface` that differs from what Go's own parser sees in the
+  fragment text fails CI.
+
+  Names, operators and strings are JSON-quoted, numbers are decimal,
+  separators are single spaces. Operators are Go's own spellings (`"^"`,
+  `"&^"`, `"|="`). A conversion is a call, as go/parser reads it:
+
+      type ::= (basic "n") | (named nil "n") | (named "pkg" "n")
+             | (array N type) | (ptr type) | (slice type)
+      expr ::= (lit N) | (ident "x") | (sel expr "f") | (call expr (expr ...))
+             | (index expr expr) | (unop "op" expr) | (binop "op" expr expr)
+             | (composite type-or-nil (elem ...)) | (addr expr) | (type type)
+      elem ::= (nil expr) | (expr expr)
+      stmt ::= (vardecl "x" type) | (define ("x" ...) (expr ...))
+             | (assign (expr ...) (expr ...)) | (compound "op=" expr expr)
+             | (incdec expr "++") | (incdec expr "--") | (expr expr)
+             | (ifreturn expr (expr ...)) | (ifpanic expr "msg")
+             | (forcount "i" expr (stmt ...)) | (ret (expr ...))
+
+  ## The evaluated tree
+
+  `Go.stmtsToSexp` prints the evaluated tree (`Go/Syntax.lean`) in the format
+  the oracle used before the grammar was retargeted. `Tests/Sexp.lean` still
+  pins it; the oracle no longer compares it:
 
       type ::= byte | uint8 | uint32 | uint64 | int32 | int64 | int | (slice type)
       op   ::= xor | and | or | andnot | add | sub | mul | shl | shr
@@ -110,8 +134,106 @@ def GoStmt.listItems : List GoStmt → String
 
 end
 
-/-- A statement list, parenthesised: the `line` payload of the oracle format. -/
+/-- An evaluated statement list, parenthesised. Kept for the tests that pin
+    the evaluated trees; the oracle compares the surface printer below. -/
 def stmtsToSexp (ss : List GoStmt) : String :=
   "(" ++ GoStmt.listItems ss ++ ")"
 
 end Go
+
+/-! # The surface printer
+
+  Prints the surface tree of `Go/Surface.lean` in the oracle format given in
+  the header. This is what `lake exe print-asts` prints and what
+  `tools/oracle-check.sh asts` compares with `go-oracle asts`. -/
+
+namespace Go.Surface
+
+open Go (sexpQuote)
+
+/-- Items separated by single spaces, parenthesised. -/
+def sexpList (items : List String) : String :=
+  "(" ++ " ".intercalate items ++ ")"
+
+def SType.toSexp : SType → String
+  | .basic n => "(basic " ++ sexpQuote n ++ ")"
+  | .named none n => "(named nil " ++ sexpQuote n ++ ")"
+  | .named (some p) n => "(named " ++ sexpQuote p ++ " " ++ sexpQuote n ++ ")"
+  | .array len t => "(array " ++ toString len ++ " " ++ t.toSexp ++ ")"
+  | .ptr t => "(ptr " ++ t.toSexp ++ ")"
+  | .slice t => "(slice " ++ t.toSexp ++ ")"
+
+mutual
+
+def SExpr.toSexp : SExpr → String
+  | .lit n => "(lit " ++ toString n ++ ")"
+  | .ident x => "(ident " ++ sexpQuote x ++ ")"
+  | .sel x f => "(sel " ++ x.toSexp ++ " " ++ sexpQuote f ++ ")"
+  | .call f args => "(call " ++ f.toSexp ++ " (" ++ SExpr.listItems args ++ "))"
+  | .index s i => "(index " ++ s.toSexp ++ " " ++ i.toSexp ++ ")"
+  | .unop op e => "(unop " ++ sexpQuote op ++ " " ++ e.toSexp ++ ")"
+  | .binop op l r =>
+      "(binop " ++ sexpQuote op ++ " " ++ l.toSexp ++ " " ++ r.toSexp ++ ")"
+  | .composite t elems =>
+      "(composite " ++ (match t with | none => "nil" | some t => t.toSexp)
+        ++ " (" ++ SExpr.elemItems elems ++ "))"
+  | .addrOf e => "(addr " ++ e.toSexp ++ ")"
+  | .typeExpr t => "(type " ++ t.toSexp ++ ")"
+
+/-- Expressions separated by single spaces, unparenthesised. -/
+def SExpr.listItems : List SExpr → String
+  | [] => ""
+  | [e] => e.toSexp
+  | e :: rest => e.toSexp ++ " " ++ SExpr.listItems rest
+
+/-- Composite elements, each `(key value)`, separated by single spaces. -/
+def SExpr.elemItems : List (Option SExpr × SExpr) → String
+  | [] => ""
+  | [e] => SExpr.elemToSexp e
+  | e :: rest => SExpr.elemToSexp e ++ " " ++ SExpr.elemItems rest
+
+/-- One composite element, `(key value)`. -/
+def SExpr.elemToSexp : Option SExpr × SExpr → String
+  | (k, v) => "(" ++ SExpr.keyToSexp k ++ " " ++ v.toSexp ++ ")"
+
+/-- A composite key, `nil` when absent. -/
+def SExpr.keyToSexp : Option SExpr → String
+  | none => "nil"
+  | some k => k.toSexp
+
+end
+
+mutual
+
+def SStmt.toSexp : SStmt → String
+  | .varDecl x t => "(vardecl " ++ sexpQuote x ++ " " ++ t.toSexp ++ ")"
+  | .define lhs rhs =>
+      "(define " ++ sexpList (lhs.map sexpQuote) ++ " (" ++ SExpr.listItems rhs ++ "))"
+  | .assign lhs rhs =>
+      "(assign (" ++ SExpr.listItems lhs ++ ") (" ++ SExpr.listItems rhs ++ "))"
+  | .compound op lhs rhs =>
+      "(compound " ++ sexpQuote op ++ " " ++ lhs.toSexp ++ " " ++ rhs.toSexp ++ ")"
+  | .incDec lhs inc =>
+      "(incdec " ++ lhs.toSexp ++ " " ++ (if inc then "\"++\"" else "\"--\"") ++ ")"
+  | .exprStmt e => "(expr " ++ e.toSexp ++ ")"
+  | .ifReturn c es => "(ifreturn " ++ c.toSexp ++ " (" ++ SExpr.listItems es ++ "))"
+  | .ifPanic c msg => "(ifpanic " ++ c.toSexp ++ " " ++ sexpQuote msg ++ ")"
+  | .forCount i bound body =>
+      "(forcount " ++ sexpQuote i ++ " " ++ bound.toSexp ++ " ("
+        ++ SStmt.listItems body ++ "))"
+  | .ret es => "(ret (" ++ SExpr.listItems es ++ "))"
+
+/-- The statements of a list, separated by single spaces, unparenthesised. -/
+def SStmt.listItems : List SStmt → String
+  | [] => ""
+  | [s] => s.toSexp
+  | s :: rest => s.toSexp ++ " " ++ SStmt.listItems rest
+
+end
+
+/-- A surface statement list, parenthesised: the `line` payload of the oracle
+    format. -/
+def stmtsToSexp (ss : List SStmt) : String :=
+  "(" ++ SStmt.listItems ss ++ ")"
+
+end Go.Surface

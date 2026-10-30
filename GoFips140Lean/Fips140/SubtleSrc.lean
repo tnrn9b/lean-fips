@@ -46,12 +46,20 @@
     below assert which functions have `Fragment = Src` and which do not, so
     the deviation set is CHECKED here and not merely described.
 
-  `<name>Ast` is `<name>Fragment` parsed. `fromExternal` needs a string
-  LITERAL, so the literal is repeated in the `Ast` definition rather than
-  referring to the `Fragment` definition; both come from one variable in the
-  generator, and `--check` is what keeps them together.
+  ## The two trees per function
+
+  * `<name>Surface` is `<name>Fragment` parsed into the Go-shaped surface tree
+    (`Go/Surface.lean`). `fromExternal` needs a string LITERAL, so the literal
+    is repeated in the `Surface` definition rather than referring to the
+    `Fragment` definition; both come from one variable in the generator, and
+    `--check` is what keeps them together.
+  * `<name>Ast` is `<name>Surface` translated by `Go.lower` onto the evaluated
+    forms (`Go/Syntax.lean`). The `by decide` is the translation's check: a
+    refused translation fails to elaborate there, at the definition that
+    names the function.
 -/
 import GoFips140Lean.Go.Grammar
+import GoFips140Lean.Go.Lower
 import GoFips140Lean.Go.Semantics
 
 namespace Go.Fips140.Subtle.Src
@@ -74,9 +82,13 @@ def compareSrc : String :=
 def compareFragment : String :=
   "if len(x) != len(y) {\n    return int(0)\n};\n\nvar v byte;\n\nfor i := 0; i < len(x); i++ {\n    v |= x[i] ^ y[i]\n};\n\nreturn int((uint32(v^0) - 1) >> 31)"
 
-/-- `ConstantTimeCompare`'s body, parsed. -/
-def compareAst : List Go.GoStmt :=
+/-- `ConstantTimeCompare`'s body, parsed into the surface tree. -/
+def compareSurface : List Go.Surface.SStmt :=
   fromExternal go "if len(x) != len(y) {\n    return int(0)\n};\n\nvar v byte;\n\nfor i := 0; i < len(x); i++ {\n    v |= x[i] ^ y[i]\n};\n\nreturn int((uint32(v^0) - 1) >> 31)"
+
+/-- `ConstantTimeCompare`'s body, translated onto the evaluated forms. -/
+def compareAst : List Go.GoStmt :=
+  Go.lowered compareSurface (by decide)
 
 -- `ConstantTimeCompare` DOES deviate: the rewrites above are real substitutions.
 #guard compareFragment ≠ compareSrc
@@ -105,9 +117,13 @@ def selectSrc : String :=
 def selectFragment : String :=
   "return ^(v-1)&x | (v-1)&y"
 
-/-- `ConstantTimeSelect`'s body, parsed. -/
-def selectAst : List Go.GoStmt :=
+/-- `ConstantTimeSelect`'s body, parsed into the surface tree. -/
+def selectSurface : List Go.Surface.SStmt :=
   fromExternal go "return ^(v-1)&x | (v-1)&y"
+
+/-- `ConstantTimeSelect`'s body, translated onto the evaluated forms. -/
+def selectAst : List Go.GoStmt :=
+  Go.lowered selectSurface (by decide)
 
 -- `ConstantTimeSelect` is the mechanically normalized text and nothing more.
 #guard selectFragment = selectSrc
@@ -136,9 +152,13 @@ def byteEqSrc : String :=
 def byteEqFragment : String :=
   "return int((uint32(x^y) - 1) >> 31)"
 
-/-- `ConstantTimeByteEq`'s body, parsed. -/
-def byteEqAst : List Go.GoStmt :=
+/-- `ConstantTimeByteEq`'s body, parsed into the surface tree. -/
+def byteEqSurface : List Go.Surface.SStmt :=
   fromExternal go "return int((uint32(x^y) - 1) >> 31)"
+
+/-- `ConstantTimeByteEq`'s body, translated onto the evaluated forms. -/
+def byteEqAst : List Go.GoStmt :=
+  Go.lowered byteEqSurface (by decide)
 
 -- `ConstantTimeByteEq` is the mechanically normalized text and nothing more.
 #guard byteEqFragment = byteEqSrc
@@ -167,9 +187,13 @@ def eqSrc : String :=
 def eqFragment : String :=
   "return int((uint64(uint32(x^y)) - 1) >> 63)"
 
-/-- `ConstantTimeEq`'s body, parsed. -/
-def eqAst : List Go.GoStmt :=
+/-- `ConstantTimeEq`'s body, parsed into the surface tree. -/
+def eqSurface : List Go.Surface.SStmt :=
   fromExternal go "return int((uint64(uint32(x^y)) - 1) >> 63)"
+
+/-- `ConstantTimeEq`'s body, translated onto the evaluated forms. -/
+def eqAst : List Go.GoStmt :=
+  Go.lowered eqSurface (by decide)
 
 -- `ConstantTimeEq` is the mechanically normalized text and nothing more.
 #guard eqFragment = eqSrc
@@ -198,9 +222,13 @@ def copySrc : String :=
 def copyFragment : String :=
   "if len(x) != len(y) {\n    panic(\"subtle: slices have different lengths\")\n};\n\nxmask := byte(v - 1);\nymask := byte(^(v - 1));\nfor i := 0; i < len(x); i++ {\n    x[i] = x[i]&xmask | y[i]&ymask\n}"
 
-/-- `ConstantTimeCopy`'s body, parsed. -/
-def copyAst : List Go.GoStmt :=
+/-- `ConstantTimeCopy`'s body, parsed into the surface tree. -/
+def copySurface : List Go.Surface.SStmt :=
   fromExternal go "if len(x) != len(y) {\n    panic(\"subtle: slices have different lengths\")\n};\n\nxmask := byte(v - 1);\nymask := byte(^(v - 1));\nfor i := 0; i < len(x); i++ {\n    x[i] = x[i]&xmask | y[i]&ymask\n}"
+
+/-- `ConstantTimeCopy`'s body, translated onto the evaluated forms. -/
+def copyAst : List Go.GoStmt :=
+  Go.lowered copySurface (by decide)
 
 -- `ConstantTimeCopy` is the mechanically normalized text and nothing more.
 #guard copyFragment = copySrc
@@ -229,9 +257,13 @@ def lessOrEqSrc : String :=
 def lessOrEqFragment : String :=
   "x32 := int32(x);\ny32 := int32(y);\nreturn int(((x32 - y32 - 1) >> 31) & 1)"
 
-/-- `ConstantTimeLessOrEq`'s body, parsed. -/
-def lessOrEqAst : List Go.GoStmt :=
+/-- `ConstantTimeLessOrEq`'s body, parsed into the surface tree. -/
+def lessOrEqSurface : List Go.Surface.SStmt :=
   fromExternal go "x32 := int32(x);\ny32 := int32(y);\nreturn int(((x32 - y32 - 1) >> 31) & 1)"
+
+/-- `ConstantTimeLessOrEq`'s body, translated onto the evaluated forms. -/
+def lessOrEqAst : List Go.GoStmt :=
+  Go.lowered lessOrEqSurface (by decide)
 
 -- `ConstantTimeLessOrEq` is the mechanically normalized text and nothing more.
 #guard lessOrEqFragment = lessOrEqSrc

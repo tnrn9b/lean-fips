@@ -17,8 +17,8 @@
 #                    one too small) must make it exit 1 with differing lines.
 #                    Exits 0 only if the mutation is caught.
 #
-#   asts             the AST oracle. Runs `lake exe print-asts` (every derived
-#                    `<name>Ast` as an s-expression) and `go-oracle asts` on
+#   asts             the AST oracle. Runs `lake exe print-asts` (every parsed
+#                    `<name>Surface` as an s-expression) and `go-oracle asts` on
 #                    `normalize-go.py --fragments` (the same s-expressions from
 #                    go/parser) and diffs them. Success prints
 #                    `oracle-check: asts PASS (<n> functions)`. It reads only

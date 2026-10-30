@@ -115,6 +115,17 @@ THEOREMS=(
   "Go.Fips140.Subtle.KAT.lessOrEq_kat"
   "Go.Fips140.Subtle.KAT.compare_kat"
   "Go.Fips140.Subtle.KAT.copy_kat"
+  # Phase 1, Task 1: the translation from the surface tree. `Go.lower` is on
+  # the derivation path (each `<prefix>Ast` is `Go.lowered <prefix>Surface _`),
+  # so these six pin its effect on every function proved today: each says the
+  # parsed surface tree lowers to exactly the evaluated tree the grammar
+  # produced before it was retargeted. In Fips140/SubtleLower.lean; `rfl`.
+  "Go.Fips140.Subtle.Src.compare_lower_eq"
+  "Go.Fips140.Subtle.Src.select_lower_eq"
+  "Go.Fips140.Subtle.Src.byteEq_lower_eq"
+  "Go.Fips140.Subtle.Src.eq_lower_eq"
+  "Go.Fips140.Subtle.Src.copy_lower_eq"
+  "Go.Fips140.Subtle.Src.lessOrEq_lower_eq"
   # Task 9's bridge theorems: the derived definitions agree with the
   # hand-written transliterations now in Go.Fips140.Subtle.Legacy. These are
   # the evidence that derivation reproduces the reviewed, KAT-tested

@@ -3,11 +3,12 @@ import GoFips140Lean.Fips140.SubtleSrc
 
 /-! # The s-expression printer (Task 4)
 
-`Go.stmtsToSexp` renders a derived `<name>Ast` in the format `go-oracle asts`
-produces from `go/parser`. `tools/oracle-check.sh asts` diffs the two over all
-six `subtle` functions; these guards pin the Lean side by hand, one per
-function, written from the matching `#guard` in `Tests/Derived.lean` and not
-from the printer's own output.
+`Go.stmtsToSexp` renders a derived `<name>Ast` (the evaluated tree). Until
+Phase 1 this was the format `go-oracle asts` produced; the oracle now compares
+the SURFACE printer `Go.Surface.stmtsToSexp`, pinned in `Tests/Lower.lean`.
+These guards pin the evaluated printer by hand, one per function, written
+from the matching `#guard` in `Tests/Derived.lean` and not from the printer's
+own output.
 
 The grammar:
 

@@ -1,13 +1,24 @@
 /-
   Go/Grammar.lean — the DSLean rule table mapping Go concrete syntax to the
-  AST in `Go/Syntax.lean`.
+  surface tree in `Go/Surface.lean`.
 
   These rules are a PARSER and nothing else. They map concrete syntax to
-  constructors; they give no meaning to anything. `Go.evalExpr`
-  (`Go/Semantics.lean`) is what assigns meaning, and it is deliberately
-  partial, so a string can parse into a well-formed `GoExpr` that evaluates to
-  `none`. Keeping the two separate is what lets the semantics refuse
-  out-of-fragment code instead of the grammar guessing at it.
+  surface constructors; they give no meaning to anything. `Go.lower`
+  (`Go/Lower.lean`) translates the surface tree onto the evaluated forms of
+  `Go/Syntax.lean`, refusing what those forms cannot express, and
+  `Go.evalExpr` (`Go/Semantics.lean`) is what assigns meaning. Both are
+  deliberately partial, so a string can parse into a well-formed tree that
+  `lower` refuses or that evaluates to `none`. Keeping the layers separate is
+  what lets them refuse out-of-fragment code instead of the grammar guessing
+  at it.
+
+  **Retargeted in Phase 1.** The rules below produced `GoExpr`/`GoStmt`
+  directly until the surface tree existed. Coverage is unchanged: every rule
+  still matches the same text and `lower` maps its surface result back to the
+  constructor it used to produce. Notes below that name `GoExpr`
+  constructors describe what a parse lowers to. Conversions, `len` and `min`
+  now produce calls of the identifier, `call (ident "uint32") [e]`, as
+  go/parser reads them, and operators are carried as Go's spellings.
 
   Task 8 extends this file with the statement fragment. The sections below are
   ordered so that addition is additive: the precedence ladder is stated once,
@@ -189,8 +200,10 @@ end Go
 
 /-! # The `go` category
 
-  `numberCast := GoExpr.lit` sends a Go integer literal to `GoExpr.lit`, and
-  `identCast := GoExpr.var` sends a Go identifier to `GoExpr.var`. Both are
+  `numberCast := Go.Surface.SExpr.lit` sends a Go integer literal to
+  `SExpr.lit`, and `identCast := Go.Surface.SExpr.ident` sends a Go
+  identifier to `SExpr.ident` (they lower to `GoExpr.lit` and `GoExpr.var`,
+  which is what the notes below call them). Both are
   needed and neither is optional:
 
   * Without `numberCast`, DSLean's numeral route returns a bare `Nat` and tries
@@ -287,55 +300,55 @@ end Go
 
 open Go.Precedence
 
-external go (numberCast := Go.GoExpr.lit) (identCast := Go.GoExpr.var) where
+external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.ident) where
   -- Go level 3: comparisons. Non-associative in Go (`a < b < c` is a type
   -- error, not a parse error), so they are declared left-associative here and
   -- the type error is left to `evalExpr`, which refuses a comparison whose
   -- operand is a `bool`.
-  a "==" b <==> Go.GoExpr.bin .eq a b ; (precedence := cmpLevel)
-  a "!=" b <==> Go.GoExpr.bin .ne a b ; (precedence := cmpLevel)
-  a "<" b  <==> Go.GoExpr.bin .lt a b ; (precedence := cmpLevel)
-  a "<=" b <==> Go.GoExpr.bin .le a b ; (precedence := cmpLevel)
-  a ">" b  <==> Go.GoExpr.bin .gt a b ; (precedence := cmpLevel)
-  a ">=" b <==> Go.GoExpr.bin .ge a b ; (precedence := cmpLevel)
+  a "==" b <==> Go.Surface.SExpr.binop "==" a b ; (precedence := cmpLevel)
+  a "!=" b <==> Go.Surface.SExpr.binop "!=" a b ; (precedence := cmpLevel)
+  a "<" b <==> Go.Surface.SExpr.binop "<" a b ; (precedence := cmpLevel)
+  a "<=" b <==> Go.Surface.SExpr.binop "<=" a b ; (precedence := cmpLevel)
+  a ">" b <==> Go.Surface.SExpr.binop ">" a b ; (precedence := cmpLevel)
+  a ">=" b <==> Go.Surface.SExpr.binop ">=" a b ; (precedence := cmpLevel)
 
   -- Go level 4: `+ - | ^`. Note `|` and `^` are HERE, with `+`, not below it.
-  a "+" b <==> Go.GoExpr.bin .add a b ; (precedence := addLevel)
-  a "-" b <==> Go.GoExpr.bin .sub a b ; (precedence := addLevel)
-  a "|" b <==> Go.GoExpr.bin .or a b  ; (precedence := addLevel)
-  a "^" b <==> Go.GoExpr.bin .xor a b ; (precedence := addLevel)
+  a "+" b <==> Go.Surface.SExpr.binop "+" a b ; (precedence := addLevel)
+  a "-" b <==> Go.Surface.SExpr.binop "-" a b ; (precedence := addLevel)
+  a "|" b <==> Go.Surface.SExpr.binop "|" a b ; (precedence := addLevel)
+  a "^" b <==> Go.Surface.SExpr.binop "^" a b ; (precedence := addLevel)
 
   -- Go level 5: `* << >> & &^`. Note `&` is HERE, tighter than `+`.
-  a "*" b  <==> Go.GoExpr.bin .mul a b    ; (precedence := mulLevel)
-  a "<<" b <==> Go.GoExpr.bin .shl a b    ; (precedence := mulLevel)
-  a ">>" b <==> Go.GoExpr.bin .shr a b    ; (precedence := mulLevel)
-  a "&" b  <==> Go.GoExpr.bin .and a b    ; (precedence := mulLevel)
-  a "&^" b <==> Go.GoExpr.bin .andNot a b ; (precedence := mulLevel)
+  a "*" b <==> Go.Surface.SExpr.binop "*" a b ; (precedence := mulLevel)
+  a "<<" b <==> Go.Surface.SExpr.binop "<<" a b ; (precedence := mulLevel)
+  a ">>" b <==> Go.Surface.SExpr.binop ">>" a b ; (precedence := mulLevel)
+  a "&" b <==> Go.Surface.SExpr.binop "&" a b ; (precedence := mulLevel)
+  a "&^" b <==> Go.Surface.SExpr.binop "&^" a b ; (precedence := mulLevel)
 
   -- Unary. Go spells bitwise NOT `^`, not `~`; the binary `^` above is xor.
-  "^" e <==> Go.GoExpr.bnot e ; (precedence := unaryLevel)
-  "-" e <==> Go.GoExpr.neg e  ; (precedence := unaryLevel)
+  "^" e <==> Go.Surface.SExpr.unop "^" e ; (precedence := unaryLevel)
+  "-" e <==> Go.Surface.SExpr.unop "-" e ; (precedence := unaryLevel)
 
   -- Primaries.
   "(" e ")" <==> e
-  s "[" i "]" <==> Go.GoExpr.index s i ; (precedence := primaryLevel)
-  "len" "(" e ")" <==> Go.GoExpr.len e
-  "min" "(" a "," b ")" <==> Go.GoExpr.min2 a b
+  s "[" i "]" <==> Go.Surface.SExpr.index s i ; (precedence := primaryLevel)
+  "len" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "len") [e]
+  "min" "(" a "," b ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "min") [a, b]
 
   -- Conversions, one per integer type in `GoType`. `slice` is absent: Go has
   -- no conversion from an integer expression to a slice, and `evalExpr`
   -- refuses one, so there is nothing for a rule to denote.
-  "byte" "(" e ")" <==> Go.GoExpr.conv .byte e
-  "uint8" "(" e ")" <==> Go.GoExpr.conv .uint8 e
-  "uint32" "(" e ")" <==> Go.GoExpr.conv .uint32 e
-  "uint64" "(" e ")" <==> Go.GoExpr.conv .uint64 e
-  "int32" "(" e ")" <==> Go.GoExpr.conv .int32 e
-  "int64" "(" e ")" <==> Go.GoExpr.conv .int64 e
-  "int" "(" e ")" <==> Go.GoExpr.conv .int e
+  "byte" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "byte") [e]
+  "uint8" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "uint8") [e]
+  "uint32" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "uint32") [e]
+  "uint64" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "uint64") [e]
+  "int32" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "int32") [e]
+  "int64" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "int64") [e]
+  "int" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "int") [e]
 
   -- ## Statements (Task 8)
   --
-  -- Every statement rule yields a SINGLETON `List GoStmt`, and the sequencing
+  -- Every statement rule yields a SINGLETON `List Go.Surface.SStmt`, and the sequencing
   -- rule at the bottom appends. So a statement list is flat, and a rule needs
   -- no notion of "the rest of the block".
   --
@@ -344,64 +357,68 @@ external go (numberCast := Go.GoExpr.lit) (identCast := Go.GoExpr.var) where
   -- `seqLevel`, one rung below, which is what makes the list flat rather than
   -- right-nested; see the note in `Precedence`.
   --
-  -- The assignment-target slots (`x` in `assign`, `define`, `compound`, and
-  -- the `varDecl` name) are `String`, not `GoExpr`, while `identCast` makes a
-  -- parsed identifier a `GoExpr.var`. The rules therefore target the PARTIAL
-  -- BUILDERS in `Go/StmtBuilders.lean` — `Go.mkAssign` and friends — which
-  -- pattern-match the identifier out and send anything else to
+  -- The name slots of the surface `define` and `varDecl` are `String`, not
+  -- `SExpr`, while `identCast` makes a parsed identifier a `SExpr.ident`.
+  -- The rules therefore target the BUILDERS in `Go/StmtBuilders.lean` —
+  -- `Go.Surface.mkDefine` and friends — which pattern-match the identifier
+  -- out and send anything else to `Go.Surface.rejectStmt`, which `Go.lower`
+  -- refuses. (`assign` and `compound` take `SExpr` targets, so their
+  -- builders are total and `lower` checks the target.) Until Phase 1 these
+  -- were the evaluated tree's partial builders, sending a non-name to
   -- `Go.rejectStmt`. See the note at the head of `Go/StmtBuilders.lean`
   -- ("Statement builders: why the targets are functions, not constructors")
   -- for the two routes that do not work and for why the
-  -- builders return `List GoStmt` rather than `String`. No DSLean change was
+  -- builders return a statement list rather than `String`. No DSLean change was
   -- needed.
 
   -- `var x T`. One rule per scalar type in `GoType`; `slice` is absent
   -- because Go's zero slice is `nil`, which the fragment does not have and
   -- `evalStmts` refuses.
-  "var" x "byte" <==> Go.mkVarDecl .byte x     ; (precedence := stmtLevel)
-  "var" x "uint8" <==> Go.mkVarDecl .uint8 x   ; (precedence := stmtLevel)
-  "var" x "uint32" <==> Go.mkVarDecl .uint32 x ; (precedence := stmtLevel)
-  "var" x "uint64" <==> Go.mkVarDecl .uint64 x ; (precedence := stmtLevel)
-  "var" x "int32" <==> Go.mkVarDecl .int32 x   ; (precedence := stmtLevel)
-  "var" x "int64" <==> Go.mkVarDecl .int64 x   ; (precedence := stmtLevel)
-  "var" x "int" <==> Go.mkVarDecl .int x       ; (precedence := stmtLevel)
+  "var" x "byte" <==> Go.Surface.mkVarDecl (.basic "byte") x ; (precedence := stmtLevel)
+  "var" x "uint8" <==> Go.Surface.mkVarDecl (.basic "uint8") x ; (precedence := stmtLevel)
+  "var" x "uint32" <==> Go.Surface.mkVarDecl (.basic "uint32") x ; (precedence := stmtLevel)
+  "var" x "uint64" <==> Go.Surface.mkVarDecl (.basic "uint64") x ; (precedence := stmtLevel)
+  "var" x "int32" <==> Go.Surface.mkVarDecl (.basic "int32") x ; (precedence := stmtLevel)
+  "var" x "int64" <==> Go.Surface.mkVarDecl (.basic "int64") x ; (precedence := stmtLevel)
+  "var" x "int" <==> Go.Surface.mkVarDecl (.basic "int") x ; (precedence := stmtLevel)
 
   -- `x := e` and `x = e`. Distinct statements: `:=` declares (and shadows),
   -- `=` updates in place and is refused on an undeclared name.
-  x ":=" e <==> Go.mkDefine x e ; (precedence := stmtLevel)
-  x "=" e <==> Go.mkAssign x e  ; (precedence := stmtLevel)
+  x ":=" e <==> Go.Surface.mkDefine x e ; (precedence := stmtLevel)
+  x "=" e <==> Go.Surface.mkAssign x e ; (precedence := stmtLevel)
 
-  -- `x[i] = e` writes through the slice into the backing array. Its target is
-  -- a `GoExpr`, not a `String`, so an arbitrary expression is admissible here
-  -- in a way it is not on the left of a plain `=`.
-  s "[" i "]" "=" e <==> [Go.GoStmt.assignIdx s i e] ; (precedence := stmtLevel)
+  -- `x[i] = e` writes through the slice into the backing array; it lowers to
+  -- `GoStmt.assignIdx`. It keeps its own rule, producing the same surface
+  -- tree `x "=" e` would for an index target, so the text it matches is
+  -- unchanged.
+  s "[" i "]" "=" e <==> Go.Surface.mkAssign (Go.Surface.SExpr.index s i) e ; (precedence := stmtLevel)
 
   -- `x op= e`, one per compound operator Go actually spells. Go has no
   -- compound COMPARISON, so `GoBinOp`'s six comparisons get no rule — which
   -- is why `Tests/SemanticsStmt.lean`'s refusal of `.compound .lt` cannot
   -- arise from source text.
-  x "|=" e <==> Go.mkCompound .or x e      ; (precedence := stmtLevel)
-  x "^=" e <==> Go.mkCompound .xor x e     ; (precedence := stmtLevel)
-  x "&=" e <==> Go.mkCompound .and x e     ; (precedence := stmtLevel)
-  x "&^=" e <==> Go.mkCompound .andNot x e ; (precedence := stmtLevel)
-  x "+=" e <==> Go.mkCompound .add x e     ; (precedence := stmtLevel)
-  x "-=" e <==> Go.mkCompound .sub x e     ; (precedence := stmtLevel)
-  x "*=" e <==> Go.mkCompound .mul x e     ; (precedence := stmtLevel)
-  x "<<=" e <==> Go.mkCompound .shl x e    ; (precedence := stmtLevel)
-  x ">>=" e <==> Go.mkCompound .shr x e    ; (precedence := stmtLevel)
+  x "|=" e <==> Go.Surface.mkCompound "|=" x e ; (precedence := stmtLevel)
+  x "^=" e <==> Go.Surface.mkCompound "^=" x e ; (precedence := stmtLevel)
+  x "&=" e <==> Go.Surface.mkCompound "&=" x e ; (precedence := stmtLevel)
+  x "&^=" e <==> Go.Surface.mkCompound "&^=" x e ; (precedence := stmtLevel)
+  x "+=" e <==> Go.Surface.mkCompound "+=" x e ; (precedence := stmtLevel)
+  x "-=" e <==> Go.Surface.mkCompound "-=" x e ; (precedence := stmtLevel)
+  x "*=" e <==> Go.Surface.mkCompound "*=" x e ; (precedence := stmtLevel)
+  x "<<=" e <==> Go.Surface.mkCompound "<<=" x e ; (precedence := stmtLevel)
+  x ">>=" e <==> Go.Surface.mkCompound ">>=" x e ; (precedence := stmtLevel)
 
   -- `return e` and a bare `return`. Declaration order is irrelevant here, as
   -- everywhere in this table — DSLean carries no precedence in it. The two
   -- rules are told apart by whether an expression follows the atom.
-  "return" e <==> [Go.GoStmt.ret e] ; (precedence := stmtLevel)
-  "return" <==> [Go.GoStmt.retVoid] ; (precedence := stmtLevel)
+  "return" e <==> [Go.Surface.SStmt.ret [e]] ; (precedence := stmtLevel)
+  "return" <==> [Go.Surface.SStmt.ret []] ; (precedence := stmtLevel)
 
   -- `if c { return e }` and `if c { panic("…") }`. These are GUARDS: control
   -- either leaves the function or falls through. There is no `else` arm and
   -- no general conditional, because `GoStmt` has neither — a plain `if` with
   -- an ordinary body is outside the fragment and must fail, which
   -- `Tests/Rejection.lean` pins.
-  "if" c "{" "return" e "}" <==> [Go.GoStmt.ifReturn c e] ; (precedence := stmtLevel)
+  "if" c "{" "return" e "}" <==> [Go.Surface.SStmt.ifReturn c [e]] ; (precedence := stmtLevel)
 
   -- The panic message is matched as fixed ATOMS, not as a string literal:
   -- DSLean has no `str` leaf in an external category, and an atom may not
@@ -411,18 +428,18 @@ external go (numberCast := Go.GoExpr.lit) (identCast := Go.GoExpr.var) where
   -- no string constructor, so the fragment genuinely admits this one panic
   -- and no other. See NOTES.md.
   "if" c "{" "panic" "(\"subtle:" "slices" "have" "different" "lengths\")" "}"
-    <==> [Go.GoStmt.ifPanic c "subtle: slices have different lengths"]
+    <==> [Go.Surface.SStmt.ifPanic c "subtle: slices have different lengths"]
     ; (precedence := stmtLevel)
 
   -- `for init ; cond ; post++ { body }`. The three clauses are parsed
-  -- generically and checked by `Go.mkForCount`, because DSLean rejects a
+  -- generically and checked by `Go.Surface.mkForCount`, because DSLean rejects a
   -- repeated variable name on a left-hand side and so the parser cannot
   -- require the three occurrences of the counter to agree. A header that is
-  -- not the counted loop becomes `Go.rejectStmt`, which `evalStmts` refuses
-  -- WHEN EXECUTED.
+  -- not the counted loop becomes `Go.Surface.rejectStmt`, which `Go.lower`
+  -- refuses wherever it sits.
   -- See the note above `mkForCount` in `Go/StmtBuilders.lean`.
   "for" init ";" cnd ";" post "++" "{" body "}"
-    <==> Go.mkForCount init cnd post body ; (precedence := stmtLevel)
+    <==> Go.Surface.mkForCount init cnd post body ; (precedence := stmtLevel)
 
   -- Sequencing: the LOOSEST rule in the table, which is what makes a
   -- statement list flat rather than right-nested.
@@ -454,4 +471,4 @@ external go (numberCast := Go.GoExpr.lit) (identCast := Go.GoExpr.var) where
   -- This is NOT a catch-all: both operands must themselves parse as statement
   -- lists, so it admits nothing a statement rule does not already admit.
   -- `Tests/Rejection.lean` depends on that.
-  a ";" b <==> (a ++ b : List Go.GoStmt) ; (precedence := seqLevel)
+  a ";" b <==> (a ++ b : List Go.Surface.SStmt) ; (precedence := seqLevel)

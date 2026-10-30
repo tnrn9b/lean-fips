@@ -32,8 +32,8 @@
 // reads the JSON array `tools/normalize-go.py --fragments` prints
 // ({"name", "signature", "fragment"}), parses each as
 // `package p; func F<signature> { <fragment> }` with go/parser, and prints
-// one line per entry, in input order, in the s-expression format of
-// GoFips140Lean/Go/Sexp.lean:
+// one line per entry, in input order, in the surface s-expression format of
+// GoFips140Lean/Go/Sexp.lean (`Go.Surface.stmtsToSexp`):
 //
 //	<name>\t(<stmt> ...)
 //
@@ -220,18 +220,20 @@ var baseTypes = map[string]bool{
 	"int32": true, "int64": true, "int": true,
 }
 
-var binOps = map[token.Token]string{
-	token.XOR: "xor", token.AND: "and", token.OR: "or", token.AND_NOT: "andnot",
-	token.ADD: "add", token.SUB: "sub", token.MUL: "mul",
-	token.SHL: "shl", token.SHR: "shr",
-	token.EQL: "eq", token.NEQ: "ne", token.LSS: "lt", token.LEQ: "le",
-	token.GTR: "gt", token.GEQ: "ge",
+// The operators today's grammar parses, printed as Go spells them
+// (token.Token.String), which is also how the Lean surface tree carries them.
+var binOps = map[token.Token]bool{
+	token.XOR: true, token.AND: true, token.OR: true, token.AND_NOT: true,
+	token.ADD: true, token.SUB: true, token.MUL: true,
+	token.SHL: true, token.SHR: true,
+	token.EQL: true, token.NEQ: true, token.LSS: true, token.LEQ: true,
+	token.GTR: true, token.GEQ: true,
 }
 
-var compoundOps = map[token.Token]string{
-	token.OR_ASSIGN: "or", token.XOR_ASSIGN: "xor", token.AND_ASSIGN: "and",
-	token.AND_NOT_ASSIGN: "andnot", token.ADD_ASSIGN: "add", token.SUB_ASSIGN: "sub",
-	token.MUL_ASSIGN: "mul", token.SHL_ASSIGN: "shl", token.SHR_ASSIGN: "shr",
+var compoundOps = map[token.Token]bool{
+	token.OR_ASSIGN: true, token.XOR_ASSIGN: true, token.AND_ASSIGN: true,
+	token.AND_NOT_ASSIGN: true, token.ADD_ASSIGN: true, token.SUB_ASSIGN: true,
+	token.MUL_ASSIGN: true, token.SHL_ASSIGN: true, token.SHR_ASSIGN: true,
 }
 
 func (c *converter) stmts(list []ast.Stmt) string {
@@ -242,9 +244,20 @@ func (c *converter) stmts(list []ast.Stmt) string {
 	return "(" + strings.Join(parts, " ") + ")"
 }
 
+// exprs renders a parenthesised, space-separated expression list.
+func (c *converter) exprs(list []ast.Expr) string {
+	parts := make([]string, 0, len(list))
+	for _, e := range list {
+		parts = append(parts, c.expr(e))
+	}
+	return "(" + strings.Join(parts, " ") + ")"
+}
+
+// typ renders a `var` declaration's type. Only the seven basic types are
+// mapped; they print as (basic "n").
 func (c *converter) typ(e ast.Expr) string {
 	if id, ok := e.(*ast.Ident); ok && baseTypes[id.Name] {
-		return id.Name
+		return "(basic " + quote(id.Name) + ")"
 	}
 	c.refuse(e, fmt.Sprintf("type %T (want one of the seven types)", e))
 	return ""
@@ -274,21 +287,21 @@ func (c *converter) stmt(s ast.Stmt) string {
 		if len(s.Lhs) != 1 || len(s.Rhs) != 1 {
 			c.refuse(s, "multi-value assignment")
 		}
-		rhs := c.expr(s.Rhs[0])
 		switch s.Tok {
 		case token.DEFINE:
-			return "(define " + quote(c.ident(s.Lhs[0], "define target")) + " " + rhs + ")"
-		case token.ASSIGN:
-			if ix, ok := s.Lhs[0].(*ast.IndexExpr); ok {
-				return "(assignidx " + c.expr(ix.X) + " " + c.expr(ix.Index) + " " + rhs + ")"
+			names := make([]string, 0, len(s.Lhs))
+			for _, l := range s.Lhs {
+				names = append(names, quote(c.ident(l, "define target")))
 			}
-			return "(assign " + quote(c.ident(s.Lhs[0], "assignment target")) + " " + rhs + ")"
+			return "(define (" + strings.Join(names, " ") + ") " + c.exprs(s.Rhs) + ")"
+		case token.ASSIGN:
+			return "(assign " + c.exprs(s.Lhs) + " " + c.exprs(s.Rhs) + ")"
 		default:
-			op, ok := compoundOps[s.Tok]
-			if !ok {
+			if !compoundOps[s.Tok] {
 				c.refuse(s, "assignment operator "+s.Tok.String())
 			}
-			return "(compound " + op + " " + quote(c.ident(s.Lhs[0], "compound target")) + " " + rhs + ")"
+			return "(compound " + quote(s.Tok.String()) + " " + c.expr(s.Lhs[0]) + " " +
+				c.expr(s.Rhs[0]) + ")"
 		}
 	case *ast.IfStmt:
 		if s.Init != nil || s.Else != nil {
@@ -303,7 +316,7 @@ func (c *converter) stmt(s ast.Stmt) string {
 			if len(b.Results) != 1 {
 				c.refuse(b, "return in an if (want one result)")
 			}
-			return "(ifreturn " + cond + " " + c.expr(b.Results[0]) + ")"
+			return "(ifreturn " + cond + " " + c.exprs(b.Results) + ")"
 		case *ast.ExprStmt:
 			call, ok := b.X.(*ast.CallExpr)
 			if ok {
@@ -342,13 +355,10 @@ func (c *converter) stmt(s ast.Stmt) string {
 		}
 		return "(forcount " + quote(i) + " " + c.expr(cond.Y) + " " + c.stmts(s.Body.List) + ")"
 	case *ast.ReturnStmt:
-		switch len(s.Results) {
-		case 0:
-			return "(retvoid)"
-		case 1:
-			return "(ret " + c.expr(s.Results[0]) + ")"
+		if len(s.Results) > 1 {
+			c.refuse(s, "return of several values")
 		}
-		c.refuse(s, "return of several values")
+		return "(ret " + c.exprs(s.Results) + ")"
 	}
 	c.refuse(s, fmt.Sprintf("statement %T", s))
 	return ""
@@ -367,38 +377,37 @@ func (c *converter) expr(e ast.Expr) string {
 	case *ast.ParenExpr:
 		return c.expr(e.X)
 	case *ast.Ident:
-		return "(var " + quote(e.Name) + ")"
+		if e.Name == "_" {
+			c.refuse(e, "the blank identifier as a value")
+		}
+		return "(ident " + quote(e.Name) + ")"
 	case *ast.BasicLit:
 		if e.Kind != token.INT {
 			c.refuse(e, "literal "+e.Kind.String()+" "+e.Value)
 		}
 		return "(lit " + c.intValue(e).String() + ")"
 	case *ast.UnaryExpr:
-		switch e.Op {
-		case token.XOR:
-			return "(bnot " + c.expr(e.X) + ")"
-		case token.SUB:
-			return "(neg " + c.expr(e.X) + ")"
+		if e.Op != token.XOR && e.Op != token.SUB {
+			c.refuse(e, "unary operator "+e.Op.String())
 		}
-		c.refuse(e, "unary operator "+e.Op.String())
+		return "(unop " + quote(e.Op.String()) + " " + c.expr(e.X) + ")"
 	case *ast.BinaryExpr:
-		op, ok := binOps[e.Op]
-		if !ok {
+		if !binOps[e.Op] {
 			c.refuse(e, "binary operator "+e.Op.String())
 		}
-		return "(bin " + op + " " + c.expr(e.X) + " " + c.expr(e.Y) + ")"
+		return "(binop " + quote(e.Op.String()) + " " + c.expr(e.X) + " " + c.expr(e.Y) + ")"
 	case *ast.CallExpr:
+		// Today's grammar parses calls of `len`, `min` and the seven basic
+		// type names only (a conversion is a call, as go/parser reads it).
 		id, ok := e.Fun.(*ast.Ident)
 		if !ok || e.Ellipsis.IsValid() {
 			c.refuse(e, fmt.Sprintf("call of %T", e.Fun))
 		}
 		switch {
-		case baseTypes[id.Name] && len(e.Args) == 1:
-			return "(conv " + id.Name + " " + c.expr(e.Args[0]) + ")"
-		case id.Name == "len" && len(e.Args) == 1:
-			return "(len " + c.expr(e.Args[0]) + ")"
-		case id.Name == "min" && len(e.Args) == 2:
-			return "(min " + c.expr(e.Args[0]) + " " + c.expr(e.Args[1]) + ")"
+		case baseTypes[id.Name] && len(e.Args) == 1,
+			id.Name == "len" && len(e.Args) == 1,
+			id.Name == "min" && len(e.Args) == 2:
+			return "(call " + c.expr(e.Fun) + " " + c.exprs(e.Args) + ")"
 		}
 		c.refuse(e, fmt.Sprintf("call %s with %d arguments", id.Name, len(e.Args)))
 	case *ast.IndexExpr:
