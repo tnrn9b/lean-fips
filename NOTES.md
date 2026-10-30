@@ -762,12 +762,14 @@ package takes a numeric suffix in source order; none occurs today).
 **`--check-scope SET`** exits 1 unless the manifest's functions are the set.
 One function is outside it: `ConstantTimeCopy`, which the inventory places in
 Phase 2 (its panic message is a string literal). It keeps its derivation; a
-manifest function outside the set is accepted only when it is a derivation
-made before Phase 1, that is, a function of a derived file in the Phase 0
-form (no `translate` key: `constant_time.go`), and is printed as a note. A
-function a Phase 1 file lists under `translate` has no exemption: dropping
-`fips140/aes/aes.go Block BlockSize` from the set fails the check (a
-selftest pins that). Everything else is a difference.
+manifest function outside the set is accepted only when its key, in the set
+file's `file TAB receiver TAB name` format, is named in `SCOPE_EXEMPT` in
+tools/normalize-go.py and it is translated; it is printed as a note. The set
+holds exactly one key, `fips140/subtle/constant_time.go - ConstantTimeCopy`,
+and adding one is a reviewed edit. The check fails closed for everything
+else, whatever the file's form: dropping `fips140/aes/aes.go Block
+BlockSize` or `fips140/subtle/constant_time.go - ConstantTimeCompare` from
+the set fails it (selftests pin both).
 
 **The generated modules** hold, per function, `<prefix>GoSrc` (byte-exact),
 `<prefix>Src` (normalized) and `<prefix>Surface` (parsed). 42 functions

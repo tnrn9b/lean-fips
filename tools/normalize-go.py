@@ -818,17 +818,24 @@ def emit_outs(built):
     return result
 
 
-def check_scope(set_path, files):
+# The manifest functions `--check-scope` accepts outside the Phase 1 set, by
+# name, in the set file's own `file\treceiver\tname` format. Exactly one: the
+# Phase 0 derivation `ConstantTimeCopy`, which the inventory places in Phase 2
+# because its panic message is a string literal, and which keeps its
+# `<prefix>Ast`. Adding to this set must be a deliberate, reviewed edit.
+SCOPE_EXEMPT = frozenset({"fips140/subtle/constant_time.go\t-\tConstantTimeCopy"})
+
+
+def check_scope(set_path, files, exempt=SCOPE_EXEMPT):
     """`--check-scope SET`: the manifest's functions must be exactly the set.
 
-    A manifest function outside the set is accepted only when it is a
-    derivation made before Phase 1: a function of a file in the Phase 0 form
-    (a derived file with no `translate` key, which is `constant_time.go`).
-    `ConstantTimeCopy` is the one such function outside Phase 1, because the
-    inventory counts its panic message as a string; it keeps its
-    `<prefix>Ast` and is printed as a note. A function listed under
-    `translate` in a Phase 1 file has no exemption, so dropping one from the
-    set is a difference. Anything else is a difference and exits 1."""
+    A manifest function outside the set is accepted only when its key
+    (`file\treceiver\tname`, as the set writes it) is named in `exempt`
+    (`SCOPE_EXEMPT`: `ConstantTimeCopy` alone) and it is translated; it is
+    printed as a note. The check fails closed for everything else: any other
+    manifest function outside the set, whatever its file and whether or not
+    it is translated, is a difference and exits 1, as is any set function
+    missing from the manifest."""
     try:
         with open(set_path) as f:
             want = [l for l in f.read().splitlines() if l]
@@ -848,7 +855,7 @@ def check_scope(set_path, files):
         status = 1
     for line in extra:
         pf, fn = have[line]
-        if pf.translate is None and pf.out is not None:
+        if line in exempt and pf.out is not None and pf.translates(fn):
             print("normalize-go: --check-scope: note: %s is outside the set but "
                   "translated (a Phase 0 derivation)" % line.replace("\t", " "))
             continue
@@ -1481,14 +1488,30 @@ def selftest_manifest(failures, expect):
         scope("selftest_check_scope: extra",
               ["fips140/subtle/a.go\t-\tF"], 1,
               "in the manifest but not in the set: fips140/subtle/a.go T F")
-        # Only a Phase 0 derivation (a derived file with no `translate` key)
-        # may be outside the set. A function a Phase 1 file lists under
-        # `translate` has no exemption.
+        # Only a function named in the exemption set may be outside the set,
+        # and only if it is translated; the check fails closed otherwise,
+        # whatever the file's form.
         p = write(d, "f.toml", head + 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
                   + fn % ("F", "f") + meth % "tF")
         sfiles = mf.load_manifest(p)
-        scope("selftest_check_scope: a Phase 0 derivation outside the set is a note",
-              ["fips140/subtle/a.go\t-\tF"], 0, "note: fips140/subtle/a.go T F is outside the set")
+        def scope_ex(label, lines, exempt, status, *fragments):
+            sp = write(d, "set.tsv", "".join(l + "\n" for l in lines))
+            import contextlib, io
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                got = check_scope(sp, sfiles, exempt)
+            expect(label + ": status", got, status)
+            for frag in fragments:
+                if frag not in buf.getvalue():
+                    failures.append("%s\n    output %r lacks %r" % (label, buf.getvalue(), frag))
+        scope_ex("selftest_check_scope: a named exemption outside the set is a note",
+                 ["fips140/subtle/a.go\t-\tF"], {"fips140/subtle/a.go\tT\tF"}, 0,
+                 "note: fips140/subtle/a.go T F is outside the set")
+        scope_ex("selftest_check_scope: a Phase 0-form file is not exempt by itself",
+                 ["fips140/subtle/a.go\t-\tF"], frozenset(), 1,
+                 "in the manifest but not in the set: fips140/subtle/a.go T F")
+        expect("selftest_check_scope: the exemption set",
+               sorted(SCOPE_EXEMPT), ["fips140/subtle/constant_time.go\t-\tConstantTimeCopy"])
         p = write(d, "f.toml", head + 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
                   'translate = ["T.F"]\n' + fn % ("F", "f") + meth % "tF")
         sfiles = mf.load_manifest(p)
@@ -1510,6 +1533,18 @@ def selftest_manifest(failures, expect):
         expect("selftest_check_scope_probe: status", got, 1)
         if "in the manifest but not in the set: fips140/aes/aes.go Block BlockSize" not in buf.getvalue():
             failures.append("selftest_check_scope_probe\n    output %r" % buf.getvalue())
+        # The second probe: ConstantTimeCompare, a function of the Phase 0-form
+        # file, dropped from the set must fail too.
+        probe = "fips140/subtle/constant_time.go\t-\tConstantTimeCompare"
+        expect("selftest_check_scope_probe_compare: the line is in the set", probe in real_set, True)
+        sp = write(d, "probe2.tsv", "".join(l + "\n" for l in real_set if l != probe))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            got = check_scope(sp, real)
+        expect("selftest_check_scope_probe_compare: status", got, 1)
+        if ("in the manifest but not in the set: fips140/subtle/constant_time.go - "
+                "ConstantTimeCompare") not in buf.getvalue():
+            failures.append("selftest_check_scope_probe_compare\n    output %r" % buf.getvalue())
 
         # tools/refusals.tsv: held to the manifest.
         def refusals(label, lines, *fragments, ok=None):

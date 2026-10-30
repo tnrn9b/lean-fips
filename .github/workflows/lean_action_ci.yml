@@ -30,10 +30,11 @@ jobs:
       # The manifest's functions must be exactly the Phase 1 set the
       # inventory computes on go1.24.7 (tools/phase1-set.tsv, the committed
       # copy of tools/fips-inventory/out/phase1-set.tsv). A function outside
-      # the set is accepted only when it is a derivation made before Phase 1
-      # (a file in the Phase 0 form, with no `translate` key: today only
-      # constant_time.go's ConstantTimeCopy), and is printed as a note. A
-      # translated function of a Phase 1 file has no exemption.
+      # the set is accepted only when its key is named in SCOPE_EXEMPT in
+      # tools/normalize-go.py (exactly one:
+      # fips140/subtle/constant_time.go - ConstantTimeCopy, a Phase 0
+      # derivation) and it is translated; it is printed as a note. Every
+      # other difference fails.
       - name: Check the manifest holds exactly the Phase 1 set
         run: python3 tools/normalize-go.py --check-scope tools/phase1-set.tsv
 
