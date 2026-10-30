@@ -3615,8 +3615,8 @@ rested on `Tests/Loop.lean` and the `compare_pure_fold` instance.
 
 `GoFips140Lean/Arith/` holds generic word-level modular arithmetic over
 `Vector UInt64 n`, and its instances for the four NIST prime fields. It imports
-nothing from `GoFips140Lean/Go/`; a later piece connects it to the derived Go
-definitions. Everything is in `namespace Go.Arith`, is kernel-checked, and is
+nothing from `GoFips140Lean/Go/`; the work that connects the derived Go
+definitions to these theorems is separate. Everything is in `namespace Go.Arith`, is kernel-checked, and is
 stated without inverses or `ZMod`: a Montgomery product `r` of `a` and `b`
 satisfies `val r < val p` and `val r * R % val p = val a * val b % val p`, with
 `R = 2^(64 n)`.
@@ -3637,7 +3637,7 @@ satisfies `val r < val p` and `val r * R % val p = val a * val b % val p`, with
 
 ### What each theorem says
 
-* `modAdd_correct`: for `0 < val p` and `a, b < p`, `val (modAdd p a b) =
+* `modAdd_correct`: for `a, b < p`, `val (modAdd p a b) =
   (val a + val b) % val p`. It does not assume `a + b` fits in `n` limbs: the
   carry out of the top limb is part of the borrow test. (For P-256 and P-384,
   `2 (p - 1) > R`, so this is exercised.)
@@ -3649,14 +3649,15 @@ satisfies `val r < val p` and `val r * R % val p = val a * val b % val p`, with
   `m` is the word the row computes (`montRowM`; `montRowM_toNat` gives its
   value from the inputs), and the dropped lowest word is zero. If `acc < 2 p`
   and `b < p` the result is below `2 p`.
-* `montMul_correct`: for odd `p`, `0 < n`, the `m'` condition and `a, b < p`,
+* `montMul_correct`: for `0 < n`, the `m'` condition and `b < p`,
   `val (montMul p m' a b) < val p` and the product satisfies the congruence
   above. `montSquare_correct` is the same for `montMul p m' a a`.
 * `Curves.<c>.mul_correct`, `square_correct`, `add_correct`, `sub_correct` and
   `select_correct`: the generic theorems at the curve's limbs, prime and `m'`,
   each a one-line application. `Curves.<c>.p_eq` states that the limbs are the
-  published prime; `odd`, `pos`, `lt_R`, `limbs_pos` and `m'_inv` are the
-  hypotheses of the generic theorems, proved by `decide`.
+  published prime; `limbs_pos` and `m'_inv` are the hypotheses of the generic
+  theorems, and `odd`, `pos` and `lt_R` are further facts about the prime, all
+  proved by `decide`.
 
 ### The row contract, and how to use it from the generated code
 

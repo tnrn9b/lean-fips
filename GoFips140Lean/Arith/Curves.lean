@@ -8,8 +8,9 @@ constant `m'` are copied from the pinned files
 `reference/go1.24.7/nistec/fiat/<c>_fiat64.go`. Then:
 
 * `c.p_eq` states that the limbs are the published prime, and
-* `c.odd`, `c.pos`, `c.lt_R`, `c.limbs_pos` and `c.m'_inv` discharge the
-  hypotheses of the generic theorems by kernel `decide`,
+* `c.limbs_pos` and `c.m'_inv` discharge the hypotheses of the generic
+  theorems by kernel `decide`; `c.odd`, `c.pos` and `c.lt_R` are further facts
+  about the prime, proved the same way,
 * `c.mul_correct`, `c.square_correct`, `c.add_correct`, `c.sub_correct` and
   `c.select_correct` are the generic theorems at the instance.
 
@@ -47,19 +48,19 @@ theorem limbs_pos : 0 < limbs := by decide
 
 theorem m'_inv : (m'.toNat * (p[0]'limbs_pos).toNat + 1) % 2 ^ 64 = 0 := by decide
 
-theorem mul_correct {a b : Vector UInt64 limbs} (ha : val a < val p) (hb : val b < val p) :
+theorem mul_correct {a b : Vector UInt64 limbs} (hb : val b < val p) :
     val (montMul p m' a b) < val p ∧
       val (montMul p m' a b) * 2 ^ (64 * limbs) % val p = val a * val b % val p :=
-  montMul_correct odd lt_R limbs_pos m'_inv ha hb
+  montMul_correct limbs_pos m'_inv hb
 
 theorem square_correct {a : Vector UInt64 limbs} (ha : val a < val p) :
     val (montSquare p m' a) < val p ∧
       val (montSquare p m' a) * 2 ^ (64 * limbs) % val p = val a * val a % val p :=
-  montSquare_correct odd lt_R limbs_pos m'_inv ha
+  montSquare_correct limbs_pos m'_inv ha
 
 theorem add_correct {a b : Vector UInt64 limbs} (ha : val a < val p) (hb : val b < val p) :
     val (modAdd p a b) = (val a + val b) % val p :=
-  modAdd_correct pos ha hb
+  modAdd_correct ha hb
 
 theorem sub_correct {a b : Vector UInt64 limbs} (ha : val a < val p) (hb : val b < val p) :
     val (modSub p a b) = (val a + val p - val b) % val p :=
@@ -94,19 +95,19 @@ theorem limbs_pos : 0 < limbs := by decide
 
 theorem m'_inv : (m'.toNat * (p[0]'limbs_pos).toNat + 1) % 2 ^ 64 = 0 := by decide
 
-theorem mul_correct {a b : Vector UInt64 limbs} (ha : val a < val p) (hb : val b < val p) :
+theorem mul_correct {a b : Vector UInt64 limbs} (hb : val b < val p) :
     val (montMul p m' a b) < val p ∧
       val (montMul p m' a b) * 2 ^ (64 * limbs) % val p = val a * val b % val p :=
-  montMul_correct odd lt_R limbs_pos m'_inv ha hb
+  montMul_correct limbs_pos m'_inv hb
 
 theorem square_correct {a : Vector UInt64 limbs} (ha : val a < val p) :
     val (montSquare p m' a) < val p ∧
       val (montSquare p m' a) * 2 ^ (64 * limbs) % val p = val a * val a % val p :=
-  montSquare_correct odd lt_R limbs_pos m'_inv ha
+  montSquare_correct limbs_pos m'_inv ha
 
 theorem add_correct {a b : Vector UInt64 limbs} (ha : val a < val p) (hb : val b < val p) :
     val (modAdd p a b) = (val a + val b) % val p :=
-  modAdd_correct pos ha hb
+  modAdd_correct ha hb
 
 theorem sub_correct {a b : Vector UInt64 limbs} (ha : val a < val p) (hb : val b < val p) :
     val (modSub p a b) = (val a + val p - val b) % val p :=
@@ -141,19 +142,19 @@ theorem limbs_pos : 0 < limbs := by decide
 
 theorem m'_inv : (m'.toNat * (p[0]'limbs_pos).toNat + 1) % 2 ^ 64 = 0 := by decide
 
-theorem mul_correct {a b : Vector UInt64 limbs} (ha : val a < val p) (hb : val b < val p) :
+theorem mul_correct {a b : Vector UInt64 limbs} (hb : val b < val p) :
     val (montMul p m' a b) < val p ∧
       val (montMul p m' a b) * 2 ^ (64 * limbs) % val p = val a * val b % val p :=
-  montMul_correct odd lt_R limbs_pos m'_inv ha hb
+  montMul_correct limbs_pos m'_inv hb
 
 theorem square_correct {a : Vector UInt64 limbs} (ha : val a < val p) :
     val (montSquare p m' a) < val p ∧
       val (montSquare p m' a) * 2 ^ (64 * limbs) % val p = val a * val a % val p :=
-  montSquare_correct odd lt_R limbs_pos m'_inv ha
+  montSquare_correct limbs_pos m'_inv ha
 
 theorem add_correct {a b : Vector UInt64 limbs} (ha : val a < val p) (hb : val b < val p) :
     val (modAdd p a b) = (val a + val b) % val p :=
-  modAdd_correct pos ha hb
+  modAdd_correct ha hb
 
 theorem sub_correct {a b : Vector UInt64 limbs} (ha : val a < val p) (hb : val b < val p) :
     val (modSub p a b) = (val a + val p - val b) % val p :=
@@ -188,19 +189,19 @@ theorem limbs_pos : 0 < limbs := by decide
 
 theorem m'_inv : (m'.toNat * (p[0]'limbs_pos).toNat + 1) % 2 ^ 64 = 0 := by decide
 
-theorem mul_correct {a b : Vector UInt64 limbs} (ha : val a < val p) (hb : val b < val p) :
+theorem mul_correct {a b : Vector UInt64 limbs} (hb : val b < val p) :
     val (montMul p m' a b) < val p ∧
       val (montMul p m' a b) * 2 ^ (64 * limbs) % val p = val a * val b % val p :=
-  montMul_correct odd lt_R limbs_pos m'_inv ha hb
+  montMul_correct limbs_pos m'_inv hb
 
 theorem square_correct {a : Vector UInt64 limbs} (ha : val a < val p) :
     val (montSquare p m' a) < val p ∧
       val (montSquare p m' a) * 2 ^ (64 * limbs) % val p = val a * val a % val p :=
-  montSquare_correct odd lt_R limbs_pos m'_inv ha
+  montSquare_correct limbs_pos m'_inv ha
 
 theorem add_correct {a b : Vector UInt64 limbs} (ha : val a < val p) (hb : val b < val p) :
     val (modAdd p a b) = (val a + val b) % val p :=
-  modAdd_correct pos ha hb
+  modAdd_correct ha hb
 
 theorem sub_correct {a b : Vector UInt64 limbs} (ha : val a < val p) (hb : val b < val p) :
     val (modSub p a b) = (val a + val p - val b) % val p :=

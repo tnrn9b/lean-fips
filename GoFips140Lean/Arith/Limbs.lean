@@ -162,7 +162,7 @@ theorem subChain_borrow_le {n : Nat} {a b : Vector UInt64 n} {c : UInt64}
   induction n generalizing c with
   | zero => exact h
   | succ n ih =>
-    exact ih (sub64_borrow_le (a := vhead a) (b := vhead b) h)
+    exact ih (sub64_borrow_le (a := vhead a) (b := vhead b) (c := c))
 
 /-- `subChain` computes `a - b - c` over `n` limbs with a borrow out:
 `val a + borrow * 2^(64 n) = val diff + val b + c`. -/
@@ -174,7 +174,7 @@ theorem subChain_spec {n : Nat} {a b : Vector UInt64 n} {c : UInt64}
   | zero => simp [subChain, val]
   | succ n ih =>
     have h1 := sub64_spec (a := vhead a) (b := vhead b) h
-    have h2 := ih (a := vtail a) (b := vtail b) (sub64_borrow_le (a := vhead a) (b := vhead b) h)
+    have h2 := ih (a := vtail a) (b := vtail b) (sub64_borrow_le (a := vhead a) (b := vhead b) (c := c))
     have e : (subChain (vtail a) (vtail b) (sub64 (vhead a) (vhead b) c).2).2.toNat
         * 2 ^ (64 * (n + 1))
         = 2 ^ 64 * ((subChain (vtail a) (vtail b) (sub64 (vhead a) (vhead b) c).2).2.toNat
@@ -236,5 +236,45 @@ theorem maskV_ones {n : Nat} (v : Vector UInt64 n) :
       show (vhead v).toBitVec &&& 18446744073709551615#64 = _
       rw [hm, BitVec.and_allOnes]
     rw [this]
+
+/-! ## Appending a limb, and the zero vector -/
+
+/-- The vector with limb `x` after the limbs of `v` (so `x` becomes the new
+most significant limb). -/
+def vsnoc : {n : Nat} → Vector UInt64 n → UInt64 → Vector UInt64 (n + 1)
+  | 0, _, x => vcons x ⟨#[], rfl⟩
+  | _ + 1, v, x => vcons (vhead v) (vsnoc (vtail v) x)
+
+theorem vtail_vsnoc {n : Nat} (v : Vector UInt64 (n + 1)) (x : UInt64) :
+    vtail (vsnoc v x) = vsnoc (vtail v) x := by
+  simp only [vsnoc, vtail_vcons]
+
+theorem vhead_vsnoc {n : Nat} (v : Vector UInt64 (n + 1)) (x : UInt64) :
+    vhead (vsnoc v x) = vhead v := by
+  simp only [vsnoc, vhead_vcons]
+
+theorem val_vsnoc {n : Nat} (v : Vector UInt64 n) (x : UInt64) :
+    val (vsnoc v x) = val v + x.toNat * 2 ^ (64 * n) := by
+  induction n with
+  | zero => simp only [vsnoc, val_vcons, val_zero]; simp
+  | succ n ih =>
+    simp only [vsnoc, val_vcons, ih, val_succ v]
+    rw [show 64 * (n + 1) = 64 + 64 * n by omega, Nat.pow_add]
+    simp only [Nat.mul_add, Nat.mul_left_comm (x.toNat)]
+    omega
+
+/-- The all-zero vector. -/
+def zeroV : (n : Nat) → Vector UInt64 n
+  | 0 => ⟨#[], rfl⟩
+  | n + 1 => vcons 0 (zeroV n)
+
+theorem val_zeroV (n : Nat) : val (zeroV n) = 0 := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [zeroV, val_vcons, ih]
+
+theorem vhead_addChain {n : Nat} (a b : Vector UInt64 (n + 1)) (c : UInt64) :
+    vhead (addChain a b c).1 = (add64 (vhead a) (vhead b) c).1 := by
+  simp only [addChain, vhead_vcons]
 
 end Go.Arith

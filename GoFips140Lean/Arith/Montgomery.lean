@@ -53,42 +53,6 @@ This file imports nothing from `GoFips140Lean/Go/`.
 
 namespace Go.Arith
 
-/-! ## Vector plumbing -/
-
-/-- The vector with limb `x` after the limbs of `v` (so `x` becomes the new
-most significant limb). -/
-def vsnoc : {n : Nat} → Vector UInt64 n → UInt64 → Vector UInt64 (n + 1)
-  | 0, _, x => vcons x ⟨#[], rfl⟩
-  | _ + 1, v, x => vcons (vhead v) (vsnoc (vtail v) x)
-
-theorem vhead_vsnoc {n : Nat} (v : Vector UInt64 (n + 1)) (x : UInt64) :
-    vhead (vsnoc v x) = vhead v := by
-  simp only [vsnoc, vhead_vcons]
-
-theorem val_vsnoc {n : Nat} (v : Vector UInt64 n) (x : UInt64) :
-    val (vsnoc v x) = val v + x.toNat * 2 ^ (64 * n) := by
-  induction n with
-  | zero => simp only [vsnoc, val_vcons, val_zero]; simp
-  | succ n ih =>
-    simp only [vsnoc, val_vcons, ih, val_succ v]
-    rw [show 64 * (n + 1) = 64 + 64 * n by omega, Nat.pow_add]
-    simp only [Nat.mul_add, Nat.mul_left_comm (x.toNat)]
-    omega
-
-/-- The all-zero vector. -/
-def zeroV : (n : Nat) → Vector UInt64 n
-  | 0 => ⟨#[], rfl⟩
-  | n + 1 => vcons 0 (zeroV n)
-
-theorem val_zeroV (n : Nat) : val (zeroV n) = 0 := by
-  induction n with
-  | zero => rfl
-  | succ n ih => simp [zeroV, val_vcons, ih]
-
-theorem vhead_addChain {n : Nat} (a b : Vector UInt64 (n + 1)) (c : UInt64) :
-    vhead (addChain a b c).1 = (add64 (vhead a) (vhead b) c).1 := by
-  simp only [addChain, vhead_vcons]
-
 /-! ## Arithmetic normalisation
 
 Products are normalised for `omega` by distributing, reassociating to the
@@ -301,23 +265,21 @@ theorem montRow_val {n : Nat} {p : Vector UInt64 (n + 1)} {m' : UInt64}
 * the value equation: the row's result times `2^64` is
   `acc + ai * b + m * p`, where `m = montRowM m' acc ai b` is the word the row
   computes in step 3. The dropped lowest word is zero, so nothing is lost.
-* the bound: if `acc < 2 p` and `b < p` (and `p < 2^(64 n)`), the result is
-  again below `2 p`.
+* the bound: if `acc < 2 p` and `b < p`, the result is again below `2 p`.
 
-The value equation holds with no bound on `acc`, `ai` or `b`. The premise
-`val p < 2^(64 n)` of the bound is unused (it holds for every vector, by
-`val_lt`); it is kept to match the stated contract. `hn` is needed for `p[0]`
-in `hm` to typecheck. `montRowM_toNat` gives `m` in terms of the inputs. -/
+The value equation holds with no bound on `acc`, `ai` or `b`. The bound uses
+`val p < 2^(64 n)`, which holds for every vector (`val_lt`). `hn` is needed
+for `p[0]` in `hm` to typecheck. `montRowM_toNat` gives `m` in terms of the inputs. -/
 theorem montRow_contract {n : Nat} {p : Vector UInt64 n} {m' : UInt64}
     {acc : Acc n} {ai : UInt64} {b : Vector UInt64 n} (hn : 0 < n)
     (hm : (m'.toNat * p[0].toNat + 1) % 2 ^ 64 = 0) :
     (montRow p m' acc ai b).val * 2 ^ 64
         = acc.val + ai.toNat * val b + (montRowM m' acc ai b).toNat * val p ∧
-      (acc.val < 2 * val p → val b < val p → val p < 2 ^ (64 * n) →
+      (acc.val < 2 * val p → val b < val p →
         (montRow p m' acc ai b).val < 2 * val p) := by
   obtain ⟨k, rfl⟩ : ∃ k, n = k + 1 := ⟨n - 1, by omega⟩
   have hv := montRow_val (p := p) (acc := acc) (ai := ai) (b := b) hm
-  refine ⟨hv, fun hacc hb _ => ?_⟩
+  refine ⟨hv, fun hacc hb => ?_⟩
   have hai := ai.toNat_lt
   have hmm := (montRowM m' acc ai b).toNat_lt
   have h1 : ai.toNat * val b ≤ 18446744073709551615 * val b :=
@@ -358,13 +320,11 @@ def montSquare {n : Nat} (p : Vector UInt64 n) (m' : UInt64) (a : Vector UInt64 
 of `p` into the accumulator and divide by `2^(64 k)`, and keep it below
 `2 p`. This is the row invariant, by induction on `k`.
 
-`hn` is needed for `p[0]` in `hm` to typecheck. `hlt` is passed to the bound
-part of `montRow_contract`, which does not use it (it holds for every vector,
-by `val_lt`). -/
+`hn` is needed for `p[0]` in `hm` to typecheck. -/
 theorem montLoop_spec {n : Nat} {p : Vector UInt64 n} {m' : UInt64}
     {b : Vector UInt64 n} (hn : 0 < n)
     (hm : (m'.toNat * p[0].toNat + 1) % 2 ^ 64 = 0)
-    (hlt : val p < 2 ^ (64 * n)) (hb : val b < val p) :
+    (hb : val b < val p) :
     ∀ {k : Nat} (a : Vector UInt64 k) (acc : Acc n), acc.val < 2 * val p →
       ∃ M, (montLoop p m' b a acc).val * 2 ^ (64 * k)
           = acc.val + val a * val b + M * val p ∧
@@ -377,7 +337,7 @@ theorem montLoop_spec {n : Nat} {p : Vector UInt64 n} {m' : UInt64}
   | succ k ih =>
     intro a acc hacc
     obtain ⟨hv, hbd⟩ := montRow_contract (acc := acc) (ai := vhead a) (b := b) hn hm
-    obtain ⟨M, hM, hlt'⟩ := ih (vtail a) _ (hbd hacc hb hlt)
+    obtain ⟨M, hM, hlt'⟩ := ih (vtail a) _ (hbd hacc hb)
     refine ⟨(montRowM m' acc (vhead a) b).toNat + 2 ^ 64 * M, ?_, hlt'⟩
     simp only [montLoop]
     rw [val_succ a, show 64 * (k + 1) = 64 * k + 64 by omega, Nat.pow_add]
@@ -389,19 +349,18 @@ theorem montLoop_spec {n : Nat} {p : Vector UInt64 n} {m' : UInt64}
 /-- `montMul p m' a b` is below `p` and is `a * b * R⁻¹ mod p`, stated without
 inverses, for `R = 2^(64 n)`.
 
-`hn` is needed for `p[0]` in `hm` to typecheck. `_hodd` and `_ha` are kept to
-match the stated signature but are not used: `hm` already makes `p[0]`, and so
-`p`, odd, and the rows need only each limb of `a` to be a word, not
-`val a < val p`. `hlt` holds for every vector (`val_lt`); it is used for the
-final reduction, and it is unused in the bound part of `montRow_contract`. -/
+`hn` is needed for `p[0]` in `hm` to typecheck. `hm` already makes `p[0]`, and
+so `p`, odd, and the rows need only each limb of `a` to be a word, so `a` is
+not required to be below `p`. -/
 theorem montMul_correct {n : Nat} {p : Vector UInt64 n} {m' : UInt64}
-    {a b : Vector UInt64 n} (_hodd : val p % 2 = 1) (hlt : val p < 2 ^ (64 * n))
+    {a b : Vector UInt64 n}
     (hn : 0 < n) (hm : (m'.toNat * p[0].toNat + 1) % 2 ^ 64 = 0)
-    (_ha : val a < val p) (hb : val b < val p) :
+    (hb : val b < val p) :
     val (montMul p m' a b) < val p ∧
       val (montMul p m' a b) * 2 ^ (64 * n) % val p = val a * val b % val p := by
+  have hlt := val_lt p
   have h0 : (⟨zeroV n, 0⟩ : Acc n).val = 0 := by simp [Acc.val, val_zeroV]
-  obtain ⟨M, hM, hr⟩ := montLoop_spec hn hm hlt hb a ⟨zeroV n, 0⟩ (by omega)
+  obtain ⟨M, hM, hr⟩ := montLoop_spec hn hm hb a ⟨zeroV n, 0⟩ (by omega)
   rw [h0, Nat.zero_add] at hM
   unfold montMul
   simp only [sub64_zero_borrow]
@@ -445,11 +404,11 @@ theorem montMul_correct {n : Nat} {p : Vector UInt64 n} {m' : UInt64}
     exact ⟨by omega, red _ key⟩
 
 theorem montSquare_correct {n : Nat} {p : Vector UInt64 n} {m' : UInt64}
-    {a : Vector UInt64 n} (hodd : val p % 2 = 1) (hlt : val p < 2 ^ (64 * n))
+    {a : Vector UInt64 n}
     (hn : 0 < n) (hm : (m'.toNat * p[0].toNat + 1) % 2 ^ 64 = 0)
     (ha : val a < val p) :
     val (montSquare p m' a) < val p ∧
       val (montSquare p m' a) * 2 ^ (64 * n) % val p = val a * val a % val p :=
-  montMul_correct hodd hlt hn hm ha ha
+  montMul_correct hn hm ha
 
 end Go.Arith

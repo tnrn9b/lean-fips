@@ -50,13 +50,7 @@ theorem modSelect_correct {n : Nat} (x y : Vector UInt64 n) :
     modSelect 0 x y = x ∧ modSelect 1 x y = y :=
   ⟨selectV_zero x y, selectV_one x y⟩
 
-theorem uint64_eq_zero_of_toNat_eq_zero {c : UInt64} (h : c.toNat = 0) : c = 0 :=
-  UInt64.toNat_inj.mp (by simpa using h)
-
-theorem uint64_eq_one_of_toNat_eq_one {c : UInt64} (h : c.toNat = 1) : c = 1 :=
-  UInt64.toNat_inj.mp (by simpa using h)
-
-theorem modAdd_correct {n : Nat} {p a b : Vector UInt64 n} (_hp : 0 < val p)
+theorem modAdd_correct {n : Nat} {p a b : Vector UInt64 n}
     (ha : val a < val p) (hb : val b < val p) :
     val (modAdd p a b) = (val a + val b) % val p := by
   have hs := addChain_spec (a := a) (b := b) (c := 0) (by simp)

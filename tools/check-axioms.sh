@@ -350,8 +350,8 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.partialCopy_succ"
   "Go.Fips140.Subtle.Derived.legacyCopy_get?"
   "Go.Fips140.Subtle.Derived.copyDerived_eq_evalStmts"
-  # Phase 1 piece 4, Task 1: the 64-bit word operations (Arith/Word.lean) and
-  # their `toNat` specifications.
+  # Phase 1 piece 4: the 64-bit word operations and their `toNat`
+  # specifications (Arith/Word.lean).
   "Go.Arith.mul64_spec"
   "Go.Arith.add64_spec"
   "Go.Arith.add64_carry_le"
@@ -359,9 +359,15 @@ THEOREMS=(
   "Go.Arith.sub64_borrow_le"
   "Go.Arith.sub64_zero_borrow"
   "Go.Arith.mul64_hi_le"
+  "Go.Arith.mul64_one"
+  "Go.Arith.mul64_zero"
+  "Go.Arith.add64_zero_left_noCarry"
+  "Go.Arith.add64_zero_right_of_lt"
+  "Go.Arith.uint64_eq_zero_of_toNat_eq_zero"
+  "Go.Arith.uint64_eq_one_of_toNat_eq_one"
   "Go.Arith.cmov_zero"
   "Go.Arith.cmov_one"
-  # Phase 1 piece 4, Task 2: limb vectors and carry chains (Arith/Limbs.lean).
+  # Phase 1 piece 4: limb vectors and carry chains (Arith/Limbs.lean).
   "Go.Arith.vhead_vcons"
   "Go.Arith.vtail_vcons"
   "Go.Arith.vcons_vhead_vtail"
@@ -377,19 +383,18 @@ THEOREMS=(
   "Go.Arith.selectV_one"
   "Go.Arith.maskV_zero"
   "Go.Arith.maskV_ones"
+  "Go.Arith.vhead_vsnoc"
+  "Go.Arith.vtail_vsnoc"
+  "Go.Arith.val_vsnoc"
+  "Go.Arith.val_zeroV"
+  "Go.Arith.vhead_addChain"
   # Phase 1 piece 4: generic modular add, sub and select
   # (Arith/ModArith.lean).
   "Go.Arith.modSelect_correct"
-  "Go.Arith.uint64_eq_zero_of_toNat_eq_zero"
-  "Go.Arith.uint64_eq_one_of_toNat_eq_one"
   "Go.Arith.modAdd_correct"
   "Go.Arith.modSub_correct"
   # Phase 1 piece 4: word-by-word Montgomery multiplication and its row
   # contract (Arith/Montgomery.lean).
-  "Go.Arith.vhead_vsnoc"
-  "Go.Arith.val_vsnoc"
-  "Go.Arith.val_zeroV"
-  "Go.Arith.vhead_addChain"
   "Go.Arith.mul_pow64_left"
   "Go.Arith.mul_pow64_right"
   "Go.Arith.mulAcc_spec"
@@ -403,7 +408,7 @@ THEOREMS=(
   "Go.Arith.montLoop_spec"
   "Go.Arith.montMul_correct"
   "Go.Arith.montSquare_correct"
-  # Phase 1 piece 4, Task 5: the four curve instances (Arith/Curves.lean).
+  # Phase 1 piece 4: the four curve instances (Arith/Curves.lean).
   "Go.Arith.Curves.p224.p_eq"
   "Go.Arith.Curves.p224.odd"
   "Go.Arith.Curves.p224.pos"
