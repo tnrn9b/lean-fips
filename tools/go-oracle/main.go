@@ -215,9 +215,15 @@ func quote(s string) string {
 	return b.String()
 }
 
+// The predeclared type names a `var x T` may name, printed as (basic "n"):
+// `bool` and the thirteen integer type names, as
+// Go.Surface.varBasicType? in GoFips140Lean/Go/StmtBuilders.lean admits
+// them. `byte` and `rune` are printed as written, not as the `uint8` and
+// `int32` they alias.
 var baseTypes = map[string]bool{
-	"byte": true, "uint8": true, "uint32": true, "uint64": true,
-	"int32": true, "int64": true, "int": true,
+	"bool": true, "byte": true, "rune": true,
+	"uint8": true, "uint16": true, "uint32": true, "uint64": true, "uint": true, "uintptr": true,
+	"int8": true, "int16": true, "int32": true, "int64": true, "int": true,
 }
 
 // The operators today's grammar parses, printed as Go spells them
@@ -261,13 +267,13 @@ func (c *converter) exprs(list []ast.Expr) string {
 	return "(" + strings.Join(parts, " ") + ")"
 }
 
-// typ renders a `var` declaration's type. Only the seven basic types are
-// mapped; they print as (basic "n").
+// typ renders a `var` declaration's type. Only the predeclared names in
+// baseTypes are mapped; they print as (basic "n").
 func (c *converter) typ(e ast.Expr) string {
 	if id, ok := e.(*ast.Ident); ok && baseTypes[id.Name] {
 		return "(basic " + quote(id.Name) + ")"
 	}
-	c.refuse(e, fmt.Sprintf("type %T (want one of the seven types)", e))
+	c.refuse(e, fmt.Sprintf("type %T (want bool or a predeclared integer type)", e))
 	return ""
 }
 
@@ -319,14 +325,25 @@ func (c *converter) stmt(s ast.Stmt) string {
 		}
 		return "(vardecl " + quote(c.name(vs.Names[0], "var name")) + " " + c.typ(vs.Type) + ")"
 	case *ast.AssignStmt:
-		if len(s.Lhs) != 1 || len(s.Rhs) != 1 {
-			c.refuse(s, "multi-value assignment")
-		}
+		// `=` and `:=` take any number of targets and values, as go/parser
+		// reads them (the counts are the type checker's business, and
+		// Go.lower's). A compound assignment has one of each.
 		switch s.Tok {
 		case token.DEFINE:
 			names := make([]string, 0, len(s.Lhs))
+			named := false
 			for _, l := range s.Lhs {
-				names = append(names, quote(c.ident(l, "define target")))
+				n := c.ident(l, "define target")
+				if n != "_" {
+					named = true
+				}
+				names = append(names, quote(n))
+			}
+			// `_ := e` and `_, _ := f()` declare nothing; go/parser accepts
+			// them and the type checker refuses them ("no new variables on
+			// left side of :="). The grammar refuses them too (Ruling P4).
+			if !named {
+				c.refuse(s, "define with no name other than the blank identifier")
 			}
 			return "(define (" + strings.Join(names, " ") + ") " + c.exprs(s.Rhs) + ")"
 		case token.ASSIGN:
@@ -334,6 +351,9 @@ func (c *converter) stmt(s ast.Stmt) string {
 		default:
 			if !compoundOps[s.Tok] {
 				c.refuse(s, "assignment operator "+s.Tok.String())
+			}
+			if len(s.Lhs) != 1 || len(s.Rhs) != 1 {
+				c.refuse(s, "compound assignment (want one target and one value)")
 			}
 			return "(compound " + quote(s.Tok.String()) + " " + c.expr(s.Lhs[0]) + " " +
 				c.expr(s.Rhs[0]) + ")"
@@ -348,8 +368,8 @@ func (c *converter) stmt(s ast.Stmt) string {
 		cond := c.expr(s.Cond)
 		switch b := s.Body.List[0].(type) {
 		case *ast.ReturnStmt:
-			if len(b.Results) != 1 {
-				c.refuse(b, "return in an if (want one result)")
+			if len(b.Results) == 0 {
+				c.refuse(b, "return in an if (want at least one result)")
 			}
 			return "(ifreturn " + cond + " " + c.exprs(b.Results) + ")"
 		case *ast.ExprStmt:
@@ -390,10 +410,17 @@ func (c *converter) stmt(s ast.Stmt) string {
 		}
 		return "(forcount " + quote(i) + " " + c.expr(cond.Y) + " " + c.stmts(s.Body.List) + ")"
 	case *ast.ReturnStmt:
-		if len(s.Results) > 1 {
-			c.refuse(s, "return of several values")
-		}
 		return "(ret " + c.exprs(s.Results) + ")"
+	case *ast.IncDecStmt:
+		return "(incdec " + c.expr(s.X) + " " + quote(s.Tok.String()) + ")"
+	case *ast.ExprStmt:
+		// go/parser accepts any expression as a statement; the type checker
+		// refuses all but calls and receives, and the grammar admits a call
+		// only (Go.Surface.exprStmts).
+		if _, ok := s.X.(*ast.CallExpr); !ok {
+			c.refuse(s, fmt.Sprintf("expression statement %T (want a call)", s.X))
+		}
+		return "(expr " + c.expr(s.X) + ")"
 	}
 	c.refuse(s, fmt.Sprintf("statement %T", s))
 	return ""

@@ -27,7 +27,7 @@
 #                    tools/go-oracle with whatever `go` is on PATH under
 #                    GOTOOLCHAIN=local and prints that `go version` on stderr.
 #                    CI runs it under the go1.24.7 setup-go step. It also
-#                    checks tools/oracle-fixtures/asts-exprs.json, fragments
+#                    checks tools/oracle-fixtures/asts-fixtures.json, fragments
 #                    covering grammar forms the derived functions do not use:
 #                    go-oracle renders them, `fromExternal go` parses them in
 #                    a Lean file generated from the same JSON, and any
@@ -92,14 +92,14 @@ asts_main() {
   }
 
   # compare_fixtures: the grammar's expression and statement forms, beyond
-  # what the derived functions use. tools/oracle-fixtures/asts-exprs.json holds
+  # what the derived functions use. tools/oracle-fixtures/asts-fixtures.json holds
   # fragments in the --fragments format; go-oracle renders them with go/parser,
   # and the Lean side parses each fragment with `fromExternal go` and prints it
   # with `Go.Surface.stmtsToSexp`, from a file generated here from the same
   # JSON, so the two sides cannot drift apart. Returns 1 when they disagree or
   # either side refuses an entry.
   compare_fixtures() {
-    local fx="$ROOT/tools/oracle-fixtures/asts-exprs.json"
+    local fx="$ROOT/tools/oracle-fixtures/asts-fixtures.json"
     "$tmp/go-oracle" asts "$fx" > "$tmp/fx-oracle.txt" 2> "$tmp/fx-oracle.err" \
       || { echo "oracle-check: go-oracle asts refused a fixture:" >&2; head -n 20 "$tmp/fx-oracle.err" >&2; return 1; }
     python3 - "$fx" > "$tmp/Fixtures.lean" <<'PY' \

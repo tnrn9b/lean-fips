@@ -162,12 +162,19 @@ def rRefused (ss : List GoStmt) : Bool :=
   no rule read the comma. Now: the comma rule reads `a, b` as an argument
   list, the `:=` rule's name slot wants an expression, and the list fails to
   elaborate there. Still refused before any tree exists; Task 5 adds the
-  multi-name rules. -/
+  multi-name rules.
 
-/-- error: Type mismatch when filling in blank 'x': Type mismatch when filling in blank 'x': expected to unify with ?m.1, got Surface.argsAppend
-  (Surface.SExpr.ident "a") (Surface.SExpr.ident "b"). -/
-#guard_msgs(error) in
-#check (fromExternal go "a, b := f()" : List Go.Surface.SStmt)
+  RE-PINNED in Phase 1, Task 5, which adds them. Before: the elaboration
+  failure "Type mismatch when filling in blank 'x': … expected to unify with
+  ?m.1, got Surface.argsAppend (Surface.SExpr.ident "a")
+  (Surface.SExpr.ident "b")." Now: it parses, to a `define` of BOTH names,
+  as go/parser reads it, and `lower` refuses it by name, since the evaluated
+  `define` binds one. The refusal moved from the parser to `lower`; the
+  second name is kept, not dropped. -/
+
+#guard (fromExternal go "a, b := f()" : List Go.Surface.SStmt)
+  = [.define ["a", "b"] [.call (.ident "f") []]]
+#guard refusedAs (fromExternal go "a, b := f()") "define"
 
 /-! ## Class 3: `a < b < c`, the mandated case
 
@@ -725,19 +732,35 @@ Hint: Additional diagnostic information may be available using the `set_option d
   the identical message. Now: the Go lexical pre-scan (DSLean change 8)
   rewrites `--` to its reserved spelling `~-~`, the parser sees the whole
   loop, and it fails at the decrement itself, wanting `++`. The truncated
-  text keeps the old message, so the two are now told apart. -/
+  text keeps the old message, so the two are now told apart.
 
-/-- error: Syntax error in input: some (expected '++') -/
-#guard_msgs(error) in
-#check (fromExternal go "for i := 0; i < n; i-- { v = q }" : List Go.Surface.SStmt)
+  RE-PINNED in Phase 1, Task 5, which adds the `x++` and `x--` statements.
+  The `for` rule's post clause is now a statement slot, parsed by those
+  rules and checked by `Go.Surface.mkForCount` with the init and the
+  condition (see the note there: an `x++` rule and a rule naming the `++`
+  atom cannot coexist). Before: `i--` and `i += 2` failed to parse with
+  "some (expected '++')", and the truncated header with "some (unexpected
+  end of input; expected '++')". Now: `i--` and `i += 2` parse, the post
+  clause fails `mkForCount`'s check, and the loop becomes `rejectStmt`,
+  which `lower` refuses (class 2, like every other near-miss header above);
+  the truncated header fails to parse wanting the body's `{`. Still refused
+  in every case; the decrement is still never read as the counted loop. -/
 
-/-- error: Syntax error in input: some (unexpected end of input; expected '++') -/
+#guard (GoTest.ls (fromExternal go "for i := 0; i < n; i-- { v = q }")) = [Go.rejectStmt]
+#guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i-- { v = q }")) = true
+#guard refusedAs (fromExternal go "for i := 0; i < n; i-- { v = q }") "define"
+
+/-- error: Syntax error in input: some (unexpected end of input; expected '{') -/
 #guard_msgs(error) in
 #check (fromExternal go "for i := 0; i < n; i" : List Go.Surface.SStmt)
 
-/-- error: Syntax error in input: some (expected '++') -/
-#guard_msgs(error) in
-#check (fromExternal go "for i := 0; i < n; i += 2 { v = q }" : List Go.Surface.SStmt)
+#guard (GoTest.ls (fromExternal go "for i := 0; i < n; i += 2 { v = q }")) = [Go.rejectStmt]
+#guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i += 2 { v = q }")) = true
+#guard refusedAs (fromExternal go "for i := 0; i < n; i += 2 { v = q }") "define"
+
+-- `refusedAs … "define"` because `Go.Surface.rejectStmt` is the empty
+-- `define`. An assignment in the post clause is refused the same way.
+#guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i = i + 1 { v = q }")) = true
 
 /-! ## A loop body holds exactly one statement
 
@@ -861,17 +884,32 @@ Hint: Additional diagnostic information may be available using the `set_option d
 
   `_` is a Lean token, not an identifier, so no expression rule can produce
   it; it is representable only as an assignment or define target, which
-  Task 5's multi-value rules add. -/
+  Task 5's multi-value rules add.
 
-/-- error: Syntax error in input: unexpected trailing characters _ -/
+  RE-PINNED in Phase 1, Task 5, which gives `_` a rule, `"_"`, whose target
+  is `Go.Surface.Blank` rather than an expression, so that a target list can
+  hold it. Before: all three failed in the PARSER, with "unexpected trailing
+  characters _", "some (expected ')' or go)" and "some (expected go)",
+  because no rule read `_`. Now: `_` parses, and each fails to ELABORATE,
+  because none of these slots takes a `Blank` (`ValueArgs` for a result,
+  `CallArgs` for an argument, an `SExpr` for an operand). Still refused
+  before any tree exists. -/
+
+/-- error: failed to synthesize
+  Surface.ValueArgs Surface.Blank
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
 #guard_msgs(error) in
 #check (fromExternal go "return _" : List Go.Surface.SStmt)
 
-/-- error: Syntax error in input: some (expected ')' or go) -/
+/-- error: failed to synthesize
+  Surface.CallArgs Surface.Blank
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
 #guard_msgs(error) in
 #check (fromExternal go "f(_)" : Go.Surface.SExpr)
 
-/-- error: Syntax error in input: some (expected go) -/
+/-- error: Type mismatch when filling in blank 'b': Type mismatch when filling in blank 'b': expected to unify with ?m.2, got Surface.blank. -/
 #guard_msgs(error) in
 #check (fromExternal go "x + _" : Go.Surface.SExpr)
 
@@ -929,13 +967,25 @@ Hint: Additional diagnostic information may be available using the `set_option d
   `~-~` (no rule names it yet; Task 5 adds the decrement statement against
   it), and refuses a slash-minus pair, naming its byte offset. The
   normalizer writes such a pair as `a/ -b`, which Go reads identically, so
-  real bodies still parse. -/
+  real bodies still parse.
 
-/-- error: Syntax error in input: unexpected trailing characters ~-~b -/
+  RE-PINNED in Phase 1, Task 5, which adds the decrement statement
+  `x "~-~"`. Before: `x = a--b`, `x = a -- b; y = c` and `x = a---b` failed
+  with "unexpected trailing characters ~-~b", "… ~-~ b; y = c" and
+  "… ~-~-b", the parse stopping AT the decrement; `i--` failed with
+  "unexpected trailing characters ~-~". Now: the decrement rule reads
+  `x = a` followed by `~-~` (the statement `x = a` decremented, which the
+  statement's type then refuses), so the parse stops one token later, at
+  what follows the decrement: "unexpected trailing characters b",
+  "… b; y = c" and "… -b". Each is still a parse failure, and `y = c` is
+  still never silently dropped. `i--` now parses, to the decrement Go
+  reads. -/
+
+/-- error: Syntax error in input: unexpected trailing characters b -/
 #guard_msgs(error) in
 #check (fromExternal go "x = a--b" : List Go.Surface.SStmt)
 
-/-- error: Syntax error in input: unexpected trailing characters ~-~ b; y = c -/
+/-- error: Syntax error in input: unexpected trailing characters b; y = c -/
 #guard_msgs(error) in
 #check (fromExternal go "x = a -- b; y = c" : List Go.Surface.SStmt)
 
@@ -949,7 +999,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #check (fromExternal go "return a/-b" : List Go.Surface.SStmt)
 
 -- Go reads `---` as `--` then `-`; the rewrite leaves no `--` behind.
-/-- error: Syntax error in input: unexpected trailing characters ~-~-b -/
+/-- error: Syntax error in input: unexpected trailing characters -b -/
 #guard_msgs(error) in
 #check (fromExternal go "x = a---b" : List Go.Surface.SStmt)
 
@@ -959,10 +1009,9 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go "x = a ~-~ b" : List Go.Surface.SStmt)
 
--- A decrement statement fails to parse until Task 5 gives it a rule.
-/-- error: Syntax error in input: unexpected trailing characters ~-~ -/
-#guard_msgs(error) in
-#check (fromExternal go "i--" : List Go.Surface.SStmt)
+-- The decrement statement (re-pinned in Task 5, see above; until then it
+-- failed to parse).
+#guard (fromExternal go "i--" : List Go.Surface.SStmt) = [.incDec (.ident "i") false]
 
 -- The spaced spelling the normalizer writes parses as Go reads it.
 #guard (fromExternal go "return a/ -b" : List Go.Surface.SStmt)
@@ -996,3 +1045,132 @@ Hint: Additional diagnostic information may be available using the `set_option d
 /-- error: Syntax error in input: some (expected ')' or go) -/
 #guard_msgs(error) in
 #check (fromExternal go "f(,)" : Go.Surface.SExpr)
+
+/-! ## The blank identifier is a target and nothing else (Phase 1, Task 5)
+
+  Ruling P4: `_` is representable only as an assignment or define target.
+  Task 5's multi-value rules produce it there (`Tests/GrammarStmt.lean`).
+  A define whose every name is `_` declares nothing, which Go's type checker
+  refuses ("no new variables on left side of :="), and a `var` name is not a
+  target at all; all three fail to parse here. -/
+
+/-- error: failed to synthesize
+  Surface.DefineNames Surface.Blank
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "_ := e" : List Go.Surface.SStmt)
+
+/-- error: failed to synthesize
+  Surface.DefineNames (Surface.Targets false)
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "_, _ := f()" : List Go.Surface.SStmt)
+
+/-- error: Type mismatch when filling in blank 'x': Type mismatch when filling in blank 'x': expected to unify with ?m.1, got Surface.blank. -/
+#guard_msgs(error) in
+#check (fromExternal go "var _ uint64" : List Go.Surface.SStmt)
+
+-- Never a value: not a result, not an operand, not an argument, not a
+-- right-hand side.
+/-- error: failed to synthesize
+  Surface.ValueArgs Surface.Blank
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "x = _" : List Go.Surface.SStmt)
+
+/-- error: failed to synthesize
+  Surface.CallArgs (Surface.Targets true)
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "f(a, _)" : Go.Surface.SExpr)
+
+/-- error: failed to synthesize
+  Surface.ValueArgs (Surface.Targets true)
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "return a, _" : List Go.Surface.SStmt)
+
+/-- error: Type mismatch when filling in blank 'x': Type mismatch when filling in blank 'x': expected to unify with ?m.1, got Surface.blank. -/
+#guard_msgs(error) in
+#check (fromExternal go "_++" : List Go.Surface.SStmt)
+
+/-! ## Only a call is an expression statement (Phase 1, Task 5)
+
+  Go's parser accepts any expression as a statement and its type checker
+  refuses all but calls and receives ("x + 1 (value of type int) is not
+  used"). Here a call is `exprStmt`. Any other expression standing alone
+  fails to elaborate (the coercion to a statement list exists for a call
+  only); in a statement list or a loop body it becomes
+  `Go.Surface.rejectStmt`, which `lower` refuses wherever it sits (class 2).
+  Why the two differ: see "Call statements" in `Go/StmtBuilders.lean`. -/
+
+/-- error: Type mismatch
+  Surface.SExpr.binop "+" (Surface.SExpr.ident "x") (Surface.SExpr.lit 1)
+has type
+  Surface.SExpr
+but is expected to have type
+  List Surface.SStmt -/
+#guard_msgs(error) in
+#check (fromExternal go "x + 1" : List Go.Surface.SStmt)
+
+#guard (fromExternal go "f(); x" : List Go.Surface.SStmt)
+  = [.exprStmt (.call (.ident "f") []), Go.Surface.rejectStmt]
+#guard (fromExternal go "x + 1; f()" : List Go.Surface.SStmt)
+  = [Go.Surface.rejectStmt, .exprStmt (.call (.ident "f") [])]
+#guard refusedAs (fromExternal go "a = b; x + 1; c = d") "define"
+#guard (fromExternal go "for i := 0; i < n; i++ { x[i] }" : List Go.Surface.SStmt)
+  = [.forCount "i" (.ident "n") [Go.Surface.rejectStmt]]
+#guard refusedAs (fromExternal go "for i := 0; i < n; i++ { x[i] }") "define"
+
+/-! ## A dotted name in a multi-name define (Phase 1, Task 5)
+
+  `c.f := e` fails to parse (Review Focus 4). In a list of names the selector
+  reaches the builder, which gives `Go.Surface.rejectStmt`, and `lower`
+  refuses that wherever it sits; go/parser refuses it too ("non-name c.f on
+  left side of :="). -/
+
+#guard (fromExternal go "a, c.f := e, g" : List Go.Surface.SStmt) = [Go.Surface.rejectStmt]
+#guard refusedAs (fromExternal go "a, c.f := e, g") "define"
+
+/-! ## A quote after an identifier character (Phase 1, Task 5, ruling R2)
+
+  The Go lexical pre-scan opens a rune literal at every `'`, but Lean reads a
+  `'` directly after an identifier character as part of the identifier. So
+  until R2 the scan stopped looking after such a quote, while Lean went on
+  reading Go text: the first probe below parsed silently as `x = a'`, dropping
+  `y = c`, and the second as `x = a' + 1`. Go never allows a `'` directly
+  after a letter, digit or `_`, so the scan now refuses one, naming its byte
+  offset. -/
+
+/-- error: Syntax error in input: Go lexical scan: quote at byte 5 directly follows an identifier character; Lean would read it as part of the identifier, and Go does not allow it there -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a' -- b; y = c" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: Go lexical scan: quote at byte 5 directly follows an identifier character; Lean would read it as part of the identifier, and Go does not allow it there -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a' /- b -/ + 1" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: Go lexical scan: quote at byte 7 directly follows an identifier character; Lean would read it as part of the identifier, and Go does not allow it there -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a.b' -- b; y = c" : List Go.Surface.SStmt)
+
+-- After a digit too, and without a comment opener: `a.x'` used to
+-- parse, as a selector with the field `x'` (NOTES.md, change 8).
+/-- error: Syntax error in input: Go lexical scan: quote at byte 6 directly follows an identifier character; Lean would read it as part of the identifier, and Go does not allow it there -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a1' + 1" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: Go lexical scan: quote at byte 7 directly follows an identifier character; Lean would read it as part of the identifier, and Go does not allow it there -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a.x'" : List Go.Surface.SStmt)
+
+-- A quote where a Go rune literal can begin is not the scan's business: it
+-- reaches the parser, which has no rune rule and refuses it there.
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "x = 'a'" : List Go.Surface.SStmt)

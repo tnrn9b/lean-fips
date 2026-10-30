@@ -71,8 +71,10 @@ refusal), 2 is that the check could not run.
 
 `asts` and `mutation-asts` read only the normalized fragments
 (`tools/normalize-go.py --fragments`), so they take no GOROOT and run with any Go
-on `PATH` (the version used is printed on stderr). `bodies` and `mutation-bodies`
-read the real standard library and need a go1.24.7 GOROOT.
+on `PATH` (the version used is printed on stderr). `asts` also checks
+`tools/oracle-fixtures/asts-fixtures.json`, fragments covering grammar forms
+the derived functions do not use, parsed by both sides. `bodies` and
+`mutation-bodies` read the real standard library and need a go1.24.7 GOROOT.
 
 ### The s-expression format
 
@@ -86,8 +88,9 @@ it. For example `return int((uint32(x^y) - 1) >> 31)` prints as
       ((binop "^" (ident "x") (ident "y")))) (lit 1)) (lit 31)))))))
 
 (on one line). Statements are `(vardecl "x" type)`, `(define ("x" ...) (e ...))`,
-`(assign (e ...) (e ...))`, `(compound "op=" e e)`, `(ifreturn c (e ...))`,
-`(ifpanic c "msg")`, `(forcount "i" bound (stmt ...))` and `(ret (e ...))`;
+`(assign (e ...) (e ...))`, `(compound "op=" e e)`, `(incdec e "++")`,
+`(expr e)`, `(ifreturn c (e ...))`, `(ifpanic c "msg")`,
+`(forcount "i" bound (stmt ...))` and `(ret (e ...))`;
 the full grammar is in the header of `GoFips140Lean/Go/Sexp.lean`. `Go.lower`
 (`GoFips140Lean/Go/Lower.lean`) then translates the surface tree onto the
 evaluated forms each derived `<name>Ast` holds.

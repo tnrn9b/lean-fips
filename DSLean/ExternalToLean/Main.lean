@@ -27,13 +27,29 @@ def declareExternal (cat : Name) (patterns : Array (TSyntax `stx)) (target : TSy
   pure ()
 
 /-- GOFIPS: the spelling `goLexicalScan` gives Go's decrement token `--`.
-A rule for `x--` must be written against this atom (Task 5 of Phase 1 adds
-one). `~` is not a Go operator outside type constraints, so `~-~` never occurs
-in a Go function body, and the scan refuses an input that already contains it.
-It neither begins nor ends with `-`, so no rewrite can leave a `--` behind:
-Go's `---` becomes `~-~-`. Until a rule names it, Lean's tokenizer cannot
-read it as any Go token, so a mapped `--` fails to parse. -/
+A rule for `x--` must be written against this atom, as the Go grammar's
+decrement rule `x "~-~"` is (Phase 1, Task 5). `~` is not a Go operator
+outside type constraints, so `~-~` never occurs in a Go function body, and
+the scan refuses an input that already contains it. It neither begins nor
+ends with `-`, so no rewrite can leave a `--` behind: Go's `---` becomes
+`~-~-`. In a DSL with no rule naming it, Lean's tokenizer cannot read it as
+any token of that DSL, so a mapped `--` fails to parse. -/
 def goLexicalDecrement : String := "~-~"
+
+/-- GOFIPS (Phase 1, Task 5, ruling R2): an identifier character for the
+quote check in `goLexicalScan`: a letter, a digit or `_`, as Lean's
+identifier reader takes them (`Lean.isLetterLike` and
+`Lean.isSubScriptAlnum` included). The scan opens a rune literal at every
+quote, but Lean reads a quote directly after such a character as part of the
+identifier, so the two disagree from there on: the scan stops looking for
+comment openers while Lean goes on reading Go text. Measured before the
+check: the input `x = a'`, two minus signs, ` b; y = c` parsed as `x = a'`,
+silently dropping `y = c`, and `x = a'` followed by a slash-minus ...
+minus-slash span and ` + 1` parsed as `x = a' + 1`. (Spelled out in words
+for the reason given at the foot of `goLexicalScan`'s comment.) Go allows no
+quote there, so the scan refuses one. -/
+def goLexicalIdentChar (c : Char) : Bool :=
+  c.isAlphanum || c == '_' || Lean.isLetterLike c || Lean.isSubScriptAlnum c
 
 /-- GOFIPS: Go's lexical pre-scan, run by `parseExternal` for a DSL that
 declares `(lexicalSyntax := "go")`, before Lean's tokenizer sees the input.
@@ -52,7 +68,10 @@ needed", change 8). Outside interpreted string, rune and raw string literals
 * rewrites `--` to `goLexicalDecrement`, left to right, as Go's lexer reads
   `---` as `--` then `-`;
 * refuses an input already containing `goLexicalDecrement`, so the rewrite
-  cannot be confused with input text.
+  cannot be confused with input text;
+* refuses a quote (`'`) directly after an identifier character
+  (`goLexicalIdentChar`), naming its byte offset (Phase 1, Task 5, ruling
+  R2).
 
 Offsets are UTF-8 byte offsets into the input as given. (This comment spells
 the slash-minus pair out in words because, written as two characters, it
@@ -80,7 +99,11 @@ def goLexicalScan (input : String) : Except String String := Id.run do
       off := off + c.utf8Size
       i := i + 1
     | none =>
-      if c == '"' || c == '\'' || c == '`' then
+      -- GOFIPS (Phase 1, Task 5, ruling R2): a quote directly after an
+      -- identifier character. See `goLexicalIdentChar`.
+      if c == '\'' && i > 0 && goLexicalIdentChar cs[i - 1]! then
+        return .error s!"Go lexical scan: quote at byte {off} directly follows an identifier character; Lean would read it as part of the identifier, and Go does not allow it there"
+      else if c == '"' || c == '\'' || c == '`' then
         quote := some c
         out := out.push c
         off := off + 1

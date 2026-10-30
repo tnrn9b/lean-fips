@@ -443,3 +443,136 @@ def copyParsed : List GoStmt :=
 #guard (GoTest.lx (fromExternal go "len(s)")) = .len (.var "s")
 #guard (GoTest.lx (fromExternal go "x")) = .var "x"
 #guard (GoTest.lx (fromExternal go "1")) = .lit 1
+
+/-! ## Phase 1 statements (Phase 1, Task 5)
+
+  These guards pin the SURFACE tree, the tree `go-oracle asts` prints, as
+  Task 4's call and selector guards in `Tests/GrammarExpr.lean` do: `Go.lower`
+  refuses every form in this section except `return` with at most one result
+  and `var x T` at one of the seven basic types, because the evaluated tree has
+  no multi-value assignment, increment, expression statement or multi-result
+  return. The refusals are pinned in `Tests/Lower.lean` and below.
+
+  `tools/oracle-fixtures/asts-fixtures.json` holds every statement in this
+  section, and `tools/oracle-check.sh asts` checks that go/parser reads each
+  one as this grammar does. -/
+
+section Task5
+open Go.Surface
+
+-- The brief's eight trees.
+#guard (fromExternal go "x6, x5 = bits.Mul64(x4, y)" : List SStmt)
+  = [.assign [.ident "x6", .ident "x5"]
+      [.call (.sel (.ident "bits") "Mul64") [.ident "x4", .ident "y"]]]
+#guard (fromExternal go "s0, s1, s2, s3 = t0, t1, t2, t3" : List SStmt)
+  = [.assign [.ident "s0", .ident "s1", .ident "s2", .ident "s3"]
+      [.ident "t0", .ident "t1", .ident "t2", .ident "t3"]]
+#guard (fromExternal go "_, c := bits.Add64(a, b, 0)" : List SStmt)
+  = [.define ["_", "c"] [.call (.sel (.ident "bits") "Add64") [.ident "a", .ident "b", .lit 0]]]
+#guard (fromExternal go "i++" : List SStmt) = [.incDec (.ident "i") true]
+#guard (fromExternal go "p256CmovznzU64(&x, c, a, b)" : List SStmt)
+  = [.exprStmt (.call (.ident "p256CmovznzU64")
+      [.addrOf (.ident "x"), .ident "c", .ident "a", .ident "b"])]
+#guard (fromExternal go "var b bool" : List SStmt) = [.varDecl "b" (.basic "bool")]
+#guard (fromExternal go "return x, y" : List SStmt) = [.ret [.ident "x", .ident "y"]]
+#guard (fromExternal go "if c { return 0, false }" : List SStmt)
+  = [.ifReturn (.ident "c") [.lit 0, .ident "false"]]
+
+-- Multi-value assignment and define: any number of targets and values.
+#guard (fromExternal go "a, b = c, d" : List SStmt)
+  = [.assign [.ident "a", .ident "b"] [.ident "c", .ident "d"]]
+#guard (fromExternal go "a, b := c, d" : List SStmt)
+  = [.define ["a", "b"] [.ident "c", .ident "d"]]
+#guard (fromExternal go "a, b, c := f(x)" : List SStmt)
+  = [.define ["a", "b", "c"] [.call (.ident "f") [.ident "x"]]]
+-- Targets may be indexed or selected (`=` only), and values any expression.
+#guard (fromExternal go "x[0], c.f = a + b, g(y)" : List SStmt)
+  = [.assign [.index (.ident "x") (.lit 0), .sel (.ident "c") "f"]
+      [.binop "+" (.ident "a") (.ident "b"), .call (.ident "g") [.ident "y"]]]
+-- One target, several values, and the reverse, parse as go/parser reads
+-- them (and are refused by Go's type checker, and by `lower`).
+#guard (fromExternal go "a = b, c" : List SStmt)
+  = [.assign [.ident "a"] [.ident "b", .ident "c"]]
+#guard (fromExternal go "a, b = c" : List SStmt)
+  = [.assign [.ident "a", .ident "b"] [.ident "c"]]
+
+-- The blank identifier, as a target in any position (Ruling P4).
+#guard (fromExternal go "x, _ = bits.Sub64(a, b, 0)" : List SStmt)
+  = [.assign [.ident "x", .ident "_"] [.call (.sel (.ident "bits") "Sub64") [.ident "a", .ident "b", .lit 0]]]
+#guard (fromExternal go "_, x = f()" : List SStmt)
+  = [.assign [.ident "_", .ident "x"] [.call (.ident "f") []]]
+#guard (fromExternal go "_, _ = f()" : List SStmt)
+  = [.assign [.ident "_", .ident "_"] [.call (.ident "f") []]]
+#guard (fromExternal go "_ = e" : List SStmt) = [.assign [.ident "_"] [.ident "e"]]
+#guard (fromExternal go "a, _, c := f()" : List SStmt)
+  = [.define ["a", "_", "c"] [.call (.ident "f") []]]
+#guard (fromExternal go "_, _, c := f()" : List SStmt)
+  = [.define ["_", "_", "c"] [.call (.ident "f") []]]
+#guard (fromExternal go "c, _ := f()" : List SStmt)
+  = [.define ["c", "_"] [.call (.ident "f") []]]
+
+-- Increment and decrement. `--` reaches the grammar as `~-~` (the Go lexical
+-- pre-scan; see NOTES.md, DSLean change 8).
+#guard (fromExternal go "i--" : List SStmt) = [.incDec (.ident "i") false]
+#guard (fromExternal go "x[i]++" : List SStmt) = [.incDec (.index (.ident "x") (.ident "i")) true]
+#guard (fromExternal go "c.n--" : List SStmt) = [.incDec (.sel (.ident "c") "n") false]
+
+-- A call as a statement, of any callee and arity.
+#guard (fromExternal go "f()" : List SStmt) = [.exprStmt (.call (.ident "f") [])]
+#guard (fromExternal go "c.f(x)" : List SStmt)
+  = [.exprStmt (.call (.sel (.ident "c") "f") [.ident "x"])]
+
+-- `var x T` for every predeclared integer type and `bool`.
+#guard (fromExternal go "var v uint" : List SStmt) = [.varDecl "v" (.basic "uint")]
+#guard (fromExternal go "var v uint16" : List SStmt) = [.varDecl "v" (.basic "uint16")]
+#guard (fromExternal go "var v int8" : List SStmt) = [.varDecl "v" (.basic "int8")]
+#guard (fromExternal go "var v int16" : List SStmt) = [.varDecl "v" (.basic "int16")]
+#guard (fromExternal go "var v uintptr" : List SStmt) = [.varDecl "v" (.basic "uintptr")]
+#guard (fromExternal go "var v rune" : List SStmt) = [.varDecl "v" (.basic "rune")]
+#guard (fromExternal go "var v uint64" : List SStmt) = [.varDecl "v" (.basic "uint64")]
+
+-- Multi-result `return`, and the guarded form with any number of results.
+#guard (fromExternal go "return a, b, c" : List SStmt)
+  = [.ret [.ident "a", .ident "b", .ident "c"]]
+#guard (fromExternal go "return f(a, b), c" : List SStmt)
+  = [.ret [.call (.ident "f") [.ident "a", .ident "b"], .ident "c"]]
+#guard (fromExternal go "if a < b { return x }" : List SStmt)
+  = [.ifReturn (.binop "<" (.ident "a") (.ident "b")) [.ident "x"]]
+#guard (fromExternal go "if a == 0 { return x, y, z }" : List SStmt)
+  = [.ifReturn (.binop "==" (.ident "a") (.lit 0)) [.ident "x", .ident "y", .ident "z"]]
+
+-- In a sequence, in each position, and in a loop body.
+#guard (fromExternal go "x6, x5 = bits.Mul64(x4, y); p256CmovznzU64(&x, c, a, b); i++" : List SStmt)
+  = [.assign [.ident "x6", .ident "x5"]
+      [.call (.sel (.ident "bits") "Mul64") [.ident "x4", .ident "y"]],
+     .exprStmt (.call (.ident "p256CmovznzU64")
+      [.addrOf (.ident "x"), .ident "c", .ident "a", .ident "b"]),
+     .incDec (.ident "i") true]
+#guard (fromExternal go "f(); g(); return a, b" : List SStmt)
+  = [.exprStmt (.call (.ident "f") []), .exprStmt (.call (.ident "g") []),
+     .ret [.ident "a", .ident "b"]]
+#guard (fromExternal go "for i := 0; i < n; i++ { f(i) }" : List SStmt)
+  = [.forCount "i" (.ident "n") [.exprStmt (.call (.ident "f") [.ident "i"])]]
+#guard (fromExternal go "for i := 0; i < n; i++ { x[i]++ }" : List SStmt)
+  = [.forCount "i" (.ident "n") [.incDec (.index (.ident "x") (.ident "i")) true]]
+
+-- The real loop header still parses as `forCount`, and the existing
+-- single-value forms are unchanged.
+#guard (fromExternal go "for i := 0; i < len(x); i++ { v |= q }" : List SStmt)
+  = [.forCount "i" (.call (.ident "len") [.ident "x"]) [.compound "|=" (.ident "v") (.ident "q")]]
+#guard (fromExternal go "x = f(a, b)" : List SStmt)
+  = [.assign [.ident "x"] [.call (.ident "f") [.ident "a", .ident "b"]]]
+#guard (fromExternal go "return" : List SStmt) = [.ret []]
+
+-- The call statement in derivation position: `Go.lowered` takes the
+-- statement list, and `lower` refuses the expression statement by name.
+#guard refusedAs (fromExternal go "p256CmovznzU64(&x, c, a, b)") "exprStmt"
+#guard refusedAs (fromExternal go "x6, x5 = bits.Mul64(x4, y)") "assign"
+#guard refusedAs (fromExternal go "_, c := bits.Add64(a, b, 0)") "define"
+#guard refusedAs (fromExternal go "i++") "incDec"
+#guard refusedAs (fromExternal go "return x, y") "ret"
+#guard refusedAs (fromExternal go "if c { return 0, false }") "ifReturn"
+#guard refusedAs (fromExternal go "var b bool") "varDecl"
+#guard refusedAs (fromExternal go "_ = e") "assign"
+
+end Task5

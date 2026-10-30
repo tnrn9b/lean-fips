@@ -145,6 +145,9 @@ def argLevel : Int := 1
   node below it. Measured at `stmtLevel = -1`: a statement rule's node is 59,
   the init slot refuses it, and the whole loop fails with "expected ';'". The
   two constraints together pin `stmtLevel = 0` exactly — there is no slack.
+  (Since Phase 1, Task 5, the rule is `… ";" post "{" body "}"`, with the
+  post clause a statement too, in a slot just as delimited; the constraint
+  is unchanged and now holds for two slots.)
 
   **3. `seqLevel` must be strictly below 0.** Two reasons, both measured:
   below `stmtLevel`, or the sequencing rule's own operands demand what a
@@ -247,7 +250,15 @@ def argLevel : Int := 1
     `f(a, b)`, `f(a, b, c)`, `x = 1; a, b = f(c, d)` and `var v byte; v = 1`
     all parse to the intended trees. So Task 5's multi-value rules need a
     rung below the argument floor, as the spike found, and this note's three
-    constraints re-checked with `seqLevel` at −2. -/
+    constraints re-checked with `seqLevel` at −2.
+
+  **What Task 5 did instead.** It added no multi-value rule at all, so
+  neither failure arises and no rung moved. The comma node (61) already
+  satisfies the left operand of `x "=" e` and `x ":=" e` (60) and their
+  right operand (61), so `a, b = c, d` reaches the single-value rules with a
+  list on each side, and their builders take one item or a list by type
+  class (see "Statement builders over lists" in `Go/StmtBuilders.lean`).
+  `stmtLevel` stays 0, `seqLevel` stays −1, `argLevel` stays 1. -/
 
 /-- Statements: 0, the lowest rung the delimited `for` init slot accepts and
     the highest at which an operand slot still takes a whole expression.
@@ -464,6 +475,13 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- this one succeeds; before an argument the infix rule consumes more.
   a "," <==> Go.Surface.argsTrailing a ; (precedence := argLevel)
 
+  -- The blank identifier `_` (Ruling P4). Lean's scanner reads `_` as a
+  -- token, never as an identifier, so it needs a rule of its own. Its target
+  -- is `Go.Surface.Blank`, not an expression: only a target slot accepts it
+  -- (an `=` target list, or a `:=` name list holding another name), and
+  -- every other slot fails to elaborate. See `Go.Surface.Targets`.
+  "_" <==> Go.Surface.blank
+
   -- ## Statements (Task 8)
   --
   -- Every statement rule yields a SINGLETON `List Go.Surface.SStmt`, and the sequencing
@@ -507,8 +525,29 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
 
   -- `x := e` and `x = e`. Distinct statements: `:=` declares (and shadows),
   -- `=` updates in place and is refused on an undeclared name.
+  --
+  -- Each side may be a comma-separated list (Phase 1, Task 5):
+  -- `a, b = c, d`, `x6, x5 = bits.Mul64(x4, y)`, `_, c := f(a)`. No rule of
+  -- their own: the comma node (61) satisfies both operand slots (60 on the
+  -- left, 61 on the right), so these two rules already receive the lists,
+  -- and their builders take one item or a list by type class (see "Statement
+  -- builders over lists" in `Go/StmtBuilders.lean`). The spike's
+  -- `x "," y "=" e` needed a rung below the argument floor and `seqLevel` at
+  -- -2 (see the note above `stmtLevel`); this route needs neither, and the
+  -- ladder is unchanged.
   x ":=" e <==> Go.Surface.mkDefine x e ; (precedence := stmtLevel)
   x "=" e <==> Go.Surface.mkAssign x e ; (precedence := stmtLevel)
+
+  -- `x++` and `x--` (Phase 1, Task 5). Go's `--` reaches the parser as the
+  -- reserved atom `~-~`: the Go lexical pre-scan rewrites it, because Lean
+  -- would read `--` as a line comment (DSLean change 8, see NOTES.md). The
+  -- operand is an expression (a name, `x[i]` or a selector, as go/parser
+  -- reads it); `_++` fails, since `_` is not one. `lower` refuses both.
+  --
+  -- At `stmtLevel` like every statement: the `for` post clause is a
+  -- statement slot (below), so `for …; i++ {` reaches this rule.
+  x "++" <==> [Go.Surface.SStmt.incDec x true] ; (precedence := stmtLevel)
+  x "~-~" <==> [Go.Surface.SStmt.incDec x false] ; (precedence := stmtLevel)
 
   -- `x[i] = e` writes through the slice into the backing array; it lowers to
   -- `GoStmt.assignIdx`. It keeps its own rule, producing the same surface
@@ -530,18 +569,22 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   x "<<=" e <==> Go.Surface.mkCompound "<<=" x e ; (precedence := stmtLevel)
   x ">>=" e <==> Go.Surface.mkCompound ">>=" x e ; (precedence := stmtLevel)
 
-  -- `return e` and a bare `return`. Declaration order is irrelevant here, as
-  -- everywhere in this table — DSLean carries no precedence in it. The two
-  -- rules are told apart by whether an expression follows the atom.
-  "return" e <==> [Go.Surface.SStmt.ret [e]] ; (precedence := stmtLevel)
+  -- `return e1, e2, …` and a bare `return`. Declaration order is irrelevant
+  -- here, as everywhere in this table — DSLean carries no precedence in it.
+  -- The two rules are told apart by whether an expression follows the atom.
+  -- The results are one expression or a comma-separated list
+  -- (`Go.Surface.mkRet`, Phase 1, Task 5).
+  "return" e <==> Go.Surface.mkRet e ; (precedence := stmtLevel)
   "return" <==> [Go.Surface.SStmt.ret []] ; (precedence := stmtLevel)
 
-  -- `if c { return e }` and `if c { panic("…") }`. These are GUARDS: control
-  -- either leaves the function or falls through. There is no `else` arm and
-  -- no general conditional, because `GoStmt` has neither — a plain `if` with
-  -- an ordinary body is outside the fragment and must fail, which
-  -- `Tests/Rejection.lean` pins.
-  "if" c "{" "return" e "}" <==> [Go.Surface.SStmt.ifReturn c [e]] ; (precedence := stmtLevel)
+  -- `if c { return e1, e2, … }` and `if c { panic("…") }`. These are GUARDS:
+  -- control either leaves the function or falls through. There is no `else`
+  -- arm and no general conditional, because `GoStmt` has neither — a plain
+  -- `if` with an ordinary body is outside the fragment and must fail, which
+  -- `Tests/Rejection.lean` pins. The results are one expression or a list
+  -- (`Go.Surface.mkIfReturn`, Phase 1, Task 5); the slot is delimited, so
+  -- it takes the comma node (61) above its floor of 60.
+  "if" c "{" "return" e "}" <==> Go.Surface.mkIfReturn c e ; (precedence := stmtLevel)
 
   -- The panic message is matched as fixed ATOMS, not as a string literal:
   -- DSLean has no `str` leaf in an external category, and an atom may not
@@ -554,14 +597,20 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
     <==> [Go.Surface.SStmt.ifPanic c "subtle: slices have different lengths"]
     ; (precedence := stmtLevel)
 
-  -- `for init ; cond ; post++ { body }`. The three clauses are parsed
+  -- `for init ; cond ; post { body }`. The three clauses are parsed
   -- generically and checked by `Go.Surface.mkForCount`, because DSLean rejects a
   -- repeated variable name on a left-hand side and so the parser cannot
   -- require the three occurrences of the counter to agree. A header that is
   -- not the counted loop becomes `Go.Surface.rejectStmt`, which `Go.lower`
   -- refuses wherever it sits.
+  --
+  -- The post clause is a statement since Phase 1, Task 5, parsed by the `x++`
+  -- rule above. Until then this rule read `post "++"`, naming the atom; with
+  -- an `x++` rule at `stmtLevel` that cannot work, because the delimited
+  -- post slot takes `i++` whole and then finds no second `++`. So `i--` and
+  -- `i += 2` there now reach `mkForCount`, which refuses them.
   -- See the note above `mkForCount` in `Go/StmtBuilders.lean`.
-  "for" init ";" cnd ";" post "++" "{" body "}"
+  "for" init ";" cnd ";" post "{" body "}"
     <==> Go.Surface.mkForCount init cnd post body ; (precedence := stmtLevel)
 
   -- Sequencing: the LOOSEST rule in the table, which is what makes a
@@ -593,7 +642,10 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   --
   -- This is NOT a catch-all: both operands must themselves parse as statement
   -- lists, so it admits nothing a statement rule does not already admit.
-  -- `Tests/Rejection.lean` depends on that.
+  -- `Tests/Rejection.lean` depends on that. (Since Phase 1, Task 5, an
+  -- operand may also be an expression, for call statements; see below. A
+  -- non-call expression there becomes `Go.Surface.rejectStmt`, which
+  -- `Go.lower` refuses, so it still admits nothing `lower` accepts.)
   --
   -- **Depth.** The parse is a LEFT-nested chain of these nodes, one per `;`
   -- (the list it elaborates to is flat). The shape is unchanged in Phase 1:
@@ -603,4 +655,12 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- the rule's target has no binder, as this one has none (`-- GOFIPS`, see
   -- NOTES.md). So a body's statement count does not count against the depth
   -- cap of 1000. `Tests/GrammarScale.lean` pins 1,600.
-  a ";" b <==> (a ++ b : List Go.Surface.SStmt) ; (precedence := seqLevel)
+  --
+  -- **Call statements** (Phase 1, Task 5). Each operand is a statement list
+  -- or an expression standing as a statement (`Go.Surface.ToStmts`): a call
+  -- becomes `exprStmt`, so `f(); g(); return a, b` is a list of three
+  -- statements, and any other expression becomes `Go.Surface.rejectStmt`,
+  -- which `Go.lower` refuses. Until Task 5 the target was
+  -- `(a ++ b : List Go.Surface.SStmt)`; for two statement lists
+  -- `Go.Surface.seq` is that same append.
+  a ";" b <==> Go.Surface.seq a b ; (precedence := seqLevel)

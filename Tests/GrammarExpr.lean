@@ -569,7 +569,8 @@ def gSel (v x y : Int64) : State :=
   no call, selector, `!`, `&`, `/`, `%`, `&&` or `||`. The refusals are pinned
   in `Tests/Lower.lean` and `Tests/Rejection.lean`.
 
-  `tools/oracle-fixtures/asts-exprs.json` holds the brief's nine expressions
+  `tools/oracle-fixtures/asts-fixtures.json` (named `asts-exprs.json` until
+  Task 5) holds the brief's nine expressions
   and the precedence cases below, and `tools/oracle-check.sh asts` checks that
   go/parser reads each one as this grammar does. -/
 

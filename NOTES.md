@@ -632,7 +632,8 @@ only compared against. `tools/oracle-check.sh` runs both.
   the same format; the two are diffed. It reads only fragment text, so it takes
   no GOROOT, skips the VERSION check, and uses the `go` on `PATH` (it prints that
   `go version`). CI runs it under `setup-go` 1.24.7. Since Phase 1, Task 4 it
-  also checks `tools/oracle-fixtures/asts-exprs.json`, fragments for grammar
+  also checks `tools/oracle-fixtures/asts-fixtures.json` (named
+  `asts-exprs.json` until Task 5 added statements), fragments for grammar
   forms the derived functions do not use: `go-oracle asts` renders them, and
   `fromExternal go` parses them in a Lean file generated from the same JSON,
   so the two sides cannot drift; any difference or refusal fails the check.
@@ -1372,10 +1373,40 @@ base and in the tree).
 each input in the table now fails loudly, as do `x = a---b`, `x = a ~-~ b`
 and `i--`; `return a/ -b` and `return x*y/ -z` parse to the trees Go reads.
 
-**A related scanner fact, not fixed.** Lean also admits `!`, `?` and `'` in
-identifiers. So `a!=b` scans as the identifier `a!` and fails loudly, while
-`a.x'` parses (a selector with the field `x'`). gofmt always spaces `!=`, and
-go/parser rejects `'` in an identifier, so the AST oracle catches both.
+**A quote after an identifier character (Phase 1, Task 5, ruling R2).** The
+scan opens a rune literal at every `'`, but Lean reads a `'` that directly
+follows an identifier character as part of the identifier. From that quote
+on the two disagree: the scan believes it is inside a rune literal and stops
+looking for comment openers, while Lean goes on reading Go text. Measured
+before the fix, each of these parsed SILENTLY:
+
+| input | parsed as |
+|---|---|
+| `x = a' -- b; y = c` | `x = a'`; `y = c` dropped |
+| `x = a'` slash-minus ` b ` minus-slash ` + 1` | `x = a' + 1` |
+| `x = a.b' -- b; y = c` | `x = a.b'`; `y = c` dropped |
+
+Go never allows a `'` directly after a letter, digit or `_` (a rune literal
+can only begin where a token begins). So the scan now refuses one, naming
+its byte offset: "Go lexical scan: quote at byte N directly follows an
+identifier character; Lean would read it as part of the identifier, and Go
+does not allow it there". An identifier character is what
+`goLexicalIdentChar` says: `Char.isAlphanum`, `_`, and Lean's
+`isLetterLike` and `isSubScriptAlnum`, which Lean's identifier reader also
+continues through. The check runs only outside literals and looks at the
+input character immediately before the quote, so `'a'` after an operator,
+a space or a bracket, and a `'` inside a string, are untouched. It is part of
+the same opt-in `(lexicalSyntax := "go")` pass and marked `-- GOFIPS` in
+`DSLean/ExternalToLean/Main.lean`. `DSLean/Examples.lean`'s output is
+unchanged (sha1 `2317b89652b723f4779c76ea9fbcafb776ff9e5e` before and after,
+the value recorded above). Pinned in `Tests/Rejection.lean` ("A quote after
+an identifier character").
+
+**A related scanner fact, not fixed.** Lean also admits `!` and `?` in
+identifiers. So `a!=b` scans as the identifier `a!` and fails loudly.
+gofmt always spaces `!=`, and go/parser rejects `!` in an identifier, so
+the AST oracle catches it. (`a.x'`, which parsed as a selector with the
+field `x'` until Task 5, is now refused by the quote check above.)
 
 ## The expression grammar (Task 7)
 
@@ -1510,7 +1541,8 @@ the evaluated tree cannot express, by name; it accepts only `len(e)`,
 `min(a, b)` and `T(e)` for the seven basic types, as before. The derived
 trees are unchanged in value (`Tests/Derived.lean`, the six
 `<prefix>_lower_eq` theorems and `tools/oracle-check.sh asts` pass as
-before), and `tools/oracle-fixtures/asts-exprs.json` holds 31 fragments
+before), and `tools/oracle-fixtures/asts-exprs.json` (since Task 5
+`asts-fixtures.json`) holds 31 fragments
 covering the new forms, which `oracle-check.sh asts` checks against
 go/parser.
 
@@ -1564,6 +1596,79 @@ the old guards still read as they did, and `GoTest.lx`, which since Task 4
 fails to elaborate on a refusal, so no guard can pass on a refusal it does
 not name. Task 4 added one parse-time refusal on top: `:=` and `var` demand
 `NotSelector` of their name, so `c.f := e` fails to parse.
+
+### Phase 1 statements (Phase 1, Task 5)
+
+Task 5 adds the statement forms Phase 1 needs, each parsed into the surface
+tree as go/parser reads it and refused by `Go.lower` (which is unchanged),
+since the evaluated tree has none of them: multi-value `=` and `:=`
+(`x6, x5 = bits.Mul64(x4, y)`, `_, c := bits.Add64(a, b, 0)`), `x++` and
+`x--`, a call as a statement, `var x T` for `bool` and every predeclared
+integer type, multi-result `return`, and `if c { return e1, e2, … }`.
+`Tests/GrammarStmt.lean` pins each tree; `tools/oracle-fixtures/asts-fixtures.json`
+(renamed from `asts-exprs.json`) holds them all, 71 fragments, and
+`tools/oracle-check.sh asts` checks each against go/parser.
+
+* **No new rung.** The multi-value forms need no rule of their own. The
+  comma node (61) already satisfies both operand slots of `x "=" e` and
+  `x ":=" e` (60 on the left, 61 on the right) and the `return` operand, so
+  those rules already received the lists and failed only in elaboration
+  (Task 4 measured this for `return a, b`). Their targets are now builders
+  that take one item or a list by type class (`Go/StmtBuilders.lean`,
+  "Statement builders over lists"). The calls spike's `x "," y "=" e` needed
+  a rung below the argument floor and `seqLevel` at −2; this route needs
+  neither, and the ladder is unchanged.
+* **The blank identifier** (Ruling P4) has a rule, `"_"`, whose target is
+  `Go.Surface.Blank`, not an expression. The comma rule's target
+  `argsAppend` builds a `List SExpr` when neither operand holds `_` and a
+  `Targets named` otherwise (`ArgsJoin`, an `outParam` class), where `named`
+  records a non-blank item. An `=` target slot takes every shape (`ToArgs`);
+  a `:=` name slot (`DefineNames`) takes an item, a plain list, or
+  `Targets true`, so `_ := e` and `_, _ := f()` fail to elaborate; values,
+  results and arguments (`ValueArgs`, `CallArgs`) take no `_` at all; `var`
+  takes an `SExpr`, so `var _ uint64` fails. In a target list `_` is
+  `ident "_"`, as go-oracle prints it.
+* **Call statements.** There is no rule: one yielding a statement from
+  `f "(" args ")"` would duplicate the call rule and parse ambiguously.
+  Instead the sequencing rule's target `Go.Surface.seq` and the loop body
+  take an operand of any type with a `ToStmts` instance: a statement list,
+  or an expression, which becomes `exprStmt` if it is a call and
+  `Go.Surface.rejectStmt` otherwise. A whole input that is one call becomes
+  a statement list by a `CoeDep` instance for `call` only, so a non-call
+  expression standing alone fails to elaborate. A class indexed by the VALUE
+  (failing for a non-call everywhere) was tried first and abandoned: on the
+  left operand of `;` the value is the whole list so far, repeated in every
+  instance term, and `Tests/GrammarScale.lean`'s 1,600-statement body timed
+  out in the compiler ("(deterministic) timeout at `«LCNF simp»`"); with a
+  field-less class it took 4.8 s in "compilation (LCNF base)".
+* **`x++` and `x--`** are `x "++"` and `x "~-~"` (the pre-scan's spelling of
+  `--`, change 8), at `stmtLevel`. That forced one change to the `for` rule:
+  it read `post "++"`, naming the atom, and its post slot is delimited, so
+  it would now take `i++` whole as a statement and then find no second `++`.
+  The rule is now `"for" init ";" cnd ";" post "{" body "}"`, with `post` a
+  statement that `mkForCount` requires to be `i++` for the loop's own `i`.
+  So `i--` and `i += 2` there parse and become `rejectStmt` (refused by
+  `lower`), where they used to fail to parse.
+* **`var x T`** admits `bool`, `byte`, `rune`, `int`, `int8`…`int64`, `uint`,
+  `uint8`…`uint64` and `uintptr`, each as `SType.basic` (as Task 4 treats a
+  type name: an identifier, not an atom). `lower` accepts the seven of
+  `GoType` and refuses the others by name ("type bool (want one of the seven
+  basic types)"). Array, pointer and named types are Task 6's.
+* **go-oracle** maps `AssignStmt` with any number of targets and values
+  (refusing a `:=` whose every name is `_`, as the grammar does),
+  `IncDecStmt` as `(incdec e "++")`, an `ExprStmt` whose expression is a call
+  as `(expr e)` (any other is refused), `ReturnStmt` with any number of
+  results, the guarded return with at least one, and `DeclStmt` for the
+  fourteen type names.
+
+**Guards re-pinned** in `Tests/Rejection.lean`, each with its old and new
+behaviour in the file: `a, b := f()` (elaboration failure, now a
+two-name `define` that `lower` refuses); the `for` post clauses `i--` and
+`i += 2` (parse failure "expected '++'", now `rejectStmt`) and the truncated
+header (now "expected '{'"); `return _`, `f(_)` and `x + _` (parse failures,
+now elaboration failures, since `_` parses); `x = a--b`, `x = a -- b; y = c`
+and `x = a---b` (the parse now stops one token later, after the decrement)
+and `i--` (now the decrement statement).
 
 ### The `String`-slot problem, and why no patch
 
