@@ -361,6 +361,19 @@ def p256MulProg : Program :=
 #guard Go.Phase1.NistecFiat.Src.p256CmovznzU64Fn.params =
   [("out1", .ptr .uint64), ("arg1", .uint64), ("arg2", .uint64), ("arg3", .uint64)]
 
+/-! The same agreement as theorems, checked by the kernel alone
+  (`kernel_rfl`), so that a proof can move from this scaffolding to the
+  generated functions by rewriting with them. -/
+
+kernel_rfl p256MulFn_eq : Go.Phase1.NistecFiat.Src.p256MulFn =
+  { params := [("out1", .ptr (.array 4 .uint64)), ("arg1", .ptr (.array 4 .uint64)),
+               ("arg2", .ptr (.array 4 .uint64))]
+    body := p256MulBody }
+
+kernel_rfl p256CmovznzU64Fn_eq : Go.Phase1.NistecFiat.Src.p256CmovznzU64Fn =
+  { params := [("out1", .ptr .uint64), ("arg1", .uint64), ("arg2", .uint64), ("arg3", .uint64)]
+    body := p256CmovznzU64Body }
+
 /-- The caller's frame: the output and the two inputs as `[4]uint64` locals. -/
 def initSt (a b : Vector UInt64 4) : State :=
   { env := [ ("out", .arr [.u64 0, .u64 0, .u64 0, .u64 0])

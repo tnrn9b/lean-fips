@@ -824,6 +824,7 @@ def emit_package_decls(group):
 # of its Element types. Widening the set is a deliberate edit.
 WHOLE_FILE_SUFFIX = "_fiat64.go"
 WHOLE_METHODS = frozenset({"Add", "Sub", "Mul", "Square", "Select"})
+WHOLE_RECEIVERS = frozenset({"P224Element", "P256Element", "P384Element", "P521Element"})
 
 
 def is_whole(pf, fn):
@@ -832,7 +833,7 @@ def is_whole(pf, fn):
         return False
     if os.path.basename(pf.path).endswith(WHOLE_FILE_SUFFIX):
         return True
-    return fn.receiver != "-" and fn.name in WHOLE_METHODS
+    return fn.receiver in WHOLE_RECEIVERS and fn.name in WHOLE_METHODS
 
 
 # The longest body whose `<prefix>Fn` is checked by `decide +kernel`. Reducing a
@@ -923,8 +924,10 @@ def emit_whole_fns(group):
             out.append("def %sFn : Go.GoFunc :=" % prefix)
             out.append("  Go.lowerFnOrEmpty %s" % args)
             out.append("")
-            out.append("-- `Go.lowerFn` accepts `%s`; `%sFn` is its result." % (key, prefix))
+            out.append("-- `Go.lowerFn` accepts `%s`; `%sFn` is its result, one evaluated" % (key, prefix))
+            out.append("-- statement per statement of the body.")
             out.append("#guard (Go.lowerFn %s).isOk" % args)
+            out.append("#guard %sFn.body.length = %d" % (prefix, n))
     return out
 
 

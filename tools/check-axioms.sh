@@ -522,6 +522,16 @@ TEST_THEOREMS=(
   "Tests.Lower.call_lower_eq"
   "Tests.Lower.method_lower_eq"
   "Tests.Lower.sigTable_lower_eq"
+  "Tests.Lower.localArray_lower_eq"
+  "Tests.Lower.slice_lower_eq"
+  "Tests.Lower.localStruct_lower_eq"
+  "Tests.Lower.ptrConvType_lower_eq"
+  "Tests.Lower.retConst_lower_eq"
+  "Tests.Lower.compound_lower_eq"
+  # The generated `p256MulFn` and `p256CmovznzU64Fn` equal the measurement
+  # scaffolding (Tests/MeasureP256Mul.lean); `kernel_rfl`.
+  "Tests.MeasureP256Mul.p256MulFn_eq"
+  "Tests.MeasureP256Mul.p256CmovznzU64Fn_eq"
 )
 
 # ---------------------------------------------------------------------------
@@ -749,6 +759,10 @@ check_declared() {
 # is recorded in the same reviewed commit. A docstring-only change still costs
 # one line here; that is the price of the file being unable to move silently.
 #
+#   Prelude.lean    7db9f8b9... 2026-10-30: three conversions added under
+#                   (A4) for the nistec fiat code, `int_to_u64`, `u64_to_u8`
+#                   and `u8_to_u64`, each probed by tools/goprobe-shift's
+#                   check4 (go1.24.13 darwin/arm64). Before that:
 #   Prelude.lean    1ee57def... Phase 0 Task 8, in two commits that are one
 #                   unfreeze: added the uint, uint16 and bool aliases and
 #                   assumption A5 (`/` and `%`), corrected the probe citation
@@ -756,6 +770,9 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  c77b4e99... 2026-10-30: `convVal` uses Prelude's three
+#                   new conversions (and its docs count eleven rules). Before
+#                   that:
 #   Semantics.lean  c8054abe... Phase 1 piece 2a: arrays and one-field
 #                   structs as values, frame-relative pointers and locations,
 #                   tuple assignment from the declared `math/bits` stand-ins,
@@ -767,8 +784,8 @@ check_declared() {
 #
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
-  "1ee57defdcc3f0b66956f60720e79ea87ae373acb086610d68f4f0e4d3d035f6  GoFips140Lean/Go/Prelude.lean"
-  "c8054abe791e0babf112b9f78dfe4f31b6cfa95d7ec617cd15a7c637f4f44ad4  GoFips140Lean/Go/Semantics.lean"
+  "7db9f8b93c985a2c3f4016104127deb224930586f57d80a265ff55147aa4d85f  GoFips140Lean/Go/Prelude.lean"
+  "c77b4e9968b0e68f6182c0b4539c2c3f75f234b0f0389a27f578b3b9fa735437  GoFips140Lean/Go/Semantics.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

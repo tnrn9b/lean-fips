@@ -2717,16 +2717,20 @@ def p521CmovznzU64Fn : Go.GoFunc :=
 def p521MulFn : Go.GoFunc :=
   Go.lowerFnOrEmpty nistecFiatTypeTable nistecFiatSigTable p521MulSig p521MulSurface
 
--- `Go.lowerFn` accepts `p521Mul`; `p521MulFn` is its result.
+-- `Go.lowerFn` accepts `p521Mul`; `p521MulFn` is its result, one evaluated
+-- statement per statement of the body.
 #guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521MulSig p521MulSurface).isOk
+#guard p521MulFn.body.length = 1510
 
 /-- `p521Square` (p521_fiat64.go), translated whole: 1510 statements, over the 700 that
     `decide` checks, so `lowerFn` is checked by the `#guard` below. -/
 def p521SquareFn : Go.GoFunc :=
   Go.lowerFnOrEmpty nistecFiatTypeTable nistecFiatSigTable p521SquareSig p521SquareSurface
 
--- `Go.lowerFn` accepts `p521Square`; `p521SquareFn` is its result.
+-- `Go.lowerFn` accepts `p521Square`; `p521SquareFn` is its result, one evaluated
+-- statement per statement of the body.
 #guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521SquareSig p521SquareSurface).isOk
+#guard p521SquareFn.body.length = 1510
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
@@ -2751,16 +2755,20 @@ def p521SetOneFn : Go.GoFunc :=
 def p521FromMontgomeryFn : Go.GoFunc :=
   Go.lowerFnOrEmpty nistecFiatTypeTable nistecFiatSigTable p521FromMontgomerySig p521FromMontgomerySurface
 
--- `Go.lowerFn` accepts `p521FromMontgomery`; `p521FromMontgomeryFn` is its result.
+-- `Go.lowerFn` accepts `p521FromMontgomery`; `p521FromMontgomeryFn` is its result, one evaluated
+-- statement per statement of the body.
 #guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521FromMontgomerySig p521FromMontgomerySurface).isOk
+#guard p521FromMontgomeryFn.body.length = 943
 
 /-- `p521ToMontgomery` (p521_fiat64.go), translated whole: 850 statements, over the 700 that
     `decide` checks, so `lowerFn` is checked by the `#guard` below. -/
 def p521ToMontgomeryFn : Go.GoFunc :=
   Go.lowerFnOrEmpty nistecFiatTypeTable nistecFiatSigTable p521ToMontgomerySig p521ToMontgomerySurface
 
--- `Go.lowerFn` accepts `p521ToMontgomery`; `p521ToMontgomeryFn` is its result.
+-- `Go.lowerFn` accepts `p521ToMontgomery`; `p521ToMontgomeryFn` is its result, one evaluated
+-- statement per statement of the body.
 #guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521ToMontgomerySig p521ToMontgomerySurface).isOk
+#guard p521ToMontgomeryFn.body.length = 850
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in

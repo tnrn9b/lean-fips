@@ -15,11 +15,12 @@
 //     unsigned subtraction wrap. It has NO case for signed + - * overflow.
 //   * A3 (>>): arithmetic on signed, logical on unsigned, in range and at or
 //     beyond the width.
-//   * A4 (conversions): all eight appear -- `int(uint64)` (u64_to_int) is in
+//   * A4 (conversions): all eleven appear -- `int(uint64)` (u64_to_int) is in
 //     check2's `ce`, as int((uint64(...) - 1) >> 63). But that case is only
 //     ever fed 0 or 1, so the SIGN REINTERPRETATION a large uint64 would
-//     exercise is not covered. Seven are probed over their interesting range;
-//     the eighth is present but not stressed.
+//     exercise is not covered. Ten are probed over their interesting range;
+//     that one is present but not stressed. The last three, int_to_u64,
+//     u64_to_u8 and u8_to_u64, are check4, at their boundary values.
 //
 // The cases that matter most are the ones where Lean DISAGREES with Go: a shift
 // at or beyond the operand width. Lean's `>>>` reduces the count modulo the
@@ -35,11 +36,13 @@
 // "fix" the probe into a program that no longer tests anything.
 //
 // Run: cd tools/goprobe-shift && go run .
-// Last run: go1.24.7 linux/amd64 (x86_64), 2026-10-29, with GOTOOLCHAIN=local.
-// This covers the whole program, including check3 (A1 sizes and A5), whose
-// values are pinned by Tests/Prelude.lean. The earlier run, quoted in the comments of
-// Tests/SemanticsExpr.lean, was go1.27.3 darwin/arm64 on 2026-10-28. The
-// program has NOT been re-run on darwin/arm64 at go1.24.7.
+// Last run: go1.24.13 darwin/arm64, 2026-10-30, with GOTOOLCHAIN=local, the
+// whole program; check4 (int_to_u64, u64_to_u8, u8_to_u64) was added for this
+// run, and its values are pinned by Tests/Prelude.lean. The run before it was
+// go1.24.7 linux/amd64 (x86_64), 2026-10-29, with GOTOOLCHAIN=local, covering
+// everything but check4, including check3 (A1 sizes and A5), whose values are
+// pinned by Tests/Prelude.lean. The earlier run, quoted in the comments of
+// Tests/SemanticsExpr.lean, was go1.27.3 darwin/arm64 on 2026-10-28.
 package main
 
 import (
@@ -102,6 +105,30 @@ func main() {
 	fmt.Println("int(uint32(0xFFFFFFFF)) =", int(uint32(0xFFFFFFFF)))
 	check2()
 	check3()
+	check4()
+}
+
+// check4 probes the three conversions Prelude added for the nistec fiat code:
+// int to uint64 (two's-complement reinterpretation, Select's p256Uint1(cond)),
+// uint64 to uint8 (truncation, ToBytes) and uint8 to uint64 (zero extension,
+// FromBytes). Variables, not constants, so nothing is folded at compile time.
+func check4() {
+	fmt.Println("-- round 4: int->uint64, uint64->uint8, uint8->uint64 --")
+	var im1, i0, i1, imin, imax int = -1, 0, 1, -9223372036854775808, 9223372036854775807
+	fmt.Println("uint64(int(-1)) =", uint64(im1))
+	fmt.Println("uint64(int(0)) =", uint64(i0))
+	fmt.Println("uint64(int(1)) =", uint64(i1))
+	fmt.Println("uint64(int(MinInt)) =", uint64(imin))
+	fmt.Println("uint64(int(MaxInt)) =", uint64(imax))
+	var q1ff, q100, qmax, q0 uint64 = 0x1ff, 0x100, 0xFFFFFFFFFFFFFFFF, 0
+	fmt.Println("uint8(uint64(0x1ff)) =", uint8(q1ff))
+	fmt.Println("uint8(uint64(0x100)) =", uint8(q100))
+	fmt.Println("uint8(uint64(max)) =", uint8(qmax))
+	fmt.Println("uint8(uint64(0)) =", uint8(q0))
+	var b255, b0, b128 uint8 = 255, 0, 128
+	fmt.Println("uint64(uint8(255)) =", uint64(b255))
+	fmt.Println("uint64(uint8(0)) =", uint64(b0))
+	fmt.Println("uint64(uint8(128)) =", uint64(b128))
 }
 
 

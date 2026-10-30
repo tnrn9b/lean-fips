@@ -223,7 +223,11 @@ def lowered (s : List Surface.SStmt) (h : (lower s).isOk = true) : List GoStmt :
     type: the evaluator's values carry no type names. `(*T)(e)`, a pointer
     conversion, is `e` itself when `e` points to a value of `T`'s underlying
     type, which is when Go converts without changing anything; otherwise it is
-    refused.
+    refused. The comparison is between resolved `GoType`s, which erase the
+    names of nested types, so it is weaker than Go's rule (Go also compares
+    the names inside the underlying types, e.g. of an array's element type).
+    It admits no conversion that changes a value: the evaluator's values carry
+    no type names either.
   * `x, y = bits.F(…)` is `tuple`, with `_` as `none`.
   * `f(args)` as a statement is `call "f"`, and `r.M(args)` with `r : *S` is
     `call "S.M"` with `r` first, the receiver being the first parameter of a
@@ -240,12 +244,14 @@ def lowered (s : List Surface.SStmt) (h : (lower s).isOk = true) : List GoStmt :
   local declared before it is a package-level name (a named constant, a
   table), which is refused.
 
-  It refuses what the evaluator would refuse rather than emit it: a pointer
-  stored in a variable or returned from a local's address, a pointer or slice
-  `var` (no `nil`), and a body that takes the address of a name it declares
-  twice (`addrShadowFree`). It also refuses loops, a user call in expression
-  position, `bits.F` outside a tuple assignment, several results, and any
-  type the table does not hold.
+  For pointers and addresses it refuses what the evaluator would refuse,
+  rather than emit it: a pointer stored in a variable or returned from a
+  local's address, a pointer or slice `var` (no `nil`), and a body that takes
+  the address of a name it declares twice (`addrShadowFree`). It also
+  refuses loops, a user call in expression position, `bits.F` outside a tuple
+  assignment, several results, a constant out of range for its type, and any
+  type the table does not hold. Other evaluator refusals (an operand of the
+  wrong type, an index out of bounds) are not checked here.
 
   Like `lower`, it recurses structurally, so `decide` and `rfl` evaluate
   it in the kernel. -/
@@ -607,15 +613,30 @@ def isLit : GoExpr → Bool
   | .lit _ => true
   | _ => false
 
+/-- Is the constant `n` representable in the integer type `t`? The bounds
+    of the evaluator's `coerceLit`, which Go applies at compile time. -/
+def litFits (t : GoType) (n : Nat) : Bool :=
+  match t with
+  | .byte | .uint8 => n < 2 ^ 8
+  | .uint32 => n < 2 ^ 32
+  | .uint64 => n < 2 ^ 64
+  | .int32 => n < 2 ^ 31
+  | .int64 | .int => n < 2 ^ 63
+  | _ => false
+
 /-- A value given the type `t` of where it goes: a bare untyped constant is
     converted to `t`, as Go converts it implicitly, since the evaluator gives
     a bare constant no value of its own (only a sibling operand or a
-    conversion types it). Any other value is unchanged. -/
+    conversion types it). A constant out of range for `t` is refused, as Go
+    refuses it at compile time. Any other value is unchanged. -/
 def typedLit (construct : String) (t : GoType) (g : GoExpr) : Except Refusal GoExpr :=
-  if isLit g then
-    if isIntType t then .ok (.conv t g)
-    else refuse construct "an untyped constant where a value of a non-integer type is wanted"
-  else .ok g
+  match g with
+  | .lit n =>
+      if !isIntType t then
+        refuse construct "an untyped constant where a value of a non-integer type is wanted"
+      else if litFits t n then .ok (.conv t g)
+      else refuse construct s!"the constant {n} is out of range for its type"
+  | _ => .ok g
 
 /-- `typedLit` where the type may be unknown; a bare constant then refuses. -/
 def typedLitOpt (construct : String) : Option GoType → GoExpr → Except Refusal GoExpr
@@ -679,8 +700,8 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
       else
         nameOk tt sc "define" x
         -- A bare constant gets Go's default type for an integer constant.
-        let v ← fvalue tt sc "define" e
-        return (.define x (if isLit v then .conv .int v else v), sc.declare x none)
+        let v ← typedLit "define" .int (← fvalue tt sc "define" e)
+        return (.define x v, sc.declare x none)
   | .define _ _ => refuse "define" "one name and one value"
   | .assign [l] [e] => do
       let v ← fvalue tt sc "assign" e
@@ -704,7 +725,8 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
   | .assign [l1, l2] [.call (.sel (.ident "bits") F) args] => do
       match builtin? F with
         | some (b, n) =>
-            if args.length != n then refuse "assign" s!"bits.{F} with {n} arguments"
+            if args.length != n then
+              refuse "assign" s!"bits.{F} with {args.length} arguments (want {n})"
             else return (.tuple [← tupleTarget tt sc l1, ← tupleTarget tt sc l2] b
               (← fexprs tt sc args), sc)
         | none => refuse "assign" s!"bits.{F} (want Mul64, Add64 or Sub64)"
@@ -713,8 +735,11 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
   | .compound op (.ident x) e =>
       match compoundOp? op with
       | some o => do
-          let _ ← target tt sc (.ident x)
-          return (.compound o x (← fvalue tt sc "compound" e), sc)
+          match nameType tt sc x with
+          | some (.ptr _) => refuse "compound" s!"compound assignment to the pointer {x}"
+          | _ => do
+              let _ ← target tt sc (.ident x)
+              return (.compound o x (← fvalue tt sc "compound" e), sc)
       | none => refuse "compound" s!"operator {op}"
   | .compound _ _ _ => refuse "compound" "target (want a name)"
   | .incDec _ _ => refuse "incDec" "increment or decrement statement"
@@ -728,8 +753,14 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
   | .exprStmt (.call (.sel (.ident r) m) args) => do
       match sc.find r with
       | some (some (.ptr (.named none s))) =>
+          -- The receiver is passed as the pointer `r`, so the method must
+          -- take its receiver by pointer; its signature says whether it does.
           let k := s!"{s}.{m}"
-          return (.call k (← callArgs st k (.var r :: (← fexprs tt sc args))), sc)
+          match st.lookup k with
+          | some (.ptr _ :: _) =>
+              return (.call k (← callArgs st k (.var r :: (← fexprs tt sc args))), sc)
+          | some _ => refuse "exprStmt" s!"method {k}, whose receiver is not a pointer"
+          | none => refuse "exprStmt" s!"method {k}, whose signature is not in the signature table"
       | some _ => refuse "exprStmt" s!"method call on {r} (want a pointer to a named type)"
       | none => refuse "exprStmt" s!"{r}.{m}(…) as a statement (want a function or a method call)"
   | .exprStmt _ => refuse "exprStmt" "expression statement (want a call)"

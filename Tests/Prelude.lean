@@ -55,3 +55,26 @@ remainder taking the dividend's sign, and `MinInt / -1 = MinInt`,
 
 -- The `bool` alias is Lean's `Bool`.
 #guard (true : Go.bool) && !(false : Go.bool)
+
+/-! ## (A4): the three conversions added for the nistec fiat code
+
+Each value is what `tools/goprobe-shift`'s check4 printed on go1.24.13
+darwin/arm64 (see its "Last run" line). -/
+
+-- Go `uint64(x)` for `x : int`: two's-complement reinterpretation.
+#guard Go.int_to_u64 (-1) = 18446744073709551615
+#guard Go.int_to_u64 0 = 0
+#guard Go.int_to_u64 1 = 1
+#guard Go.int_to_u64 (-9223372036854775808) = 9223372036854775808
+#guard Go.int_to_u64 9223372036854775807 = 9223372036854775807
+
+-- Go `uint8(x)` for `x : uint64`: truncation to the low 8 bits.
+#guard Go.u64_to_u8 0x1ff = 0xff
+#guard Go.u64_to_u8 0x100 = 0
+#guard Go.u64_to_u8 18446744073709551615 = 255
+#guard Go.u64_to_u8 0 = 0
+
+-- Go `uint64(x)` for `x : uint8`: zero extension.
+#guard Go.u8_to_u64 255 = 255
+#guard Go.u8_to_u64 0 = 0
+#guard Go.u8_to_u64 128 = 128

@@ -4016,3 +4016,33 @@ directly, with two conditions:
   (`kernel_rfl`, in GoFips140Lean/Go/KernelRfl.lean),
   never by the elaborator's `rfl` or `decide`, which do not finish;
 * any concrete run is checked by `#guard` before `decide +kernel`.
+
+## Amendment, 2026-10-30: three conversion rules for the fiat code
+
+Translating whole fiat functions (`Go.lowerFn`) showed that 12 of the
+functions the evaluator must run used a conversion Prelude had no rule for, so
+they translated but evaluated to `typeError`:
+
+| function, per curve (P-224, P-256, P-384, P-521) | conversion | Go text |
+|---|---|---|
+| `P<N>Element.Select` | `uint64(x)` for `x : int` | `p256Uint1(cond)`, `cond int` |
+| `p<N>ToBytes` | `uint8(x)` for `x : uint64` | `uint8(x4)` |
+| `p<N>FromBytes` | `uint64(x)` for `x : uint8` | `uint64(arg1[31])` |
+
+Prelude now names three more rules under (A4), in the style of the other
+eight, and `convVal` in Go/Semantics.lean uses them:
+
+* `int_to_u64`: two's-complement reinterpretation, same width
+  (`.uint64, .i64`);
+* `u64_to_u8`: truncation to the low 8 bits (`.uint8`/`.byte, .u64`);
+* `u8_to_u64`: zero extension (`.uint64, .u8`).
+
+tools/goprobe-shift gained check4, which prints each at its boundary values
+(int −1 → 2^64−1, MinInt → 2^63; uint64 0x1ff → 0xff, 0x100 → 0, max → 255;
+uint8 255 → 255, 128 → 128). It was run on go1.24.13 darwin/arm64; the
+values are pinned in Tests/Prelude.lean, and through `convVal` in
+Tests/SemanticsExpr.lean. Three guards there that pinned the old refusals
+(`uint8(uint64)`, `uint64(int64)`, `uint64(uint8)`) were re-pinned to the
+new values. Tests/FiatFns.lean runs `P256Element.Select`, `p256ToBytes` and
+`p256FromBytes` from their translated functions and checks the results. The
+Prelude and Semantics pins in tools/check-axioms.sh were updated once each.

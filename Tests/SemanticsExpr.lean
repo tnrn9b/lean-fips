@@ -86,6 +86,22 @@ def byteEqBody : GoExpr :=
   = some (GoValue.u64 18446744073709551615)
 #guard evalExpr st0 (.conv .uint64 (.lit 18446744073709551616)) = none
 
+-- The three conversions Prelude added for the nistec fiat code, through
+-- `convVal`, at the boundary values tools/goprobe-shift's check4 printed
+-- (go1.24.13 darwin/arm64): `uint64(int)`, `uint8(uint64)` and
+-- `byte(uint64)`, and `uint64(uint8)`.
+#guard evalExpr { st0 with env := [("v", .i64 (-1))] } (.conv .uint64 (.var "v"))
+  = some (GoValue.u64 18446744073709551615)
+#guard evalExpr { st0 with env := [("v", .u64 0x1ff)] } (.conv .uint8 (.var "v"))
+  = some (GoValue.u8 0xff)
+#guard evalExpr { st0 with env := [("v", .u64 0x1ff)] } (.conv .byte (.var "v"))
+  = some (GoValue.u8 0xff)
+#guard evalExpr { st0 with env := [("v", .u8 255)] } (.conv .uint64 (.var "v"))
+  = some (GoValue.u64 255)
+-- Their neighbours stay outside the fragment: `uint32(int)` and `uint8(uint32)`.
+#guard evalExpr { st0 with env := [("v", .i64 (-1))] } (.conv .uint32 (.var "v")) = none
+#guard evalExpr { st0 with env := [("v", .u32 5)] } (.conv .uint8 (.var "v")) = none
+
 -- Clause 2: the sibling operand types the literal, on either side, at each
 -- width. `a : uint32 = 5`, `b : uint8 = 1`, `px : int32 = 5`, `i1 : int64 = 1`.
 #guard evalExpr stV (.bin .add (.var "a") (.lit 1)) = some (GoValue.u32 6)
@@ -389,11 +405,15 @@ def byteEqBody : GoExpr :=
 -- Pairs Prelude does NOT define are `none`, so the trusted surface cannot be
 -- extended by accident here.
 #guard evalExpr stV (.conv .uint8 (.var "a")) = none    -- uint8(uint32) narrowing
-#guard evalExpr stV (.conv .uint8 (.var "c")) = none    -- uint8(uint64)
 #guard evalExpr stV (.conv .uint32 (.var "c")) = none   -- uint32(uint64)
 #guard evalExpr stV (.conv .int32 (.var "a")) = none    -- int32(uint32)
-#guard evalExpr stV (.conv .uint64 (.var "ni")) = none  -- uint64(int64)
-#guard evalExpr stV (.conv .uint64 (.var "b")) = none   -- uint64(uint8)
+-- RE-PINNED on 2026-10-30, when Prelude gained `u64_to_u8`, `int_to_u64` and
+-- `u8_to_u64` (for the nistec fiat code): these three pairs were `none`
+-- here until then, and are now Prelude's rules.
+#guard evalExpr stV (.conv .uint8 (.var "c")) = some (GoValue.u8 5)     -- uint8(uint64)
+#guard evalExpr stV (.conv .uint64 (.var "ni"))                          -- uint64(int64)
+  = some (GoValue.u64 18446744073709551608)
+#guard evalExpr stV (.conv .uint64 (.var "b")) = some (GoValue.u64 1)   -- uint64(uint8)
 #guard evalExpr stV (.conv .int (.var "flag")) = none
 #guard evalExpr stV (.conv .int (.var "s")) = none
 #guard evalExpr stV (.conv (.slice .byte) (.var "a")) = none
