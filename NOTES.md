@@ -4169,13 +4169,18 @@ Tests/FiatKAT.lean holds 176 vectors, 44 per curve:
   set), and three pseudo-random elements from math/rand seed 1. An operand
   is the Montgomery limbs Go holds in the Element's `x` after it is set up
   through the exported API (SetBytes, or One).
-* The receiver of each non-aliased call is set to another operand
-  beforehand, so a method that does not write its receiver fails.
+* In every vector, aliased ones included, the receiver starts with limbs
+  that differ from the expected result, so a method that does not write its
+  receiver fails every vector. The generator refuses (`t.Fatalf`) to emit a
+  vector where the two coincide; the receiver of non-aliased vector i is
+  operand (i + 2) mod 8, an offset for which no vector of any curve does.
 * Every vector is a `#guard`, evaluated by the compiled interpreter. The 44
-  P-256 vectors are also checked by the kernel, in `p256_kat_kernel`
-  (`decide +kernel`, about 13 s). The P-224, P-384 and P-521 vectors are
-  `#guard` only: the large P-521 bodies (850 to 1510 statements) are roughly
-  quadratic to reduce in the kernel. Tests/FiatKAT.lean builds in 24 s.
+  P-256 vectors are checked a second time by the kernel, in
+  `p256_kat_kernel` (`decide +kernel`, about 13 s). The P-224, P-384 and
+  P-521 vectors are not: they are `#guard` only. The large P-521 bodies (850
+  to 1510 statements) are roughly quadratic to reduce in the kernel, and
+  P-224 and P-384 are left to the same check as P-521 to keep the build
+  short. Tests/FiatKAT.lean builds in about 24 s.
 * Provenance: tools/gen-fiat-kat.sh compiles tools/kat/zz_fiat_kat_gen_test.go
   inside `crypto/internal/fips140/nistec/fiat` in GOROOT, runs it, and
   removes it, as tools/gen-kat.sh does for `subtle`. Before it runs, it
@@ -4209,11 +4214,18 @@ the changed file. `lake build Tests.FiatKAT` then failed:
 The working copy was restored with `git checkout`; the change was never
 committed.
 
-### `ConstantTimeCompare` keeps its two fragment rewrites
+### `ConstantTimeCompare` keeps its two fragment rewrites, for now
 
-The goal was to remove `ConstantTimeCompare`'s fragment rewrites, so that
-`Fragment = Src` for all six `subtle` functions. The widened evaluator
-still cannot run the original body, so both rewrites stay:
+`ConstantTimeCompare`'s two fragment rewrites, `inline-call` and
+`typed-zero`, stay for now, recorded and checked by the AST oracle as
+before; removing them moved to the work on the rest of the language, as
+an amendment to the gate semantics design records. The function ends in
+`return ConstantTimeByteEq(v, 0)`, a call whose result is used, and it
+contains a loop. The evaluator refuses calls in expression position, and
+whole-function lowering has no loops. The smallest addition that would be
+enough is a `return f(args)` statement form whose call passes the callee's
+value back, together with typing constants by the function's result type,
+or loops in whole-function lowering. What was measured:
 
 * `inline-call` replaces `return ConstantTimeByteEq(v, 0)`. The result of a
   call is not modelled: `GoStmt.call` is a statement, the `Calls`
@@ -4227,6 +4239,5 @@ still cannot run the original body, so both rewrites stay:
   uses, leaves it as `.lit 0`, which the evaluator refuses. And `lowerFn`
   does not translate loops, so it cannot be used for this function.
 
-Removing them needs call results in expressions and either loops in
-`lowerFn` or constant typing in `lower`. `tools/oracle-check.sh asts`
-therefore still compares 323 originals and skips this one.
+`tools/oracle-check.sh asts` therefore still compares 323 originals and
+skips this one.

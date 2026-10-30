@@ -157,8 +157,19 @@ func (c curveGen[T, P]) gen(t *testing.T, b *strings.Builder, kernel bool) int {
 		return s + " = some " + c.lit(want)
 	}
 
-	// Two-operand methods: the pairs (i, perm[i]), the receiver set to
-	// operand (i + 6) mod 8 beforehand, so a call that leaves it alone fails.
+	// Every receiver starts as an operand whose limbs differ from the
+	// expected result, so a call that leaves its receiver alone fails every
+	// vector. `moved` refuses to emit a vector where they coincide; the
+	// receiver of the non-aliased vector i is operand (i + recvOff) mod 8,
+	// with recvOff chosen so that no vector of any curve coincides.
+	const recvOff = 2
+	moved := func(desc string, e P, init []uint64) {
+		if c.lit(e) == hexLimbs(init) {
+			t.Fatalf("%s: %s: the result equals the receiver's starting value", c.typ, desc)
+		}
+	}
+
+	// Two-operand methods: the pairs (i, perm[i]).
 	perm := []int{1, 0, 2, 4, 3, 6, 7, 5}
 	apply := func(k int, e, x, y P) P {
 		switch k {
@@ -178,23 +189,26 @@ func (c curveGen[T, P]) gen(t *testing.T, b *strings.Builder, kernel bool) int {
 		}
 		fmt.Fprintf(b, "/-! ### `%s.%s` -/\n\n", c.typ, name)
 		for i := 0; i < 8; i++ {
-			r := (i + 6) % 8
+			r := (i + recvOff) % 8
 			e := c.clone(ops[r])
 			if got := apply(k, e, ops[i], ops[perm[i]]); got != e {
 				t.Fatalf("%s.%s did not return its receiver", c.typ, name)
 			}
-			emit(fmt.Sprintf("e = operand %d; e.%s(operand %d, operand %d)", r, name, i, perm[i]),
-				call(name, r, []int{i, perm[i]}, "", e))
+			desc := fmt.Sprintf("e = operand %d; e.%s(operand %d, operand %d)", r, name, i, perm[i])
+			moved(desc, e, c.x(ops[r]))
+			emit(desc, call(name, r, []int{i, perm[i]}, "", e))
 		}
 		b.WriteString("\n")
 	}
 
 	fmt.Fprintf(b, "/-! ### `%s.Square` -/\n\n", c.typ)
 	for i := 0; i < 8; i++ {
-		r := (i + 6) % 8
+		r := (i + recvOff) % 8
 		e := c.clone(ops[r])
 		e.Square(ops[i])
-		emit(fmt.Sprintf("e = operand %d; e.Square(operand %d)", r, i), call("Square", r, []int{i}, "", e))
+		desc := fmt.Sprintf("e = operand %d; e.Square(operand %d)", r, i)
+		moved(desc, e, c.x(ops[r]))
+		emit(desc, call("Square", r, []int{i}, "", e))
 	}
 	b.WriteString("\n")
 
@@ -202,12 +216,13 @@ func (c curveGen[T, P]) gen(t *testing.T, b *strings.Builder, kernel bool) int {
 	// Go `int`, so its argument is an `.i64`.
 	fmt.Fprintf(b, "/-! ### `%s.Select`, both values of `cond` -/\n\n", c.typ)
 	for i := 0; i < 8; i++ {
-		r := (i + 6) % 8
+		r := (i + recvOff) % 8
 		a, bb, cond := i, (i+1)%8, i%2
 		e := c.clone(ops[r])
 		e.Select(ops[a], ops[bb], cond)
-		emit(fmt.Sprintf("e = operand %d; e.Select(operand %d, operand %d, %d)", r, a, bb, cond),
-			call("Select", r, []int{a, bb}, fmt.Sprintf("[.i64 %d]", cond), e))
+		desc := fmt.Sprintf("e = operand %d; e.Select(operand %d, operand %d, %d)", r, a, bb, cond)
+		moved(desc, e, c.x(ops[r]))
+		emit(desc, call("Select", r, []int{a, bb}, fmt.Sprintf("[.i64 %d]", cond), e))
 	}
 	b.WriteString("\n")
 
@@ -218,12 +233,14 @@ func (c curveGen[T, P]) gen(t *testing.T, b *strings.Builder, kernel bool) int {
 	for _, i := range []int{2, 4} {
 		e := c.clone(ops[i])
 		e.Mul(e, e)
+		moved(fmt.Sprintf("e = operand %d; e.Mul(e, e)", i), e, c.x(ops[i]))
 		emit(fmt.Sprintf("e = operand %d; e.Mul(e, e)", i),
 			fmt.Sprintf("runElementAt %s \"%s.Mul\" [%s] [0, 0, 0] [] = some %s", prog, c.typ, opName(i), c.lit(e)))
 	}
 	for _, pr := range [][2]int{{2, 4}, {6, 3}} {
 		e := c.clone(ops[pr[0]])
 		e.Add(e, ops[pr[1]])
+		moved(fmt.Sprintf("e = operand %d; e.Add(e, operand %d)", pr[0], pr[1]), e, c.x(ops[pr[0]]))
 		emit(fmt.Sprintf("e = operand %d; e.Add(e, operand %d)", pr[0], pr[1]),
 			fmt.Sprintf("runElementAt %s \"%s.Add\" [%s, %s] [0, 0, 1] [] = some %s", prog, c.typ, opName(pr[0]), opName(pr[1]), c.lit(e)))
 	}
@@ -312,8 +329,11 @@ func TestGenFiatKAT(t *testing.T) {
     roughly quadratic to reduce in the kernel, and P-224 and P-384 are left to
     the same check as P-521 to keep the build short.
 
-  The receiver of each non-aliased call is set to another operand
-  beforehand, so a call that does not write its receiver fails.
+  In every vector, aliased ones included, the receiver starts with limbs
+  that differ from the expected result (the generator refuses to emit a
+  vector where they coincide), so a call that does not write its receiver
+  fails every vector. The receiver of non-aliased vector i is operand
+  (i + 2) mod 8.
 -/
 import GoFips140Lean.Phase1.NistecFiatProg
 
