@@ -283,6 +283,58 @@ def shadowParamProg : Program :=
   , ("h", { params := [("x", .uint64)]
           , body := [ .define "x" (u64 5), .call "g" [.addr (.var "x")] ] }) ]
 #guard panOf (runProg shadowParamProg 5 "h" [.u64 0] st0) = some .typeError
+-- ... and so is a second declaration inside a loop body, and a loop counter
+-- that reuses the addressed name. Without the entry check both programs
+-- would run to completion, so these refusals are the check's.
+def two : GoExpr := .conv .int (.lit 2)
+
+/-- The value `body` returns when run directly with `prog`'s calls, i.e.
+    WITHOUT the entry check `invoke` applies. -/
+def bodyRet (prog : Program) (body : List GoStmt) : Option (Option GoValue) :=
+  match evalStmts st0 body (callWith prog 4) with
+  | .ok (_, v) => some v
+  | .error _ => none
+
+def loopBodyDeclBody : List GoStmt :=
+  [ .varDecl "x" .uint64
+  , .call "g" [.addr (.var "x")]
+  , .forCount "i" two [.define "x" (u64 1)]
+  , .ret (.var "x") ]
+def loopBodyDeclProg : Program :=
+  [ ("g", { params := [("out", .ptr .uint64)]
+          , body := [.store (.deref (.var "out")) (u64 7)] })
+  , ("main", { params := [], body := loopBodyDeclBody }) ]
+#guard addrShadowFree [] loopBodyDeclBody = false
+#guard panOf (runProg loopBodyDeclProg 5 "main" [] st0) = some .typeError
+#guard bodyRet loopBodyDeclProg loopBodyDeclBody = some (some (.u64 7))
+
+def loopCounterBody : List GoStmt :=
+  [ .varDecl "x" .uint64
+  , .call "g" [.addr (.var "x")]
+  , .forCount "x" two []
+  , .ret (.var "x") ]
+def loopCounterProg : Program :=
+  [ ("g", { params := [("out", .ptr .uint64)]
+          , body := [.store (.deref (.var "out")) (u64 7)] })
+  , ("main", { params := [], body := loopCounterBody }) ]
+#guard addrShadowFree [] loopCounterBody = false
+#guard panOf (runProg loopCounterProg 5 "main" [] st0) = some .typeError
+#guard bodyRet loopCounterProg loopCounterBody = some (some (.u64 7))
+
+-- An addressed name declared once, inside a loop body, is fine: each
+-- iteration's binding is discarded before the next. (The loop reads through
+-- `&x`; a loop body that WRITES through a pointer is refused by the loop
+-- guard.)
+def loopOnceBody : List GoStmt :=
+  [ .varDecl "s" .uint64
+  , .forCount "i" two
+      [ .define "x" (u64 1)
+      , .compound .add "s" (.load (.deref (.addr (.var "x")))) ]
+  , .ret (.var "s") ]
+#guard addrShadowFree [] loopOnceBody = true
+#guard retOf (runProg [("main", { params := [], body := loopOnceBody })] 5 "main" [] st0)
+  = some (some (.u64 2))
+
 -- Shadowing a name whose address is not taken is still allowed.
 #guard retOf (runProg [("f", { params := [], body :=
     [ .define "x" (u64 1), .define "x" (u64 2), .ret (.var "x") ] })] 5 "f" [] st0)
