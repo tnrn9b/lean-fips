@@ -350,6 +350,15 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.partialCopy_succ"
   "Go.Fips140.Subtle.Derived.legacyCopy_get?"
   "Go.Fips140.Subtle.Derived.copyDerived_eq_evalStmts"
+  # Phase 1 piece 4, Task 1: the 64-bit word operations (Arith/Word.lean) and
+  # their `toNat` specifications.
+  "Go.Arith.mul64_spec"
+  "Go.Arith.add64_spec"
+  "Go.Arith.add64_carry_le"
+  "Go.Arith.sub64_spec"
+  "Go.Arith.sub64_borrow_le"
+  "Go.Arith.cmov_zero"
+  "Go.Arith.cmov_one"
 )
 
 # ---------------------------------------------------------------------------
