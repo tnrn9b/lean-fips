@@ -129,3 +129,19 @@ follow the branch it picks.
   `montMul_correct`, `modAdd_correct`, `modSub_correct` and `select_correct`.
   This is piece 5.
 - nistec point arithmetic, which is a later phase.
+
+## Amendment 1 (2026-10-30): three conversion rules added to the Prelude
+
+Lowering the in-scope functions showed that three conversions they use have
+no rule in `Go/Prelude.lean`:
+
+- `int` to `uint64`, used by every Element `Select` (`p256Uint1(cond)` with
+  `cond int`);
+- `uint64` to `uint8`, used by the fiat `ToBytes` functions;
+- `uint8` to `uint64`, used by the fiat `FromBytes` functions.
+
+Without them those 12 functions lower but cannot evaluate, which misses the
+exit criteria. The three rules are added to the Prelude as named rules under
+assumption (A4), each with a case in `tools/goprobe-shift`, and the Prelude
+pin is updated once. This replaces the statement above that the Prelude and
+its pin do not move.
