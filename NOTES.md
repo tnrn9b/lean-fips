@@ -3610,3 +3610,129 @@ rested on `Tests/Loop.lean` and the `compare_pure_fold` instance.
 
 `ConstantTimeCompare`'s bridge (`loop_eq`, `iterate_acc`) still goes through
 `iterate` directly; it was not in scope.
+
+## Arithmetic layer
+
+`GoFips140Lean/Arith/` holds generic word-level modular arithmetic over
+`Vector UInt64 n`, and its instances for the four NIST prime fields. It imports
+nothing from `GoFips140Lean/Go/`; the work that connects the derived Go
+definitions to these theorems is separate. Everything is in `namespace Go.Arith`, is kernel-checked, and is
+stated without inverses or `ZMod`: a Montgomery product `r` of `a` and `b`
+satisfies `val r < val p` and `val r * R % val p = val a * val b % val p`, with
+`R = 2^(64 n)`.
+
+### The four layers
+
+1. `Word.lean`: `mul64`, `add64`, `sub64` and `cmov`, the results of Go's
+   `bits.Mul64`, `bits.Add64`, `bits.Sub64` and fiat's `cmovznz`, each with a
+   specification through `toNat` (`mul64_spec`, `add64_spec`, `sub64_spec`,
+   `cmov_zero`, `cmov_one`, plus the carry and borrow bounds). A carry-in above
+   1 is unspecified, as in Go.
+2. `Limbs.lean`: `val`, the value of a limb vector (`val_lt`: below `2^(64 n)`),
+   the carry chains `addChain` and `subChain` with their specifications, and
+   `selectV` and `maskV`.
+3. `ModArith.lean` and `Montgomery.lean`: the generic operations, in the order
+   of the generated code.
+4. `Curves.lean`: the instances for P-224, P-256, P-384 and P-521.
+
+### What each theorem says
+
+* `modAdd_correct`: for `a, b < p`, `val (modAdd p a b) =
+  (val a + val b) % val p`. It does not assume `a + b` fits in `n` limbs: the
+  carry out of the top limb is part of the borrow test. (For P-256 and P-384,
+  `2 (p - 1) > R`, so this is exercised.)
+* `modSub_correct`: for `a, b < p`, `val (modSub p a b) = (val a + val p - val
+  b) % val p`.
+* `modSelect_correct`: `modSelect 0 x y = x` and `modSelect 1 x y = y`.
+* `montRow_contract`: one Montgomery row. For `0 < n` and `m' * p[0] + 1 = 0
+  (mod 2^64)`, the row result times `2^64` equals `acc + ai * b + m * p`, where
+  `m` is the word the row computes (`montRowM`; `montRowM_toNat` gives its
+  value from the inputs), and the dropped lowest word is zero. If `acc < 2 p`
+  and `b < p` the result is below `2 p`.
+* `montMul_correct`: for `0 < n`, the `m'` condition and `b < p`,
+  `val (montMul p m' a b) < val p` and the product satisfies the congruence
+  above. `montSquare_correct` is the same for `montMul p m' a a`.
+* `Curves.<c>.mul_correct`, `square_correct`, `add_correct`, `sub_correct` and
+  `select_correct`: the generic theorems at the curve's limbs, prime and `m'`,
+  each a one-line application. `Curves.<c>.p_eq` states that the limbs are the
+  published prime; `limbs_pos` and `m'_inv` are the hypotheses of the generic
+  theorems, and `odd`, `pos` and `lt_R` are further facts about the prime, all
+  proved by `decide`.
+
+### The row contract, and how to use it from the generated code
+
+`montRow` follows one row of `p256Mul`: multiply `arg2` by `arg1[i]`, add the
+product into the accumulator, compute `m` from the lowest word, add `m * p`,
+drop the lowest word. The contract is stated on the value of the accumulator
+(`Acc.val = val lo + hi * 2^(64 n)`), not on its limbs, so a proof about
+generated code has to show that the generated statements compute the same
+limbs as `montRow` and then apply `montRow_contract`. Fiat elides some
+operations, and that correspondence has to account for them:
+
+* In row 0 the accumulator is zero and the accumulate step is absent.
+  `montMul` starts from the zero accumulator, so its first row adds into
+  zeros; the generated first row is that row with the additions of zero
+  removed.
+* A prime limb equal to 0 has its `m * p_j` product and addition elided. In
+  `p256Mul` the third limb of the prime is 0, and only three products by
+  `m` appear (lines 117-125). The generic row multiplies by it anyway, and the
+  product of `m` and 0 is 0.
+* For P-256 and P-521 fiat elides the multiplication by `m'`, because
+  `m' = 1` and `m` is the lowest word itself (`x11` is used directly). In the
+  generic code `m` is `(mul64 w m').2`, which is `w` for `m' = 1`.
+  `Curves.p256.m'_inv` and `Curves.p521.m'_inv` prove that `m' = 1` satisfies
+  the condition, so the elision is justified rather than assumed.
+
+### Curve constants and where they come from
+
+All constants are copied from the pinned files
+`reference/go1.24.7/nistec/fiat/<c>_fiat64.go`. The prime limbs are the
+`Sub64(..., <limb>, ...)` constants in the final subtraction of `<c>Mul`
+(they are the same as in `<c>Add`); `m'` is the constant in the first
+`Mul64(x, <m'>)` of `<c>Mul`.
+
+| Curve | limbs | prime limb source | `m'` | `m'` source |
+|---|---|---|---|---|
+| P-224 | 4 | `p224_fiat64.go` 359-368 | `0xffffffffffffffff` | line 116 |
+| P-256 | 4 | `p256_fiat64.go` 339-348 | `1` | elided; line 117 is already a prime-limb product |
+| P-384 | 6 | `p384_fiat64.go` 747-762 | `0x100000001` | line 130 |
+| P-521 | 9 | `p521_fiat64.go` 1545-1569 | `1` | elided; line 152 is already a prime-limb product |
+
+`p_eq` proves each limb vector equals the published prime
+(`2^224 - 2^96 + 1`; `2^256 - 2^224 + 2^192 + 2^96 - 1`;
+`2^384 - 2^128 - 2^96 + 2^32 - 1`; `2^521 - 1`). The `decide` calls needed
+`set_option exponentiation.threshold 1024` in `Curves.lean`: the default of 256
+stops the elaborator from evaluating `2^384` and larger, before the kernel is
+involved. With it each instance is checked at once (the whole module builds in
+under a second).
+
+`Tests/ArithCurves.lean` checks `montMul`, `montSquare`, `modAdd` and `modSub`
+on every ordered pair of `0`, `1`, `p - 1` and the value with every limb
+`0x8000000000000000` reduced mod `p`, against the number formulas, with `R⁻¹
+mod p` as a literal whose inverse property is also checked. Literal results are
+pinned for `(p - 1)^2`, a zero operand, the all-`0x8000...` value squared, and
+the edge cases of add and sub. P-224 and P-521 have `2 p < R`, so their
+`p - 1` checks exercise the final reduction without a carry out of the top
+limb; P-256 and P-384 have `2 (p - 1) > R` and exercise the carry out.
+
+### Planted error: a wrong `m'`
+
+A scratch copy of `Curves.lean` outside the repository, with `p256.m'` changed
+from `0x1` to `0x2` (the condition needs `(m' * p[0] + 1) % 2^64 = 0`, and
+P-256's lowest limb is `0xffffffffffffffff`, so `m' = 1`), fails at `m'_inv`:
+
+```
+Curves.lean:95:76: error: Tactic `decide` proved that the proposition
+  (m'.toNat * p[0].toNat + 1) % 2 ^ 64 = 0
+is false
+```
+
+This is a recorded experiment, not a committed test.
+
+### Build time
+
+Elaborating each module on its own with its imports already built
+(`lake env lean <file>`, wall-clock including startup): `Word` 0.72 s, `Limbs`
+0.71 s, `ModArith` 0.75 s, `Montgomery` 1.00 s, `Curves` 0.71 s,
+`Tests/ArithCurves` 0.82 s. `lake build GoFips140Lean.Arith.Curves` took
+0.64 s.
