@@ -515,11 +515,13 @@ mutual
 /-- Do two values have the same Go type? Compares the `GoValue` constructor,
     and for arrays and structs the elements and fields too, so `[2]uint64`
     and `[3]uint64` differ. Two slice headers of different lengths are the
-    same type, which is right, since `[]byte` is one Go type. Two pointers are
-    the same kind whatever they point to, but the case never decides
-    anything: a value holding a pointer is never written to a location (see
-    "Where this agrees with Go" above), so `sameKind` is only ever asked
-    about pointer-free values. -/
+    same type, which is right, since `[]byte` is one Go type.
+
+    The `.ptr, .ptr` case is unreachable from the evaluator: the NEW value
+    of a write is never a pointer (`reqNoPtr`, and a tuple writes `uint64`s;
+    see "Where this agrees with Go" above). The OLD value can be one, a
+    pointer parameter, and then `sameKind (.ptr _) (.u64 _) = false` is what
+    refuses a tuple that targets it. -/
 def sameKind : GoValue → GoValue → Bool
   | .u8 _, .u8 _ | .u32 _, .u32 _ | .u64 _, .u64 _
   | .i32 _, .i32 _ | .i64 _, .i64 _

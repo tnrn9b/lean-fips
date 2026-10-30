@@ -743,7 +743,7 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
-#   Semantics.lean  3e62ff39... Phase 1 piece 2a: arrays and one-field
+#   Semantics.lean  c8054abe... Phase 1 piece 2a: arrays and one-field
 #                   structs as values, frame-relative pointers and locations,
 #                   tuple assignment from the declared `math/bits` stand-ins,
 #                   and call statements through a `Calls` parameter, with
@@ -755,7 +755,7 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "1ee57defdcc3f0b66956f60720e79ea87ae373acb086610d68f4f0e4d3d035f6  GoFips140Lean/Go/Prelude.lean"
-  "3e62ff393869a26d954a416530b75f65616c042e454911001a7e6ec32b8370ee  GoFips140Lean/Go/Semantics.lean"
+  "c8054abe791e0babf112b9f78dfe4f31b6cfa95d7ec617cd15a7c637f4f44ad4  GoFips140Lean/Go/Semantics.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships
@@ -796,7 +796,10 @@ check_trusted
 # any occurrence of either name in the Lean sources or the lakefile, and on
 # `addDecl` (which a hand-written command could misuse, for instance by
 # passing a bypass option) anywhere except APPROVED_ADDDECL, the file that
-# defines `kernel_rfl`. Comments count: the check is textual, deliberately.
+# defines `kernel_rfl`. The `addDecl` pattern matches the token however it is
+# qualified (`addDecl`, `Lean.addDecl`, `env.addDecl`), as long as no
+# identifier character follows it, so `addDeclarationRanges...` is not
+# caught. Comments count: the check is textual, deliberately.
 APPROVED_ADDDECL="GoFips140Lean/Go/KernelRfl.lean"
 check_kernel_bypass() {
   local srcs hits bad=0
@@ -807,7 +810,7 @@ check_kernel_bypass() {
     fail "[kernel] a kernel-check bypass is named in the sources:"
     echo "$hits" | sed 's/^/    /'
   fi
-  hits="$(echo "$srcs" | grep -vxF "$APPROVED_ADDDECL" | xargs grep -nE '(^|[^A-Za-z0-9_.])addDecl([^A-Za-z0-9_]|$)' 2>/dev/null)"
+  hits="$(echo "$srcs" | grep -vxF "$APPROVED_ADDDECL" | xargs grep -nE 'addDecl([^A-Za-z0-9_]|$)' 2>/dev/null)"
   if [[ -n "$hits" ]]; then
     bad=1
     fail "[kernel] addDecl is called outside $APPROVED_ADDDECL:"
