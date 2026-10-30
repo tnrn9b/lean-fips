@@ -19,8 +19,9 @@ read it before relying on anything said about `XORBytes`.
 
 `lake build` and `lake test` are green and warning-free, the differential KAT
 passes, `tools/normalize-go.py --check` passes, and the axiom gate passes with
-an **empty `ALLOW_NATIVE`** over **117 library theorems and 10 `Tests/`
-theorems**. At present there is no `sorry`, no `bv_decide` and no
+an **empty `ALLOW_NATIVE`** over **123 library theorems and 10 `Tests/`
+theorems** (Phase 0's 117, plus the six translation equalities of Phase 1,
+piece 1). At present there is no `sorry`, no `bv_decide` and no
 `native_decide` in `GoFips140Lean/`, so every footprint the gate prints is a
 subset of `{propext, Classical.choice, Quot.sound}`. That is a fact about
 today's tree, not the rule: native tactics are allowed for a theorem listed by
@@ -29,6 +30,16 @@ name in `ALLOW_NATIVE` (Decision 2, below). What the gate enforces is
 no longer true merely because no `axiom` declaration happens to exist. It also
 counts the definitions marked `GOFIPS: declared` (see "Declared definitions are
 counted").
+
+**Phase 1, piece 1 (grammar and front end) is implemented.** The manifest
+holds the inventory's 323 Phase 1 functions plus `ConstantTimeCopy`, 324 in
+57 sha-pinned files; every one passes the bodies oracle on go1.24.7, parses
+into the Go-shaped surface tree, and prints the same s-expression as
+go/parser; `lower` translates 42 and refuses 282 with the reason recorded in
+`tools/refusals.tsv`. That is syntax only: no new construct has a meaning
+until piece 2. See "Phase 1, piece 1: build time, breadth and rebuild
+accounting" for the timing table, the breadth check and the spike rebuild
+lists.
 
 The gate enumerates the environment rather than trusting its own list, and
 fails on any named theorem that is in one and not the other, in either
@@ -817,6 +828,233 @@ take the name from `--fragments`, so nothing compares the old spelling.
 read every manifest file beside the purego tree, so it now compares the 55
 new pins too; `asts` compares all 324 functions. CI runs `--check-scope` as
 well.
+
+## Phase 1, piece 1: build time, breadth and rebuild accounting (Task 9)
+
+### Build time
+
+**The budget.** CI's build of every generated source must finish within 15
+minutes on the runner (Phase 1 design, "Time and size"). The `lean-action`
+step, which runs `lake build` and `lake test`, carries
+`timeout-minutes: 15`, so a build over the budget fails CI rather than
+running on.
+
+**On the development Mac** (Apple M2 Max, 12 cores): a clean `lake build`
+(`.lake/build` removed, packages kept) took 107 s wall clock, and the
+`lake test` after it 14 s. The runner (`ubuntu-latest`, fewer and slower
+cores) has not been timed from here; at even five times the Mac's time the
+step would finish in about 10 minutes, and the limit catches it if not. The incremental build after an edit to
+`Go/Grammar.lean`, which every generated module imports, took 47 s; in it
+the slowest module was `GoFips140Lean/Phase1/NistecFiatSrc.lean` at 21 s,
+and every other generated module took 10 s or less.
+
+**How the per-function table was measured.** For each generated module
+(`GoFips140Lean/Phase1/*Src.lean` and `Fips140/SubtleSrc.lean`), a copy was
+written with a command printing `IO.monoNanosNow` before each function's
+section and after the last, and the copy was run once with
+`lake env lean -DElab.async=false` (one run per module; commands elaborate
+in order, so the difference between two stamps is the time of that
+function's commands: its `GoSrc`, `Src` and `Surface` definitions, the
+refusal `#guard` and any `Ast`). The library was built beforehand, so the
+time to load the imports is outside every stamp. The 324 functions sum to
+17.1 s, 11.3 s of it in `NistecFiatSrc.lean`. Lines are the function's body
+lines in the pinned Go file. Then the three largest functions were each put
+alone in a file under `set_option profiler true`:
+
+| function | elaboration | compilation (LCNF and IR) | interpretation | total |
+|---|---|---|---|---|
+| `p521Mul` | 0.44 s | 1.32 s | 0.18 s | about 1.9 s |
+| `p521Square` | 0.44 s | 1.30 s | 0.18 s | about 1.9 s |
+| `p384Mul` | 0.20 s | 0.54 s | 0.08 s | about 0.8 s |
+
+So about two thirds of a large function's time is the code generator
+compiling the `Surface` definition (the generated `set_option maxRecDepth`
+is for it), not the parse. Alone, `p521Square` costs what `p521Mul` does;
+in its module it measured 1.04 s against `p521Mul`'s 1.74 s, so single
+figures below one second should be read as ±0.3 s. The spike measured
+`p521Mul` at about 2.5 s.
+
+The 20 slowest functions:
+
+| # | function | module | lines | seconds |
+|---|---|---|---|---|
+| 1 | `p521Mul` | NistecFiatSrc | 1510 | 1.74 |
+| 2 | `p521Square` | NistecFiatSrc | 1510 | 1.04 |
+| 3 | `p521FromMontgomery` | NistecFiatSrc | 943 | 0.74 |
+| 4 | `p384Mul` | NistecFiatSrc | 694 | 0.74 |
+| 5 | `p384ToBytes` | NistecFiatSrc | 138 | 0.67 |
+| 6 | `p521ToMontgomery` | NistecFiatSrc | 850 | 0.65 |
+| 7 | `p384ToMontgomery` | NistecFiatSrc | 608 | 0.48 |
+| 8 | `p384Square` | NistecFiatSrc | 694 | 0.45 |
+| 9 | `p384FromBytes` | NistecFiatSrc | 96 | 0.40 |
+| 10 | `p224Mul` | NistecFiatSrc | 294 | 0.37 |
+| 11 | `p384FromMontgomery` | NistecFiatSrc | 459 | 0.36 |
+| 12 | `fiatScalarMul` | Edwards25519Src | 282 | 0.35 |
+| 13 | `fiatScalarToBytes` | Edwards25519Src | 92 | 0.35 |
+| 14 | `p256ToBytes` | NistecFiatSrc | 92 | 0.33 |
+| 15 | `p224ToBytes` | NistecFiatSrc | 80 | 0.29 |
+| 16 | `testPrivateKey` | RsaSrc | 160 | 0.26 |
+| 17 | `fiatScalarFromBytes` | Edwards25519Src | 64 | 0.25 |
+| 18 | `p256FromBytes` | NistecFiatSrc | 64 | 0.25 |
+| 19 | `p224ToMontgomery` | NistecFiatSrc | 263 | 0.21 |
+| 20 | `p224FromBytes` | NistecFiatSrc | 56 | 0.21 |
+
+The `ToBytes` and `FromBytes` functions are short but slow for their size:
+each is a translating function, so its `Ast` is checked by `decide` as well.
+
+### The tamper test reaches every path
+
+`tools/oracle-check.sh mutation-asts` now proves both halves of the AST
+comparison can fail. The derived functions: `PRINT_ASTS_MUTATE=1` makes
+`print-asts` change the first `(lit 1)` it prints, or, with
+`PRINT_ASTS_MUTATE_FN=<name>`, the first `(lit N)` in that function's line
+(to `(lit 1N)`), and the diff must name that function. CI runs it once
+plain and once on `nistec/fiat.p256Mul`. The fixtures:
+`ASTS_MUTATE_FIXTURE=1` increases the first integer literal of the first
+fixture without a string or rune literal, on the Lean side only, so the
+fixture comparison (which the derived comparison used to return before
+reaching, when it failed) has a standing check of its own. An unknown
+function name, or a line with no literal, is refused, not ignored.
+
+CI also re-runs the inventory on go1.24.7 and compares its `phase1-set.tsv`
+byte-for-byte with the committed `tools/phase1-set.tsv`, so the copy cannot
+go stale.
+
+### Grammar breadth
+
+Every rule of the `go` table, checked against the 324 manifest functions'
+surface trees (go-oracle's output) and their normalized text. The rules no
+manifest function uses:
+
+| rule(s) | kept because |
+|---|---|
+| binary `%`, `<=`, `>`, `>=`, `&^` | `<=`, `>`, `>=` and `&^` are Phase 0 forms: `lower` maps them onto `GoBinOp` and `Go/Semantics.lean` gives them meaning; `Tests/GrammarExpr.lean` and `Tests/SemanticsExpr.lean` pin them. `%` completes Go's multiplicative level (the design names `/` and `%` together) and Phase 2 bodies use it (`op-mod` in the inventory). Each is one line at an existing rung; dropping one would only move a parse failure into a later piece |
+| compound `&=`, `&^=`, `-=`, `*=`, `<<=`, `>>=` | Phase 0 forms, lowered onto `GoStmt.compound` and modelled; pinned in `Tests/GrammarStmt.lean` and `Tests/Lower.lean` |
+| decrement `x--` (`~-~`) | The design's statement list names `x++` and `x--`; the lexical pre-scan maps `--` to this atom so that Lean never reads it as a comment, and that guard is wanted whether or not a body decrements. Fixtures `dec`, `decSel` |
+| trailing comma in a call, `a ","` | gofmt writes it in every multi-line call; fixtures `callTrailingComma`, `callMultiLine` |
+| `[N]T{…}`, `[N]T{}` and the elided `{…}`, `{}` | The design's composite-literal list (`[N]T`, nested literals with elided inner types); the composite spike's own probes (`[4]uint64{0x1, …}`) and Review Focus 5 use them; nine fixtures |
+| `if c { panic("…") }` | Used only by `ConstantTimeCopy`, the Phase 0 derivation outside the set; its `Ast` and theorems depend on it |
+| the multi-statement `for` body (`blockBody`) | No manifest function's loop has more than one statement; kept because the design includes it and the plan was approved with it (Task 8); eight fixtures |
+
+`[N]T` as a type was used once (`(*[4]uint64)(…)` in
+`edwards25519.Scalar.Equal`). Every other rule (both call forms, the
+argument comma, `_`, `in`, `[]T`, `*e`, `"(" e ")"`, the keyed element,
+`var` in all three forms, `:=`, `=`, `++`, `s[i] = e`, `+=`, `^=`, `|=`,
+both `return` forms, `if … { return … }`, the counted `for` and sequencing)
+is used by at least one manifest function. **No rule was dropped.**
+
+Known divergences from go/parser, all loud, none in a Phase 1 body:
+
+- **Multi-dimensional and slice-of-array literals.** `[2][2]uint64{{1, 2},
+  {3, 4}}` and `[][4]uint64{}` are refused at elaboration ("failed to
+  synthesize Go.Surface.TypeOf …"), though go/parser accepts both: the
+  element-type slot of `"[" n "]" t "{" es "}"` admits a leading composite,
+  so the parser reads `[2]` applied to the literal `[2]uint64{…}`. Fixing it
+  means giving the element type its own category or precedence, which is
+  not a trivial change to a rule every array literal goes through; no
+  fips140 body uses either form. Left for Phase 2.
+- **Go identifiers that are Lean keywords.** Lean's tokenizer reads `unsafe`
+  as a keyword, so `unsafe.Pointer(p)` fails to parse
+  (`alias.AnyOverlap`, `subtle.aligned` and eight other bodies: the ten
+  functions the inventory places in Phase 4 for `unsafe`). This is the case
+  the `in` rule already names (Task 7, "Dereference, generic types, `var`
+  lists and `in`"): a Lean keyword used as a Go identifier fails loudly
+  until it gets a rule `"unsafe" <==> SExpr.ident "unsafe"` of its own. Left
+  for the phase that adds `unsafe` (Phase 4).
+- `var x [N]T` with a named-constant length (`p224ElementLen`) is refused:
+  the array rule takes an integer literal, as `Go.Surface.SType.array`
+  holds a number. Those bodies are Phase 2 or later.
+
+**The evaluated printer `Go.stmtsToSexp` is kept.** Since the oracle moved
+to the surface printer it is used only by `Tests/Sexp.lean`, which pins the
+lowered (evaluated) trees of the six `constant_time.go` functions as text.
+That is a second, independent check on `lower`'s output beside the six
+equality theorems, readable when it fails, and piece 2, which widens the
+evaluated tree, will need a printed form of it to compare `lower`'s output
+with. It shares `sexpQuote` with the surface printer, so removing it would
+save about forty lines.
+
+### The inventory's "fits today"
+
+`tools/fips-inventory/blockers.py` now answers two questions separately: the
+roadmap's categories (what the evaluated fragment gives no meaning to; the
+phases and the Phase 1 set come from these, unchanged) and a hand-kept copy
+of the grammar's reach (what parses: the report's "fit today"). A counted
+`for` with a multi-statement body is no longer filed under CONTROL-FLOW
+(Phase 2); that moved no function between phases. The grammar copy was
+measured against the real grammar on all 800 purego bodies on go1.24.7: 407
+parse, the copy agrees on 757, and every Phase 1 function parses. The
+docstring gives the disagreements.
+
+### The spike rebuild lists, item by item
+
+Every item on the three spike notes' "What the owning phase must rebuild"
+lists (docs/design/spikes/2026-10-29-{calls,composite-literals,loop-bodies}.md).
+"Done" cites the commit that did it.
+
+**Calls** (spike (c)):
+
+| item | status |
+|---|---|
+| 1. DSLean's depth cap | Done, 6f540ca and cae503d: same-kind chains of binder-free, eager rules are elaborated iteratively (change 5), so depth does not grow with statement count; the cap stays at 1000 with its loop diagnostic. A 1,600-statement body passes (`Tests/GrammarScale.lean`) |
+| 2. Hex numerals | Done, 6f540ca (opt-in since cae503d): change 6 decodes every Go integer spelling |
+| 3a. Syntax constructors `call`, `sel`, `addrOf`, named types, multi-target assignment, `exprStmt` | Done, in `Go.Surface` rather than `GoExpr`: 7a4e5c4 (tree), e04820c (calls, selectors), 990c6cb (multi-target, call statements), d5b765b (`addrOf`, named types). `Go/Semantics.lean` is unchanged, as the design requires |
+| 3b. The same in the evaluated tree, with `DecidableEq` and semantics, through the sha-pin ceremony | Piece 2: the evaluated tree, `lower` and `Go/Semantics.lean` widen together under one pin ceremony |
+| 3c. Meaning for `bits.Mul64`, `bits.Add64`, `bits.Sub64` | Piece 3, which derives `math/bits` from pinned source |
+| 3d. Meaning for the `p521Uint1`/`p256Uint1` conversions, `&x` with `p521CmovznzU64`'s pointer write, `[N]uint64` through a pointer | Piece 2 (named types, pointer aliasing, arrays with value semantics) |
+| 4. Grammar rules and their precedence | Done, e04820c and 990c6cb, differently from the spike: one generic call rule with an argument comma at `argLevel` 1, and no multi-value rule at all (lists reach `=` and `:=` through the builders), so neither of the spike's two failures arises and no rung moved. The note above `stmtLevel` re-measures both failures |
+| 5a. Fixed-arity calls | Done, e04820c: one call rule over a comma list |
+| 5b. Expression statement only for four arguments | Done, 990c6cb: a call statement of any arity |
+| 5c. No zero-argument call | Done, e04820c: `f "(" ")"` |
+| 5d. Two-target assignment only | Done, 990c6cb: any number of targets and values |
+| 5e. Selector only as a callee | Done, e04820c: a dotted name is re-parsed as a selector (DSLean change 7) |
+| 6. Oracle mappings; four re-pinned guards; identifiers in type positions | Done, e04820c, 990c6cb, d5b765b: `go-oracle asts` maps every surface construct and refuses anything else; the guards are re-pinned to `lower`'s refusal; types are printed as `(named …)` wherever they occur |
+| 7. `_` only as an assignment target; guards for Evidence 6 | Done, e04820c and 990c6cb: `_` is a Lean token, so only the target rules produce it. `Tests/Rejection.lean` pins `_ := e`, `_, _ := f()`, `var _ uint64` and `_` as a value |
+| 8. Fiat files through the manifest and `--emit` | Done, 190e7f3 and 8690cc8: no separate generator |
+
+**Composite literals** (spike (b)):
+
+| item | status |
+|---|---|
+| 1. Forbidden-token scopes, reset only inside a bracket pair | Done, d5b765b (DSLean change 9); the reset is limited to `(…)`, `[…]`, `{…}` and pinned in `Tests/DSLeanForbidden.lean` |
+| 2. Numerals | Done, 6f540ca (as calls item 2) |
+| 3. Legacy octal `017` | Done, 6f540ca: decoded as 15, `08` refused; `Tests/Numerals.lean` |
+| 4a. Syntax constructors `composite`, `addrOf`, array types | Done, d5b765b, in `Go.Surface` (`SExpr.composite`, `SExpr.addrOf`, `SType.array`) |
+| 4b. `rejectExpr` | Not needed: done differently in 7a4e5c4. `lower` returns a refusal naming the construct, so no reject node is built |
+| 4c. The evaluated constructors, `DecidableEq GoExpr` and semantics | Piece 2 (as calls item 3b) |
+| 5. The composite rules, `"&" e`, `header := true` on `if` and `for` | Done, d5b765b |
+| 5'. `header := true` on a future `switch` tag | Phase 2, which adds `switch` |
+| 6. Builders; `containsReject` finding `rejectExpr` at any depth | Builders done, d5b765b (`mkComposite`, `mkTypedComposite`, `elided`, `keyed`). `containsReject` is superseded, 7a4e5c4: `lower` is total and refuses a composite wherever it occurs, dead code included |
+| 7. Oracle mappings for `CompositeLit`, keys, `[N]T`, `&`; three re-pinned guards | Done, d5b765b |
+| 8a. `(T){}` parsed as `T{}` | Done, d5b765b: a parenthesis marker; refused at elaboration, pinned |
+| 8b. Element forms: fixed arity, no trailing comma, separators inside multi-line literals | Done: d5b765b (comma lists, trailing comma), 18c7786 and a9b5f88 (separators from tokens) |
+| 8c. Key kinds: index keys; mixed keyed and positional | Done, d5b765b: any expression as a key (fixtures `compArrayIndexKey`, `compMixed`) |
+| 8c'. Map keys | Phase 2: no Phase 1 body has a map |
+| 8d. Elided inner types | Done, d5b765b: the elided `{…}` rule |
+| 8e. Other array element types, slice types, generic instantiations, a dotted type as a selector | Done: d5b765b (`[N]T`, `[]T`, selector types) and 54e1969 (generic types) |
+| 8e'. Map types, struct types, `[...]T`; multi-dimensional literals | Phase 2: no Phase 1 body uses them (the multi-dimensional divergence is under "Grammar breadth") |
+| 8f. Go keywords heading a literal | Done, d5b765b: `Go.Surface.TypeOf` refuses every Go keyword as a literal's type; `Tests/Rejection.lean` checks all 25 as `kw{}` and `kw{1}` |
+| 9. Real bodies through the manifest | Done, 8690cc8 |
+
+**Loop bodies** (spike (a)):
+
+| item | status |
+|---|---|
+| 1. The block-body change, and the prose in `Go/Grammar.lean`, `Tests/GrammarStmt.lean` and `Tests/Rejection.lean` | Done, 658e985 (DSLean change 10, opt-in `blockBody`, fallback kept; every paragraph named is rewritten) |
+| 2. The re-pinned guard, and guards that nothing else is admitted | Done, 658e985 (newline-separated body, `{ }`, `{ v = q; }`); this task adds `{ v = q;; w = r }` and `{ ; }` |
+| 3. Its scope if more brace rules are added | Done, 658e985: the change is per rule and set on `for` only, after the all-slots variant was measured to widen composite braces; the re-derivation over the final table is in the note above `stmtLevel` |
+| 4. Statement separation | Done, 18c7786: separators placed from goscan tokens by Go's rule |
+| 5a. Dotted names refused or `sel` | Done, e04820c: always `sel` (change 7); `c.f := uint32(3); return c.f` is pinned as refused |
+| 5b. The cause of the AES loop's `typeError` | Piece 2: an evaluation question, and the loop does not evaluate until arrays and receivers are modelled |
+| 6. What the inputs need to evaluate (typed bounds, `c.rounds`, fixed arrays, conversions of variables) | Piece 2 |
+| 7. The four-target AES assignment | Done, 990c6cb (fixture `assign4`) |
+| 8. Whole bodies through the manifest | Phase 2 for the two spike inputs: SHA-256 `blockGeneric` and AES `encryptBlockGeneric` are Phase 2 by the inventory (both need SLICING+BUILTINS), so they are not in the manifest. Their loop shapes are checked as fixtures (658e985, e.g. `forBodyLines`) |
+| 9. Spike scaffolding not carried over | Done: nothing from the spike branch was merged; no `Spike` library, no `print-spike-asts`, no flat `sha256block.go`/`aes_generic.go` pins |
+| 10. The evaluator checks as tests | Done, 658e985: per-iteration `:=` shadowing in `Tests/GrammarStmt.lean`; expression items refused in `Tests/Rejection.lean` |
+
+In all, 45 rows (15 calls, 19 composite literals, 11 loop bodies): 35 done
+(composite items 4b and 6 done differently, by `lower`), 5 assigned to
+piece 2, 1 to piece 3 and 4 to Phase 2.
 
 ## DSLean vendoring (Lean 4.33 to 4.35 port)
 

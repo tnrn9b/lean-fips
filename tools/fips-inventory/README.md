@@ -21,19 +21,26 @@ It needs a **go1.24.7** toolchain and `python3`. The script identifies the tree 
    constructs it uses. References to package-level declarations are resolved
    through Go's scope resolution, not by name.
 3. `globals.go` records package-level variables, constants and tables.
-4. `blockers.py` maps each function to the categories of features the current
-   fragment lacks. `report.py` prints the functions that fit today, how many
-   need each category, coverage after each phase, and the phase in which each
-   package becomes complete.
+4. `blockers.py` maps each function to the categories of features the
+   evaluated fragment lacks, and separately to the body constructs the grammar
+   cannot parse. `report.py` prints the functions that fit the evaluated
+   fragment, how many fit today (their bodies parse), how many need each
+   category, coverage after each phase, and the phase in which each package
+   becomes complete.
 
 Output goes to `out/` (git-ignored): `purego-files.txt`, `inv.json`,
 `purego.json`, `globals.tsv`.
 
 ## Keep the fragment current
 
-`blockers.py` holds a hand-kept copy of what `GoFips140Lean/Go/Syntax.lean` and
-`Go/Grammar.lean` accept. When the grammar grows, update it there, or the
-report will understate coverage.
+`blockers.py` answers two questions separately. Its categories say what the
+evaluated fragment (`GoFips140Lean/Go/Syntax.lean`, `Go/Semantics.lean`) gives
+no meaning to yet; the phases and the Phase 1 set are computed from them, and
+CI checks the committed `tools/phase1-set.tsv` against a fresh run. Its parse
+gaps are a hand-kept copy of what `Go/Grammar.lean` parses, and give the
+report's "fit today". When the grammar grows, update the parse gaps, or the
+report will understate what parses; the docstring records how closely the copy
+agreed with the real grammar when it was last measured.
 
 ## Limits
 

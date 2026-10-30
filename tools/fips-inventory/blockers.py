@@ -1,16 +1,56 @@
-"""Map each function to the language-feature categories the current fragment lacks.
+"""Map each function to what the embedding lacks for it, in two separate senses.
 
 Reads purego.json (the scanner's per-function output, restricted to the purego
 file set) and globals.tsv (package-level declarations) from the working
-directory, and exposes R: a list of (function, set of missing categories).
-A function whose set is empty fits the fragment today.
+directory, and exposes:
 
-THE FRAGMENT IS A HAND-KEPT COPY of what GoFips140Lean/Go/Syntax.lean and
-Go/Grammar.lean accept: seven integer types plus []byte; arithmetic and bitwise
+* R: a list of (function, set of missing CATEGORIES). The categories are the
+  roadmap's: each names a language feature the evaluated fragment
+  (GoFips140Lean/Go/Syntax.lean and Go/Semantics.lean) gives no meaning to
+  yet. report.py computes the phase sets from them, and with them the Phase 1
+  set (tools/phase1-set.tsv, which CI compares with what this computes on
+  go1.24.7). A function whose set is empty fits the evaluated fragment: the
+  nine functions Phase 1 started from.
+* PARSE: a list of (function, set of PARSE GAPS): the body constructs the `go`
+  grammar (GoFips140Lean/Go/Grammar.lean) has no rule for. A function whose
+  set is empty "fits today" in the grammar's sense: its body parses into the
+  surface tree.
+
+THE CATEGORY RULES describe the evaluated fragment as it stood when the
+roadmap was written: seven integer types plus []byte; arithmetic and bitwise
 operators without / % && ||; `if c { return e }` and one fixed panic; a counted
-`for` with a one-statement body; no calls beyond len, min and seven conversions.
-When the grammar grows, update SUP_SCALAR and the category rules below, or the
-figures will understate coverage.
+`for`; no calls beyond len, min and seven conversions. Phase 1 piece 1 widened
+the grammar, not the evaluated fragment, so these rules change only where a
+category no longer applies: a counted `for` body may now hold any number of
+statements (`blockBody`), so `for-multi-stmt-body` is no longer a CONTROL-FLOW
+trigger. Removing it moved no function between phases on go1.24.7 (the
+Phase 1 set is unchanged at 323).
+
+THE PARSE GAPS (`PARSE_GAP_FEATURES`, `parse_gaps`) are a HAND-KEPT COPY of the
+grammar's reach, after Phase 1 piece 1. The grammar parses: calls of any
+arity, including zero; selectors; index; every unary and binary operator,
+including `/ % && ||` and `&^`; `&e` and `*e`; composite literals (named,
+`[N]T`, `[]T`, generic and elided types; positional, keyed and trailing-comma
+elements); assignment and `:=` with any number of targets; compound
+assignment; `x++` and `x--`; call statements; `var` with a type, a name list
+and values; `if c { return e... }` and `ConstantTimeCopy`'s one panic; the
+counted `for` with any number of statements; `return` with any number of
+results. It has no rule for `else`, an `if` init, any other `if` body, any
+other `for` form, `switch`/`select`, `range`, labels and branches, `defer`,
+`go`, closures, slicing, string and rune literals (but that one panic
+message), type assertions, local `const`, a type as a call argument (so
+`make([]byte, n)` and `[]byte(s)`), or an identifier that is a Lean keyword
+(`unsafe`). The grammar is the authority; update this copy when it grows.
+
+The copy is an approximation from the scanner's per-function features, not a
+parse. Measured on go1.24.7 against the real grammar (every purego body
+normalized by tools/normalize-go.py and given to `fromExternal go`): 407 of
+800 bodies parse, and the copy agrees on 757 of 800. It counts 21 bodies as
+parsing that do not (mostly a `var x [N]T` whose length is a named constant,
+which the grammar refuses and the scanner does not distinguish), and 22 as
+not parsing that do (mostly `if c { return a, b }` and a `for` whose post or
+bound is not the counted shape, which the scanner files as `if-general-body`
+and `for-3clause-noncounted`). Every Phase 1 function parses and has no gap.
 
 Run directly to print the fits, the category counts and a greedy ordering.
 """
@@ -48,9 +88,10 @@ def cats(f):
     if F.get('slice-expr') or any(C.get('builtin:'+b) for b in ('append','copy','make','cap','clear')) \
        or F.get('param-other-slice') or F.get('result-other-slice') or F.get('localvar-other-slice') or F.get('result-byteslice') or F.get('localvar-byteslice'):
         B.add('SLICING+BUILTINS')
-    # 6 control flow beyond today's
+    # 6 control flow beyond today's (a multi-statement counted-for body is not:
+    #   Phase 1 piece 1 parses it, and it adds no control flow)
     if any(F.get(k) for k in ('else','else-if','if-init','if-general-body','switch','for-range','for-cond-only','for-infinite',
-                              'for-3clause-noncounted','for-multi-stmt-body','branch-break','branch-continue','branch-goto','label')):
+                              'for-3clause-noncounted','branch-break','branch-continue','branch-goto','label')):
         B.add('CONTROL-FLOW')
     # 7 multi-value
     if F.get('multi-assign') or F.get('multi-return') or F.get('return-multi') or F.get('named-results'):
@@ -79,10 +120,32 @@ def cats(f):
         B.add('ABSTRACTION')
     return B
 R=[(f,cats(f)) for f in P]
+
+# The grammar's reach: see "THE PARSE GAPS" in the module docstring.
+PARSE_GAP_FEATURES={'else','else-if','if-init','if-general-body','switch','type-switch','select',
+                    'for-range','for-cond-only','for-infinite','for-3clause-noncounted','label',
+                    'defer','go-stmt','closure','slice-expr','rune-lit','type-assert','local-const'}
+PARSE_GAP_CALLS={'conv:slice-or-array-type','call:immediate-closure','builtin:make'}
+def parse_gaps(f):
+    F=f['F']; C=f['Calls']; G=set()
+    G|={k for k in F if k in PARSE_GAP_FEATURES or k.startswith('branch-')}
+    G|={k for k in C if k in PARSE_GAP_CALLS}
+    # The one panic rule takes ConstantTimeCopy's message only; no other
+    # string literal and no other panic parses.
+    if not (f['Pkg']=='fips140/subtle' and f['Name']=='ConstantTimeCopy'):
+        G|={k for k in ('string-lit','if-panic-only') if F.get(k)}
+    # `unsafe` is a Lean keyword, so `unsafe.Pointer(...)` does not tokenize.
+    if any(k.startswith('unsafe.') for k in f['PkgCalls']): G.add('lean-keyword:unsafe')
+    return G
+PARSE=[(f,parse_gaps(f)) for f in P]
+
 if __name__=='__main__':
     fit=[f for f,b in R if not b]
-    print(f"functions: {len(R)}   fit today's fragment: {len(fit)}")
-    for f in fit: print("   fits:", f['Pkg'], f['Name'], f"({f['Lines']} lines)")
+    parses=[f for f,g in PARSE if not g]
+    print(f"functions: {len(R)}   fit the evaluated fragment: {len(fit)}   fit today (parse): {len(parses)}")
+    for f in fit: print("   fits the evaluated fragment:", f['Pkg'], f['Name'], f"({f['Lines']} lines)")
+    print("\n=== parse gaps: functions blocked by each ===")
+    for g,n in collections.Counter(g for _,gs in PARSE for g in gs).most_common(): print(f"{n:4}  {g}")
     freq=collections.Counter(c for _,b in R for c in b)
     print("\n=== functions needing each category (any order) ===")
     for c,n in freq.most_common(): print(f"{n:4} ({100*n/len(R):4.1f}%)  {c}")

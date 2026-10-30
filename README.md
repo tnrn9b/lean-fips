@@ -10,6 +10,13 @@ library by a differential known-answer test. `XORBytes` is **declared, not
 modelled**: only its contract is stated. The theorems are about functional
 correctness only; constant-time behaviour is out of scope.
 
+The front end also reads the 323 functions of the coverage
+roadmap's Phase 1 (fiat field arithmetic, `nistec`, `edwards25519`, `bigmod`,
+the hashes and more) from pinned go1.24.7 source: every body parses into a
+Go-shaped syntax tree that matches `go/parser`'s. That is syntax only: apart
+from the `subtle` functions above, none of them has a meaning or a theorem
+yet.
+
 The Go version of record is **go1.24.7**. The pinned source this project models
 is in `reference/go1.24.7/`, and the derivation reads only that. Two things
 need a live go1.24.7 toolchain: regenerating the KAT vectors (`tools/gen-kat.sh`,
@@ -34,6 +41,8 @@ Lean 4.35.0 (`lean-toolchain`), core only, no Mathlib.
     lake test                                 # elaborates Tests/ (its #guards are the tests)
     python3 tools/normalize-go.py --check     # the generated Go source text is current
     python3 tools/normalize-go.py --selftest  # the normalizer's scanner
+    python3 tools/normalize-go.py --check-scope tools/phase1-set.tsv
+                                              # the manifest is the Phase 1 set
     tools/check-axioms.sh                     # the axiom gate
 
 `lake build` does not run the tests; `lake test` does. CI runs all of these
@@ -64,7 +73,10 @@ refusal), 2 is that the check could not run.
     tools/oracle-check.sh asts                # each parsed <name>Surface, printed by
                                               # `lake exe print-asts`, equals the AST
                                               # go/parser gives the normalized fragment
-    tools/oracle-check.sh mutation-asts       # proves that comparison can fail
+    tools/oracle-check.sh mutation-asts       # proves that comparison can fail, in the
+                                              # derived functions and in the fixtures;
+                                              # PRINT_ASTS_MUTATE_FN=<name> plants the
+                                              # change in that function
     tools/oracle-check.sh bodies GOROOT       # the normalizer's function-body byte ranges
                                               # equal go/parser's, over the purego tree
     tools/oracle-check.sh mutation-bodies GOROOT
@@ -75,6 +87,14 @@ on `PATH` (the version used is printed on stderr). `asts` also checks
 `tools/oracle-fixtures/asts-fixtures.json`, fragments covering grammar forms
 the derived functions do not use, parsed by both sides. `bodies` and
 `mutation-bodies` read the real standard library and need a go1.24.7 GOROOT.
+
+The manifest (`tools/manifest.toml`) holds exactly the Phase 1 function set
+the inventory computes (`tools/fips-inventory/run.sh`), plus the Phase 0
+derivation `ConstantTimeCopy`; `python3 tools/normalize-go.py --check-scope
+tools/phase1-set.tsv` checks that, and CI re-runs the inventory on go1.24.7
+and compares its set with the committed `tools/phase1-set.tsv`. Every
+manifest function parses; the 36 Phase 1 functions that also translate are
+translations of the syntax only (see `NOTES.md`).
 
 ### The s-expression format
 

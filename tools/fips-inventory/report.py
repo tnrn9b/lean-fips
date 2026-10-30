@@ -10,7 +10,7 @@ Phase 2, where self-test registration is modelled as its own construct.
 """
 import collections, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from blockers import R
+from blockers import R, PARSE
 
 PHASES = [
     ("1", {"COMMENTS-IN-BODY", "POINTERS", "STRUCTS+METHODS", "CALLS", "INTRINSICS",
@@ -56,10 +56,13 @@ def short(p):
 def main():
     totf = len(R); totl = sum(f["Lines"] for f, _ in R)
     fit = [f for f, b in R if not b]
+    parses = [f for f, g in PARSE if not g]
     print(f"in scope: {totf} functions, {totl} body lines")
-    print(f"fit today: {len(fit)} functions, {sum(f['Lines'] for f in fit)} lines")
+    print(f"fit the evaluated fragment: {len(fit)} functions, {sum(f['Lines'] for f in fit)} lines")
     for f in fit:
         print(f"  {short(f['Pkg'])}.{f['Name']}")
+    print(f"fit today (the body parses; blockers.py's copy of the grammar): "
+          f"{len(parses)} functions, {sum(f['Lines'] for f in parses)} lines")
     print("\nfunctions needing each category:")
     freq = collections.Counter(c for _, b in R for c in b)
     for c, n in freq.most_common():
