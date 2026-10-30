@@ -146,3 +146,16 @@ assumption (A4), each with a case in `tools/goprobe-shift`, and the Prelude
 pin is updated. This replaces the statement above that the Prelude and its
 pin do not move. Wiring the rules into `convVal` changes `Go/Semantics.lean`
 as well, so the Semantics pin is updated again in the same change.
+
+## Amendment 2 (2026-10-30): ConstantTimeCompare's rewrites move to the rest of the language
+
+The exit criterion that removes `ConstantTimeCompare`'s two fragment rewrites
+(`inline-call` and `typed-zero`) moves out of this design. The function ends
+in `return ConstantTimeByteEq(v, 0)`, a call whose result is used, and it
+contains a loop. This design refuses calls in expression position, and its
+whole-function lowering has no loops. The smallest addition that would be
+enough is a `return f(args)` statement form whose call passes the callee's
+value back, together with typing constants by the function's result type, or
+loops in whole-function lowering. Both belong with the rest of the language.
+Until then the rewrites stay, recorded and checked by the AST oracle as
+before.
