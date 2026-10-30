@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate the shallow Lean reference for fiat's `p256Mul` from its
-normalized Go body, and the evaluator tree the same body lowers to.
+normalized Go body.
 
 THE REFERENCE IS GENERATED, NEVER HAND-WRITTEN. It is the right-hand side of
 the symbolic `p256Mul` measurement, so a hand-typed copy could hide a
@@ -11,13 +11,8 @@ keeps current against the sha256-pinned fiat files) and translates them
 statement by statement, in source order.
 
     tools/shallow-go.py --emit     # (re)write GoFips140Lean/Phase1/P256MulRef.lean
-    tools/shallow-go.py --check    # fail if that file is not what --emit writes,
-                                   # or if the scaffolding bodies in
-                                   # Tests/MeasureP256Mul.lean are not what
-                                   # --lower prints
+    tools/shallow-go.py --check    # fail if that file is not what --emit writes
     tools/shallow-go.py --print    # print the generated module
-    tools/shallow-go.py --lower    # print the evaluator trees (`List GoStmt`) of
-                                   # the same bodies, as Lean text
 
 ## What is generated
 
@@ -67,16 +62,6 @@ binary `+ * & |` and unary `^`, and the conversions `uint64(e)` and
 
 ANY OTHER STATEMENT OR EXPRESSION FORM IS REFUSED, naming the statement. The
 script never guesses.
-
-## `--lower`
-
-Prints the same two bodies as evaluator trees (`List GoStmt`), statement by
-statement: `arg1[k]` is a load through the pointer `arg1`, `out1[k] = x` a
-store through `out1`, `bits.F(...)` a `tuple`, a call a `call` with `&x` as
-`addr`. `p256Uint1(e)` is lowered as `uint64(e)`, the conversion to its
-underlying type, since the evaluator does not model named types yet. The
-measurement test pastes this output as scaffolding until the lowering from
-the surface tree covers these constructs.
 """
 
 import argparse
@@ -88,11 +73,6 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_MODULE = os.path.join(ROOT, "GoFips140Lean", "Phase1", "NistecFiatSrc.lean")
 OUT = os.path.join(ROOT, "GoFips140Lean", "Phase1", "P256MulRef.lean")
-# The test file that carries the `--lower` output as scaffolding, between
-# these two marker lines; `--check` compares that region too.
-SCAFFOLD = os.path.join(ROOT, "Tests", "MeasureP256Mul.lean")
-BEGIN = "-- BEGIN output of tools/shallow-go.py --lower"
-END = "-- END output of tools/shallow-go.py --lower"
 NAMESPACE = "Go.Phase1.NistecFiat.Ref"
 
 # The functions translated, with how their parameters map to Lean.
@@ -538,97 +518,14 @@ def mul_args():
             ", ".join(live), " ".join(live))
 
 
-# ---------------------------------------------------------------------------
-# Rendering the evaluator trees.
-
-def go_expr(fn, e, spec):
-    tag = e[0]
-    if tag == "id":
-        return '(.var "%s")' % e[1]
-    if tag == "lit":
-        return "(.lit 0x%x)" % e[1]
-    if tag == "idx":
-        return '(.load (.idx (.deref (.var "%s")) (.lit %d)))' % (e[1], e[2])
-    if tag == "conv":
-        return "(.conv .uint64 %s)" % go_expr(fn, e[2], spec)
-    if tag == "un":
-        return "(.bnot %s)" % go_expr(fn, e[2], spec)
-    if tag == "bin":
-        op = {"+": ".add", "*": ".mul", "&": ".and", "|": ".or"}[e[1]]
-        return "(.bin %s %s %s)" % (op, go_expr(fn, e[2], spec), go_expr(fn, e[3], spec))
-    raise AssertionError(e)
-
-
-def go_target(t):
-    return "none" if t == "_" else 'some (.var "%s")' % t
-
-
-def go_body(fn):
-    spec = FUNCS[fn]
-    items = []
-    for st in parse_body(fn):
-        if st[0] == "var":
-            items.append('.varDecl "%s" .uint64' % st[1])
-        elif st[0] == "define":
-            items.append('.define "%s" %s' % (st[1], go_expr(fn, st[2], spec)))
-        elif st[0] == "tuple":
-            args = ", ".join(go_expr(fn, a, spec) for a in st[4])
-            items.append(".tuple [%s, %s] .%s [%s]"
-                         % (go_target(st[1]), go_target(st[2]), BITS[st[3]][0], args))
-        elif st[0] == "cmov":
-            args = ", ".join(go_expr(fn, a, spec) for a in st[2])
-            items.append('.call "%s" [.addr (.var "%s"), %s]' % (CMOV, st[1], args))
-        elif st[0] == "outidx":
-            items.append('.store (.idx (.deref (.var "%s")) (.lit %d)) (.var "%s")'
-                         % (spec["out"], st[1], st[2]))
-        elif st[0] == "outptr":
-            items.append('.store (.deref (.var "%s")) (.var "%s")' % (spec["out"], st[1]))
-    return "  [ " + "\n  , ".join(items) + " ]"
-
-
-def render_lower():
-    return ("/-- `p256CmovznzU64`'s body, lowered by `tools/shallow-go.py --lower`. -/\n"
-            "def p256CmovznzU64Body : List GoStmt :=\n%s\n\n"
-            "set_option maxRecDepth 100000 in\n"
-            "/-- `p256Mul`'s body, lowered by `tools/shallow-go.py --lower`. -/\n"
-            "def p256MulBody : List GoStmt :=\n%s\n" % (go_body(CMOV), go_body(MUL)))
-
-
-def check_scaffold():
-    """The lowered bodies in the measurement test are exactly `--lower`'s
-    output, between the marker lines."""
-    rel = os.path.relpath(SCAFFOLD, ROOT)
-    try:
-        with open(SCAFFOLD, encoding="utf-8") as f:
-            have = f.read()
-    except FileNotFoundError:
-        sys.exit("shallow-go: %s is missing" % rel)
-    if have.count(BEGIN + "\n") != 1 or have.count(END + "\n") != 1:
-        sys.exit("shallow-go: %s must hold the markers %r and %r once each"
-                 % (rel, BEGIN, END))
-    region = have.split(BEGIN + "\n", 1)[1].split(END + "\n", 1)[0]
-    try:
-        want = render_lower()
-    except Refused as e:
-        sys.exit(str(e))
-    if region != want:
-        sys.exit("shallow-go: the scaffolding in %s is not what --lower prints; "
-                 "replace the region between the markers with its output" % rel)
-    print("shallow-go: the scaffolding in %s matches --lower" % rel)
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--emit", action="store_true")
     g.add_argument("--check", action="store_true")
     g.add_argument("--print", action="store_true")
-    g.add_argument("--lower", action="store_true")
     a = ap.parse_args()
     try:
-        if a.lower:
-            sys.stdout.write(render_lower())
-            return
         text = render_module()
     except Refused as e:
         sys.exit(str(e))
@@ -649,7 +546,6 @@ def main():
             sys.exit("shallow-go: %s is stale; run tools/shallow-go.py --emit"
                      % os.path.relpath(OUT, ROOT))
         print("shallow-go: %s is current" % os.path.relpath(OUT, ROOT))
-        check_scaffold()
 
 
 if __name__ == "__main__":

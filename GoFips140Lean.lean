@@ -27,6 +27,7 @@ import GoFips140Lean.Phase1.Fips140Src
 import GoFips140Lean.Phase1.HmacSrc
 import GoFips140Lean.Phase1.MlkemSrc
 import GoFips140Lean.Phase1.NistecFiatSrc
+import GoFips140Lean.Phase1.NistecFiatProg
 import GoFips140Lean.Phase1.P256MulRef
 import GoFips140Lean.Phase1.NistecSrc
 import GoFips140Lean.Phase1.Pbkdf2Src

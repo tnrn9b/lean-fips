@@ -3892,9 +3892,11 @@ about the tail alone (`p256MulTail_congr`).
 
 ### The theorems and how they were checked
 
-All in Tests/MeasureP256Mul.lean, which uses the bodies printed by
-`tools/shallow-go.py --lower` as scaffolding until the lowering covers these
-constructs.
+All in Tests/MeasureP256Mul.lean, which used the bodies printed by
+`tools/shallow-go.py --lower` as scaffolding until the lowering covered these
+constructs. The scaffolding and `--lower` have since been removed: the
+theorems now run the translated `p256MulFn` and `p256CmovznzU64Fn` from the
+P-256 program (see "Gate semantics" below).
 
 * `p256Mul_concrete`: the evaluator's `p256Mul` equals `montMul p m'` (P-256,
   `m' = 1`) on `(R mod p, R mod p)`, `(p-1, p-1)`, `(B, C)` and
@@ -3963,12 +3965,13 @@ theorem carries `set_option maxHeartbeats 2000000` explicitly, about a
 thousand times what it uses. The first measurement ran under the default
 (200000), which was already enough.
 
-Both sides of `p256Mul_eval` come from tools/shallow-go.py (the lowered
-bodies from `--lower`, the reference from `--emit`), so a misreading of the
-Go source by the script could cancel. The independent checks are
-`p256Mul_concrete`, against piece 4's `montMul`, and the Go known answers
-that come with the Element methods. `shallow-go.py --check` also compares
-the scaffolding bodies in Tests/MeasureP256Mul.lean with `--lower`.
+When these measurements were taken, both sides of `p256Mul_eval` came from
+tools/shallow-go.py (the lowered bodies from `--lower`, the reference from
+`--emit`), so a misreading of the Go source by the script could cancel. The
+left side is now `Go.lowerFn`'s translation, so only the reference comes
+from the script. The independent checks are `p256Mul_concrete`, against
+the arithmetic layer's `montMul`, and the Go known answers in
+Tests/FiatKAT.lean.
 
 ### Pointers are names, so the fragment is restricted
 
@@ -4047,3 +4050,183 @@ Tests/SemanticsExpr.lean. Three guards there that pinned the old refusals
 new values. Tests/FiatFns.lean runs `P256Element.Select`, `p256ToBytes` and
 `p256FromBytes` from their translated functions and checks the results. The
 Prelude and Semantics pins in tools/check-axioms.sh were updated once each.
+
+## Gate semantics
+
+What the evaluator means by the fiat code: the four `<curve>_fiat64.go`
+files and the `Add`, `Sub`, `Mul`, `Square` and `Select` methods of the four
+Element types. Each in-scope function is translated whole by `Go.lowerFn`
+into a `<prefix>Fn` (GoFips140Lean/Phase1/NistecFiatSrc.lean), and
+GoFips140Lean/Phase1/NistecFiatProg.lean assembles them into one program per
+curve, `p224Prog`, `p256Prog`, `p384Prog` and `p521Prog`, each with the
+curve's 11 fiat functions and 5 methods.
+
+### Values, the store and frames
+
+* Values (`GoValue`, Go/Value.lean) are the five integer kinds, `bool`, a
+  byte slice (a reference into the store), arrays, structs and pointers.
+  Arrays and structs are values: assigning one copies it, so a later write
+  through `&a` does not change the copy.
+* The store holds only the byte arrays behind slices. Everything else lives
+  in variables.
+* `State.env` is the current frame, an association list from names to
+  values. `State.frames` holds the callers' frames, bottom first, so the
+  current frame's number is `frames.length`.
+* A pointer is a location `Ptr {frame, var, path}`: a variable of a numbered
+  frame and a path of array indices and struct fields. A write through it
+  lands in the frame it names, not the current one; this is how
+  `p256CmovznzU64(&x184, …)` writes into its caller's local.
+* Because a pointer is a name and not a cell, three things are refused, so
+  that a name always means the cell it was taken from: storing a value that
+  contains a pointer (in `define`, `assign` or `store`); returning a pointer
+  into the returning function's own frame or above (a pointer may be
+  returned only into a lower frame); and a body that takes `&x` and declares
+  `x` more than once, parameters included.
+
+### Calls and fuel
+
+* A program (`Go.Program`, Go/Program.lean) maps names to functions. A
+  method is keyed `"P256Element.Add"`, and its receiver is its first
+  parameter. The first entry with a name wins; each curve's table has 16
+  distinct names, which a `#guard` checks.
+* A call pushes the caller's frame onto `frames`, binds the parameters by
+  name, runs the body and pops the caller's frame back, keeping what the
+  callee wrote into it through pointers.
+* A call is a statement (`GoStmt.call`). The callee's result value is not
+  passed back: the `Calls` interface returns only the state. Calls in
+  expression position are refused by the translation.
+* Calls carry fuel, which bounds the call depth, not the number of steps.
+  Each call runs its callee with one unit less, and a call with no fuel
+  left is `GoPanic.outOfFuel`, which is not a Go panic. Running out is never
+  `.ok` with a partial state: the error propagates through every caller.
+* An Element method needs three levels (the method, the fiat function it
+  calls, and `<curve>CmovznzU64`); `fiatFuel` is 4, one to spare.
+* `runElement` and `runElementAt` (NistecFiatProg.lean) run a method as Go
+  code in the package calls it: the receiver and the operands are Element
+  variables in the caller's frame, each a struct whose one field `x` holds
+  the limbs, and the method gets pointers to them. The result is the
+  receiver's limbs, and only if the call returns normally and returns the
+  receiver pointer itself, as every one of the five methods does. With
+  `runElementAt`, several pointer arguments can name the same variable, as in
+  `e.Mul(e, e)`.
+
+### Types, and the conversions that are erased
+
+* Each package has a type table (`Go.TypeTable`), built from its parsed type
+  declarations. A defined type `type T U` and an alias `type T = U` both
+  resolve to `U`'s type: values carry no type names.
+* So a conversion to a named integer type, `p256Uint1(x)`, is the conversion
+  to its underlying type, `uint64(x)`. A pointer conversion between named
+  array types, `(*p256UntypedFieldElement)(&v.x)`, is erased to the pointer
+  itself when both name the same underlying type, and refused otherwise. The
+  comparison is between resolved types, so it is weaker than Go's (Go also
+  compares the names inside the underlying types); it admits no conversion
+  that changes a value.
+* A bare untyped constant takes the type of where it goes, as Go converts
+  it: the element type of a store, the parameter type of a call argument
+  (from the package's signature table), the result type of a `return`, and
+  `int` for `x := 5`.
+* The integer conversions are the Prelude's named rules, including the
+  three added for the fiat code: `int_to_u64`, `u64_to_u8` and `u8_to_u64`.
+
+### The three declared stand-ins
+
+`bits.Mul64`, `bits.Add64` and `bits.Sub64` are bound to `Go.Arith.mul64`,
+`add64` and `sub64` (Go/Bits.lean). They are taken from Go's documented
+behaviour, not derived from Go source, so each is marked `-- GOFIPS` and
+counted by the axiom gate: `DECLARED_COUNT` is 4 (with `XORBytes.result`).
+They are assigned with `GoStmt.tuple`, which evaluates every argument and
+resolves every target before writing either result, as Go's two-phase
+assignment does.
+
+### The measurement decision
+
+The evaluator is extended directly; no typed layer was needed (amendment
+"evaluating fiat's `p256Mul`, and the decision" above). The measurement
+theorems in Tests/MeasureP256Mul.lean now run the translated `p256MulFn` and
+`p256CmovznzU64Fn` from `p256Prog`, and the hand-lowered bodies they used
+before, with `tools/shallow-go.py --lower` and its `--check` comparison, are
+removed. `p256Mul_concrete` and `p256Mul_eval` (with `p256Mul_symbolic`)
+are unchanged in statement and still proved. The whole module, the symbolic
+`kernel_rfl` theorem included, builds in 11 s, under the 60 s bar for the
+symbolic theorem alone; the kernel unfolds the translation of `p256MulFn`
+as part of the check.
+
+### Known answers from Go
+
+Tests/FiatKAT.lean holds 176 vectors, 44 per curve:
+
+| operation | vectors per curve |
+|---|---|
+| `Add`, `Sub`, `Mul` | 8 each |
+| `Square` | 8 |
+| `Select` | 8 (4 with `cond = 1`, 4 with `cond = 0`) |
+| aliased `e.Mul(e, e)` | 2 |
+| aliased `e.Add(e, t)` | 2 |
+
+* The eight operands per curve are the field element 0, the limbs 1, the
+  field element p − 1, R mod p (`One`), the limbs p − 0x1234 (top limb
+  set), and three pseudo-random elements from math/rand seed 1. An operand
+  is the Montgomery limbs Go holds in the Element's `x` after it is set up
+  through the exported API (SetBytes, or One).
+* The receiver of each non-aliased call is set to another operand
+  beforehand, so a method that does not write its receiver fails.
+* Every vector is a `#guard`, evaluated by the compiled interpreter. The 44
+  P-256 vectors are also checked by the kernel, in `p256_kat_kernel`
+  (`decide +kernel`, about 13 s). The P-224, P-384 and P-521 vectors are
+  `#guard` only: the large P-521 bodies (850 to 1510 statements) are roughly
+  quadratic to reduce in the kernel. Tests/FiatKAT.lean builds in 24 s.
+* Provenance: tools/gen-fiat-kat.sh compiles tools/kat/zz_fiat_kat_gen_test.go
+  inside `crypto/internal/fips140/nistec/fiat` in GOROOT, runs it, and
+  removes it, as tools/gen-kat.sh does for `subtle`. Before it runs, it
+  reads the sha256 pins of the eight fiat files from the header of
+  NistecFiatSrc.lean, checks each against the copy in reference/go1.24.7/,
+  and refuses unless the GOROOT copies match all eight. The vectors were
+  generated with go1.24.13 darwin/arm64, whose eight files are byte-identical
+  to the go1.24.7 pins; the file header records the toolchain and the eight
+  sha256s.
+* A FIPS module package may not hold read-only data with relocations, so
+  the generator builds its per-curve descriptions at run time rather than
+  as composite literals; the linker refused the literals.
+
+### The mutation check
+
+In a working copy, the constant `0xffffffff00000001` in the `p256Mul`
+statement `x21, x20 = bits.Mul64(x11, 0xffffffff00000001)` (p256_fiat64.go
+line 117) was changed to `0xffffffff00000002`. The normalizer refuses a
+pinned file whose sha256 has changed, so the change was made in the three
+strings it writes for `p256Mul` in NistecFiatSrc.lean (the byte-exact body,
+the normalized body and the parsed text), which is what it would emit for
+the changed file. `lake build Tests.FiatKAT` then failed:
+
+* 8 `#guard`s failed: 6 of the 8 `P256Element.Mul` vectors and both aliased
+  `e.Mul(e, e)` vectors. The two `Mul` vectors that still passed multiply
+  by the field element 0, where the changed constant is multiplied by 0.
+* `p256_kat_kernel` was rejected by the kernel.
+* `Square`, `Add`, `Sub` and `Select` were unaffected, as expected:
+  `p256Square` is a separate function.
+
+The working copy was restored with `git checkout`; the change was never
+committed.
+
+### `ConstantTimeCompare` keeps its two fragment rewrites
+
+The goal was to remove `ConstantTimeCompare`'s fragment rewrites, so that
+`Fragment = Src` for all six `subtle` functions. The widened evaluator
+still cannot run the original body, so both rewrites stay:
+
+* `inline-call` replaces `return ConstantTimeByteEq(v, 0)`. The result of a
+  call is not modelled: `GoStmt.call` is a statement, the `Calls`
+  interface returns only the state, and `GoExpr` has no call. On the
+  original body, `Go.lower` refuses with `call: callee or arity (want
+  len(e), min(a, b) or T(e))`, and `Go.lowerFn` refuses the loop first
+  (`forCount: a loop (lowerFn does not translate loops)`) and refuses a call
+  in expression position as well.
+* `typed-zero` replaces `return 0`. Only `Go.lowerFn` types a bare constant
+  by the result type; `Go.lower`, which `ConstantTimeCompare`'s translation
+  uses, leaves it as `.lit 0`, which the evaluator refuses. And `lowerFn`
+  does not translate loops, so it cannot be used for this function.
+
+Removing them needs call results in expressions and either loops in
+`lowerFn` or constant typing in `lower`. `tools/oracle-check.sh asts`
+therefore still compares 323 originals and skips this one.
