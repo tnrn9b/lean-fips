@@ -785,8 +785,9 @@ def selftest_goscan(failures, expect):
             (b"if x {", b"}", b"'{' // {", b'"{" /* { */', b"`{`", b"f({}, {)")],
            [1, -1, 0, 0, 0, 1])
 
-    # selftest_refuse_raw / selftest_allow_interpreted (controller ruling D:
-    # only raw strings are refused; ConstantTimeCopy panics with a string).
+    # selftest_refuse_raw / selftest_allow_interpreted (only raw
+    # strings are refused; interpreted strings pass through to the grammar,
+    # because ConstantTimeCopy panics with one and refusing them would break it).
     try:
         G.refuse_literals(b"a := 1\ns := `x`\n", "F")
     except G.GoScanError as e:
@@ -930,7 +931,8 @@ def selftest_manifest(failures, expect):
                lambda: build(files[0], ROOT), SystemExit,
                "ConstantTimeNope", "reference/go1.24.7/constant_time.go")
 
-        # Ruling F: loader strictness. Each asserts the error text.
+        # Loader strictness: the manifest loader rejects unknown or malformed
+        # input rather than guessing. Each case asserts the error text.
         def toml_err(label, text, *fragments):
             p = write(d, "f.toml", text)
             raises(label, lambda: mf.load_manifest(p), mf.ManifestError, *fragments)

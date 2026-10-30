@@ -401,12 +401,14 @@ def rGuardStore : Store :=
   a SINGLE `GoExpr.var` whose name is the string `"s.field"`, not as a field
   selection.
 
-  It is not mistranslated into something wrong, and it cannot be used: a Go
-  variable name never contains a dot, so `runFn` can never bind `"s.field"`
-  and `evalExpr` returns `none`. But it is the weakest refusal in this file —
-  "unbound variable" rather than "no such construct" — so it is stated plainly
-  rather than filed under the parse errors. A fragment that later adds structs
-  must not rely on this shape failing. -/
+  It is not mistranslated into a selector, but it is not refused either: a
+  program that first binds the name (`define` takes any string) can read it
+  back, so `c.f := uint32(3); return c.f` evaluates to 3 although Go rejects
+  that program. This is a known gap, parked for Phase 1, and no pinned
+  function uses a dotted name (the AST oracle would catch one). The test below
+  only shows that an UNBOUND dotted name does not evaluate. Phase 1 must either
+  refuse dotted names or map them to selectors, and a fragment that adds
+  structs must not rely on this shape failing. -/
 
 #guard (fromExternal go "s.field" : GoExpr) = .var "s.field"
 -- Refused for want of a binding, in a state where plain `s` IS bound — so

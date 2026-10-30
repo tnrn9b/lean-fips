@@ -32,8 +32,10 @@
 #                    as `(lit 2)`) must fail AS A DISAGREEMENT, not as a crash.
 #                    Exits 0 only if the mutation is caught.
 #
-# Exit codes: 0 ok, 1 the producers disagree, a pinned file differs from the
-# manifest, or the mutation went unnoticed, 2 the check could not run (bad arguments, wrong toolchain, build failure).
+# Exit codes: 0 ok. 1 the producers disagree, either producer refuses a file or
+# construct (go-oracle or the normalizer, in both modes), a pinned file differs
+# from the manifest, or the mutation went unnoticed. 2 the check could not run
+# (bad arguments, wrong toolchain, failure to build the oracle or print-asts).
 # GOROOT must be go1.24.7 (see tools/purego-files.sh); a newer toolchain is
 # never allowed to switch in.
 set -uo pipefail
@@ -160,7 +162,18 @@ while IFS= read -r line; do FILES+=("$line"); done < "$TMP/files.txt"
 [[ ${#FILES[@]} -gt 0 ]] || die "empty file list"
 
 ( cd "$HERE/go-oracle" && "$GO" build -o "$TMP/go-oracle" . ) || die "cannot build tools/go-oracle"
-"$TMP/go-oracle" bodies "${FILES[@]}" > "$TMP/oracle.txt" || die "go-oracle failed"
+# go-oracle exits 1 when it refuses a file or construct (the same as a
+# normalizer refusal) and 2 for a usage error; only the latter is "could not run".
+"$TMP/go-oracle" bodies "${FILES[@]}" > "$TMP/oracle.txt" 2> "$TMP/oracle.err"
+orc=$?
+if [[ $orc -eq 1 ]]; then
+  echo "oracle-check: go-oracle bodies refused:" >&2
+  head -n 20 "$TMP/oracle.err" >&2
+  exit 1
+elif [[ $orc -ne 0 ]]; then
+  cat "$TMP/oracle.err" >&2
+  die "go-oracle failed to run (exit $orc)"
+fi
 
 # Run the normalizer side; prints the number of functions on success.
 # Usage: compare  (reads NORMALIZE_GO_MUTATE from the environment)

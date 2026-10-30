@@ -132,8 +132,9 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.compare_derived_eq_of_ne"
   "Go.Fips140.Subtle.Derived.copy_derived_eq"
   "Go.Fips140.Subtle.Derived.copy_panics_of_ne"
-  # The exact-AST assertions, in theorem form. These are the controller's
-  # replacement for the brief's `toExternal` round-trip; see Tests/Derived.lean.
+  # The exact-AST assertions, in theorem form. These replace a
+  # `toExternal` round-trip as the check that the derived ASTs are exactly the
+  # expected ones; see Tests/Derived.lean.
   "Go.Fips140.Subtle.Derived.compareAst_eq"
   "Go.Fips140.Subtle.Derived.copyAst_eq"
   # Task 10's loop-to-fold theorem — spec SUCCESS CRITERION 3. The headline is

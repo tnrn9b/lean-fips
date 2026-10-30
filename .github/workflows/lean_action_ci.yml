@@ -41,6 +41,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: '1.24.7'
+          cache: false   # the repo has no go.sum, so the cache only logs a warning
 
       - name: Oracle check - function bodies agree with go/parser
         run: tools/oracle-check.sh bodies "$(go env GOROOT)"
