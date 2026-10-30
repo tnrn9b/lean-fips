@@ -398,7 +398,8 @@ theorem p256Mul_concrete :
 /-! ## Symbolic inputs -/
 
 open Lean Elab Command Term Meta in
-/-- `kernel_rfl n : ∀ xs, lhs = rhs` adds the theorem `n` with the proof
+/-- `kernel_rfl n : ∀ xs, lhs = rhs` adds the theorem `n`, in the current
+    namespace, with the proof
     `fun xs => Eq.refl lhs`, checked by the kernel alone: the declaration is
     refused unless `lhs` and `rhs` are definitionally equal. -/
 elab "kernel_rfl " n:ident " : " t:term : command => do
@@ -407,8 +408,9 @@ elab "kernel_rfl " n:ident " : " t:term : command => do
     let pf ← forallTelescope ty fun xs body => do
       let some (_, lhs, _) := body.eq? | throwError "kernel_rfl: not an equation"
       mkLambdaFVars xs (← mkEqRefl lhs)
-    addDecl (.thmDecl { name := n.getId, levelParams := [], type := ty, value := pf })
-    addDeclarationRangesFromSyntax n.getId (← getRef) n
+    let name := (← getCurrNamespace) ++ n.getId
+    addDecl (.thmDecl { name, levelParams := [], type := ty, value := pf })
+    addDeclarationRangesFromSyntax name (← getRef) n
 
 /- `p256Mul` through the evaluator, on any inputs, IS the generated shallow
    reference with fiat's own masked conditional move: a definitional
