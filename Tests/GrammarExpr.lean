@@ -240,7 +240,7 @@ def gSel (v x y : Int64) : State :=
 -- A name that is NOT a declared atom is a `var`, however Go-ish it looks.
 #guard (GoTest.lx (fromExternal go "length")) = .var "length"
 #guard (GoTest.lx (fromExternal go "minimum")) = .var "minimum"
--- Since Phase 1, Task 4 (Ruling P2), `len`, `min` and the conversion names
+-- Since spec Amendment 2, `len`, `min` and the conversion names
 -- are no longer atoms either: each is an ordinary identifier, as in Go
 -- (predeclared, not keywords), and a call of one is an ordinary call that
 -- `lower` recognises by name. Until then each was the head of a rule and
@@ -516,7 +516,7 @@ def gSel (v x y : Int64) : State :=
 
 -- Double negation round-trips, so `neg` is not quietly dropped.
 --
--- RE-PINNED in Phase 1, Task 4 (fix round 1). Before, these guards read the
+-- RE-PINNED when the lexical pre-scan was added (spec Amendment 8). Before, these guards read the
 -- text `--int32(5)` and got `neg (neg …)`. That text is not Go: Go's lexer
 -- reads `--` as the decrement token, so go/parser refuses it, and Go writes a
 -- double negation `- -int32(5)`. (It parsed here only because Lean's
@@ -570,14 +570,14 @@ def gSel (v x y : Int64) : State :=
   in `Tests/Lower.lean` and `Tests/Rejection.lean`.
 
   `tools/oracle-fixtures/asts-fixtures.json` (named `asts-exprs.json` until
-  Task 5) holds the brief's nine expressions
+  Task 5) holds nine expressions
   and the precedence cases below, and `tools/oracle-check.sh asts` checks that
   go/parser reads each one as this grammar does. -/
 
 section Task4
 open Go.Surface
 
--- The brief's nine trees.
+-- Nine expression trees.
 #guard (fromExternal go "f()" : SExpr) = .call (.ident "f") []
 #guard (fromExternal go "bits.Mul64(x, y)" : SExpr)
   = .call (.sel (.ident "bits") "Mul64") [.ident "x", .ident "y"]
@@ -616,7 +616,7 @@ open Go.Surface
   = .call (.ident "f") [.call (.ident "g") [.ident "a", .ident "b"], .ident "c"]
 #guard (fromExternal go "f(g(a), h())" : SExpr)
   = .call (.ident "f") [.call (.ident "g") [.ident "a"], .call (.ident "h") []]
--- `len`, `min` and the conversions are ordinary calls (Ruling P2), and lower
+-- `len`, `min` and the conversions are ordinary calls (spec Amendment 2), and lower
 -- as before.
 #guard (fromExternal go "len(s)" : SExpr) = .call (.ident "len") [.ident "s"]
 #guard (fromExternal go "min(a, b)" : SExpr) = .call (.ident "min") [.ident "a", .ident "b"]
@@ -680,7 +680,7 @@ open Go.Surface
   = [.define ["x"] [.binop "||" (.binop "&&" (.ident "a") (.ident "b")) (.ident "c")]]
 
 -- A trailing comma, as gofmt writes a call whose `)` sits on its own line
--- (fix round 1). The multi-line form is what the normalizer passes through.
+-- The multi-line form is what the normalizer passes through.
 #guard (fromExternal go "f(a, b,)" : SExpr) = .call (.ident "f") [.ident "a", .ident "b"]
 #guard (fromExternal go "f(a,)" : SExpr) = .call (.ident "f") [.ident "a"]
 #guard (fromExternal go "f(
@@ -690,7 +690,7 @@ open Go.Surface
 #guard (fromExternal go "f(g(a,), b,)" : SExpr)
   = .call (.ident "f") [.call (.ident "g") [.ident "a"], .ident "b"]
 
--- `/` before a unary `-`, written as the normalizer writes it (fix round 1).
+-- `/` before a unary `-`, written as the normalizer writes it (spec Amendment 8).
 #guard (fromExternal go "a/ -b" : SExpr) = .binop "/" (.ident "a") (.unop "-" (.ident "b"))
 
 end Task4
@@ -709,7 +709,7 @@ end Task4
 section Task6
 open Go.Surface
 
--- The brief's eight trees.
+-- Eight expression trees.
 #guard (fromExternal go "&Modulus{nat: n}" : SExpr)
   = .addrOf (.composite (some (.named none "Modulus")) [(some (.ident "nat"), .ident "n")])
 #guard (fromExternal go "[4]uint64{0x1, 0x2, 0x3, 0x4}" : SExpr)

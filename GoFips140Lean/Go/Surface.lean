@@ -46,7 +46,7 @@ inductive SType where
     `typeExpr` is a type in expression position (a `make` or `new`
     argument).
 
-    **The blank identifier `_`** (Ruling P4) is representable only as an
+    **The blank identifier `_`** (spec Amendment 15) is representable only as an
     assignment target, as `ident "_"` in `SStmt.assign`'s left-hand side, or
     as a define target, as the name `"_"` in `SStmt.define`; never as an
     expression anywhere else. The grammar cannot produce it as an expression

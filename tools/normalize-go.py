@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
 """Normalize the pinned Go source into the text the `go` grammar parses, and
-generate GoFips140Lean/Fips140/SubtleSrc.lean from it.
+generate the per-package Lean modules from it: GoFips140Lean/Fips140/
+SubtleSrc.lean for `subtle`, and one GoFips140Lean/Phase1/<Pkg>Src.lean for
+each Phase 1 package (the `out` of each manifest file).
 
-THIS IS THE ONLY PLACE THE EMBEDDED TEXT IS PRODUCED. Task 9's ruling is that
-the normalization must be checked-in code that is APPLIED, never performed by
-hand, so `SubtleSrc.lean` is generated and `--check` fails if the file on disk
-is not what this script would write now.
+THIS IS THE ONLY PLACE THE EMBEDDED TEXT IS PRODUCED. The normalization must
+be checked-in code that is APPLIED, never performed by hand, so every
+generated module is generated and `--check` fails if a file on disk is not
+what this script would write now.
 
-    tools/normalize-go.py --emit     # (re)generate SubtleSrc.lean
-    tools/normalize-go.py --check    # fail if SubtleSrc.lean is stale
+    tools/normalize-go.py --emit     # (re)generate the modules and AstTable
+    tools/normalize-go.py --check    # fail if any of them is stale
     tools/normalize-go.py --print    # show the three texts per function
     tools/normalize-go.py --selftest # test the scanner and normalizer (CI runs it)
-    tools/normalize-go.py --fragments # JSON: each derived function's signature
-                                      # and Fragment, for `go-oracle asts`
+    tools/normalize-go.py --fragments # JSON: each function's signature,
+                                      # Fragment, original body and rewrite
+                                      # tags, for `go-oracle asts`
+    tools/normalize-go.py --check-scope SET  # the manifest is exactly the set
+    tools/normalize-go.py --bodies FILE...   # body ranges, for the bodies oracle
 
-`--emit` and `--check` cover TWO kinds of generated file: each manifest file's
-`out` (SubtleSrc.lean), and GoFips140Lean/Generated/AstTable.lean, the list of
+`--emit` and `--check` cover TWO kinds of generated file: the per-package
+modules (each manifest file's `out`; files that share an `out` share a
+module), and GoFips140Lean/Generated/AstTable.lean, the list of
 `(GoName, <namespace>.<prefix>Surface)` entries in manifest order that
 `lake exe print-asts` prints. Both are generated from the manifest; neither is
 hand-written. Neither changes how a derived definition is produced.
@@ -949,17 +955,61 @@ def extract_signature(text, name, source="the pinned source", recv="-"):
     return rest[len(name):].strip()
 
 
+FRAGMENT_MUTATIONS = ("drop-statement",)
+
+
+def mutate_fragment(frag):
+    """The standing mutation behind `oracle-check.sh mutation-asts`' check of
+    the originals: remove the first line that is one whole simple statement
+    (it ends in `;`, opens no block and has balanced brackets). The result
+    still parses, with one statement fewer, so only a comparison against the
+    original text can notice it. Returns (new text, removed line) or None."""
+    lines = frag.split("\n")
+    for i, ln in enumerate(lines):
+        t = ln.strip()
+        if (t.endswith(";") and len(t) > 1 and "{" not in t and "}" not in t
+                and t.count("(") == t.count(")") and t.count("[") == t.count("]")):
+            return "\n".join(lines[:i] + lines[i + 1:]), t
+    return None
+
+
 def fragments_json(built, root):
-    """`--fragments`: a JSON array of {name, signature, fragment}, manifest order."""
+    """`--fragments`: a JSON array of {name, signature, fragment, original,
+    rewrites}, manifest order. `original` is the function's body BYTE-EXACT
+    from the pinned file (`GoSrc`); `rewrites` lists the manifest rewrite tags
+    applied to the fragment (empty for most functions). `tools/oracle-check.sh
+    asts` renders the original and the fragment with go/parser and requires
+    the two to agree for every function without a rewrite, which checks the
+    normalization pass itself (comment stripping, `;` insertion, dedent,
+    slash-minus spacing) against Go's own reading.
+
+    NORMALIZE_GO_MUTATE_FRAGMENTS=drop-statement plants `mutate_fragment` in the
+    first fragment without a rewrite that it applies to (named on stderr)."""
+    mutate = os.environ.get("NORMALIZE_GO_MUTATE_FRAGMENTS")
+    if mutate and mutate not in FRAGMENT_MUTATIONS:
+        sys.exit("normalize-go: unknown NORMALIZE_GO_MUTATE_FRAGMENTS=%r (known: %s)"
+                 % (mutate, ", ".join(FRAGMENT_MUTATIONS)))
     out = []
     for pf, records in built:
         text = read_pinned(pf, root)
         for r in records:
+            frag = r.frag
+            if mutate and not r.applied:
+                m = mutate_fragment(frag)
+                if m is not None:
+                    frag = m[0]
+                    sys.stderr.write("normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS: %s: dropped %r\n"
+                                     % (r.table_name, m[1]))
+                    mutate = None
             out.append({
                 "name": r.table_name,
                 "signature": extract_signature(text, r.fn.name, pf.path, r.fn.receiver),
-                "fragment": r.frag,
+                "fragment": frag,
+                "original": r.go_src,
+                "rewrites": list(r.applied),
             })
+    if mutate:
+        sys.exit("normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS=%s: no fragment to change" % mutate)
     return json.dumps(out, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -1527,7 +1577,7 @@ def selftest_manifest(failures, expect):
         scope_ex("selftest_check_scope: an exempt key whose function is not translated is a difference",
                  ["fips140/subtle/a.go\tT\tF"], {"fips140/subtle/a.go\t-\tF"}, 1,
                  "in the manifest but not in the set: fips140/subtle/a.go - F")
-        # The review's probe, on the real manifest and set: a translated
+        # A probe on the real manifest and set: a translated
         # Phase 1 function dropped from the set must fail.
         real = mf.load_manifest(MANIFEST)
         with open(os.path.join(ROOT, "tools", "phase1-set.tsv")) as f:
@@ -1657,6 +1707,32 @@ def selftest_manifest(failures, expect):
            "(P384Element).Add", "p.go")
     raises("selftest_signature: missing function",
            lambda: extract_signature(sig_src, "Nope", "p.go"), SystemExit, "Nope", "p.go")
+
+    # --fragments carries the original body and the rewrite tags.
+    fr = json.loads(fragments_json([(pf, build(pf, ROOT)) for pf in
+                                    [p for p in files if p.out is not None]], ROOT))
+    expect("selftest_fragments: one entry per function", len(fr), 324)
+    expect("selftest_fragments: keys", sorted(fr[0]),
+           ["fragment", "name", "original", "rewrites", "signature"])
+    expect("selftest_fragments: the original is the body between the braces, tabs kept",
+           fr[0]["original"].startswith("\n\t"), True)
+    expect("selftest_fragments: only ConstantTimeCompare is rewritten",
+           [e["name"] for e in fr if e["rewrites"]], ["subtle.ConstantTimeCompare"])
+    expect("selftest_fragments: its rewrite tags", fr[0]["rewrites"], ["inline-call", "typed-zero"])
+    expect("selftest_mutate_fragment: drops the first simple statement",
+           mutate_fragment("a := 1;\nb := 2;\nreturn a"), ("b := 2;\nreturn a", "a := 1;"))
+    expect("selftest_mutate_fragment: not a block opener or a split call",
+           mutate_fragment("if c {\nf(\na);\n}"), None)
+    old_m = os.environ.get("NORMALIZE_GO_MUTATE_FRAGMENTS")
+    os.environ["NORMALIZE_GO_MUTATE_FRAGMENTS"] = "nonsense"
+    try:
+        raises("selftest_fragments: unknown mutation",
+               lambda: fragments_json([], ROOT), SystemExit, "nonsense")
+    finally:
+        if old_m is None:
+            os.environ.pop("NORMALIZE_GO_MUTATE_FRAGMENTS", None)
+        else:
+            os.environ["NORMALIZE_GO_MUTATE_FRAGMENTS"] = old_m
 
     # AstTable: manifest order, namespace-qualified, generated and not hand-written.
     derived = [pf for pf in files if pf.out is not None]

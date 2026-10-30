@@ -15,7 +15,7 @@ the same lines from the normalized Go text with `go/parser`.
 Test hook: with `PRINT_ASTS_MUTATE=1` the first `(lit 1)` printed becomes
 `(lit 2)`, so `tools/oracle-check.sh mutation-asts` can prove the comparison
 fails when the two sides differ. With `PRINT_ASTS_MUTATE_FN=<GoName>` as well
-(a name as printed in the first column, e.g. `nistec.p256Mul`), the change
+(a name as printed in the first column, e.g. `nistec/fiat.p256Mul`), the change
 lands in that function's line instead: its first `(lit N)` becomes
 `(lit 1N)`, a different number whatever N is. So the planted change can be
 put in any function, not only in `subtle`. A name with no line, or a line

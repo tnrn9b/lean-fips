@@ -72,9 +72,13 @@ refusal), 2 is that the check could not run.
 
     tools/oracle-check.sh asts                # each parsed <name>Surface, printed by
                                               # `lake exe print-asts`, equals the AST
-                                              # go/parser gives the normalized fragment
+                                              # go/parser gives the normalized fragment,
+                                              # and that fragment's AST equals the AST of
+                                              # the ORIGINAL body (the normalization pass
+                                              # is checked, not trusted)
     tools/oracle-check.sh mutation-asts       # proves that comparison can fail, in the
-                                              # derived functions and in the fixtures;
+                                              # derived functions, in the fixtures and in
+                                              # the originals comparison;
                                               # PRINT_ASTS_MUTATE_FN=<name> plants the
                                               # change in that function
     tools/oracle-check.sh bodies GOROOT       # the normalizer's function-body byte ranges
@@ -85,7 +89,13 @@ refusal), 2 is that the check could not run.
 (`tools/normalize-go.py --fragments`), so they take no GOROOT and run with any Go
 on `PATH` (the version used is printed on stderr). `asts` also checks
 `tools/oracle-fixtures/asts-fixtures.json`, fragments covering grammar forms
-the derived functions do not use, parsed by both sides. `bodies` and
+the derived functions do not use, parsed by both sides. For every manifest
+function without fragment rewrites it renders the original body (byte-exact
+from the pinned file, carried by `--fragments`) and the normalized fragment
+with go/parser, each in the function's real signature, and requires the two to
+be equal; this checks comment stripping, `;` insertion, dedent and slash-minus
+spacing against Go's own reading. A function with rewrites
+(`ConstantTimeCompare`) is skipped, and the run names it. `bodies` and
 `mutation-bodies` read the real standard library and need a go1.24.7 GOROOT.
 
 The manifest (`tools/manifest.toml`) holds exactly the Phase 1 function set

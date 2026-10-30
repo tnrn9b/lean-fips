@@ -8,6 +8,11 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # The whole job: the 15-minute lean-action build below, plus the
+    # inventory re-run, the oracle checks (each builds go-oracle and
+    # print-asts and runs the AST comparison, and mutation-asts runs it
+    # three more times) and the axiom gate.
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v7
@@ -104,7 +109,11 @@ jobs:
       # derived functions and once in the fixtures. The first plants the
       # change at the first `(lit 1)` printed (a `subtle` function); the
       # second plants it in a fiat function, so the check is shown to reach
-      # functions outside `subtle`.
+      # functions outside `subtle`. `asts` also renders each function's
+      # original body and requires it to equal the normalized fragment's
+      # rendering (the normalization pass is checked against go/parser);
+      # `mutation-asts` also drops a statement from one fragment and requires
+      # that comparison to fail.
       - name: Oracle check - derived ASTs agree with go/parser
         run: tools/oracle-check.sh asts
 

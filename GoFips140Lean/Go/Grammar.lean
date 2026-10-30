@@ -447,8 +447,8 @@ end Go
 
   Until Phase 1, Task 4, `len`, `min`, `byte`, `uint8`, `uint32`, `uint64`,
   `int32`, `int64` and `int` were declared as ATOMS, one rule per name, so
-  none could be a Go variable name in text this grammar parsed. Ruling P2
-  replaced those rules with the one generic call rule, and an atom is a
+  none could be a Go variable name in text this grammar parsed. Spec
+  Amendment 2 (conversions are calls) replaced those rules with the one generic call rule, and an atom is a
   keyword to Lean's scanner, so the names had to stop being atoms: `uint32(e)`
   is now a call of the identifier `uint32`, exactly as go/parser reads it, and
   `Go.lower` recognises `len`, `min` and the seven type names by identifier
@@ -534,7 +534,7 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
 
   -- Calls, of any arity, as go/parser reads them: the callee is any primary,
   -- and a conversion `uint32(e)`, `len(x)` and `min(a, b)` are calls of an
-  -- identifier like any other (Ruling P2). `Go.lower` recognises those by
+  -- identifier like any other (spec Amendment 2). `Go.lower` recognises those by
   -- name. One rule takes one argument or a comma-separated list
   -- (`Go.Surface.ToArgs`); the zero-argument call is its own rule, because
   -- the argument slot cannot be empty. A trailing comma, `f(a, b,)`, as
@@ -555,7 +555,7 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- this one succeeds; before an argument the infix rule consumes more.
   a "," <==> Go.Surface.argsTrailing a ; (precedence := argLevel)
 
-  -- The blank identifier `_` (Ruling P4). Lean's scanner reads `_` as a
+  -- The blank identifier `_` (spec Amendment 15). Lean's scanner reads `_` as a
   -- token, never as an identifier, so it needs a rule of its own. Its target
   -- is `Go.Surface.Blank`, not an expression: only a target slot accepts it
   -- (an `=` target list, or a `:=` name list holding another name), and
@@ -667,7 +667,7 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
 
   -- `var x T`. One rule, with the type parsed as an expression (or a
   -- `TypeE`) and checked by `Go.Surface.mkVarDecl`; `Go.lower` admits the
-  -- seven scalar types of `GoType` and refuses any other. Until Ruling P2 there was
+  -- seven scalar types of `GoType` and refuses any other. Before the one generic call rule (spec Amendment 2) there was
   -- one rule per type, each naming the type as an ATOM; an atom is a keyword
   -- to Lean's scanner, so `uint32(e)` could not then be an ordinary call of
   -- the identifier `uint32`. `slice` is absent because Go's zero slice is

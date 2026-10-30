@@ -275,7 +275,8 @@ External DSLs" (FMCAD 2026; doi:10.5281/zenodo.22145618), via TWISTED-lean,
 CC BY 4.0 (`DSLean/LICENSE.md` and the attribution header carried verbatim).
 It was carried from Lean 4.33 to 4.35.0 with no change forced by the toolchain.
 Local changes are marked `-- GOFIPS` (mirroring TWISTED's `-- TWISTED`) and
-there are **eight** (5 to 8 are Phase 1's; see "DSLean changes Phase 1
+there are **ten** (1 to 4 are Phase 0's, 5 to 10 are Phase 1's; the list
+below gives 1 to 8, and 9 and 10 are under "DSLean changes Phase 1
 needed"):
 
 1. **Mathlib removed** (`ExternalToLean/Elaboration.lean`): the `import
@@ -650,6 +651,17 @@ only compared against. `tools/oracle-check.sh` runs both.
   forms the derived functions do not use: `go-oracle asts` renders them, and
   `fromExternal go` parses them in a Lean file generated from the same JSON,
   so the two sides cannot drift; any difference or refusal fails the check.
+  It also checks the normalization pass: `--fragments` carries each function's
+  ORIGINAL body (byte-exact from the pinned file, as in `GoSrc`) beside its
+  fragment, `go-oracle asts` renders both in the function's real signature,
+  and `render(original) == render(fragment)` is required for every function
+  without a fragment rewrite. That puts comment stripping, `;` insertion,
+  dedent and slash-minus spacing under Go's own reading of the text. The one
+  function with rewrites, `subtle.ConstantTimeCompare` (`inline-call`,
+  `typed-zero`), differs from its original on purpose and is skipped, named on
+  stderr with its tags. Measured: 323 compared, 1 skipped, all equal; the
+  PASS line reads `oracle-check: asts PASS (324 functions; originals: 323
+  compared, 1 skipped)`. A mismatch exits 1 naming the function.
 * `mutation-bodies GOROOT` and `mutation-asts` prove each comparison can fail:
   the unmutated run must pass, then a deliberate fault (`bodies-off-by-one`;
   the first `(lit 1)` printed as `(lit 2)`) must be caught as a disagreement and
@@ -915,6 +927,14 @@ fixture without a string or rune literal, on the Lean side only, so the
 fixture comparison (which the derived comparison used to return before
 reaching, when it failed) has a standing check of its own. An unknown
 function name, or a line with no literal, is refused, not ignored.
+
+The originals comparison has its own standing mutation:
+`NORMALIZE_GO_MUTATE_FRAGMENTS=drop-statement` makes `normalize-go.py
+--fragments` remove one whole simple statement from the first fragment
+without a rewrite that has one (the fragment still parses), and the originals
+comparison must fail as a disagreement naming that function. Dropping only an
+inserted `;` would prove nothing: Go reads a line break as a `;` there, so
+both renderings stay equal. `mutation-asts` runs this as its third mutation.
 
 CI also re-runs the inventory on go1.24.7 and compares its `phase1-set.tsv`
 byte-for-byte with the committed `tools/phase1-set.tsv`, so the copy cannot
@@ -1441,9 +1461,13 @@ upstream rather than carrying forever.
 
 ## DSLean changes Phase 1 needed
 
-Phase 1, piece 1, Task 2 added two `-- GOFIPS` changes and Task 4 added two
-more; Task 6 added change 9 and one further condition on change 5 (spine
-blank not under `.mdata`); Task 8 added change 10. Change 5 is not opt-in
+Phase 1, piece 1 added **six** `-- GOFIPS` changes to DSLean, numbered 5 to
+10, which with the four of Phase 0 (1 to 4) make ten: 5, bounded elaboration
+depth for same-kind chains; 6, Go integer literals; 7, a dotted identifier
+re-parsed; 8, Go's lexical pre-scan; 9, forbidden-token scopes; 10, the
+block-body slot. (The design's list of four planned changes became 5, 9, 10
+and 6; 7 and 8 were found during implementation.) Change 9 also added
+one further condition to change 5 (spine blank not under `.mdata`). Change 5 is not opt-in
 and applies to every DSL in the tree; changes 6, 8, 9 and 10 are opt-in;
 change 7 applies only to a DSL that declares `identCast`.
 The paragraph that follows is about changes 5 and 6; changes 7 to 10
@@ -1718,8 +1742,8 @@ base and in the tree).
 each input in the table now fails loudly, as do `x = a---b`, `x = a ~-~ b`
 and `i--`; `return a/ -b` and `return x*y/ -z` parse to the trees Go reads.
 
-**Identifiers are read as Lean reads them (Phase 1, Task 5, rulings R2 and
-R3).** Lean's identifier reader continues through `'`, `!` and `?`
+**Identifiers are read as Lean reads them (spec
+Amendment 8).** Lean's identifier reader continues through `'`, `!` and `?`
 (`Lean.isIdRest` in Lean's `Init/Meta/Defs.lean`: `Char.isAlphanum`, `_`,
 `'`, `!`, `?`, `isLetterLike`, `isSubScriptAlnum`), and a Go identifier
 contains none of the three. The scan used to open a rune literal at every
@@ -1737,8 +1761,8 @@ SILENTLY:
 | `x = a?'` slash-minus ` b ` minus-slash ` + 1` | `x = a?' + 1` | `990c6cb` |
 | `x = a.b!' -- b; y = c` | `x = a.b!'`; `y = c` dropped | `990c6cb` |
 
-The first fix (R2, `990c6cb`) refused a quote directly after a letter, digit
-or `_`, which left the last three open. The scan now (R3) reads each
+The first fix (`990c6cb`) refused a quote directly after a letter, digit
+or `_`, which left the last three open. The scan now reads each
 identifier exactly as Lean's tokenizer does: from a character satisfying
 `Lean.isIdFirst` through every following character satisfying
 `Lean.isIdRest`, using Lean's own predicates rather than a copy. It refuses
@@ -1812,8 +1836,7 @@ at `(`, `[` or `{`, and those on its right end at the matching `)`, `]` or
 and argument lists lift the header restriction. Every other slot is left
 alone and inherits what its context forbids. In particular **a slot between
 two atoms that are not a bracket pair does not lift the restriction**
-(spike (b) reset every slot with an atom on each side; the controller ruled
-that too broad, because a future rule with a slot between, say, `"lt"` and
+(spike (b) reset every slot with an atom on each side; that was too broad, because a future rule with a slot between, say, `"lt"` and
 `"gt"`, reachable from a header, would silently lift it there). The first
 element of a pattern is never wrapped, because a leading category slot is
 how `toParserDescr` recognises a trailing rule, and `ident`, `num` and `str`
@@ -2064,7 +2087,7 @@ keywords — checked, because `Prelude.lean` defines `uint32`, `int` and `byte`
 as abbrevs: `def probeU32 : uint32 := 7` and `def usesX (x y : Nat)` both
 still elaborated.
 
-**Since Task 4 they are ordinary identifiers** (Ruling P2): one generic call
+**Since Task 4 they are ordinary identifiers** (spec Amendment 2): one generic call
 rule replaces the nine dedicated ones, and `Go.lower` recognises `len`, `min`
 and the seven type names by identifier and arity. An atom is a keyword to
 Lean's scanner, so `uint32(e)` could only be a call of the identifier
@@ -2306,7 +2329,7 @@ integer type, multi-result `return`, and `if c { return e1, e2, … }`.
   "Statement builders over lists"). The calls spike's `x "," y "=" e` needed
   a rung below the argument floor and `seqLevel` at −2; this route needs
   neither, and the ladder is unchanged.
-* **The blank identifier** (Ruling P4) has a rule, `"_"`, whose target is
+* **The blank identifier** (spec Amendment 15) has a rule, `"_"`, whose target is
   `Go.Surface.Blank`, not an expression. The comma rule's target
   `argsAppend` builds a `List SExpr` when neither operand holds `_` and a
   `Targets named` otherwise (`ArgsJoin`, an `outParam` class), where `named`

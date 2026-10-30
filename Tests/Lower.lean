@@ -76,7 +76,7 @@ def exprLowersTo (e : SExpr) (g : GoExpr) : Bool :=
 #guard refusedAs [SStmt.varDecl "x" (.named none "T")] "varDecl"
 -- A refusal inside a loop body refuses the whole body.
 #guard refusedAs [SStmt.forCount "i" (.ident "n") [.exprStmt (.ident "x")]] "exprStmt"
--- `_` is representable only as an assignment or define target (Ruling P4),
+-- `_` is representable only as an assignment or define target (spec Amendment 15),
 -- and the evaluated tree can express neither: it has no discard, and `_ := e`
 -- declares no new variable. So `lower` refuses `_` in every position, each
 -- with its reason; a `var` name and a loop counter are not targets at all.
@@ -105,7 +105,7 @@ by name. -/
 #guard exprRefusedAs (fromExternal go "a % b") "binop"
 #guard exprRefusedAs (fromExternal go "a && b") "binop"
 #guard exprRefusedAs (fromExternal go "a || b") "binop"
--- The calls `lower` does recognise, by identifier and arity (Ruling P2).
+-- The calls `lower` does recognise, by identifier and arity (spec Amendment 2).
 #guard exprLowersTo (fromExternal go "len(s)") (.len (.var "s"))
 #guard exprLowersTo (fromExternal go "min(a, b)") (.min2 (.var "a") (.var "b"))
 #guard exprLowersTo (fromExternal go "uint32(x)") (.conv .uint32 (.var "x"))

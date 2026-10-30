@@ -21,7 +21,8 @@
 #                    `<name>Surface` as an s-expression) and `go-oracle asts` on
 #                    `normalize-go.py --fragments` (the same s-expressions from
 #                    go/parser) and diffs them. Success prints
-#                    `oracle-check: asts PASS (<n> functions)`. It reads only
+#                    `oracle-check: asts PASS (<n> functions; originals: <c>
+#                    compared, <s> skipped)`. It reads only
 #                    the normalized fragments, never a GOROOT, so it takes no
 #                    GOROOT argument and applies no VERSION check: it builds
 #                    tools/go-oracle with whatever `go` is on PATH under
@@ -33,13 +34,25 @@
 #                    a Lean file generated from the same JSON, and any
 #                    difference or refusal fails the check (stderr names the
 #                    fragment count on success).
-#   mutation-asts    prove the asts comparison can fail, on both of its paths.
-#                    The unmutated run must pass. Then two mutated runs must
+#                    It also checks the normalization pass itself. For every
+#                    manifest function, `normalize-go.py --fragments` carries
+#                    the ORIGINAL body (byte-exact from the pinned file, as in
+#                    GoSrc) beside the fragment. go-oracle renders the original
+#                    in the same signature wrapper as the fragment, and the two
+#                    renderings must be equal: that is what trusts comment
+#                    stripping, `;` insertion, dedent and slash-minus spacing
+#                    to Go's own reading of the text rather than to argument.
+#                    A function with fragment rewrites (ConstantTimeCompare)
+#                    differs from its original on purpose, so it is skipped,
+#                    and a line on stderr names it and the rewrite tags. A
+#                    mismatch exits 1 and names the function.
+#   mutation-asts    prove the asts comparison can fail, on all of its paths.
+#                    The unmutated run must pass. Then three mutated runs must
 #                    each fail AS A DISAGREEMENT, not as a crash:
 #                    1. the derived functions: PRINT_ASTS_MUTATE=1 makes
 #                       print-asts change the first `(lit 1)` it prints to
 #                       `(lit 2)`. If PRINT_ASTS_MUTATE_FN names a function
-#                       (as print-asts prints it, e.g. nistec.p256Mul), the
+#                       (as print-asts prints it, e.g. nistec/fiat.p256Mul), the
 #                       change lands in that function's first `(lit N)`
 #                       instead, which becomes `(lit 1N)`, and the diff must
 #                       name that function. CI runs this once with a fiat
@@ -50,7 +63,17 @@
 #                       literal is increased by one), while go-oracle reads the
 #                       committed fixture file; the fixture comparison must
 #                       report the disagreement.
-#                    Exits 0 only if both mutations are caught.
+#                    3. the originals: NORMALIZE_GO_MUTATE_FRAGMENTS=
+#                       drop-statement makes `normalize-go.py --fragments`
+#                       remove one whole simple statement from the first
+#                       fragment without a rewrite that has one (the
+#                       fragment still parses, so only the comparison with
+#                       the original can see it). The originals comparison
+#                       must fail AS A DISAGREEMENT and name that function.
+#                       (Dropping only an inserted `;` would not do: Go reads
+#                       a line break as a `;` there, so the rendering is the
+#                       same.)
+#                    Exits 0 only if all three mutations are caught.
 #
 # Exit codes: 0 ok. 1 the producers disagree, either producer refuses a file or
 # construct (go-oracle or the normalizer, in both modes), a pinned file differs
@@ -101,7 +124,47 @@ asts_main() {
       return 1
     fi
     wc -l < "$tmp/oracle.txt" | tr -d ' ' > "$tmp/count.txt"
+    compare_originals "$tmp/frags.json" || return 1
     compare_fixtures || return 1
+    return 0
+  }
+
+  # compare_originals FRAGMENTS.json: the normalization pass against go/parser.
+  # Each entry of `normalize-go.py --fragments` carries the function's original
+  # body next to its normalized fragment. For every entry without fragment
+  # rewrites, go-oracle renders the original and the fragment, each wrapped in
+  # the function's real signature, and the two renderings must be equal.
+  # Entries with rewrites are skipped, each named on stderr with its tags.
+  # Writes "<compared> <skipped>" to $tmp/orig-counts.txt. Returns 1 on a
+  # mismatch (naming the functions) or when go-oracle refuses either text.
+  compare_originals() {
+    python3 - "$1" "$tmp/orig-a.json" "$tmp/orig-b.json" "$tmp/orig-counts.txt" <<'PY' \
+      || { echo "oracle-check: cannot read the fragments" >&2; return 1; }
+import json, sys
+entries = json.load(open(sys.argv[1]))
+orig, frag, skipped = [], [], 0
+for e in entries:
+    if e["rewrites"]:
+        skipped += 1
+        sys.stderr.write("oracle-check: asts originals: skipped %s (fragment rewrites: %s)\n"
+                         % (e["name"], ", ".join(e["rewrites"])))
+        continue
+    orig.append({"name": e["name"], "signature": e["signature"], "fragment": e["original"]})
+    frag.append({"name": e["name"], "signature": e["signature"], "fragment": e["fragment"]})
+json.dump(orig, open(sys.argv[2], "w"))
+json.dump(frag, open(sys.argv[3], "w"))
+open(sys.argv[4], "w").write("%d %d\n" % (len(orig), skipped))
+PY
+    "$tmp/go-oracle" asts "$tmp/orig-a.json" > "$tmp/orig-a.txt" 2> "$tmp/orig-a.err" \
+      || { echo "oracle-check: go-oracle asts refused an original body:" >&2; head -n 20 "$tmp/orig-a.err" >&2; return 1; }
+    "$tmp/go-oracle" asts "$tmp/orig-b.json" > "$tmp/orig-b.txt" 2> "$tmp/orig-b.err" \
+      || { echo "oracle-check: go-oracle asts refused a normalized fragment:" >&2; head -n 20 "$tmp/orig-b.err" >&2; return 1; }
+    if ! diff "$tmp/orig-a.txt" "$tmp/orig-b.txt" > "$tmp/orig-diff.txt"; then
+      echo "oracle-check: asts FAIL: original body (<) and normalized fragment (>) render differently for: $(awk -F'\t' '/^</ { sub(/^< /, "", $1); printf "%s ", $1 }' "$tmp/orig-diff.txt")" >&2
+      head -n 20 "$tmp/orig-diff.txt" | cut -c1-300 >&2
+      return 1
+    fi
+    echo "oracle-check: asts originals agree ($(cut -d' ' -f1 "$tmp/orig-counts.txt") compared, $(cut -d' ' -f2 "$tmp/orig-counts.txt") skipped)" >&2
     return 0
   }
 
@@ -161,7 +224,7 @@ PY
   case "$mode" in
     asts)
       if compare; then
-        echo "oracle-check: asts PASS ($(cat "$tmp/count.txt") functions)"
+        echo "oracle-check: asts PASS ($(cat "$tmp/count.txt") functions; originals: $(cut -d' ' -f1 "$tmp/orig-counts.txt") compared, $(cut -d' ' -f2 "$tmp/orig-counts.txt") skipped)"
         exit 0
       fi
       exit 1
@@ -202,7 +265,29 @@ PY
       fi
       local fxwhat
       fxwhat="$(sed -n 's/^oracle-check: ASTS_MUTATE_FIXTURE: //p' "$tmp/mutfx.err")"
-      echo "oracle-check: mutation-asts PASS ($what caught: $nderived differing lines; fixture $fxwhat caught: $(grep -c '^[<>]' "$tmp/fx-diff.txt") differing lines)"
+      # 3. The originals' path: a statement dropped from one fragment. The
+      # other comparisons are not run, so only the originals can notice.
+      NORMALIZE_GO_MUTATE_FRAGMENTS=drop-statement python3 "$ROOT/tools/normalize-go.py" --fragments \
+        > "$tmp/frags-mut.json" 2> "$tmp/frags-mut.err" \
+        || { echo "oracle-check: mutation-asts FAIL: the fragment mutation could not be planted:" >&2; head -n 20 "$tmp/frags-mut.err" >&2; exit 1; }
+      local mutfn
+      mutfn="$(sed -n 's/^normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS: \(.*\): dropped .*/\1/p' "$tmp/frags-mut.err")"
+      [[ -n "$mutfn" ]] || { echo "oracle-check: mutation-asts FAIL: the fragment mutation named no function" >&2; exit 1; }
+      if compare_originals "$tmp/frags-mut.json" 2> "$tmp/mutorig.err"; then
+        echo "oracle-check: mutation-asts FAIL: the statement dropped from $mutfn went unnoticed" >&2
+        exit 1
+      fi
+      if ! grep -q 'asts FAIL: original body' "$tmp/mutorig.err"; then
+        echo "oracle-check: mutation-asts FAIL: the mutated originals run failed for another reason:" >&2
+        head -n 20 "$tmp/mutorig.err" >&2
+        exit 1
+      fi
+      if ! grep 'asts FAIL: original body' "$tmp/mutorig.err" | grep -q " $mutfn "; then
+        echo "oracle-check: mutation-asts FAIL: the originals diff does not name $mutfn:" >&2
+        head -n 4 "$tmp/mutorig.err" >&2
+        exit 1
+      fi
+      echo "oracle-check: mutation-asts PASS ($what caught: $nderived differing lines; fixture $fxwhat caught: $(grep -c '^[<>]' "$tmp/fx-diff.txt") differing lines; a statement dropped from $mutfn caught by the originals comparison)"
       exit 0
       ;;
   esac

@@ -460,7 +460,7 @@ def copyParsed : List GoStmt :=
 section Task5
 open Go.Surface
 
--- The brief's eight trees.
+-- Eight statement trees.
 #guard (fromExternal go "x6, x5 = bits.Mul64(x4, y)" : List SStmt)
   = [.assign [.ident "x6", .ident "x5"]
       [.call (.sel (.ident "bits") "Mul64") [.ident "x4", .ident "y"]]]
@@ -496,7 +496,7 @@ open Go.Surface
 #guard (fromExternal go "a, b = c" : List SStmt)
   = [.assign [.ident "a", .ident "b"] [.ident "c"]]
 
--- The blank identifier, as a target in any position (Ruling P4).
+-- The blank identifier, as a target in any position (spec Amendment 15).
 #guard (fromExternal go "x, _ = bits.Sub64(a, b, 0)" : List SStmt)
   = [.assign [.ident "x", .ident "_"] [.call (.sel (.ident "bits") "Sub64") [.ident "a", .ident "b", .lit 0]]]
 #guard (fromExternal go "_, x = f()" : List SStmt)

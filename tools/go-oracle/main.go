@@ -30,7 +30,8 @@
 //	go-oracle asts FRAGMENTS.json
 //
 // reads the JSON array `tools/normalize-go.py --fragments` prints
-// ({"name", "signature", "fragment"}), parses each as
+// ({"name", "signature", "fragment", and the fields "original" and
+// "rewrites", which this mode ignores}), parses each as
 // `package p; func F<signature> { <fragment> }` with go/parser, and prints
 // one line per entry, in input order, in the surface s-expression format of
 // GoFips140Lean/Go/Sexp.lean (`Go.Surface.stmtsToSexp`):
@@ -138,6 +139,10 @@ type fragmentEntry struct {
 	Name      string `json:"name"`
 	Signature string `json:"signature"`
 	Fragment  string `json:"fragment"`
+	// Original and Rewrites are read by tools/oracle-check.sh, which renders
+	// the original body through this same mode; astLine uses neither.
+	Original string   `json:"original,omitempty"`
+	Rewrites []string `json:"rewrites,omitempty"`
 }
 
 func asts(path string) {
@@ -405,7 +410,7 @@ func (c *converter) stmt(s ast.Stmt) string {
 			}
 			// `_ := e` and `_, _ := f()` declare nothing; go/parser accepts
 			// them and the type checker refuses them ("no new variables on
-			// left side of :="). The grammar refuses them too (Ruling P4).
+			// left side of :="). The grammar refuses them too (spec Amendment 15).
 			if !named {
 				c.refuse(s, "define with no name other than the blank identifier")
 			}

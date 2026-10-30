@@ -36,7 +36,7 @@ ends with `-`, so no rewrite can leave a `--` behind: Go's `---` becomes
 any token of that DSL, so a mapped `--` fails to parse. -/
 def goLexicalDecrement : String := "~-~"
 
-/-- GOFIPS (Phase 1, Task 5, rulings R2 and R3): a character Lean's
+/-- GOFIPS (spec Amendment 8): a character Lean's
 identifier reader accepts after the first but no Go identifier contains.
 `Lean.isIdRest` (Init/Meta/Defs.lean) admits `'`, `!` and `?`; Go's
 identifiers are letters, digits and `_` only. -/
@@ -52,8 +52,8 @@ comment, wherever they occur. Go has neither: the first is its decrement
 token and the second is `/` followed by unary `-`. Unscanned, `x = a--b`
 parsed silently as `x = a`, and a slash-minus ... minus-slash span was
 silently dropped as a comment (measured; NOTES.md, "DSLean changes Phase 1
-needed", change 8). Outside interpreted string, rune and raw string literals
-("…", '…', `…`), the scan
+needed", change 8). Outside interpreted string and rune literals ("…", '…'),
+the scan
 
 * refuses a slash immediately followed by a minus sign, naming its byte
   offset (the normalizer writes `a/ -b`, which Go reads identically);
@@ -65,9 +65,15 @@ needed", change 8). Outside interpreted string, rune and raw string literals
   satisfying `Lean.isIdFirst` through every following character satisfying
   `Lean.isIdRest` (the predicates Lean's `identFn` uses), and refuses one
   that contains `'`, `!` or `?` (`goLexicalNonGoIdChar`), naming the byte
-  offset of that character (Phase 1, Task 5, rulings R2 and R3);
+  offset of that character (spec Amendment 8);
 * refuses `«`, which opens a Lean escaped identifier (read up to `»`);
-* opens a rune literal only at a quote that is not inside an identifier.
+* opens a rune literal only at a quote that is not inside an identifier;
+* refuses a backquote, naming its byte offset. Go's raw string literal is
+  backquoted, but Lean's tokenizer has no such literal: it reads a backquote
+  as the opener of a name literal or a quotation, inside which two minus
+  signs are again a comment. So the scan cannot say where Lean's reading of
+  the text differs from Go's, and refuses the text. The normalizer already
+  refuses a body holding a raw string.
 
 Why the identifier rule. Before it, the scan opened a rune literal at every
 quote, while Lean reads a quote (and `!` and `?`) after an identifier
@@ -98,7 +104,7 @@ def goLexicalScan (input : String) : Except String String := Id.run do
     match quote with
     | some q =>
       out := out.push c
-      if c == '\\' && q != '`' then
+      if c == '\\' then
         if let some n := next then
           out := out.push n
           off := off + c.utf8Size + n.utf8Size
@@ -109,7 +115,7 @@ def goLexicalScan (input : String) : Except String String := Id.run do
       off := off + c.utf8Size
       i := i + 1
     | none =>
-      -- GOFIPS (Phase 1, Task 5, rulings R2 and R3): an identifier, read
+      -- GOFIPS (spec Amendment 8): an identifier, read
       -- as Lean's tokenizer reads it, so that a quote inside one never
       -- opens a rune literal here. See the comment above.
       if Lean.isIdFirst c then
@@ -127,7 +133,9 @@ def goLexicalScan (input : String) : Except String String := Id.run do
         i := j
       else if Lean.isIdBeginEscape c then
         return .error s!"Go lexical scan: `«` at byte {off} would open a Lean escaped identifier, and Go does not allow it there"
-      else if c == '"' || c == '\'' || c == '`' then
+      else if c == '`' then
+        return .error s!"Go lexical scan: a backquote at byte {off} would not open a raw string for Lean's tokenizer (it reads a name literal or a quotation there, and `--` inside is a comment again); raw strings are not accepted"
+      else if c == '"' || c == '\'' then
         quote := some c
         out := out.push c
         off := off + 1

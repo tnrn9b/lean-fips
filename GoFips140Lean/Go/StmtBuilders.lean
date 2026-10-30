@@ -31,7 +31,7 @@
   and `Surface.NotSelector`, which the `:=` and `var` rules demand of their
   name so that a selector there fails to parse. `mkVarDecl` now takes the
   type as a parsed identifier, because the type names stopped being atoms
-  (Ruling P2).
+  (spec Amendment 2).
 
   **What Task 5 added.** The blank identifier (`Blank`) and the target lists
   that hold it (`Targets`); builders that take one item or a list for `=`,
@@ -393,7 +393,7 @@ def identName? : SExpr → Option String
   | _ => none
 
 /-- `var x T`, when `x` really is an identifier and `T` a type (`TypeOf`).
-    The type is parsed as an expression or a `TypeE`: since Ruling P2 the
+    The type is parsed as an expression or a `TypeE`: since spec Amendment 2 the
     type names are ordinary identifiers, not atoms, so that `uint32(e)` can be
     an ordinary call. A selector name does not reach here (`NotSelector`),
     nor does `_` (a `Blank`, not an `SExpr`), nor a type that is not one (a
@@ -431,7 +431,7 @@ def mkVarDecl (x : SExpr) {β : Type} (t : β) [NotSelector x] [h : VarTail t fa
   parenthesised list (`f((a, b))`, which go/parser refuses) cannot flatten
   into an argument list. -/
 
-/-- **The blank identifier `_`** (Ruling P4), as the grammar's `"_"` rule
+/-- **The blank identifier `_`** (spec Amendment 15), as the grammar's `"_"` rule
     produces it: its own type, not an `SExpr`, so that it is accepted where a
     rule asks for a target and nowhere else. No expression rule, no `ValueArgs`
     slot and no `var` name takes a `Blank`, so `_` as a value, an argument, a

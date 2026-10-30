@@ -683,7 +683,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
   rule, so none could be a variable name in text this grammar parsed, though
   Go permits them as identifiers (they are predeclared, not keywords).
 
-  RE-PINNED in Task 4. Ruling P2 replaces those rules with the one generic
+  RE-PINNED when spec Amendment 2 replaced those rules with the one generic
   call rule, which needs them to be identifiers: an atom is a keyword to
   Lean's scanner, so `uint32(e)` could not otherwise be a call of the
   identifier `uint32`. Before: each of the three texts below failed to parse
@@ -753,7 +753,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
   does; `i += 2` likewise runs half the iterations. Both are refused by the
   parser, which insists on the `++` atom after the post variable.
 
-  RE-PINNED in Phase 1, Task 4 (fix round 1). Before: "some (unexpected end
+  RE-PINNED when the lexical pre-scan was added (spec Amendment 8). Before: "some (unexpected end
   of input; expected '++')" — which was NOT the refusal it claimed to be.
   Lean read `-- { v = q }` as a line comment, so the parser saw
   `for i := 0; i < n; i` and ran out of input; `"for i := 0; i < n; i"` gave
@@ -978,7 +978,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard (GoTest.ls (fromExternal go "c.f = e")) = [Go.rejectStmt]
 #guard refusedAs (fromExternal go "return c.f") "sel"
 
-/-! ### `_` is never a value (Ruling P4)
+/-! ### `_` is never a value (spec Amendment 15)
 
   `_` is a Lean token, not an identifier, so no expression rule can produce
   it; it is representable only as an assignment or define target, which
@@ -1060,7 +1060,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go "x . (a + b)" : Go.Surface.SExpr)
 
-/-! ## Lean's comment openers are not Go (Phase 1, Task 4, fix round 1)
+/-! ## Lean's comment openers are not Go (spec Amendment 8)
 
   Lean's tokenizer reads two minus signs as a line comment, and a slash
   followed by a minus sign as a block comment, anywhere after the first
@@ -1161,7 +1161,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
 
 /-! ## The blank identifier is a target and nothing else (Phase 1, Task 5)
 
-  Ruling P4: `_` is representable only as an assignment or define target.
+  Spec Amendment 15: `_` is representable only as an assignment or define target.
   Task 5's multi-value rules produce it there (`Tests/GrammarStmt.lean`).
   A define whose every name is `_` declares nothing, which Go's type checker
   refuses ("no new variables on left side of :="), and a `var` name is not a
@@ -1250,7 +1250,7 @@ but is expected to have type
 #guard (fromExternal go "a, c.f := e, g" : List Go.Surface.SStmt) = [Go.Surface.rejectStmt]
 #guard refusedAs (fromExternal go "a, c.f := e, g") "rejectStmt"
 
-/-! ## Identifiers are read as Lean reads them (Phase 1, Task 5, rulings R2 and R3)
+/-! ## Identifiers are read as Lean reads them (spec Amendment 8)
 
   Lean's identifier reader continues through `'`, `!` and `?`
   (`Lean.isIdRest`), and a Go identifier contains none of them. The Go
@@ -1269,7 +1269,7 @@ but is expected to have type
   a quote outside an identifier. Unspaced `a!=b`, which is valid Go, is
   refused too; gofmt always writes `a != b` (see NOTES.md).
 
-  RE-PINNED in the Task 5 review: the five R2 guards first committed in
+  RE-PINNED when the identifier scan was tightened: the five guards first committed in
   `990c6cb` read "quote at byte N directly follows an identifier character;
   Lean would read it as part of the identifier, and Go does not allow it
   there". Same inputs and same byte offsets; the message now names the
@@ -1297,7 +1297,7 @@ but is expected to have type
 #guard_msgs(error) in
 #check (fromExternal go "x = a.x'" : List Go.Surface.SStmt)
 
--- `!` and `?` (ruling R3): the review's three probes.
+-- `!` and `?` (spec Amendment 8): three inputs.
 /-- error: Syntax error in input: Go lexical scan: `!` at byte 5 is inside the identifier starting at byte 4; Lean reads it as part of the identifier, and a Go identifier never contains it -/
 #guard_msgs(error) in
 #check (fromExternal go "x = a!' -- b; y = c" : List Go.Surface.SStmt)
@@ -1309,6 +1309,22 @@ but is expected to have type
 /-- error: Syntax error in input: Go lexical scan: `!` at byte 7 is inside the identifier starting at byte 6; Lean reads it as part of the identifier, and a Go identifier never contains it -/
 #guard_msgs(error) in
 #check (fromExternal go "x = a.b!' -- b; y = c" : List Go.Surface.SStmt)
+
+/-! ### A backquote is refused
+
+  Go's raw string is backquoted, but Lean's tokenizer reads a backquote as
+  the opener of a name literal or a quotation, inside which two minus signs
+  are a comment again, so the scan cannot model the region. It refuses the
+  backquote and names its byte offset (the normalizer already refuses raw
+  strings). -/
+
+/-- error: Syntax error in input: Go lexical scan: a backquote at byte 4 would not open a raw string for Lean's tokenizer (it reads a name literal or a quotation there, and `--` inside is a comment again); raw strings are not accepted -/
+#guard_msgs(error) in
+#check (fromExternal go "x = `a`" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: Go lexical scan: a backquote at byte 11 would not open a raw string for Lean's tokenizer (it reads a name literal or a quotation there, and `--` inside is a comment again); raw strings are not accepted -/
+#guard_msgs(error) in
+#check (fromExternal go "x = 1; y = `-- b` + 2" : List Go.Surface.SStmt)
 
 -- `a!b` no longer parses silently as the identifier `a!b`.
 /-- error: Syntax error in input: Go lexical scan: `!` at byte 5 is inside the identifier starting at byte 4; Lean reads it as part of the identifier, and a Go identifier never contains it -/
