@@ -68,3 +68,38 @@ def y3 : Vector UInt64 2 := #v[0xffffffffffffff60, 0xffffffffffffffff]
 #guard montSquare p3 m3 x3 = montMul p3 m3 x3 x3
 #guard val (montSquare p3 m3 x3) = 0xa7de20a53276faa113d66468a94b723e
 #guard montSquare p1 m1 a1 = montMul p1 m1 a1 a1
+
+/-! ## Three limbs with `m' = 1`: `p = 2^192 - 2^64 - 1`
+
+Limb 0 of `p` is `2^64 - 1`, so `m' = 1`, the shape of the P-256, P-384 and
+P-521 moduli. -/
+
+def p4 : Vector UInt64 3 := #v[0xffffffffffffffff, 0xfffffffffffffffe, 0xffffffffffffffff]
+def rinv4 : Nat := 0xffffffffffffffff0000000000000000
+
+#guard ((1 : UInt64).toNat * p4[0].toNat + 1) % 2 ^ 64 = 0
+#guard rinv4 * 2 ^ 192 % val p4 = 1
+
+def x4 : Vector UInt64 3 := #v[0x0f1e2d3c4b5a6978, 0xfedcba9876543210, 0x0123456789abcdef]
+def y4 : Vector UInt64 3 := #v[0xfffffffffffffffe, 0xfffffffffffffffe, 0xffffffffffffffff]
+
+#guard val (montMul p4 1 x4 y4) = val x4 * val y4 * rinv4 % val p4
+#guard montMul p4 1 x4 y4 = #v[0x02468acf13579bdf, 0x104172a3d5063767, 0xee9b47f4a14dfaa8]
+#guard val (montMul p4 1 y4 y4) = val y4 * val y4 * rinv4 % val p4
+
+/-! ## One row directly -/
+
+/-- A nonzero accumulator below `2 p` for the two-limb modulus `p3`. -/
+def acc3 : Acc 2 := ⟨#v[0x0123456789abcdef, 0xfedcba9876543210], 1⟩
+
+#guard acc3.val < 2 * val p3
+-- The value equation of `montRow_contract`.
+#guard (montRow p3 m3 acc3 0xfedcba9876543210 y3).val * 2 ^ 64
+  = acc3.val + (0xfedcba9876543210 : UInt64).toNat * val y3
+    + (montRowM m3 acc3 0xfedcba9876543210 y3).toNat * val p3
+-- The bound.
+#guard (montRow p3 m3 acc3 0xfedcba9876543210 y3).val < 2 * val p3
+-- `m` from the inputs, as in `montRowM_toNat`.
+#guard (montRowM m3 acc3 0xfedcba9876543210 y3).toNat
+  = (acc3.lo[0].toNat + (0xfedcba9876543210 : UInt64).toNat * y3[0].toNat) % 2 ^ 64
+    * m3.toNat % 2 ^ 64

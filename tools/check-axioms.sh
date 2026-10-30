@@ -396,6 +396,7 @@ THEOREMS=(
   "Go.Arith.mulRow_spec"
   "Go.Arith.vhead_mulRow"
   "Go.Arith.rowAdd_spec"
+  "Go.Arith.montRowM_toNat"
   "Go.Arith.mont_low_zero"
   "Go.Arith.montRow_val"
   "Go.Arith.montRow_contract"

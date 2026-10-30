@@ -222,6 +222,19 @@ theorem rowAdd_spec {n : Nat} (acc : Acc n) (ai : UInt64) (b : Vector UInt64 n) 
   simp only [Nat.add_mul, Nat.mul_assoc, mul_pow64_left, mul_pow64_right] at hp hs ht' ⊢
   omega
 
+/-- The value of the row's `m` in terms of the row's inputs:
+`m = ((acc.lo₀ + ai * b₀) mod 2^64) * m' mod 2^64`, the lowest word of the
+accumulator after step 2 times `m'`. -/
+theorem montRowM_toNat {n : Nat} {m' : UInt64} {acc : Acc n} {ai : UInt64}
+    {b : Vector UInt64 n} (hn : 0 < n) :
+    (montRowM m' acc ai b).toNat
+      = (acc.lo[0].toNat + ai.toNat * b[0].toNat) % 2 ^ 64 * m'.toNat % 2 ^ 64 := by
+  obtain ⟨k, rfl⟩ : ∃ k, n = k + 1 := ⟨n - 1, by omega⟩
+  show (mul64 (vhead (rowAdd acc ai b).1) m').2.toNat
+    = ((vhead acc.lo).toNat + ai.toNat * (vhead b).toNat) % 2 ^ 64 * m'.toNat % 2 ^ 64
+  simp only [rowAdd, vhead_vsnoc, vhead_addChain, vhead_mulRow, mul64, add64,
+    UInt64.toNat_ofNat', UInt64.toNat_zero, Nat.add_zero, Nat.add_mod_mod]
+
 /-- The lowest word of `S + m * p` is zero when `m = S * m' mod 2^64` and
 `m' * p₀ ≡ -1 (mod 2^64)`. -/
 theorem mont_low_zero (s m' p0 : Nat) (hm : (m' * p0 + 1) % 2 ^ 64 = 0) :
@@ -291,7 +304,10 @@ theorem montRow_val {n : Nat} {p : Vector UInt64 (n + 1)} {m' : UInt64}
 * the bound: if `acc < 2 p` and `b < p` (and `p < 2^(64 n)`), the result is
   again below `2 p`.
 
-The value equation holds with no bound on `acc`, `ai` or `b`. -/
+The value equation holds with no bound on `acc`, `ai` or `b`. The premise
+`val p < 2^(64 n)` of the bound is unused (it holds for every vector, by
+`val_lt`); it is kept to match the stated contract. `hn` is needed for `p[0]`
+in `hm` to typecheck. `montRowM_toNat` gives `m` in terms of the inputs. -/
 theorem montRow_contract {n : Nat} {p : Vector UInt64 n} {m' : UInt64}
     {acc : Acc n} {ai : UInt64} {b : Vector UInt64 n} (hn : 0 < n)
     (hm : (m'.toNat * p[0].toNat + 1) % 2 ^ 64 = 0) :
@@ -340,7 +356,11 @@ def montSquare {n : Nat} (p : Vector UInt64 n) (m' : UInt64) (a : Vector UInt64 
 
 /-- The rows of `montMul` over `k` limbs of `a` add `a * b` and some multiple
 of `p` into the accumulator and divide by `2^(64 k)`, and keep it below
-`2 p`. -/
+`2 p`. This is the row invariant, by induction on `k`.
+
+`hn` is needed for `p[0]` in `hm` to typecheck. `hlt` is passed to the bound
+part of `montRow_contract`, which does not use it (it holds for every vector,
+by `val_lt`). -/
 theorem montLoop_spec {n : Nat} {p : Vector UInt64 n} {m' : UInt64}
     {b : Vector UInt64 n} (hn : 0 < n)
     (hm : (m'.toNat * p[0].toNat + 1) % 2 ^ 64 = 0)
@@ -366,6 +386,14 @@ theorem montLoop_spec {n : Nat} {p : Vector UInt64 n} {m' : UInt64}
     simp only [Nat.add_mul, Nat.mul_assoc, mul_pow64_right] at hv hM' ⊢
     omega
 
+/-- `montMul p m' a b` is below `p` and is `a * b * R⁻¹ mod p`, stated without
+inverses, for `R = 2^(64 n)`.
+
+`hn` is needed for `p[0]` in `hm` to typecheck. `_hodd` and `_ha` are kept to
+match the stated signature but are not used: `hm` already makes `p[0]`, and so
+`p`, odd, and the rows need only each limb of `a` to be a word, not
+`val a < val p`. `hlt` holds for every vector (`val_lt`); it is used for the
+final reduction, and it is unused in the bound part of `montRow_contract`. -/
 theorem montMul_correct {n : Nat} {p : Vector UInt64 n} {m' : UInt64}
     {a b : Vector UInt64 n} (_hodd : val p % 2 = 1) (hlt : val p < 2 ^ (64 * n))
     (hn : 0 < n) (hm : (m'.toNat * p[0].toNat + 1) % 2 ^ 64 = 0)
