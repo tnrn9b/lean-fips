@@ -131,10 +131,12 @@ discovering them.
   `int`; conversions, indexing, `len`, `min`; assignments, `:=`, compound
   assignment, `x[i] = e`; `return`, a guard `if c { return e }`, a guard
   `if c { panic("subtle: slices have different lengths") }` (that one message
-  only); and `for i := 0; i < bound; i++ { <ONE statement> }`. Outside it, and
+  only); and `for i := 0; i < bound; i++ { s1; …; sn }` (one statement or
+  several, `;`-separated, since Phase 1, Task 8; until then exactly one).
+  Outside it, and
   *refused rather than approximated*: function calls, slice expressions,
-  address-of, `&&`/`||`, `/` and `%`, a general `if`/`else`, loops with a
-  multi-statement or empty body, floats, strings, goroutines, the heap.
+  address-of, `&&`/`||`, `/` and `%`, a general `if`/`else`, loops with an
+  empty body, floats, strings, goroutines, the heap.
   "Refused" is enforced: out-of-fragment text fails to parse or evaluates to
   `none`, and `Tests/Rejection.lean` is the corpus that pins it.
 - **The Go↔Lean correspondence is trusted at `Go/Prelude.lean` (types,
@@ -496,11 +498,11 @@ Two gaps between Go and Lean core, both handled in `Go/Prelude.lean`:
    (see Status). Re-indexing it by `n` over truncated headers would be modelling
    work on a function this repository declines to model, for a predicate whose
    only consumers are the declared theorems.
-3. **Multi-statement loop bodies.** The `for` body holds exactly one statement
-   because the delimited slot refuses the sequencing node. It costs the current
-   slice nothing; the next package with a longer body needs a fifth DSLean
-   change (exempt a slot from the delimited floor, or give `for` its own
-   sequencing rule).
+3. **Multi-statement loop bodies.** CLOSED in Phase 1, Task 8. The `for` body
+   held exactly one statement because the delimited slot refused the
+   sequencing node. DSLean change 10, the block-body slot (opt-in, on the
+   `for` rule only), lets the body take a `;`-separated list; see "10. The
+   block-body slot" under "DSLean changes Phase 1 needed".
 4. **Printing.** `toExternal` cannot print numerals or statement lists, and the
    identity paren rule makes exact source round-trip impossible. The evidence
    that replaced it is weaker in one specific way: nothing catches a rule that
@@ -1203,10 +1205,10 @@ upstream rather than carrying forever.
 
 Phase 1, piece 1, Task 2 added two `-- GOFIPS` changes and Task 4 added two
 more; Task 6 added change 9 and one further condition on change 5 (spine
-blank not under `.mdata`). Change 5 is not opt-in and applies to every DSL
-in the tree; changes 6, 8 and 9 are opt-in; change 7 applies only to a DSL
-that declares `identCast`.
-The paragraph that follows is about changes 5 and 6; changes 7, 8 and 9
+blank not under `.mdata`); Task 8 added change 10. Change 5 is not opt-in
+and applies to every DSL in the tree; changes 6, 8, 9 and 10 are opt-in;
+change 7 applies only to a DSL that declares `identCast`.
+The paragraph that follows is about changes 5 and 6; changes 7 to 10
 have their own sections, which say what was checked for them.
 `Tests/DSLeanSmoke.lean`, `Tests/InductiveTarget.lean` and
 `DSLean/Examples.lean` still pass, `DSLean/Examples.lean`'s output is
@@ -1605,6 +1607,110 @@ parses in a header, `lt x { } gt` fails with "expected forbidden token"
 (the bracket-pair-only reset), and `lt ( x { } ) gt` parses again. How the
 Go grammar uses the options is under "Types and composite literals"
 below.
+
+### 10. The block-body slot, for multi-statement loop bodies (Phase 1, Task 8)
+
+**The problem.** A category slot with an atom on each side takes the
+delimited floor of 60 (change 2). The Go grammar's sequencing rule
+`a ";" b` is at 59, below that floor on purpose (constraint 3 above
+`stmtLevel` in `Go/Grammar.lean`: a sequence must not fill other delimited
+slots). The `for` rule's `"{" body "}"` slot is delimited, so a loop body
+held exactly one statement, and no renumbering of the levels fixes it (ten
+pairs were measured; the note above `stmtLevel` lists them). Spike (a)
+(branch `spike/loop-bodies`, note `docs/design/spikes/2026-10-29-loop-bodies.md`)
+found the change below; this is its rebuild, against the final Phase 1
+rule set.
+
+**The change** (`DSLean/ExternalToLean/Basic.lean`, `Parsing.lean`,
+`-- GOFIPS` at each site). One rule option, off by default:
+`blockBody := true`. For such a rule, every category slot written
+`"{" x "}"` (the atom before it is exactly `{` and the atom after it exactly
+`}`, compared by text; `ident`, `num` and `str` slots excluded;
+`blockBodySlots`) is parsed as
+
+```
+atomic(x:0 lookahead("}")) <|> x:60
+```
+
+instead of `x:60`. `addBlockBodies` builds it from Lean's `atomic`,
+`lookahead` and `orelse` parser aliases and runs after `addForbiddenScopes`
+in `declareExternalSyntax`, so both alternatives carry the slot's
+forbidden-token wrapper (`withoutForbidden` for a brace pair); `setCatPrec`
+changes only the precedence inside it. None of the three aliases adds a node
+to the parsed tree, so the elaborator's positional slot lookup is unchanged.
+A rule that sets the option and has no such slot is refused when the DSL is
+declared. In the Go grammar only the `for` rule sets it.
+
+- The first alternative parses the slot at precedence 0, which admits the
+  sequencing node, and is kept only if the next token is the closing `}`.
+- If it fails in any way (after consuming input, at the start, or by
+  stopping before a token other than `}`), `atomic` resets the position and
+  the second alternative, the slot exactly as without the option, runs.
+- **The fallback is needed.** With `x:0` alone, `for … { v = q; }` changes
+  its message from `some (expected '}')` to `some (expected go)`: the
+  sequencing rule takes the `;` and fails at `}` wanting a statement.
+  Measured on the final rule set (the spike's Evidence 5 reproduced): with
+  the slot as plain `x:0`, `lake build Tests` fails in exactly two guards,
+  that one (`Tests/Rejection.lean`) and its scratch-DSL twin
+  `loop { a = b; }` (`Tests/DSLeanBlockBody.lean`).
+
+**Why no previously accepted tree changes.** Written out in full in the
+note above `stmtLevel` in `Go/Grammar.lean`; in short:
+
+1. Every leading rule has node precedence 1024 and every trailing rule
+   `60 + k`. Enumerating the final table's trailing rules: `||` 62, `&&` 64,
+   comparisons 66, `+ - | ^` 68, `* / % << >> & &^` 70, index, selector,
+   both call rules and both trailing composite rules 74, the argument comma
+   and trailing comma 61, the keyed element 62, `:=`, `=`, `x++`, `x--`,
+   `s[i] = e` and the nine compound assignments 60, sequencing 59. **The
+   sequencing rule is the only rule below 60.**
+2. Its first token after the left operand is `;`, which starts no other
+   trailing rule. So the slot's trailing loop tries the same successful
+   candidates at 0 as at 60 at every token but `;`.
+3. An input the old slot accepted reached `}` with no `;` at the slot's own
+   level, so `x:0` makes the same steps and gives the same tree, and the
+   lookahead succeeds.
+4. What is added is exactly a `;`-separated sequence of old one-statement
+   bodies before the `}`. Everything else reaches the old slot from the same
+   position; when both alternatives fail at the slot's first token, they fail
+   with the same parsers on the same token, so the message is the old one.
+
+**The `"{" x "}"` slots, and why the option is per rule.** The `go` table
+has five: the `for` body, and the element list of `t "{" es "}"`,
+`"[" n "]" t "{" es "}"`, `"[" "]" t "{" es "}"` and the elided
+`"{" es "}"` (Task 6). An element list is not a statement list. The change
+was first measured applied to all five (the option forced on for every
+rule): `lake test` failed only in the guards this task adds, every accepted
+probe tree was unchanged, but `x = T{a; b}`, `x = T{a = 1; b = 2}`,
+`x = []T{a; b}`, `x = [2]T{a; b}`, `x = T{{a; b}}`, `x = T{{a = 1; b = 2}}`,
+`x = T{f(); g()}` and `{ a = b; c = d }` moved from the parse failure
+`some (expected '}')` to the elaboration failure "failed to synthesize
+Go.Surface.ElemItems (List Go.Surface.SStmt)". That widens what composite
+braces parse, so the change is opt-in per rule, set on the `for` rule
+alone, and `Tests/Rejection.lean` pins the old message for three of those
+inputs. With the option on the `for` rule only, the same 37 probe inputs
+give the old output for every input but the multi-statement `for` bodies.
+
+**What a later change must re-check.** A new rule below 60, or a new rule
+given `blockBody`, reopens items 1 and 2 above.
+
+**Other DSLs are unaffected.** Without the option `addBlockBodies` returns
+the pattern unchanged. `DSLean/Examples.lean`'s output is byte-identical
+(sha1 `2317b89652b723f4779c76ea9fbcafb776ff9e5e`, the value recorded under
+change 8), and `Tests/DSLeanSmoke.lean`, `Tests/InductiveTarget.lean`,
+`Tests/DSLeanChains.lean`, `Tests/DSLeanDotted.lean` and
+`Tests/DSLeanForbidden.lean` pass unedited.
+
+**Pinned in** `Tests/DSLeanBlockBody.lean` (a scratch DSL with two
+otherwise identical brace rules, one opted in: a sequence parses in the
+opted-in rule only, and `{ a = b; }` and `{ }` give the same message in
+both), `Tests/GrammarStmt.lean` ("Multi-statement loop bodies": trees, and
+the spike's evaluator checks, including per-iteration `:=` shadowing),
+`Tests/Rejection.lean` (the re-pinned `;`-separated body, the refusals that
+stay, expression items, composite braces), and
+`tools/oracle-fixtures/asts-fixtures.json` (eight multi-statement bodies
+against go/parser, among them SHA-256 `blockGeneric`'s first
+message-schedule loop).
 
 ## The expression grammar (Task 7)
 
@@ -2109,9 +2215,10 @@ what can be embedded at all. All four bind Task 9.
    the stdlib file indents with tabs. Pinned in `Tests/Rejection.lean`.
 3. **`ConstantTimeByteEq(v, 0)` is inlined**, since `GoExpr` has no call
    constructor. Task 6's `compareBody` made the same substitution.
-4. **A loop body holds exactly one statement and cannot be empty.** Ordinary
-   Go that this grammar does not parse; see the section of its own below. It
-   costs this slice nothing but it constrains what Task 9 can embed.
+4. **A loop body cannot be empty** (and until Phase 1, Task 8 held exactly
+   one statement). The empty body is ordinary Go that this grammar does not
+   parse; a body of several statements parses since Task 8, `;`-separated as
+   in constraint 1. See the section of its own below.
 
 ### CONTROLLER RULING: the Task 9 input normalization
 
@@ -2227,14 +2334,16 @@ also RUNS, reproducing Task 6's answers including Review Focus 4's empty-slice
 case. `ConstantTimeCopy`'s body matches `copyBody` minus its trailing
 `.retVoid`, which has no source text.
 
-### Known limitation: a loop body holds exactly one statement
+### Loop bodies: `;`-separated, never empty (one statement until Phase 1, Task 8)
 
-`for … { a; b }` and `for … { }` both fail to parse. The `for` body slot is
-delimited (flat 60) and so refuses the sequencing node, which constraint 3
-forces below 60. Not reconcilable by renumbering — the ten pairs measured are
-listed above `stmtLevel`. Costs this slice nothing (both real bodies have
-single-statement loops) and is pinned as a refusal in `Tests/Rejection.lean`.
-A later slice needing it will want a third DSLean change.
+Until Phase 1, Task 8, `for … { a; b }` and `for … { }` both failed to
+parse: the `for` body slot is delimited (flat 60) and so refused the
+sequencing node, which constraint 3 forces below 60, and no renumbering
+reconciles the two (the ten pairs measured are listed above `stmtLevel`).
+Since Task 8 the `for` rule carries `(blockBody := true)` (DSLean change 10,
+"The block-body slot" below), so `for … { a; b }` parses to a two-statement
+body. The empty body `{ }` and a newline-separated body still fail, with
+their old messages, pinned in `Tests/Rejection.lean`.
 
 ### Other parser facts found, worth not re-deriving
 

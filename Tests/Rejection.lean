@@ -792,37 +792,80 @@ Hint: Additional diagnostic information may be available using the `set_option d
 -- post clause is refused the same way.
 #guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i = i + 1 { v = q }")) = true
 
-/-! ## A loop body holds exactly one statement
+/-! ## A loop body holds `;`-separated statements, and cannot be empty
 
-  Not out-of-fragment Go but a LIMITATION of this grammar, and the honest
-  place for it is here. `for i := 0; i < n; i++ { a; b }` and
-  `for i := 0; i < n; i++ { }` are both ordinary Go and both fail to parse.
+  Until Phase 1, Task 8 a loop body held exactly one statement: the
+  sequencing rule sits BELOW the delimited-slot floor of 60 (or `var v byte`
+  mis-parses), and the `for` rule's `"{" body "}"` slot, being delimited,
+  refused it. Task 8 added DSLean change 10, the block-body slot: the `for`
+  rule carries `(blockBody := true)`, and its body slot is parsed as
+  `atomic(body:0 lookahead("}")) <|> body:60`. The first alternative admits
+  a `;`-separated sequence and is kept only when the closing `}` follows;
+  otherwise the slot is parsed exactly as before, so every input that failed
+  before and is not a sequence before a `}` fails with the same message. The
+  note above `Go.Precedence.stmtLevel` has the argument that no previously
+  accepted tree changes.
 
-  The cause is a precedence conflict with no solution at any level pair: the
-  sequencing rule must sit BELOW the delimited-slot floor of 60 or
-  `var v byte` mis-parses, and the `for` rule's `"{" body "}"` slot is
-  delimited too, so it will not accept a node below 60. The note above
-  `Go.Precedence.stmtLevel` records the ten level pairs measured and what each
-  trades.
-
-  It costs this slice nothing: both bodies Task 9 needs have single-statement
-  loops, and `Tests/GrammarStmt.lean` parses both against Task 6's hand-built
-  fixtures. A later slice needing a multi-statement loop body will need a
-  third DSLean change, and should find this note rather than the symptom. -/
+  What is still refused: a newline-separated body (the separator is `;`,
+  constraint 1 in `Tests/GrammarStmt.lean`) and the empty body `{ }`, which
+  has no statement to produce. Both are ordinary Go. -/
 
 /-- error: Syntax error in input: some (expected '}') -/
 #guard_msgs(error) in
 #check (fromExternal go "for i := 0; i < n; i++ { v |= q
     w = r }" : List Go.Surface.SStmt)
 
--- A `;` separator inside the braces does not rescue it either.
-/-- error: Syntax error in input: some (expected '}') -/
-#guard_msgs(error) in
-#check (fromExternal go "for i := 0; i < n; i++ { v |= q; w = r }" : List Go.Surface.SStmt)
+-- RE-PINNED in Phase 1, Task 8 (DSLean change 10, the block-body slot).
+-- Old behaviour: refused, `Syntax error in input: some (expected '}')`,
+-- pinned with `#guard_msgs` under the comment "A `;` separator inside the
+-- braces does not rescue it either". New behaviour: parses, to a
+-- two-statement body. This guard pinned exactly the refusal the change
+-- removes and nothing else.
+#guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { v |= q; w = r }"))
+  = [.forCount "i" (.var "n") [.compound .or "v" (.var "q"), .assign "w" (.var "r")]]
 
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
 #check (fromExternal go "for i := 0; i < n; i++ { }" : List Go.Surface.SStmt)
+
+/-! ### Expression items in a body (spike (a), rebuild item 10)
+
+  An item of a body is parsed by the sequencing rule, whose operands are
+  statement lists or expressions (`Go.Surface.ToStmts`, Phase 1, Task 5). An
+  expression that is not a call becomes `Go.Surface.rejectStmt`, which
+  `lower` refuses. So `{ a + b; c = d }` and `{ c = d; a + b }` PARSE now and
+  are refused by `lower`, by name, exactly as the one-item body `{ a + b }`
+  already was. (On the spike, before `ToStmts`, all three were refused at
+  elaboration with a type mismatch.) -/
+
+#guard refusedAs (fromExternal go "for i := 0; i < n; i++ { a + b; c = d }") "rejectStmt"
+#guard refusedAs (fromExternal go "for i := 0; i < n; i++ { c = d; a + b }") "rejectStmt"
+#guard refusedAs (fromExternal go "for i := 0; i < n; i++ { a + b }") "rejectStmt"
+#guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { a + b; c = d }"))
+  = [.forCount "i" (.var "n") [Go.rejectStmt, .assign "c" (.var "d")]]
+#guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { c = d; a + b }")) = true
+
+/-! ### Composite-literal braces are not block bodies
+
+  Only a slot whose rule says `(blockBody := true)` gets the wider parse; in
+  the `go` table that is the `for` body alone. A composite literal's element
+  list is not a statement list, so its braces keep the plain delimited
+  floor: a `;` inside them is refused, with the message it had before
+  Task 8. Measured with the change applied to EVERY `"{" x "}"` slot, these
+  inputs instead parsed and failed at elaboration ("failed to synthesize
+  Go.Surface.ElemItems (List Go.Surface.SStmt)"); see NOTES.md, change 10. -/
+
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go "x = T{a; b}" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go "x = []T{a; b}" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go "x = T{{a = 1; b = 2}}" : List Go.Surface.SStmt)
 
 /-! ## Go's automatic semicolon insertion is NOT what this grammar accepts
 

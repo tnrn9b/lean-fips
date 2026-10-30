@@ -166,39 +166,100 @@ def typeLevel : Int := 16
   '('". At −1 the sequencing node is 59, below the floor, and both go away.
   (Since Task 4 the `var` rule is `"var" x t`, whose `x` is not delimited and
   demands 61, so that particular case no longer arises; the floor still
-  matters for every other delimited slot, and the `for` body below is one.)
+  matters for every other delimited slot. The `for` body is the one slot
+  that takes a sequence anyway, through the block-body slot below.)
 
   Sequencing being the loosest rule in the table is also what makes a
   statement list parse FLAT rather than right-nested.
 
-  ### One known limitation, forced by constraints 2 and 3 together
+  ### Loop bodies: the block-body slot (Phase 1, Task 8)
 
   Constraint 3 puts the sequencing node at 59, BELOW the delimited floor of
-  60. The `for` rule's body slot is delimited too (`"{" body "}"`), so it
-  refuses the sequencing node for exactly the same reason `"var" x "byte"`'s
-  middle slot must. The result is that **a loop body holds exactly one
-  statement**: `for i := 0; i < n; i++ { a = b; c = d }` fails with "expected
-  '}'", and the empty body `{ }` fails too (there is no empty-statement
-  constructor for it to produce).
+  60, and the `for` rule's body slot is delimited (`"{" body "}"`). Until
+  Phase 1, Task 8 that slot therefore refused the sequencing node, for the
+  same reason `"var" x "byte"`'s middle slot must, and **a loop body held
+  exactly one statement**. No renumbering fixes that: constraint 3 needs
+  sequencing below 60, the body needs it at or above 60. Measured then across
+  (0,−1), (1,−1), (0,−2), (1,−2), (2,−1), which all give exactly that
+  failure, and (0,0), (1,0), (2,0), (2,1), (4,0), which trade it for 31 or 45
+  failures including the real bodies; `(rightAssociative := true)` on the
+  sequencing rule changes nothing.
 
-  Both are legal Go and both are outside what this grammar parses, so they are
-  pinned as refusals in `Tests/Rejection.lean` rather than quietly left to be
-  found.
+  **The change** is DSLean change 10 (`-- GOFIPS`, NOTES.md, "The block-body
+  slot"). The `for` rule carries `(blockBody := true)`, and its body slot is
+  parsed as
 
-  **Not reconcilable by renumbering.** Constraint 3 needs sequencing below 60
-  (or `var v byte` mis-parses); the body slot needs it at or above 60 (or a
-  two-statement body fails). Measured across (0,−1), (1,−1), (0,−2), (1,−2),
-  (2,−1) — all give exactly this failure and nothing else — and (0,0), (1,0),
-  (2,0), (2,1), (4,0), which trade it for 31 or 45 failures including the real
-  bodies. `(rightAssociative := true)` on the sequencing rule changes nothing.
+      atomic(body:0 lookahead("}")) <|> body:60
 
-  A fix would need a third DSLean change: exempting a slot from the delimited
-  floor, or giving the `for` body its own sequencing rule. Neither is needed
-  here — **both bodies this slice must parse have single-statement loops**,
-  and both parse, which `Tests/GrammarStmt.lean` pins against Task 6's
-  hand-built fixtures. A later slice with a multi-statement loop body will
-  have to take that change, and should find this note rather than the
-  symptom.
+  The first alternative parses the body at precedence 0, which admits the
+  sequencing node, and is kept only if the next token is the closing `}`.
+  Otherwise `atomic` resets the position and the second alternative is the
+  slot exactly as it was. The fallback is needed: with `body:0` alone the
+  trailing-separator refusal `for … { v = q; }` changes its message from
+  "expected '}'" to "expected go" (the sequencing rule takes the `;` and
+  fails at `}` wanting a statement; measured again on the final rule set).
+  A body is still `;`-separated (constraint 1 of `Tests/GrammarStmt.lean`),
+  and the empty body `{ }` and a newline-separated body are still refused,
+  with their old messages; `Tests/Rejection.lean` pins all three.
+
+  **Why no previously accepted tree changes.** Re-derived against the final
+  rule set (Phase 1, Tasks 4 to 7 included).
+
+  1. *Node precedences.* Every LEADING rule has node precedence 1024
+     (DSLean's `declareExternalSyntax`), whatever its `(precedence := k)`,
+     so a leading rule passes the precedence check at 0 and at 60 alike.
+     Every TRAILING rule has node precedence `60 + k`. The trailing rules
+     and their nodes: `||` 62; `&&` 64; the six comparisons 66;
+     `+ - | ^` 68; `* / % << >> & &^` 70; `s "[" i "]"`, `x "." f`,
+     `f "(" ")"`, `f "(" args ")"`, `t "{" "}"` and `t "{" es "}"` 74; the
+     argument comma `a "," b` and the trailing comma `a ","` 61 (`argLevel`,
+     Task 4); the keyed element `k ":" v` 62 (Task 6); `x ":=" e`, `x "=" e`,
+     `x "++"`, `x "~-~"` (Task 5), `s "[" i "]" "=" e` and the nine compound
+     assignments 60; and the sequencing rule `a ";" b`, 59. `typeLevel`
+     (16) is used only by leading rules (`"[" n "]" t`, `"[" "]" t`,
+     `"var" x t`, `"," y t`). **The sequencing rule is the only rule below
+     the delimited floor of 60**, so lowering the slot's precedence from 60
+     to 0 admits exactly one more candidate in the slot's trailing loop.
+  2. *Its first token.* After its left operand the sequencing rule reads
+     `;`, and no other trailing rule starts with `;` (the `for` rule's `;`s
+     are inside a leading rule). So in the slot's trailing loop, `body:0`
+     and `body:60` try the same successful candidates at every token except
+     a `;`.
+  3. *An accepted input.* If `body:60` parsed the slot and the rule then
+     read its `}`, the loop stopped at that `}` and, at every step before,
+     the current token was not `;` (at 60 a `;` stops the loop, and the rule
+     would then have failed wanting `}`). So `body:0` makes the same steps,
+     builds the same tree, stops at the same `}`, the lookahead succeeds,
+     and the first alternative returns that tree. The forbidden-token
+     wrapper the slot had (`withoutForbidden`, a bracket pair) is on both
+     alternatives, since the block-body pass runs after
+     `addForbiddenScopes`; `atomic`, `lookahead` and `<|>` add no node.
+  4. *What is added.* An input the first alternative accepts and the old
+     slot did not has at least one sequencing node at the slot's top level,
+     ending right before `}`. Its items are the sequencing rule's operands
+     (left 59, right 60): each is what a one-statement body accepted. So the
+     new language is `;`-separated sequences of old bodies, before a `}`.
+     Every other input reaches the old slot, from the same position, and
+     parses or fails as before. When both alternatives fail at the slot's
+     first token they fail with the same leading parsers on the same token,
+     so the merged message is the old one (`{ }` still gives "expected go").
+
+  **The `"{" x "}"` slots of the table.** Five category slots sit between
+  the atoms `{` and `}`: the `for` body; the element list `es` of the
+  trailing composite `t "{" es "}"`, of the leading `"[" n "]" t "{" es "}"`
+  and `"[" "]" t "{" es "}"`, and of the elided `"{" es "}"` (Task 6). (The
+  `if` rules' `"{" "return" e "}"` slot has `return` before it, and
+  `t "{" "}"` and its kin have no slot.) Only the `for` rule opts in.
+  **The composite braces are deliberately excluded.** An element list is not
+  a statement list. Measured with the change applied to all five slots: no
+  accepted tree changed and no existing test failed, but `x = T{a; b}`,
+  `x = []T{a; b}`, `x = [2]T{a; b}`, `x = T{{a; b}}`, `x = T{f(); g()}` and
+  `{ a = b; c = d }` moved from the parse failure "expected '}'" to an
+  elaboration failure ("failed to synthesize Go.Surface.ElemItems (List
+  Go.Surface.SStmt)"). That widens what the composite braces parse, so the
+  change is opt-in per rule and `Tests/Rejection.lean` pins the old
+  messages. A future rule below 60, or a future `"{" x "}"` rule given
+  `blockBody`, must re-check items 1 and 2.
 
   **`||` and `stmtLevel`.** Until Task 4, `stmtLevel = 0` shared its rung
   with the vacant `||`. Task 4 gave `||` rules, and with them its own rung,
@@ -754,8 +815,18 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- `header := true`, as on the `if` rules above: `init`, `cnd` and `post`
   -- are parsed with `{` forbidden, so `for i := 0; i < T{}; i++ {` fails as
   -- in Go, and the body slot, a bracket pair, lifts it.
+  --
+  -- `blockBody := true` (Phase 1, Task 8; DSLean change 10, `-- GOFIPS`):
+  -- the body slot is parsed as `atomic(body:0 lookahead("}")) <|> body:60`,
+  -- so it takes a `;`-separated statement list (the sequencing node, 59, is
+  -- below the delimited floor of 60) when the closing `}` follows, and
+  -- otherwise is parsed exactly as before. This is the only rule in the
+  -- table with the option; the composite-literal braces above do not take
+  -- it, because an element list is not a statement list. See the note above
+  -- `Precedence.stmtLevel` for why no previously accepted tree changes.
   "for" init ";" cnd ";" post "{" body "}"
-    <==> Go.Surface.mkForCount init cnd post body ; (precedence := stmtLevel) (header := true)
+    <==> Go.Surface.mkForCount init cnd post body
+    ; (precedence := stmtLevel) (header := true) (blockBody := true)
 
   -- Sequencing: the LOOSEST rule in the table, which is what makes a
   -- statement list flat rather than right-nested.

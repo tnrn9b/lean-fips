@@ -74,18 +74,19 @@ constructor, so the call is replaced by its own body
 `int((uint32(v^0) - 1) >> 31)`. Task 6's `compareBody` made the same
 substitution for the same reason, so the two agree on it.
 
-**4. A loop body holds exactly one statement, and cannot be empty.** Not a
-deviation but a LIMIT: `for … { a; b }` and `for … { }` are ordinary Go and
-neither parses. A precedence conflict with no solution — the sequencing rule
-must sit below the delimited-slot floor of 60 or `var v byte` mis-parses,
-while the `for` body slot is delimited and will not accept a node below 60.
-Ten level pairs measured; see the note above `Go.Precedence.stmtLevel`, and
-the refusals in `Tests/Rejection.lean`.
-
-It costs this slice nothing — both bodies here have single-statement loops —
-but it is a second constraint on Task 9's input text and belongs next to the
-first three rather than buried under precedence. A later slice needing a
-multi-statement loop body will need a DSLean change.
+**4. A loop body holds `;`-separated statements, and cannot be empty.** Not
+a deviation but a LIMIT on the empty body: `for … { }` is ordinary Go and
+does not parse, since there is no statement for it to produce. A body of
+several statements parses since Phase 1, Task 8, separated by `;` exactly as
+constraint 1 says (between statements, never before the `}`); a
+newline-separated body is refused like any other newline-separated list.
+Until Task 8 a body held exactly one statement: the sequencing rule must sit
+below the delimited-slot floor of 60 or `var v byte` mis-parses, and the
+`for` body slot is delimited. DSLean change 10, the block-body slot, lets
+that one slot take a sequence when the closing `}` follows and leaves it
+otherwise as it was; see the note above `Go.Precedence.stmtLevel` for the
+argument that no previously accepted tree changes, and
+`Tests/Rejection.lean` for the refusals that stay.
 
 And one constraint that is not a deviation: `return 0` is spelled
 `return int(0)`, because a bare `.lit` has no type (Task 5's
@@ -366,11 +367,10 @@ def copyParsed : List GoStmt :=
 -- nested loops
 #guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { for j := 0; j < m; j++ { v |= q } }"))
   = [.forCount "i" (.var "n") [.forCount "j" (.var "m") [.compound .or "v" (.var "q")]]]
--- A loop body holds exactly ONE statement, and cannot be empty. Both limits
--- are legal Go and both are REFUSED here, by a precedence conflict that
--- cannot be renumbered away; see the note above `Precedence.stmtLevel` and
--- the pins in `Tests/Rejection.lean`. Neither body this slice parses needs
--- more than one statement in its loop.
+-- A loop body may hold several `;`-separated statements (Phase 1, Task 8,
+-- the block-body slot; checked at the end of this file) and cannot be
+-- empty; the empty body is legal Go and is REFUSED here, pinned in
+-- `Tests/Rejection.lean`. See the note above `Precedence.stmtLevel`.
 
 /-! ## Sequencing
 
@@ -665,3 +665,108 @@ open Go.Surface
            .call (.ident "int") [.binop "&" (.ident "s") (.lit 1)]]]
 
 end Task7
+
+/-! ## Multi-statement loop bodies (Phase 1, Task 8)
+
+  A `for` body holds any number of `;`-separated statements since the
+  block-body slot (DSLean change 10, `(blockBody := true)` on the `for` rule;
+  see NOTES.md and the note above `Go.Precedence.stmtLevel`). The separator
+  rule is the one in constraint 1 above: between statements, never before
+  the closing `}`. The trees below are the ones go/parser gives; the same
+  fragments are in `tools/oracle-fixtures/asts-fixtures.json`. -/
+
+section Task8P1
+open Go.Surface
+
+-- Two statements, on the surface tree and lowered.
+#guard (fromExternal go "for i := 0; i < n; i++ { v |= q; w = r }" : List SStmt)
+  = [.forCount "i" (.ident "n")
+      [.compound "|=" (.ident "v") (.ident "q"), .assign [.ident "w"] [.ident "r"]]]
+#guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { v |= q; w = r }"))
+  = [.forCount "i" (.var "n") [.compound .or "v" (.var "q"), .assign "w" (.var "r")]]
+-- Three, with a `:=`, an index assignment and a compound assignment.
+#guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { j := i * 4; s[j] = ^a; k += 4 }"))
+  = [.forCount "i" (.var "n")
+      [.define "j" (.bin .mul (.var "i") (.lit 4)),
+       .assignIdx (.var "s") (.var "j") (.bnot (.var "a")),
+       .compound .add "k" (.lit 4)]]
+-- A guard inside the body, then an assignment; precedence inside each item
+-- is the expression table's (`a == b & c` is `a == (b & c)`).
+#guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { if a == b & c { return int(1) }; x = a - b - c }"))
+  = [.forCount "i" (.var "n")
+      [.ifReturn (.bin .eq (.var "a") (.bin .and (.var "b") (.var "c"))) (.conv .int (.lit 1)),
+       .assign "x" (.bin .sub (.bin .sub (.var "a") (.var "b")) (.var "c"))]]
+-- Nested, with several statements at both levels; the outer list is flat.
+#guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { a = b; for j := 0; j < m; j++ { c = d; e = f }; g = h }"))
+  = [.forCount "i" (.var "n")
+      [.assign "a" (.var "b"),
+       .forCount "j" (.var "m") [.assign "c" (.var "d"), .assign "e" (.var "f")],
+       .assign "g" (.var "h")]]
+-- A loop between two statements: the `;` after the `}` belongs to the outer
+-- list, not to the body.
+#guard (GoTest.ls (fromExternal go "a = b; for i := 0; i < n; i++ { x = y; z = w }; c = d"))
+  = [.assign "a" (.var "b"),
+     .forCount "i" (.var "n") [.assign "x" (.var "y"), .assign "z" (.var "w")],
+     .assign "c" (.var "d")]
+-- Call statements and composite literals in a body.
+#guard (fromExternal go "for i := 0; i < n; i++ { f(i); x = T{a, b} }" : List SStmt)
+  = [.forCount "i" (.ident "n")
+      [.exprStmt (.call (.ident "f") [.ident "i"]),
+       .assign [.ident "x"] [.composite (some (.named none "T")) [(none, .ident "a"), (none, .ident "b")]]]]
+-- Line breaks inside the body are not significant (the `;` still is).
+#guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { v |= q; w = r }"))
+  = (GoTest.ls (fromExternal go "for i := 0; i < n; i++ {
+            v |= q;
+            w = r
+        }"))
+
+/-! ### Evaluating a multi-statement body (spike (a), Evidence 6)
+
+  The body is the `List GoStmt` of an ordinary `forCount`, which `evalStmts`
+  runs statement by statement; the change gives it no new meaning. These are
+  the spike's programs, run through `Go.lower` (which refuses nothing in
+  them) and `evalStmts`. The values are Go's, measured on the spike with a Go
+  toolchain: 17, 12, 2, 1. -/
+
+/-- Lower a parse and run it from an empty environment: `none` if `lower`
+    refuses, else `evalStmts`' result with the store dropped. -/
+def t8Run (ss : List SStmt) : Option (Except GoPanic (Option GoValue)) :=
+  match Go.lower ss with
+  | .error _ => none
+  | .ok g => some (match evalStmts { env := [], store := tStore } g with
+      | .ok (_, v) => .ok v
+      | .error p => .error p)
+
+def t8Ok (r : Option (Except GoPanic (Option GoValue))) : Option GoValue :=
+  match r with
+  | some (.ok (some v)) => some v
+  | _ => none
+
+def t8Err (r : Option (Except GoPanic (Option GoValue))) : Option GoPanic :=
+  match r with
+  | some (.error p) => some p
+  | _ => none
+
+-- Program 1: two compound assignments per iteration. Go: 17.
+#guard t8Ok (t8Run (fromExternal go "var s uint32; var t uint32; for i := 0; i < int(5); i++ { s += uint32(3); t ^= s << 1 }; return s ^ t"))
+  = some (.u32 17)
+-- Programs 3 and 4: a `:=` in a multi-statement body shadows the outer `x`
+-- for that iteration only, as in Go. Each iteration reads the OUTER `x`
+-- (1), so `s` is 2 after the loop, and the outer `x` is still 1.
+#guard t8Ok (t8Run (fromExternal go "var s uint32; x := uint32(1); for i := 0; i < int(2); i++ { x := x + uint32(1); s = x }; return s"))
+  = some (.u32 2)
+#guard t8Ok (t8Run (fromExternal go "var s uint32; x := uint32(1); for i := 0; i < int(2); i++ { x := x + uint32(1); s = x }; return x"))
+  = some (.u32 1)
+-- Program 2 (Go: 12) is REFUSED, and not because of the body: the
+-- conversion `uint32(i)` of a non-literal `int` is refused on its own
+-- (`evalExpr` converts typed leaves only), as the spike measured. With the
+-- conversion replaced by a typed constant, the same two-statement body runs
+-- and gives Go's value for that program, 12.
+#guard t8Err (t8Run (fromExternal go "var s uint32; for i := 0; i < int(3); i++ { j := uint32(i) * uint32(4); s += j }; return s"))
+  = some .typeError
+#guard t8Err (t8Run (fromExternal go "var s uint32; for i := 0; i < int(3); i++ { s += uint32(i) }; return s"))
+  = some .typeError
+#guard t8Ok (t8Run (fromExternal go "var s uint32; for i := 0; i < int(3); i++ { j := uint32(4); s += j }; return s"))
+  = some (.u32 12)
+
+end Task8P1

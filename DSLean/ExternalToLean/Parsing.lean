@@ -219,6 +219,84 @@ def addForbiddenScopes (syntaxPatterns : Array Syntax) (options : ExternalEquiva
       else p
     | _ => p
 
+/-! GOFIPS: the block-body slot (NOTES.md, "The block-body slot", DSLean
+  change 10).
+
+  WHY: a slot with an atom on each side takes the delimited floor of 60
+  (`addPrecedences`), so it refuses any node below 60. The Go grammar's
+  statement sequencing `a ";" b` is at 59, below that floor on purpose (a
+  sequence must not fill other delimited slots), so a `for … { s1; s2 }`
+  body could hold one statement only. With `(blockBody := true)` a slot
+  written `"{" x "}"` is parsed as
+
+      atomic(x:0 lookahead("}")) <|> x:60
+
+  The first alternative parses the slot at precedence 0, which admits the
+  nodes below 60, and is kept only if the very next token is the closing
+  `}`. Otherwise (any failure, consuming or not, or a stop before some token
+  other than `}`) `atomic` resets the position and the second alternative is
+  exactly the slot as it was without the option, so the rule then behaves,
+  and fails, as before. The fallback is needed: without it a `;` before the
+  `}` (`{ v = q; }`) is consumed by the sequencing rule, which then fails on
+  the `}` wanting a statement, and the refusal's message changes.
+
+  `atomic`, `lookahead` and `<|>` add no node to the parsed tree, so the
+  elaborator's positional slot lookup is unchanged. The pass runs after
+  `addForbiddenScopes`, so both alternatives carry the slot's
+  forbidden-token wrapper; only the precedence inside it differs. Rules
+  without the option are untouched, so no other DSL, and no other rule of
+  the Go grammar (composite-literal braces in particular), changes. -/
+
+/-- GOFIPS: set the precedence of the one category node inside `p` (a
+    category slot, possibly wrapped in a unary forbidden-token alias) to
+    `n`. The precedence annotation is the last argument `addPrecedences`
+    pushed. -/
+partial def setCatPrec (n : Nat) : Syntax → Syntax
+  | .node info `Lean.Parser.Syntax.cat args =>
+    .node info `Lean.Parser.Syntax.cat (args.set! (args.size - 1)
+      (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.precedence
+        #[(Lean.Syntax.atom default ":"), (Lean.Syntax.node default `num #[(Lean.Syntax.atom default n.repr)])])]))
+  | .node info k args => .node info k (args.map (setCatPrec n))
+  | s => s
+
+/-- GOFIPS: the indices of the block-body slots of a raw pattern (before
+    `addPrecedences`): a category slot, not `ident`, `num` or `str`, whose
+    atom before is exactly `"{"` and whose atom after is exactly `"}"`,
+    compared by text. -/
+def blockBodySlots (raw : Array Syntax) : List Nat :=
+  let atomStr : Nat → Option String := fun j =>
+    match raw[j]? with
+    | some (.node _ `Lean.Parser.Syntax.atom xs) => xs[0]?.bind (·.isStrLit?)
+    | _ => none
+  let isCatSlot : Nat → Bool := fun i =>
+    match raw[i]? with
+    | some (.node _ `Lean.Parser.Syntax.cat args) =>
+      !([.anonymous, `ident, `num, `str].contains (args[0]?.getD (mkIdent .anonymous |>.raw)).getId)
+    | _ => false
+  (List.range raw.size).filter fun i =>
+    i > 0 && isCatSlot i && atomStr (i - 1) == some "{" && atomStr (i + 1) == some "}"
+
+/-- GOFIPS: with `options.blockBody`, replace each block-body slot of `parts`
+    (the pattern after `addPrecedences` and `addForbiddenScopes`; `raw` is
+    the same pattern before them, index for index) by
+    `atomic(x:0 lookahead("}")) <|> x:60`. Without the option, `parts` is
+    returned unchanged. -/
+def addBlockBodies (raw parts : Array Syntax) (options : ExternalEquivalenceOptions) : Array Syntax :=
+  if !options.blockBody then parts else
+  let slots := blockBodySlots raw
+  let unaryAlias : Name → Array Syntax → Syntax := fun alias items =>
+    Syntax.node SourceInfo.none ``Lean.Parser.Syntax.unary
+      #[mkIdent alias, Syntax.atom SourceInfo.none "(", mkNullNode items, Syntax.atom SourceInfo.none ")"]
+  let orelseAlias : Array Syntax → Array Syntax → Syntax := fun a b =>
+    Syntax.node SourceInfo.none ``Lean.Parser.Syntax.binary
+      #[mkIdent `orelse, Syntax.atom SourceInfo.none "(", mkNullNode a, Syntax.atom SourceInfo.none ",",
+        mkNullNode b, Syntax.atom SourceInfo.none ")"]
+  parts.zipIdx.map fun (p, i) =>
+    if slots.contains i then
+      let wide := unaryAlias `atomic #[setCatPrec 0 p, unaryAlias `lookahead #[raw[i + 1]!]]
+      orelseAlias #[wide] #[p]
+    else p
+
 /-- From Lean/Elab/Syntax.lean -/
 private partial def mkNameFromParserSyntax (catName : Name) (stx : Syntax) : MacroM Name := do
   mkUnusedBaseName <| Name.mkSimple <| appendCatName <| visit stx ""
@@ -288,8 +366,14 @@ def declareExternalSyntax (cat : Name) (patterns : Array Syntax) (options : Exte
         | _ => throwError m!"Unsupported syntax node kind: {k}"
       | x => throwError m!"Unsupported syntax part: {x}"
 
+    let rawParts := syntaxParts -- GOFIPS: the pattern before precedences, for `addBlockBodies`
     syntaxParts := addPrecedences syntaxParts options
     syntaxParts := addForbiddenScopes syntaxParts options -- GOFIPS: forbidden-token scopes
+    -- GOFIPS: the block-body slot. A rule that asks for it and has no
+    -- `"{" x "}"` slot is refused, rather than silently getting nothing.
+    if options.blockBody && (blockBodySlots rawParts).isEmpty then
+      throwError m!"blockBody := true, but the pattern has no category slot between \"\{\" and \"}\""
+    syntaxParts := addBlockBodies rawParts syntaxParts options
     let syntaxParser := mkNullNode syntaxParts
     let (val, lhsPrec?) ← runTermElabM fun _ => Term.toParserDescr syntaxParser cat
     -- GOFIPS: `resetForbidden` parses the whole rule body with no token

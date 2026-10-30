@@ -120,5 +120,13 @@
   {"name": "genericLit", "signature": "()", "fragment": "return &Curve[*nistec.P224Point]{\n    curve: p224,\n    N:     p224Order,\n}"},
   {"name": "varList", "signature": "()", "fragment": "var YplusX, YminusX, PP field.Element; var t1, t2 [4]uint64"},
   {"name": "varInit", "signature": "()", "fragment": "var mask uint32 = (1 << d) - 1"},
-  {"name": "identIn", "signature": "()", "fragment": "s := ^((in >> 5) - 1); return uint8(d), int(s & 1)"}
+  {"name": "identIn", "signature": "()", "fragment": "s := ^((in >> 5) - 1); return uint8(d), int(s & 1)"},
+  {"name": "forBody2", "signature": "()", "fragment": "for i := 0; i < n; i++ { v |= q; w = r }"},
+  {"name": "forBody3", "signature": "()", "fragment": "for i := 0; i < n; i++ { j := i * 4; s[j] = ^a; k += 4 }"},
+  {"name": "forBodyIf", "signature": "()", "fragment": "for i := 0; i < n; i++ { if a == b & c { return 1 }; x = a - b - c }"},
+  {"name": "forBodyNested", "signature": "()", "fragment": "for i := 0; i < n; i++ { a = b; for j := 0; j < m; j++ { c = d; e = f }; g = h }"},
+  {"name": "forBodyBetween", "signature": "()", "fragment": "a = b; for i := 0; i < n; i++ { x = y; z = w }; c = d"},
+  {"name": "forBodyCallComp", "signature": "()", "fragment": "for i := 0; i < n; i++ { f(i); x = T{a, b} }"},
+  {"name": "forBodyHdrComp", "signature": "()", "fragment": "for i := 0; i < len([2]T{a, b}); i++ { v = q; w = r }"},
+  {"name": "forBodyLines", "signature": "()", "fragment": "for i := 0; i < 16; i++ {\n    j := i * 4;\n    w[i] = uint32(p[j])<<24 | uint32(p[j+1])<<16 | uint32(p[j+2])<<8 | uint32(p[j+3])\n}"}
 ]

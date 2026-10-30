@@ -38,6 +38,14 @@ structure ExternalEquivalenceOptions where
   -- uses `":"`, so that a keyed element `k: v` is never read inside `x[…]`
   -- (`x[1:2]`, a slice expression, stays a parse failure).
   bracketForbids : String := ""
+  -- GOFIPS: the block-body slot (see `addBlockBodies` in
+  -- `ExternalToLean/Parsing.lean`, and NOTES.md, "The block-body slot").
+  -- With `blockBody := true`, a category slot written `"{" x "}"` (the atom
+  -- before it is exactly `{` and the atom after it exactly `}`) is parsed as
+  -- `atomic(x:0 lookahead("}")) <|> x:60` instead of `x:60`, so it also
+  -- takes a node below the delimited floor of 60 when the closing `}`
+  -- follows. Go's `for` body needs it, for a `;`-separated statement list.
+  blockBody : Bool := false
 deriving Inhabited, Repr
 declare_command_config_elab elabExternalEquivalenceOptions ExternalEquivalenceOptions
 
