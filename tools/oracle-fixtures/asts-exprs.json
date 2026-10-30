@@ -26,5 +26,8 @@
   {"name": "lenMin", "signature": "()", "fragment": "return min(len(a), len(b))"},
   {"name": "assignCall", "signature": "()", "fragment": "x = f(a, b)"},
   {"name": "defineLogic", "signature": "()", "fragment": "x := a && b || c"},
-  {"name": "assignSel", "signature": "()", "fragment": "c.f = e"}
+  {"name": "assignSel", "signature": "()", "fragment": "c.f = e"},
+  {"name": "callTrailingComma", "signature": "()", "fragment": "return f(a, b,)"},
+  {"name": "callMultiLine", "signature": "()", "fragment": "return f(\n    g(a,\n        b,\n    ),\n    c,\n)"},
+  {"name": "quoNeg", "signature": "()", "fragment": "return x*y/ -z"}
 ]

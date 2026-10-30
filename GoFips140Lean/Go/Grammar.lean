@@ -269,6 +269,14 @@ end Go
   changes Phase 1 needed", and `Tests/Numerals.lean`. Without it DSLean
   reads decimal digits only.
 
+  `(lexicalSyntax := "go")` runs Go's lexical pre-scan over the input before
+  Lean tokenizes it (DSLean change 8): Lean would otherwise read `--` as a
+  line comment and a slash-minus pair as a block comment, silently dropping
+  Go text. The scan refuses a slash-minus pair (the normalizer writes
+  `a/ -b`) and rewrites Go's decrement `--` to the reserved atom spelling
+  `~-~`, which a decrement rule must name; until one exists a `--` fails to
+  parse. See NOTES.md and `Tests/Rejection.lean`.
+
   `numberCast := Go.Surface.SExpr.lit` sends a Go integer literal to
   `SExpr.lit`, and `identCast := Go.Surface.SExpr.ident` sends a Go
   identifier to `SExpr.ident` (they lower to `GoExpr.lit` and `GoExpr.var`,
@@ -375,7 +383,7 @@ end Go
 
 open Go.Precedence
 
-external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.ident) (numberSyntax := "go") where
+external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.ident) (numberSyntax := "go") (lexicalSyntax := "go") where
   -- Go level 1: `||`. Go level 2: `&&`. Both short-circuit in Go; the parse
   -- carries the operator and gives it no meaning, and `lower` refuses both,
   -- since `GoBinOp` has neither.
@@ -438,14 +446,23 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- identifier like any other (Ruling P2). `Go.lower` recognises those by
   -- name. One rule takes one argument or a comma-separated list
   -- (`Go.Surface.ToArgs`); the zero-argument call is its own rule, because
-  -- the argument slot cannot be empty.
+  -- the argument slot cannot be empty. A trailing comma, `f(a, b,)`, as
+  -- gofmt writes a call whose `)` sits on its own line, is the postfix comma
+  -- rule below; its result (`Go.Surface.TrailingArgs`) is accepted by the
+  -- call rule alone (`Go.Surface.CallArgs`), so `f(a,,)` and `f(a,, b)` fail.
+  -- A rule `f "(" args "," ")"` does NOT work: the infix comma commits on the
+  -- `,` and then fails at `)` with "expected go" (measured).
   f "(" ")" <==> Go.Surface.SExpr.call f [] ; (precedence := primaryLevel)
-  f "(" args ")" <==> Go.Surface.SExpr.call f (Go.Surface.ToArgs.toArgs args) ; (precedence := primaryLevel)
+  f "(" args ")" <==> Go.Surface.SExpr.call f (Go.Surface.CallArgs.callArgs args) ; (precedence := primaryLevel)
 
   -- The argument comma: the loosest expression-side rule, at `argLevel`, so
   -- each argument may be any expression (`f(a || b, c)`); see the note in
   -- `Precedence`. Left-associative, so the list is built flat.
   a "," b <==> Go.Surface.argsAppend a b ; (precedence := argLevel)
+  -- The trailing comma. Where both comma rules could apply, Lean's longest
+  -- match keeps the one that succeeds: before `)` the infix rule fails and
+  -- this one succeeds; before an argument the infix rule consumes more.
+  a "," <==> Go.Surface.argsTrailing a ; (precedence := argLevel)
 
   -- ## Statements (Task 8)
   --

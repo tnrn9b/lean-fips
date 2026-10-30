@@ -22,6 +22,11 @@ structure ExternalEquivalence where
   integer-literal rules (`decodeGoIntLit`) instead of upstream's
   `String.toNat?`. `false`, upstream's behaviour, for every other DSL. -/
   goIntLits : Bool := false
+  /-- GOFIPS: on the numeral equivalence only, `true` when the DSL declared
+  `(lexicalSyntax := "go")`, so `parseExternal` runs `goLexicalScan` over the
+  input before Lean's tokenizer sees it. `false`, upstream's behaviour, for
+  every other DSL. -/
+  goLexical : Bool := false
 deriving Inhabited
 
 
@@ -40,9 +45,9 @@ initialize externalEquivalenceCache : SimplePersistentEnvExtension (ExternalEqui
   }
 
 /-- Adds a new external equivalence to the cache. -/
-def addExternalEquivalence (name : Name) (syntaxCategory : Name) (stxNodeKind : SyntaxNodeKind) (exprPattern : ExprPattern) (rawSyntaxPatterns : Array Syntax) (isInjective : Bool) (isSurjective : Bool) (priority : Int := 0) (postprocess : Option Expr := none) (goIntLits : Bool := false) : CommandElabM Unit := do
+def addExternalEquivalence (name : Name) (syntaxCategory : Name) (stxNodeKind : SyntaxNodeKind) (exprPattern : ExprPattern) (rawSyntaxPatterns : Array Syntax) (isInjective : Bool) (isSurjective : Bool) (priority : Int := 0) (postprocess : Option Expr := none) (goIntLits : Bool := false) (goLexical : Bool := false) : CommandElabM Unit := do
   let key : ExternalEquivalenceKey := { name }
-  let value : ExternalEquivalence := { syntaxCategory, stxNodeKind, exprPattern, rawSyntaxPatterns, isInjective, isSurjective, postprocess, priority, goIntLits } -- GOFIPS: `goIntLits`
+  let value : ExternalEquivalence := { syntaxCategory, stxNodeKind, exprPattern, rawSyntaxPatterns, isInjective, isSurjective, postprocess, priority, goIntLits, goLexical } -- GOFIPS: `goIntLits`, `goLexical`
   let env ← getEnv
   let newEnv := externalEquivalenceCache.addEntry env (key, value)
   setEnv newEnv

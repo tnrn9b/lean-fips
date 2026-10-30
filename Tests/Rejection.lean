@@ -715,13 +715,25 @@ Hint: Additional diagnostic information may be available using the `set_option d
 /-! ### `i--` and the other post-statements
 
   `for i := 0; i < n; i--` is legal Go and does not terminate where `forCount`
-  does; `i += 2` likewise runs half the iterations. Both are refused, and by
-  DIFFERENT routes — `--` has no post rule so the PARSER refuses, while the
-  rule insists on the `++` atom for `+=` — so class 1 covers both. -/
+  does; `i += 2` likewise runs half the iterations. Both are refused by the
+  parser, which insists on the `++` atom after the post variable.
+
+  RE-PINNED in Phase 1, Task 4 (fix round 1). Before: "some (unexpected end
+  of input; expected '++')" — which was NOT the refusal it claimed to be.
+  Lean read `-- { v = q }` as a line comment, so the parser saw
+  `for i := 0; i < n; i` and ran out of input; `"for i := 0; i < n; i"` gave
+  the identical message. Now: the Go lexical pre-scan (DSLean change 8)
+  rewrites `--` to its reserved spelling `~-~`, the parser sees the whole
+  loop, and it fails at the decrement itself, wanting `++`. The truncated
+  text keeps the old message, so the two are now told apart. -/
+
+/-- error: Syntax error in input: some (expected '++') -/
+#guard_msgs(error) in
+#check (fromExternal go "for i := 0; i < n; i-- { v = q }" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: some (unexpected end of input; expected '++') -/
 #guard_msgs(error) in
-#check (fromExternal go "for i := 0; i < n; i-- { v = q }" : List Go.Surface.SStmt)
+#check (fromExternal go "for i := 0; i < n; i" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: some (expected '++') -/
 #guard_msgs(error) in
@@ -898,3 +910,89 @@ Hint: Additional diagnostic information may be available using the `set_option d
 Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
 #guard_msgs(error) in
 #check (fromExternal go "x . (a + b)" : Go.Surface.SExpr)
+
+/-! ## Lean's comment openers are not Go (Phase 1, Task 4, fix round 1)
+
+  Lean's tokenizer reads two minus signs as a line comment, and a slash
+  followed by a minus sign as a block comment, anywhere after the first
+  token. Go has neither: the first is the decrement token and the second is
+  `/` then unary `-`. Before the Go lexical pre-scan (DSLean change 8, see
+  NOTES.md), each text below parsed SILENTLY to a different program:
+
+  | text | was |
+  |---|---|
+  | `x = a--b` | `x = a` |
+  | `x = a -- b; y = c` | `x = a`, and `y = c` dropped too |
+  | `x = s /- c -/ + 1` | `x = s + 1` |
+
+  Now every one fails loudly. The scan rewrites `--` to the reserved spelling
+  `~-~` (no rule names it yet; Task 5 adds the decrement statement against
+  it), and refuses a slash-minus pair, naming its byte offset. The
+  normalizer writes such a pair as `a/ -b`, which Go reads identically, so
+  real bodies still parse. -/
+
+/-- error: Syntax error in input: unexpected trailing characters ~-~b -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a--b" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: unexpected trailing characters ~-~ b; y = c -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a -- b; y = c" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: Go lexical scan: '/' followed by '-' at byte 6 would open a Lean comment; write '/ -' -/
+#guard_msgs(error) in
+#check (fromExternal go "x = s /- c -/ + 1" : List Go.Surface.SStmt)
+
+-- Unspaced and hand-written: refused, at the slash.
+/-- error: Syntax error in input: Go lexical scan: '/' followed by '-' at byte 8 would open a Lean comment; write '/ -' -/
+#guard_msgs(error) in
+#check (fromExternal go "return a/-b" : List Go.Surface.SStmt)
+
+-- Go reads `---` as `--` then `-`; the rewrite leaves no `--` behind.
+/-- error: Syntax error in input: unexpected trailing characters ~-~-b -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a---b" : List Go.Surface.SStmt)
+
+-- The reserved spelling itself is refused as input, so the rewrite cannot be
+-- confused with text.
+/-- error: Syntax error in input: Go lexical scan: '~-~' at byte 6 is reserved for Go's '--' -/
+#guard_msgs(error) in
+#check (fromExternal go "x = a ~-~ b" : List Go.Surface.SStmt)
+
+-- A decrement statement fails to parse until Task 5 gives it a rule.
+/-- error: Syntax error in input: unexpected trailing characters ~-~ -/
+#guard_msgs(error) in
+#check (fromExternal go "i--" : List Go.Surface.SStmt)
+
+-- The spaced spelling the normalizer writes parses as Go reads it.
+#guard (fromExternal go "return a/ -b" : List Go.Surface.SStmt)
+  = [.ret [.binop "/" (.ident "a") (.unop "-" (.ident "b"))]]
+#guard (fromExternal go "return x*y/ -z" : List Go.Surface.SStmt)
+  = [.ret [.binop "/" (.binop "*" (.ident "x") (.ident "y")) (.unop "-" (.ident "z"))]]
+
+/-! ## A trailing comma closes a call's argument list, and only that
+
+  gofmt writes `f(a, b,)` when the `)` sits on its own line. The postfix
+  comma's result is accepted by the call rule alone, so the two shapes
+  go/parser refuses fail here too. -/
+
+#guard (fromExternal go "f(a, b,)" : Go.Surface.SExpr)
+  = .call (.ident "f") [.ident "a", .ident "b"]
+
+/-- error: Type mismatch when filling in blank 'args': failed to synthesize
+  Surface.ToArgs Surface.TrailingArgs
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "f(a,,)" : Go.Surface.SExpr)
+
+/-- error: Type mismatch when filling in blank 'args': failed to synthesize
+  Surface.ToArgs Surface.TrailingArgs
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "f(a,, b)" : Go.Surface.SExpr)
+
+/-- error: Syntax error in input: some (expected ')' or go) -/
+#guard_msgs(error) in
+#check (fromExternal go "f(,)" : Go.Surface.SExpr)

@@ -7,11 +7,11 @@ open Lean Meta Tactic Elab Term Expr Command Qq
 
 
 /-- Set up an external parser category for a DSL with this name, and add some default elaborators that are a part of every DSL. -/
--- GOFIPS: `identCastFn` and `goIntLits` threaded through; see `declareDefaultElaborators`.
-def initializeExternalCategory (cat : TSyntax `ident) (checkInjective? : Bool) (checkSujective? : Bool) (castFn : Option Expr) (identCastFn : Option Expr := none) (goIntLits : Bool := false) : CommandElabM Unit := do
+-- GOFIPS: `identCastFn`, `goIntLits` and `goLexical` threaded through; see `declareDefaultElaborators`.
+def initializeExternalCategory (cat : TSyntax `ident) (checkInjective? : Bool) (checkSujective? : Bool) (castFn : Option Expr) (identCastFn : Option Expr := none) (goIntLits : Bool := false) (goLexical : Bool := false) : CommandElabM Unit := do
   elabCommand (← `(declare_syntax_cat $cat))
 
-  declareDefaultElaborators cat checkInjective? checkSujective? castFn identCastFn goIntLits
+  declareDefaultElaborators cat checkInjective? checkSujective? castFn identCastFn goIntLits goLexical
 
 
 
@@ -26,8 +26,90 @@ def declareExternal (cat : Name) (patterns : Array (TSyntax `stx)) (target : TSy
   declareExternalElaborator k cat patterns ⟨k⟩ -- Declare an elaborator for this external syntax
   pure ()
 
+/-- GOFIPS: the spelling `goLexicalScan` gives Go's decrement token `--`.
+A rule for `x--` must be written against this atom (Task 5 of Phase 1 adds
+one). `~` is not a Go operator outside type constraints, so `~-~` never occurs
+in a Go function body, and the scan refuses an input that already contains it.
+It neither begins nor ends with `-`, so no rewrite can leave a `--` behind:
+Go's `---` becomes `~-~-`. Until a rule names it, Lean's tokenizer cannot
+read it as any Go token, so a mapped `--` fails to parse. -/
+def goLexicalDecrement : String := "~-~"
+
+/-- GOFIPS: Go's lexical pre-scan, run by `parseExternal` for a DSL that
+declares `(lexicalSyntax := "go")`, before Lean's tokenizer sees the input.
+
+Lean's whitespace reader treats two minus signs as the start of a line
+comment, and a slash followed by a minus sign as the start of a block
+comment, wherever they occur. Go has neither: the first is its decrement
+token and the second is `/` followed by unary `-`. Unscanned, `x = a--b`
+parsed silently as `x = a`, and a slash-minus ... minus-slash span was
+silently dropped as a comment (measured; NOTES.md, "DSLean changes Phase 1
+needed", change 8). Outside interpreted string, rune and raw string literals
+("…", '…', `…`), the scan
+
+* refuses a slash immediately followed by a minus sign, naming its byte
+  offset (the normalizer writes `a/ -b`, which Go reads identically);
+* rewrites `--` to `goLexicalDecrement`, left to right, as Go's lexer reads
+  `---` as `--` then `-`;
+* refuses an input already containing `goLexicalDecrement`, so the rewrite
+  cannot be confused with input text.
+
+Offsets are UTF-8 byte offsets into the input as given. (This comment spells
+the slash-minus pair out in words because, written as two characters, it
+would open a nested Lean comment here too.) -/
+def goLexicalScan (input : String) : Except String String := Id.run do
+  let cs := input.toList.toArray
+  let mut out : String := ""
+  let mut i := 0
+  let mut off := 0
+  let mut quote : Option Char := none
+  while i < cs.size do
+    let c := cs[i]!
+    let next := cs[i + 1]?
+    match quote with
+    | some q =>
+      out := out.push c
+      if c == '\\' && q != '`' then
+        if let some n := next then
+          out := out.push n
+          off := off + c.utf8Size + n.utf8Size
+          i := i + 2
+          continue
+      else if c == q then
+        quote := none
+      off := off + c.utf8Size
+      i := i + 1
+    | none =>
+      if c == '"' || c == '\'' || c == '`' then
+        quote := some c
+        out := out.push c
+        off := off + 1
+        i := i + 1
+      else if c == '/' && next == some '-' then
+        return .error s!"Go lexical scan: '/' followed by '-' at byte {off} would open a Lean comment; write '/ -'"
+      else if c == '~' && next == some '-' && cs[i + 2]? == some '~' then
+        return .error s!"Go lexical scan: '{goLexicalDecrement}' at byte {off} is reserved for Go's '--'"
+      else if c == '-' && next == some '-' then
+        out := out ++ goLexicalDecrement
+        off := off + 2
+        i := i + 2
+      else
+        out := out.push c
+        off := off + c.utf8Size
+        i := i + 1
+  return .ok out
+
 /-- Parse an input string according to the external syntax category `cat`, returning the corresponding `Syntax` object. Additionally makes sure there's no extra stuff hanging out at the end. TODO: ascii character byte vs character length (`runParserCategory`) -/
+-- GOFIPS: a DSL that declared `(lexicalSyntax := "go")` has its input run
+-- through `goLexicalScan` first; see there. Every other DSL is parsed exactly
+-- as upstream parses it.
 def parseExternal (cat : Name) (input : String) : CommandElabM Syntax := do
+  let numEquiv? ← getExternalEquivalence ⟨externalNumKind (mkIdent cat)⟩
+  let input ← if numEquiv?.any (·.goLexical) then
+      match goLexicalScan input with
+      | .ok s => pure s
+      | .error why => throwError m!"Syntax error in input: {why}"
+    else pure input
   let p := Parser.categoryParser cat 0 |>.fn -- Process the syntax with our custom parser
   let e ← getEnv
   let ctx := Parser.mkInputContext input "<input>"

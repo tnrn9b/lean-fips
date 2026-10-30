@@ -515,8 +515,21 @@ def gSel (v x y : Int64) : State :=
   = some (GoValue.i64 (-9223372036854775808))
 
 -- Double negation round-trips, so `neg` is not quietly dropped.
-#guard (GoTest.lx (fromExternal go "--int32(5)")) = .neg (.neg (.conv .int32 (.lit 5)))
-#guard evalExpr gV (GoTest.lx (fromExternal go "--int32(5)")) = some (GoValue.i32 5)
+--
+-- RE-PINNED in Phase 1, Task 4 (fix round 1). Before, these guards read the
+-- text `--int32(5)` and got `neg (neg …)`. That text is not Go: Go's lexer
+-- reads `--` as the decrement token, so go/parser refuses it, and Go writes a
+-- double negation `- -int32(5)`. (It parsed here only because Lean's
+-- tokenizer happened to split `--` at the very start of the input; anywhere
+-- else Lean read it as a comment.) Now the guards use the Go spelling, and
+-- the old text is refused by the Go lexical pre-scan, which rewrites `--` to
+-- its reserved spelling (DSLean change 8).
+#guard (GoTest.lx (fromExternal go "- -int32(5)")) = .neg (.neg (.conv .int32 (.lit 5)))
+#guard evalExpr gV (GoTest.lx (fromExternal go "- -int32(5)")) = some (GoValue.i32 5)
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "--int32(5)" : Go.Surface.SExpr)
 
 -- `-` is unary in prefix position and binary in infix position. The grammar
 -- tells them apart by position, not by spelling.
@@ -664,5 +677,19 @@ open Go.Surface
   = [.assign [.ident "x"] [.call (.ident "f") [.ident "a", .ident "b"]]]
 #guard (fromExternal go "x := a && b || c" : List SStmt)
   = [.define ["x"] [.binop "||" (.binop "&&" (.ident "a") (.ident "b")) (.ident "c")]]
+
+-- A trailing comma, as gofmt writes a call whose `)` sits on its own line
+-- (fix round 1). The multi-line form is what the normalizer passes through.
+#guard (fromExternal go "f(a, b,)" : SExpr) = .call (.ident "f") [.ident "a", .ident "b"]
+#guard (fromExternal go "f(a,)" : SExpr) = .call (.ident "f") [.ident "a"]
+#guard (fromExternal go "f(
+    a,
+    b,
+)" : SExpr) = .call (.ident "f") [.ident "a", .ident "b"]
+#guard (fromExternal go "f(g(a,), b,)" : SExpr)
+  = .call (.ident "f") [.call (.ident "g") [.ident "a"], .ident "b"]
+
+-- `/` before a unary `-`, written as the normalizer writes it (fix round 1).
+#guard (fromExternal go "a/ -b" : SExpr) = .binop "/" (.ident "a") (.unop "-" (.ident "b"))
 
 end Task4

@@ -221,6 +221,26 @@ instance : ToArgs (List SExpr) := ⟨id⟩
 def argsAppend {α β : Type} [ToArgs α] [ToArgs β] (a : α) (b : β) : List SExpr :=
   ToArgs.toArgs a ++ ToArgs.toArgs b
 
+/-- An argument list closed by a trailing comma, `f(a, b,)`, as gofmt writes a
+    call whose `)` sits on its own line. Its own type, with no `ToArgs`
+    instance, so that nothing but the call rule accepts it: neither comma rule
+    takes it as an operand, which keeps `f(a,,)` and `f(a,, b)` (both refused
+    by go/parser) from parsing. -/
+structure TrailingArgs where
+  args : List SExpr
+
+/-- The trailing-comma rule's target. -/
+def argsTrailing {α : Type} [ToArgs α] (a : α) : TrailingArgs := ⟨ToArgs.toArgs a⟩
+
+/-- What the call rule's argument slot takes: one expression, an argument
+    list, or an argument list closed by a trailing comma. -/
+class CallArgs (α : Type) where
+  callArgs : α → List SExpr
+
+instance : CallArgs SExpr := ⟨fun e => [e]⟩
+instance : CallArgs (List SExpr) := ⟨id⟩
+instance : CallArgs TrailingArgs := ⟨TrailingArgs.args⟩
+
 /-- **Selector names.** The selector rule `e "." f` parses its field as an
     expression, because DSLean has no identifier slot that yields a string.
     `SelName f` exists only when `f` is an identifier, so a field that is not

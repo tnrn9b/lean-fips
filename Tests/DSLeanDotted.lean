@@ -36,4 +36,13 @@ open Go.Surface
 #guard (fromExternal go "c.f" : SExpr) == .sel (.ident "c") "f"
 #guard (fromExternal go "a.b.c.d" : SExpr) == .sel (.sel (.sel (.ident "a") "b") "c") "d"
 
+/-! ## The Go lexical pre-scan is opt-in (DSLean change 8)
+
+`noDots` does not declare `(lexicalSyntax := "go")`, so its input reaches
+Lean's tokenizer unchanged, exactly as upstream: after the first token, `--`
+still opens a Lean comment. (In the `go` DSL the same text is refused; see
+`Tests/Rejection.lean`.) -/
+
+#guard (fromExternal noDots "x --y" : SExpr) == .ident "x"
+
 end GoTest.Dotted

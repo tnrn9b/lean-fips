@@ -255,6 +255,37 @@ def insert_separators(lines):
     return out.decode("utf-8").split("\n")
 
 
+def space_slash_minus(text):
+    """Insert one space between a `/` token and a `-` token that touch.
+
+    Lean's whitespace reader opens a block comment at a slash followed by a
+    minus sign, wherever the pair occurs, so `a/-b` (gofmt writes it: `x*y/-z`)
+    would lose everything up to the next minus-slash. The grammar's lexical
+    pre-scan refuses the pair loudly (DSLean change 8 in NOTES.md); this step
+    keeps real bodies parseable by writing `a/ -b`, which is the same Go: the
+    two tokens are already separate in Go's lexer, so the space changes no
+    token and no tree. It works on goscan's tokens, so a `/-` inside a string
+    or rune literal (one token) is left alone, and comments are already
+    stripped. Like `dedent`, it is whitespace-only, so it is part of the
+    mechanical pass and not a fragment rewrite.
+    """
+    data = text.encode("utf-8")
+    try:
+        toks = goscan.tokens(data)
+    except goscan.GoScanError as e:
+        sys.exit("normalize-go: space_slash_minus: %s" % e)
+    cuts = [nxt.start for t, nxt in zip(toks, toks[1:])
+            if t.kind == "punct" and t.text == b"/" and nxt.kind == "punct"
+            and nxt.text == b"-" and t.end == nxt.start]
+    out = bytearray()
+    prev = 0
+    for c in cuts:
+        out += data[prev:c] + b" "
+        prev = c
+    out += data[prev:]
+    return out.decode("utf-8")
+
+
 def dedent(lines):
     """Remove the common leading indentation of the non-blank lines.
 
@@ -309,13 +340,18 @@ def mechanical(body):
     fourth normalization step in its own right — it removes the `{` and `}`
     lines' own whitespace, not any statement's — so the documented three
     steps still describe what happens to the statements themselves.
+
+    `space_slash_minus` runs last, as part of step (c)'s whitespace handling:
+    it writes `a/-b` as `a/ -b`, a single space that changes no Go token, so
+    that Lean does not read a block comment there. None of the six pinned
+    bodies contains the pair, so their `Src` strings are unchanged.
     """
     try:
         body = goscan.strip_comments(body.encode("utf-8")).decode("utf-8")
     except goscan.GoScanError as e:
         sys.exit("normalize-go: mechanical: %s" % e)
     expanded = [ln.expandtabs(TAB_WIDTH) for ln in body.split("\n")]
-    return "\n".join(insert_separators(dedent(trim_padding(expanded))))
+    return space_slash_minus("\n".join(insert_separators(dedent(trim_padding(expanded)))))
 
 
 def fragment(fn, src, path):
@@ -705,6 +741,16 @@ def selftest():
     expect("selftest_sep_no_trailing: before } and at the end",
            sep("for i := 0; i < n; i++ {\n\tv = q\n}"),
            "for i := 0; i < n; i++ {\n\tv = q\n}")
+    expect("selftest_slash_minus: a/-b", space_slash_minus("a/-b"), "a/ -b")
+    expect("selftest_slash_minus: x*y/-z", space_slash_minus("x*y/-z"), "x*y/ -z")
+    expect("selftest_slash_minus: a / -b unchanged", space_slash_minus("a / -b"), "a / -b")
+    expect("selftest_slash_minus: a/ -b unchanged", space_slash_minus("a/ -b"), "a/ -b")
+    expect("selftest_slash_minus: inside a string, unchanged",
+           space_slash_minus('s := "/-"'), 's := "/-"')
+    expect("selftest_slash_minus: two in one line",
+           space_slash_minus("a/-b + c/-d"), "a/ -b + c/ -d")
+    expect("selftest_slash_minus: through mechanical",
+           mechanical("\n\treturn x*y/-z\n"), "return x*y/ -z")
     expect("selftest_sep_incr", sep("x++\ny = 1"), "x++;\ny = 1")
     expect("selftest_sep_decr", sep("x--\ny = 1"), "x--;\ny = 1")
     expect("selftest_sep_incr_break", sep("w++\nbreak"), "w++;\nbreak")

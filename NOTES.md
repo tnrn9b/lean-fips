@@ -262,7 +262,7 @@ External DSLs" (FMCAD 2026; doi:10.5281/zenodo.22145618), via TWISTED-lean,
 CC BY 4.0 (`DSLean/LICENSE.md` and the attribution header carried verbatim).
 It was carried from Lean 4.33 to 4.35.0 with no change forced by the toolchain.
 Local changes are marked `-- GOFIPS` (mirroring TWISTED's `-- TWISTED`) and
-there are **seven** (5, 6 and 7 are Phase 1's; see "DSLean changes Phase 1
+there are **eight** (5 to 8 are Phase 1's; see "DSLean changes Phase 1
 needed"):
 
 1. **Mathlib removed** (`ExternalToLean/Elaboration.lean`): the `import
@@ -305,6 +305,12 @@ needed"):
    what a dotted name means; with no rule that parses the parts, the
    identifier is refused. Applies only to a DSL that declares `identCast`.
    The Go grammar's selector rule turns `c.f` into `sel (ident "c") "f"`.
+8. **Go's lexical pre-scan** (`Command.lean`, `Utils/Datatypes.lean`,
+   `ExternalToLean/Elaboration.lean`, `ExternalToLean/Main.lean`):
+   `(lexicalSyntax := "go")` makes `parseExternal` scan the input before
+   Lean tokenizes it, so Lean's comment openers cannot silently eat Go text.
+   Outside literals it refuses a slash-minus pair and rewrites Go's `--` to
+   the reserved spelling `~-~`. Opt-in; `Go/Grammar.lean` declares it.
 
 Changes 2 and 3 look like upstream bugs and are worth reporting upstream.
 `DSLean/Examples.lean` also carries two `-- GOFIPS` spelling fixes (`ℤ` is
@@ -734,12 +740,12 @@ is on Lean 4.33.0; this project is on 4.35.0. DSLean built unmodified on 4.35.0:
 no change was forced by the toolchain, and the earlier 4.27 to 4.33 carry
 needed none either (it has no `-- TWISTED` changes).
 
-`-- GOFIPS` changes to the library: **seven**. They are summarised under
+`-- GOFIPS` changes to the library: **eight**. They are summarised under
 "What the DSLean port needed" at the top of this file; the detail is in this
 section (the Mathlib removal), under "DSLean changes Task 7 needed" (argument
 precedences, the delimited-slot 60, and `identCast`) and under "DSLean changes
-Phase 1 needed" (bounded chain depth, opt-in Go integer literals, and dotted
-identifiers). Two
+Phase 1 needed" (bounded chain depth, opt-in Go integer literals, dotted
+identifiers, and the opt-in Go lexical pre-scan). Two
 more patches were written and measured and then reverted, so they are not in the
 tree: expected-type propagation (see "The feasibility gate") and a `String`-slot
 route for the statement builders (see "The statement grammar (Task 8)").
@@ -1111,11 +1117,11 @@ upstream rather than carrying forever.
 
 ## DSLean changes Phase 1 needed
 
-Phase 1, piece 1, Task 2 added two `-- GOFIPS` changes and Task 4 added a
-third. Change 5 is not opt-in and applies to every DSL in the tree; change 6
-is opt-in; change 7 applies only to a DSL that declares `identCast`. The
-paragraph that follows is about changes 5 and 6; change 7's own section
-says what was checked for it.
+Phase 1, piece 1, Task 2 added two `-- GOFIPS` changes and Task 4 added two
+more. Change 5 is not opt-in and applies to every DSL in the tree; changes 6
+and 8 are opt-in; change 7 applies only to a DSL that declares `identCast`.
+The paragraph that follows is about changes 5 and 6; changes 7 and 8 have
+their own sections, which say what was checked for them.
 `Tests/DSLeanSmoke.lean`, `Tests/InductiveTarget.lean` and
 `DSLean/Examples.lean` still pass, `DSLean/Examples.lean`'s output is
 byte-identical to the output before the changes (measured: same sha1 over
@@ -1305,6 +1311,72 @@ gofmt never writes that space, and `go-oracle asts` refuses a type
 assertion, so a body containing either spelling fails
 `tools/oracle-check.sh asts`. `Tests/Rejection.lean` pins both spellings.
 
+### 8. Go's lexical pre-scan: Lean's comment openers are not Go
+
+**The hazard.** `parseExternal` hands the input to Lean's own tokenizer, and
+Lean's whitespace reader opens a line comment at two minus signs and a block
+comment at a slash followed by a minus sign, after any token. Go has no such
+comments: `--` is its decrement token and the slash-minus pair is `/` then
+unary `-`, which gofmt does emit (`a/-b`, `x*y/-z`). Measured before this
+change, each of these parsed SILENTLY to a different program:
+
+| input | parsed as |
+|---|---|
+| `x = a--b` | `[assign [ident "x"] [ident "a"]]` |
+| `x = a -- b; y = c` | the same; `y = c` dropped too |
+| `x = s` slash-minus ` c ` minus-slash ` + 1` | `x = s + 1` |
+| `return a/-b; return c` | refused, "unterminated comment" (loud, by luck) |
+
+At position 0 Lean does not skip whitespace, so `--int32(5)` happened to
+tokenize as two minus signs, and a guard pinned it as a double negation,
+which Go's lexer does not accept. Worse, the `i--` loop-header guard in
+`Tests/Rejection.lean` passed only because `-- { v = q }` was eaten as a
+comment: `for i := 0; i < n; i` gave the identical message.
+
+**The change.** A new `external` clause, `(lexicalSyntax := "go")` (only
+`"go"` is accepted; any other value, or a second clause, is refused when the
+DSL is declared), stored as `goLexical` on the numeral equivalence like
+change 6's `goIntLits`. When it is set, `parseExternal` runs
+`goLexicalScan` over the input first. Outside interpreted string, rune and
+raw string literals, the scan:
+
+* refuses a slash immediately followed by a minus sign: "Go lexical scan:
+  '/' followed by '-' at byte N would open a Lean comment; write '/ -'";
+* rewrites each `--`, left to right as Go's lexer reads `---`, to the
+  reserved spelling `~-~` (`goLexicalDecrement`);
+* refuses an input that already contains `~-~`.
+
+**The spelling `~-~`.** `~` is not a Go operator in a function body, so the
+spelling cannot be Go text, and it neither begins nor ends with `-`, so no
+rewrite leaves a `--` for Lean to see (`---` becomes `~-~-`). No rule names
+it yet: Task 5's decrement rule is to be written as `x "~-~"`. Until then
+every mapped `--` fails to parse loudly (`i--` gives "unexpected trailing
+characters ~-~"; `for … i-- {` gives "expected '++'").
+
+**The normalizer's side.** `normalize-go.py`'s `space_slash_minus`, the last
+whitespace step of the mechanical pass, writes a `/` token touching a `-`
+token as `a/ -b`. That is the same Go (the two are separate tokens to Go's
+lexer), so go/parser's AST and the oracle are unchanged, and a real body
+with `a/-b` still derives. Selftests cover `a/-b`, `x*y/-z`, an unchanged
+`a / -b`, a pair inside a string, and the pass through `mechanical`. None of
+the six pinned bodies contains the pair.
+
+**Other DSLs are unaffected.** Without the clause the scan never runs;
+`Tests/DSLeanDotted.lean` pins that a DSL without it still reads `x --y` as
+`x`, as upstream does. `DSLean/Examples.lean`'s output is byte-identical to
+its output at the Phase 1 base `a9b5f88` (both sha1
+`2317b89652b723f4779c76ea9fbcafb776ff9e5e`, elaborated in a worktree at the
+base and in the tree).
+
+**Pinned in** `Tests/Rejection.lean` ("Lean's comment openers are not Go"):
+each input in the table now fails loudly, as do `x = a---b`, `x = a ~-~ b`
+and `i--`; `return a/ -b` and `return x*y/ -z` parse to the trees Go reads.
+
+**A related scanner fact, not fixed.** Lean also admits `!`, `?` and `'` in
+identifiers. So `a!=b` scans as the identifier `a!` and fails loudly, while
+`a.x'` parses (a selector with the field `x'`). gofmt always spaces `!=`, and
+go/parser rejects `'` in an identifier, so the AST oracle catches both.
+
 ## The expression grammar (Task 7)
 
 `GoFips140Lean/Go/Grammar.lean` holds the rule table; `Tests/GrammarExpr.lean`
@@ -1438,7 +1510,7 @@ the evaluated tree cannot express, by name; it accepts only `len(e)`,
 `min(a, b)` and `T(e)` for the seven basic types, as before. The derived
 trees are unchanged in value (`Tests/Derived.lean`, the six
 `<prefix>_lower_eq` theorems and `tools/oracle-check.sh asts` pass as
-before), and `tools/oracle-fixtures/asts-exprs.json` holds 28 fragments
+before), and `tools/oracle-fixtures/asts-exprs.json` holds 31 fragments
 covering the new forms, which `oracle-check.sh asts` checks against
 go/parser.
 
@@ -1447,7 +1519,11 @@ go/parser.
   `Go.Surface.argsAppend`), and one call rule `f "(" args ")"` takes one
   expression or such a list (`Go.Surface.ToArgs`); `f "(" ")"` is the
   zero-argument call. The parenthesis rule is ascribed `SExpr`, so a
-  parenthesised list `f((a, b))` cannot flatten into `f(a, b)`.
+  parenthesised list `f((a, b))` cannot flatten into `f(a, b)`. A trailing
+  comma, `f(a, b,)` as gofmt writes it when `)` sits on its own line, is a
+  postfix comma rule whose result type (`TrailingArgs`) only the call rule
+  accepts, so `f(a,,)` and `f(a,, b)` fail; a rule `f "(" args "," ")"` does
+  not work, because the infix comma commits on the `,` (measured).
 * **Precedence.** `||` and `&&` took rungs 2 and 4, and every level above
   moved up by two, because an expression may not sit at rung 0 with the
   statements (a statement's right operand demands 61). The comma is at rung
