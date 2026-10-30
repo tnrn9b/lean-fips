@@ -15,8 +15,9 @@
   Each `bits.Mul64`, `Add64` and `Sub64` is `Go.Arith.mul64`, `add64` and
   `sub64`, the functions the evaluator's declared stand-ins are bound to. A
   `var x uint64` produces no `let`: the script checks that the next statement
-  assigns `x`. `p256MulRefWith` takes the conditional move as a parameter;
-  see tools/shallow-go.py for why.
+  assigns `x`. `p256MulRefWith` takes the conditional move as a parameter,
+  and is split into a head and a tail at the final subtraction; see
+  tools/shallow-go.py for why.
 -/
 import GoFips140Lean.Arith.Word
 
@@ -32,10 +33,9 @@ def p256CmovznzU64Ref (arg1 arg2 arg3 : UInt64) : UInt64 :=
   x2
 
 set_option maxRecDepth 10000 in
-/-- fiat's `p256Mul` on the limbs of its two inputs, with the conditional
-    move `cmovznz` in place of `p256CmovznzU64`. -/
-def p256MulRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
-    (a b : Vector UInt64 4) : Vector UInt64 4 :=
+/-- fiat's `p256Mul`, every statement before the final subtraction, ending
+    in the variables the rest reads. -/
+def p256MulHead (a b : Vector UInt64 4) : UInt64 × UInt64 × UInt64 × UInt64 × UInt64 × UInt64 × UInt64 × UInt64 × UInt64 × UInt64 :=
   let x1 := a[1]
   let x2 := a[2]
   let x3 := a[3]
@@ -134,12 +134,25 @@ def p256MulRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
   let (x176, x177) := sub64 x167 (0xffffffff : UInt64) x175
   let (x178, x179) := sub64 x169 (0x0 : UInt64) x177
   let (x180, x181) := sub64 x171 (0xffffffff00000001 : UInt64) x179
+  (x173, x181, x174, x165, x176, x167, x178, x169, x180, x171)
+
+/-- fiat's `p256Mul` from the final subtraction on, with the conditional move
+    `cmovznz` in place of `p256CmovznzU64`. -/
+def p256MulTail (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
+    (x173 x181 x174 x165 x176 x167 x178 x169 x180 x171 : UInt64) : Vector UInt64 4 :=
   let (_, x183) := sub64 x173 (0x0 : UInt64) x181
   let x184 := cmovznz x183 x174 x165
   let x185 := cmovznz x183 x176 x167
   let x186 := cmovznz x183 x178 x169
   let x187 := cmovznz x183 x180 x171
   #v[x184, x185, x186, x187]
+
+/-- fiat's `p256Mul` on the limbs of its two inputs, with the conditional
+    move `cmovznz` in place of `p256CmovznzU64`. -/
+def p256MulRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
+    (a b : Vector UInt64 4) : Vector UInt64 4 :=
+  let (x173, x181, x174, x165, x176, x167, x178, x169, x180, x171) := p256MulHead a b
+  p256MulTail cmovznz x173 x181 x174 x165 x176 x167 x178 x169 x180 x171
 
 /-- fiat's `p256Mul`, with piece 4's `cmov` as the conditional move. -/
 def p256MulRef (a b : Vector UInt64 4) : Vector UInt64 4 :=

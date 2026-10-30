@@ -495,6 +495,18 @@ TEST_THEOREMS=(
   "Tests.Loop.no_pure_f_for_copy"
   "Tests.Loop.compare_pure_fold_x3"
   "Tests.Loop.bound_lt_instance"
+  # Phase 1 piece 2a: fiat's `p256Mul` through the evaluator. Concrete
+  # agreement with `montMul`, the symbolic definitional equality with the
+  # generated reference (`kernel_rfl`, a kernel-only check), and the lemmas
+  # that carry it from fiat's masked move to `cmov`.
+  "Tests.MeasureP256Mul.p256Mul_concrete"
+  "Tests.MeasureP256Mul.p256Mul_eval"
+  "Tests.MeasureP256Mul.allOnes_and"
+  "Tests.MeasureP256Mul.p256CmovznzU64Ref_eq_cmov"
+  "Tests.MeasureP256Mul.p256MulTail_congr"
+  "Tests.MeasureP256Mul.p256MulRefWith_congr"
+  "Tests.MeasureP256Mul.p256MulRefWith_cmov"
+  "Tests.MeasureP256Mul.p256Mul_symbolic"
 )
 
 # ---------------------------------------------------------------------------

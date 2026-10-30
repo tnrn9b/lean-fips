@@ -48,6 +48,14 @@ which is a lemma, not a definitional equality. With the parameter, the
 evaluator's result is compared with `p256MulRefWith p256CmovznzU64Ref` by
 evaluation alone, and `p256MulRef` follows by that lemma.
 
+To keep that lemma small, `p256MulRefWith` is emitted in two parts, still
+one `let` per Go statement in source order: `p256MulHead`, every statement
+before the final `Sub64`, returning the variables the rest reads, and
+`p256MulTail`, the final `Sub64`, the four moves and the result. The
+condition of every move is the borrow of that final `Sub64`, which is 0 or 1
+whatever its inputs, so the lemma is about `p256MulTail` alone and never
+unfolds the head.
+
 Expressions: identifiers, hexadecimal and decimal constants, parentheses,
 binary `+ * & |` and unary `^`, and the conversions `uint64(e)` and
 `p256Uint1(e)`. `p256Uint1` is a named type whose underlying type is
@@ -347,10 +355,59 @@ def lean_expr(fn, e, spec):
     raise AssertionError(e)
 
 
-def lean_body(fn, cmov_name):
+def expr_ids(e):
+    """The identifiers an expression reads, in order."""
+    if e[0] == "id":
+        return [e[1]]
+    if e[0] in ("lit", "idx"):
+        return []
+    if e[0] in ("conv", "un"):
+        return expr_ids(e[2])
+    return expr_ids(e[2]) + expr_ids(e[3])
+
+
+def split_mul(fn):
+    """`p256Mul`'s statements split before the final subtraction: the head is
+    everything up to the last `bits` call before the first conditional move,
+    the tail is that call, the moves and the stores. Returns (head, tail,
+    live), where `live` lists the head's variables the tail reads, in the
+    order the tail first reads them."""
+    body = [st for st in parse_body(fn) if st[0] != "var"]
+    first_cmov = next((k for k, st in enumerate(body) if st[0] == "cmov"), None)
+    if first_cmov is None:
+        refuse(fn, fn, "no conditional move to split at")
+    cut = max((k for k in range(first_cmov) if body[k][0] == "tuple"), default=None)
+    if cut is None:
+        refuse(fn, fn, "no bits call before the first conditional move")
+    head, tail = body[:cut], body[cut:]
+    defined, live = set(), []
+    for st in tail:
+        reads = []
+        if st[0] == "tuple":
+            reads = [i for a in st[4] for i in expr_ids(a)]
+        elif st[0] == "cmov":
+            reads = [i for a in st[2] for i in expr_ids(a)]
+        elif st[0] == "define":
+            reads = expr_ids(st[2])
+        elif st[0] in ("outidx", "outptr"):
+            reads = [st[-1]]
+        for i in reads:
+            if i not in defined and i not in live:
+                live.append(i)
+        if st[0] == "tuple":
+            defined.update(t for t in st[1:3] if t != "_")
+        elif st[0] in ("cmov", "define"):
+            defined.add(st[1])
+    if any(st[0] in ("cmov", "outidx", "outptr") for st in head):
+        refuse(fn, fn, "the head must not move or store")
+    return head, tail, live
+
+
+def lean_lines(fn, stmts, cmov_name):
+    """One `let` per statement; returns (lines, element stores, pointer store)."""
     spec = FUNCS[fn]
     lines, outs, result = [], {}, None
-    for st in parse_body(fn):
+    for st in stmts:
         if st[0] == "var":
             continue
         if st[0] == "define":
@@ -370,6 +427,13 @@ def lean_body(fn, cmov_name):
             if result is not None:
                 refuse(fn, "*" + spec["out"], "written twice")
             result = st[1]
+    return lines, outs, result
+
+
+def lean_body(fn, cmov_name):
+    """A whole body as one `let` chain ending in its result."""
+    spec = FUNCS[fn]
+    lines, outs, result = lean_lines(fn, parse_body(fn), cmov_name)
     if "limbs" in spec:
         if sorted(outs) != list(range(spec["limbs"])):
             refuse(fn, spec["out"], "every limb must be written exactly once")
@@ -379,6 +443,20 @@ def lean_body(fn, cmov_name):
             refuse(fn, spec["out"], "a scalar result is written once through *%s" % spec["out"])
         lines.append("  %s" % result)
     return "\n".join(lines)
+
+
+def lean_mul_parts(fn):
+    """`p256Mul` as a head (a `let` chain ending in the tuple of its live
+    variables) and a tail (a `let` chain from those variables to the result)."""
+    spec = FUNCS[fn]
+    head, tail, live = split_mul(fn)
+    hl, ho, hr = lean_lines(fn, head, "cmovznz")
+    hl.append("  (%s)" % ", ".join(live))
+    tl, outs, tr = lean_lines(fn, tail, "cmovznz")
+    if sorted(outs) != list(range(spec["limbs"])) or tr is not None:
+        refuse(fn, spec["out"], "every limb must be written exactly once")
+    tl.append("  #v[%s]" % ", ".join(outs[k] for k in range(spec["limbs"])))
+    return "\n".join(hl), "\n".join(tl), live
 
 
 def src_sha(prefix):
@@ -403,8 +481,9 @@ def render_module():
   Each `bits.Mul64`, `Add64` and `Sub64` is `Go.Arith.mul64`, `add64` and
   `sub64`, the functions the evaluator's declared stand-ins are bound to. A
   `var x uint64` produces no `let`: the script checks that the next statement
-  assigns `x`. `p256MulRefWith` takes the conditional move as a parameter;
-  see tools/shallow-go.py for why.
+  assigns `x`. `p256MulRefWith` takes the conditional move as a parameter,
+  and is split into a head and a tail at the final subtraction; see
+  tools/shallow-go.py for why.
 -/
 import GoFips140Lean.Arith.Word
 
@@ -418,19 +497,37 @@ def p256CmovznzU64Ref (arg1 arg2 arg3 : UInt64) : UInt64 :=
 %s
 
 set_option maxRecDepth 10000 in
+/-- fiat's `p256Mul`, every statement before the final subtraction, ending
+    in the variables the rest reads. -/
+def p256MulHead (a b : Vector UInt64 4) : %s :=
+%s
+
+/-- fiat's `p256Mul` from the final subtraction on, with the conditional move
+    `cmovznz` in place of `p256CmovznzU64`. -/
+def p256MulTail (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
+    (%s : UInt64) : Vector UInt64 4 :=
+%s
+
 /-- fiat's `p256Mul` on the limbs of its two inputs, with the conditional
     move `cmovznz` in place of `p256CmovznzU64`. -/
 def p256MulRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
     (a b : Vector UInt64 4) : Vector UInt64 4 :=
-%s
+  let (%s) := p256MulHead a b
+  p256MulTail cmovznz %s
 
 /-- fiat's `p256Mul`, with piece 4's `cmov` as the conditional move. -/
 def p256MulRef (a b : Vector UInt64 4) : Vector UInt64 4 :=
   p256MulRefWith cmov a b
 
 end %s
-""" % (src_sha(CMOV), src_sha(MUL), NAMESPACE,
-       lean_body(CMOV, None), lean_body(MUL, "cmovznz"), NAMESPACE)
+""" % ((src_sha(CMOV), src_sha(MUL), NAMESPACE, lean_body(CMOV, None))
+       + mul_args() + (NAMESPACE,))
+
+
+def mul_args():
+    head, tail, live = lean_mul_parts(MUL)
+    return (" × ".join(["UInt64"] * len(live)), head, " ".join(live), tail,
+            ", ".join(live), " ".join(live))
 
 
 # ---------------------------------------------------------------------------
