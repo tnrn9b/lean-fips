@@ -141,13 +141,16 @@ mutual
 
 /-- A statement. Each surface statement becomes exactly one evaluated one. -/
 def stmt : SStmt → Except Refusal GoStmt
-  | .varDecl x t => return .varDecl x (← varType t)
+  | .varDecl x t =>
+      if x == "_" then refuse "varDecl" "the blank identifier as a var name"
+      else return .varDecl x (← varType t)
   | .define [x] [e] =>
-      if x == "_" then refuse "define" "the blank identifier as the only name"
+      if x == "_" then refuse "define" "the blank identifier as the only name (no new variable)"
       else return .define x (← expr e)
   | .define _ _ => refuse "define" "one name and one value"
   | .assign [.ident x] [e] =>
-      if x == "_" then refuse "assign" "assignment to the blank identifier"
+      if x == "_" then
+        refuse "assign" "assignment to the blank identifier (the evaluated tree has no discard)"
       else return .assign x (← expr e)
   | .assign [.index s i] [e] => return .assignIdx (← expr s) (← expr i) (← expr e)
   | .assign _ _ => refuse "assign" "one target (a name or x[i]) and one value"
@@ -161,7 +164,9 @@ def stmt : SStmt → Except Refusal GoStmt
   | .ifReturn c [e] => return .ifReturn (← expr c) (← expr e)
   | .ifReturn _ _ => refuse "ifReturn" "one result"
   | .ifPanic c msg => return .ifPanic (← expr c) msg
-  | .forCount i bound body => return .forCount i (← expr bound) (← stmts body)
+  | .forCount i bound body =>
+      if i == "_" then refuse "forCount" "the blank identifier as the loop counter"
+      else return .forCount i (← expr bound) (← stmts body)
   | .ret [] => .ok .retVoid
   | .ret [e] => return .ret (← expr e)
   | .ret _ => refuse "ret" "at most one result"

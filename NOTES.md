@@ -262,7 +262,7 @@ External DSLs" (FMCAD 2026; doi:10.5281/zenodo.22145618), via TWISTED-lean,
 CC BY 4.0 (`DSLean/LICENSE.md` and the attribution header carried verbatim).
 It was carried from Lean 4.33 to 4.35.0 with no change forced by the toolchain.
 Local changes are marked `-- GOFIPS` (mirroring TWISTED's `-- TWISTED`) and
-there are **six** (5 and 6 are Phase 1's; see "DSLean changes Phase 1
+there are **seven** (5, 6 and 7 are Phase 1's; see "DSLean changes Phase 1
 needed"):
 
 1. **Mathlib removed** (`ExternalToLean/Elaboration.lean`): the `import
@@ -297,6 +297,14 @@ needed"):
    placement), refusing a spelling Go refuses (`08`). Opt-in; a DSL without
    the clause keeps upstream's `String.toNat?`. `Go/Grammar.lean` declares
    it.
+7. **A dotted identifier is re-parsed, never handed to `identCast`**
+   (`ExternalToLean/Main.lean`, `elabExternal`): Lean's tokenizer reads
+   `c.f` as one identifier, so a DSL whose identifiers are data received
+   `"c.f"` as one name. The parts are re-parsed as `c . f` in the DSL's own
+   category and that parse is elaborated, so the DSL's own `.` rule decides
+   what a dotted name means; with no rule that parses the parts, the
+   identifier is refused. Applies only to a DSL that declares `identCast`.
+   The Go grammar's selector rule turns `c.f` into `sel (ident "c") "f"`.
 
 Changes 2 and 3 look like upstream bugs and are worth reporting upstream.
 `DSLean/Examples.lean` also carries two `-- GOFIPS` spelling fixes (`ℤ` is
@@ -617,7 +625,11 @@ only compared against. `tools/oracle-check.sh` runs both.
   `go-oracle asts` parses `normalize-go.py --fragments` with go/parser and prints
   the same format; the two are diffed. It reads only fragment text, so it takes
   no GOROOT, skips the VERSION check, and uses the `go` on `PATH` (it prints that
-  `go version`). CI runs it under `setup-go` 1.24.7.
+  `go version`). CI runs it under `setup-go` 1.24.7. Since Phase 1, Task 4 it
+  also checks `tools/oracle-fixtures/asts-exprs.json`, fragments for grammar
+  forms the derived functions do not use: `go-oracle asts` renders them, and
+  `fromExternal go` parses them in a Lean file generated from the same JSON,
+  so the two sides cannot drift; any difference or refusal fails the check.
 * `mutation-bodies GOROOT` and `mutation-asts` prove each comparison can fail:
   the unmutated run must pass, then a deliberate fault (`bodies-off-by-one`;
   the first `(lit 1)` printed as `(lit 2)`) must be caught as a disagreement and
@@ -641,14 +653,17 @@ convention holds in `asts` and `bodies`. `go-oracle` itself exits 1 on a refusal
 and 2 on bad arguments; `normalize-go.py` exits non-zero with a message on any
 refusal.
 
-**Known gaps in the kept grammar, parked for Phase 1.** Neither affects a
-pinned function, and the AST oracle would catch either.
+**Known gaps in the kept grammar, parked for Phase 1.** Neither affected a
+pinned function, and the AST oracle would have caught either. Both are now
+fixed.
 
-* Octal: the grammar decodes `017` as 17; Go gives 15.
-* Dotted names: `c.f` parses as one ordinary variable and the evaluator binds
-  it (`c.f := uint32(3); return c.f` gives `ok 3`), though Go rejects the
-  program. Phase 1 must refuse dotted names or map them to selectors. See
-  `Tests/Rejection.lean`, "Class 2".
+* Octal: the grammar decoded `017` as 17; Go gives 15. Fixed in Phase 1,
+  Task 2 (DSLean change 6).
+* Dotted names: `c.f` parsed as one ordinary variable and the evaluator bound
+  it (`c.f := uint32(3); return c.f` gave `ok 3`), though Go rejects the
+  program. Fixed in Phase 1, Task 4: a dotted name is a selector (DSLean
+  change 7 and the grammar's selector rule), and `c.f := …` fails to parse.
+  See `Tests/Rejection.lean`, "`s.field`, a dotted name".
 
 **Prelude and its probe.** The Prelude's one unfreeze landed in two commits,
 6e982f4 and b92aa35 (file sha256 278ee307… and then 1ee57def…): review
@@ -719,11 +734,12 @@ is on Lean 4.33.0; this project is on 4.35.0. DSLean built unmodified on 4.35.0:
 no change was forced by the toolchain, and the earlier 4.27 to 4.33 carry
 needed none either (it has no `-- TWISTED` changes).
 
-`-- GOFIPS` changes to the library: **six**. They are summarised under
+`-- GOFIPS` changes to the library: **seven**. They are summarised under
 "What the DSLean port needed" at the top of this file; the detail is in this
 section (the Mathlib removal), under "DSLean changes Task 7 needed" (argument
 precedences, the delimited-slot 60, and `identCast`) and under "DSLean changes
-Phase 1 needed" (bounded chain depth, and opt-in Go integer literals). Two
+Phase 1 needed" (bounded chain depth, opt-in Go integer literals, and dotted
+identifiers). Two
 more patches were written and measured and then reverted, so they are not in the
 tree: expected-type propagation (see "The feasibility gate") and a `String`-slot
 route for the statement builders (see "The statement grammar (Task 8)").
@@ -1095,8 +1111,11 @@ upstream rather than carrying forever.
 
 ## DSLean changes Phase 1 needed
 
-Phase 1, piece 1, Task 2 added two `-- GOFIPS` changes. Change 5 is not
-opt-in and applies to every DSL in the tree; change 6 is opt-in.
+Phase 1, piece 1, Task 2 added two `-- GOFIPS` changes and Task 4 added a
+third. Change 5 is not opt-in and applies to every DSL in the tree; change 6
+is opt-in; change 7 applies only to a DSL that declares `identCast`. The
+paragraph that follows is about changes 5 and 6; change 7's own section
+says what was checked for it.
 `Tests/DSLeanSmoke.lean`, `Tests/InductiveTarget.lean` and
 `DSLean/Examples.lean` still pass, `DSLean/Examples.lean`'s output is
 byte-identical to the output before the changes (measured: same sha1 over
@@ -1235,6 +1254,57 @@ Some malformed spellings never reach the decoder, because Lean's tokenizer
 already refuses them at parse time: `0x`, `0x_`, `1_`, `0xG` and `0b2` each
 give "Syntax error in input" (measured).
 
+### 7. A dotted identifier is re-parsed, never handed to `identCast`
+
+**The problem.** Lean's tokenizer continues an identifier across any `.`
+followed by an identifier character (`identFnAux`, `isIdCont`), so `c.f` and
+`bits.Mul64` each arrive as ONE identifier token, whatever rules the DSL
+declares; a `.` atom does not split them. Through `identCast` the Go grammar
+therefore produced `ident "c.f"`, a variable named `c.f`, and
+`c.f := uint32(3); return c.f` evaluated to 3 though Go rejects the program
+(the Phase 0 dotted-name defect). A selector rule `x "." f` alone fixes
+nothing, because it never sees the dot. Measured with Task 4's grammar and
+this change reverted: `a.b.c` parsed to `ident "a.b.c"` and `c.f := e` to
+`define ["c.f"] [ident "e"]`, while `(c).f`, where `)` ends the token
+before the dot, was already `sel (ident "c") "f"`.
+
+**The change** (`ExternalToLean/Main.lean`, the `identCast` branch of
+`elabExternal`). When the DSL declares `identCast` and the identifier has
+more than one part, the parts are joined with " . ", parsed in the DSL's own
+category with `parseExternalWithNamespace`, and that parse is elaborated in
+place of the identifier. So the DSL's own `.` rule decides what a dotted name
+means, and each part reaches `identCast` on its own. If the parts do not
+parse, the identifier is refused ("identifier 'c.f' contains '.', and its
+parts 'c . f' do not parse in this language"). A one-part name that still
+contains `.` (spellable only as `«a.b»`) is refused too. A DSL without
+`identCast` is untouched; no DSL in the tree other than `go` declares it.
+`Tests/DSLeanDotted.lean` pins both refusals with a DSL that has no `.` rule.
+
+**Why re-parse rather than build the selector in DSLean.** DSLean knows
+nothing of Go. Re-parsing routes a dotted name through the same rule as an
+explicit `.` after any other primary (`f(x).y`, `s[i].f`, `(c).f`), so
+`c.f`, `c . f` and `(c).f` give one tree, as in go/parser, from one rule.
+The re-parse happens at a leaf, so the selector binds exactly as tightly as
+the identifier it replaces: `-c.f` is `unop "-" (sel …)`, `c.f[i]` is
+`index (sel …) i`, `c.f(x)` is `call (sel …) [x]`.
+
+**What the Go grammar does with it.** The selector rule is
+`x "." f <==> SExpr.sel x (selName f)` at `primaryLevel`. `selName` needs a
+`SelName f` instance, which exists only for an identifier, so a field that
+is not one fails to elaborate. A name on the left of `:=` or after `var`
+must be an identifier, and those rules demand `NotSelector` of it, so
+`c.f := e` fails to parse ("failed to synthesize NotSelector …"), which is
+Review Focus 4. Both are ordinary instance arguments of the rules' target
+functions (`Go/StmtBuilders.lean`), resolved by DSLean's existing
+`synthTCMVarsIn` after the blanks are filled; no further DSLean change.
+
+**One limitation, pinned.** `x.(T)` (a type assertion) fails to parse,
+because Lean reads `.(` as one token. Written with a space, `x . (T)`, the
+parenthesis rule leaves no trace and the selector rule reads it as `x.T`.
+gofmt never writes that space, and `go-oracle asts` refuses a type
+assertion, so a body containing either spelling fails
+`tools/oracle-check.sh asts`. `Tests/Rejection.lean` pins both spellings.
+
 ## The expression grammar (Task 7)
 
 `GoFips140Lean/Go/Grammar.lean` holds the rule table; `Tests/GrammarExpr.lean`
@@ -1254,10 +1324,11 @@ intuition gives the wrong tree, and both are pinned by a test:
 
 The ladder lives in `Go.Precedence` as named `Nat`s and is applied with
 `(precedence := k)`. Declaration order carries no precedence in DSLean; it is
-the `k` values that do the work. `&&` and `||` have named rungs but no rules,
-because `GoBinOp` has no logical connectives. `/` and `%` are Go level 5 but
-absent from `GoBinOp`, so a body using them fails to parse — which is the
-intended behaviour.
+the `k` values that do the work. Until Phase 1, Task 4, `&&` and `||` had
+named rungs but no rules, and `/` and `%` had no rules either, so a body
+using any of them failed to parse. Since Task 4 all four parse, as go/parser
+reads them, and `Go.lower` refuses them, because `GoBinOp` has none of them;
+see "Calls, selectors and the remaining operators (Phase 1, Task 4)" below.
 
 **Spacing by two is headroom, not necessity.** An earlier draft of this file
 claimed the gap was required, on the reasoning that a rule at `k` accepts a
@@ -1267,8 +1338,9 @@ node precedence `60 + k` and demands `61 + k` of its right operand, so an
 operator at a LOWER level `j < k` can never satisfy it at any spacing.
 Measured: the levels set to 0/1/2/3/4/5/6 and the whole of
 `Tests/GrammarExpr.lean` passes with no errors. The gap is kept only so a level
-can be inserted later — `&&` and `||` are already named and vacant — without
-renumbering everything below it.
+can be inserted later without renumbering everything below it. (Task 4 moved
+the whole ladder up by two so that `||` no longer shares rung 0 with the
+statements; see below.)
 
 ### Negative constants: always type them, and write `-T(n)`, never `T(-n)`
 
@@ -1330,29 +1402,98 @@ into `none` downstream in Task 9.
 `x32 - y32 - 1`) — so nothing in the current slice depends on any of this. It
 is written down so a later slice finds the rule rather than a silent `none`.
 
-### Conversion and builtin names cannot be Go variable names
+### Conversion and builtin names were reserved (until Phase 1, Task 4)
 
 `len`, `min`, `byte`, `uint8`, `uint32`, `uint64`, `int32`, `int64` and `int`
-are declared as ATOMS, so none can be a Go variable name in text this grammar
-parses: each is the head of a rule, and on its own fails with
+were declared as ATOMS, so none could be a Go variable name in text this
+grammar parsed: each was the head of a rule, and on its own failed with
 `unexpected end of input; expected '('`. Go permits them as identifiers (they
-are predeclared, not keywords), so a body that shadows one is outside the
-fragment. `constant_time.go` shadows none of them.
+are predeclared, not keywords).
 
-These atoms are scoped to the `go` category and do NOT become Lean keywords —
-checked, because `Prelude.lean` defines `uint32`, `int` and `byte` as abbrevs
-and a collision would have been fatal: `def probeU32 : uint32 := 7` and
-`def usesX (x y : Nat)` both still elaborate.
+These atoms were scoped to the `go` category and did NOT become Lean
+keywords — checked, because `Prelude.lean` defines `uint32`, `int` and `byte`
+as abbrevs: `def probeU32 : uint32 := 7` and `def usesX (x y : Nat)` both
+still elaborated.
+
+**Since Task 4 they are ordinary identifiers** (Ruling P2): one generic call
+rule replaces the nine dedicated ones, and `Go.lower` recognises `len`, `min`
+and the seven type names by identifier and arity. An atom is a keyword to
+Lean's scanner, so `uint32(e)` could only be a call of the identifier
+`uint32` once `uint32` stopped being an atom; the seven `var x T` rules,
+which also named the types as atoms, became one rule `"var" x t` whose type
+`Go.Surface.mkVarDecl` checks. `len = q`, `int := q` and `var uint32 byte`
+now parse, as go/parser reads them (re-pinned in `Tests/Rejection.lean`).
+`lower`'s recognition is by name, not scope: in a body that shadowed
+`uint32` with a variable, `uint32(x)` would still lower to a conversion. In
+Go that call needs a function value, which the fragment does not have, and
+any other value there is a type error; no pinned body shadows a predeclared
+name.
+
+### Calls, selectors and the remaining operators (Phase 1, Task 4)
+
+The grammar now parses every Phase 1 expression form into the surface tree,
+as go/parser reads it: calls of any callee and arity, selectors, unary `!`
+and `&`, and binary `/`, `%`, `&&` and `||`. `Go.lower` refuses each form
+the evaluated tree cannot express, by name; it accepts only `len(e)`,
+`min(a, b)` and `T(e)` for the seven basic types, as before. The derived
+trees are unchanged in value (`Tests/Derived.lean`, the six
+`<prefix>_lower_eq` theorems and `tools/oracle-check.sh asts` pass as
+before), and `tools/oracle-fixtures/asts-exprs.json` holds 28 fragments
+covering the new forms, which `oracle-check.sh asts` checks against
+go/parser.
+
+* **Argument lists.** DSLean has one category per language, so a call's
+  arguments are built by a comma rule `a "," b` (target
+  `Go.Surface.argsAppend`), and one call rule `f "(" args ")"` takes one
+  expression or such a list (`Go.Surface.ToArgs`); `f "(" ")"` is the
+  zero-argument call. The parenthesis rule is ascribed `SExpr`, so a
+  parenthesised list `f((a, b))` cannot flatten into `f(a, b)`.
+* **Precedence.** `||` and `&&` took rungs 2 and 4, and every level above
+  moved up by two, because an expression may not sit at rung 0 with the
+  statements (a statement's right operand demands 61). The comma is at rung
+  1, between the statements and `||`. The note above
+  `Go.Precedence.stmtLevel` has the constraints and the measurements,
+  including a re-run of spike (c)'s two failures against these rules: the
+  delimited-slot swallow of `y = e` reproduces exactly; the argument-list
+  failure becomes an ambiguity (`choice`) against the generic comma; and
+  the spike's remedy, a multi-value rung at −1 with `seqLevel` at −2, still
+  works, which is what Task 5 will need.
+* **Selectors** need DSLean change 7, above, and the instance arguments
+  `SelName` and `NotSelector` (`Go/StmtBuilders.lean`).
 
 ## The statement grammar (Task 8)
 
 Same file, `GoFips140Lean/Go/Grammar.lean`; tests are `Tests/GrammarStmt.lean`
 and `Tests/Rejection.lean`. **No fifth DSLean patch was needed** — see below.
 
+### Since Phase 1: the safety property lives in `lower`
+
+Read the Task 8 notes below as history where they name the evaluated tree.
+In Task 8 the safety property ("out-of-fragment Go is refused, never
+mistranslated") lived in the PARTIAL BUILDERS: `identCast` was
+`GoExpr.var`, the rules targeted `Go.mkAssign`, `mkDefine`, `mkCompound`,
+`mkVarDecl` and `Go.mkForCount`, and each sent a shape it could not model to
+`Go.rejectStmt`, which the evaluator refused only when it reached it.
+
+Since Phase 1, Task 1, the grammar parses into the surface tree
+(`identCast := Go.Surface.SExpr.ident`), and the property lives in
+`Go.lower`. `mkAssign` and `mkCompound` are total; `mkDefine`, `mkVarDecl`
+and `mkForCount` send a non-name or a near-miss loop header to
+`Go.Surface.rejectStmt` (`define [] []`), which `lower` refuses; and `lower`
+refuses every surface form the evaluated tree cannot express, at translation
+time, wherever it sits, so the derivation (`Go.lowered … (by decide)`)
+refuses the whole body. The `Tests/Rejection.lean` guards test that through
+`GoTest.ls`, which marks each statement `lower` refuses as `Go.rejectStmt` so
+the old guards still read as they did, and `GoTest.lx`, which since Task 4
+fails to elaborate on a refusal, so no guard can pass on a refusal it does
+not name. Task 4 added one parse-time refusal on top: `:=` and `var` demand
+`NotSelector` of their name, so `c.f := e` fails to parse.
+
 ### The `String`-slot problem, and why no patch
 
 `GoStmt.assign`, `define`, `compound` and `varDecl` each hold a `String`,
-while `identCast := GoExpr.var` makes a parsed identifier a `GoExpr`. So the
+while `identCast := GoExpr.var` (as it was in Task 8; since Phase 1 it is
+`Go.Surface.SExpr.ident`) makes a parsed identifier a `GoExpr`. So the
 obvious rule `x "=" e <==> Go.GoStmt.assign x e` fails:
 
 ```
@@ -1376,9 +1517,11 @@ Three routes measured:
    reasoning Task 2 used to revert its patch. To re-apply: in the `.ident`
    case of the `externalIdentKind` branch, before `return mkApp identCastFn …`,
    add `if let some t := expectedType? then if (← instantiateMVars t).isConstOf ``String then return mkStrLit name.toString`.
-3. **Partial builders in the rule targets** — what the file uses.
-   `Go.mkAssign`, `mkDefine`, `mkCompound`, `mkVarDecl` take the `GoExpr`,
-   match `.var x` out, and send anything else to `Go.rejectStmt`
+3. **Partial builders in the rule targets** — what the file used in Task 8,
+   and the shape it still uses over the surface tree (see "Since Phase 1"
+   above for what changed). In Task 8,
+   `Go.mkAssign`, `mkDefine`, `mkCompound`, `mkVarDecl` took the `GoExpr`,
+   matched `.var x` out, and sent anything else to `Go.rejectStmt`
    (`.varDecl "" (.slice .byte)`). `evalStmt` refuses that statement only WHEN
    CONTROL REACHES it — a slice `var` has no zero value in the fragment, which
    Task 6 pinned — and NOT in every state: a `rejectStmt` in a position control
@@ -1565,18 +1708,20 @@ A later slice needing it will want a third DSLean change.
 
 - A repeated variable name on a rule's left-hand side is rejected at
   declaration, so the `for` rule cannot require its three occurrences of the
-  counter to agree. `Go.mkForCount` checks them instead, mapping a near-miss
-  header to `rejectStmt` — `i <= n` runs one more iteration than `forCount`
-  models, so approximating it would silently disagree with Go.
+  counter to agree. `Go.Surface.mkForCount` checks them instead, mapping a
+  near-miss header to `Go.Surface.rejectStmt`, which `lower` refuses (in
+  Task 8 it was `Go.mkForCount`, mapping to the evaluated `rejectStmt`) —
+  `i <= n` runs one more iteration than `forCount` models, so approximating
+  it would silently disagree with Go.
 - There is no `str` leaf in an external category, and an atom may not BEGIN
   with `"` (though it may contain one: `lengths")` is valid, `"subtle:` is
   not). So the `ifPanic` message is spelled as fixed atoms, and the fragment
   admits that one panic message and no other.
 - A numeral atom (`"0"`) and a multi-token atom (`":= 0"`) are both
   `invalid atom`.
-- Lean's identifier parser accepts a dot, so `s.field` parses as a single
-  `GoExpr.var "s.field"`. Not a field selection and not usable (no binding can
-  ever match), but the weakest refusal in the corpus; pinned explicitly.
+- Lean's identifier parser accepts a dot, so `s.field` parsed as a single
+  `GoExpr.var "s.field"`, the weakest refusal in the corpus. Fixed in Phase 1,
+  Task 4: it is now the selector `sel (ident "s") "field"` (DSLean change 7).
 
 ### Known gap: `toExternal` does not handle numerals (affects Task 9 Step 4)
 

@@ -25,6 +25,20 @@ def refusedAs (s : List SStmt) (construct : String) : Bool :=
   | .ok _ => false
   | .error r => r.construct == construct
 
+/-- `Go.Lower.expr e` refuses, naming `construct`. For the expression forms
+    the grammar parses and `lower` refuses (calls other than `len`, `min` and
+    the seven conversions, selectors, `!`, `&`, `/`, `%`, `&&`, `||`). -/
+def exprRefusedAs (e : SExpr) (construct : String) : Bool :=
+  match Go.Lower.expr e with
+  | .ok _ => false
+  | .error r => r.construct == construct
+
+/-- `Go.Lower.expr e` succeeds with exactly `g`. -/
+def exprLowersTo (e : SExpr) (g : GoExpr) : Bool :=
+  match Go.Lower.expr e with
+  | .ok g' => g' == g
+  | .error _ => false
+
 /-! ## The six `subtle` bodies translate to their derived trees -/
 
 #guard lowersTo compareSurface compareAst
@@ -62,6 +76,39 @@ def refusedAs (s : List SStmt) (construct : String) : Bool :=
 #guard refusedAs [SStmt.varDecl "x" (.named none "T")] "varDecl"
 -- A refusal inside a loop body refuses the whole body.
 #guard refusedAs [SStmt.forCount "i" (.ident "n") [.exprStmt (.ident "x")]] "exprStmt"
+-- `_` is representable only as an assignment or define target (Ruling P4),
+-- and the evaluated tree can express neither: it has no discard, and `_ := e`
+-- declares no new variable. So `lower` refuses `_` in every position, each
+-- with its reason; a `var` name and a loop counter are not targets at all.
+#guard refusedAs [SStmt.assign [.ident "_"] [.ident "x"]] "assign"
+#guard refusedAs [SStmt.define ["_"] [.ident "x"]] "define"
+#guard refusedAs [SStmt.varDecl "_" (.basic "uint64")] "varDecl"
+#guard refusedAs [SStmt.forCount "_" (.ident "n") [SStmt.ret []]] "forCount"
+
+/-! ## The forms Task 4 parses and the evaluated tree does not have
+
+Each parses (`Tests/GrammarExpr.lean` pins the trees) and `lower` refuses it
+by name. -/
+
+#guard exprRefusedAs (fromExternal go "f()") "call"
+#guard exprRefusedAs (fromExternal go "bits.Mul64(x, y)") "call"
+#guard exprRefusedAs (fromExternal go "p256Uint1(x)") "call"
+-- A conversion of a refused operand is refused for the operand.
+#guard exprRefusedAs (fromExternal go "uint64(p256Uint1(x))") "call"
+#guard exprRefusedAs (fromExternal go "uint32(x, y)") "call"
+#guard exprRefusedAs (fromExternal go "min(a)") "call"
+#guard exprRefusedAs (fromExternal go "c.f") "sel"
+#guard exprRefusedAs (fromExternal go "a.b.c") "sel"
+#guard exprRefusedAs (fromExternal go "!p") "unop"
+#guard exprRefusedAs (fromExternal go "&x") "addrOf"
+#guard exprRefusedAs (fromExternal go "a / b") "binop"
+#guard exprRefusedAs (fromExternal go "a % b") "binop"
+#guard exprRefusedAs (fromExternal go "a && b") "binop"
+#guard exprRefusedAs (fromExternal go "a || b") "binop"
+-- The calls `lower` does recognise, by identifier and arity (Ruling P2).
+#guard exprLowersTo (fromExternal go "len(s)") (.len (.var "s"))
+#guard exprLowersTo (fromExternal go "min(a, b)") (.min2 (.var "a") (.var "b"))
+#guard exprLowersTo (fromExternal go "uint32(x)") (.conv .uint32 (.var "x"))
 
 /-! ## Out-of-fragment parses are refused on the derivation path
 
@@ -99,9 +146,16 @@ predate the surface tree and pin the EVALUATED tree each text parses to. They
 now read a parse through these two helpers, so every expectation they state is
 unchanged.
 
-* `lx` lowers an expression parse. Every expression today's grammar parses
-  lowers; a refusal would show up as the identifier `<refused: construct>`,
-  which no expectation names, so it cannot pass by accident.
+* `lx` lowers an expression parse, and FAILS TO ELABORATE when `lower`
+  refuses it: its second argument is the proof that the translation
+  succeeds, discharged `by decide` at each use, as `Go.lowered` is. So a
+  guard that reads a parse through `lx` can never pass on a `lower` refusal,
+  in particular an `evalExpr (lx …) = none` guard always tests the evaluator,
+  as it says. (Until Phase 1, Task 4, a refusal became the identifier
+  `<refused: construct>`, which an `= none` guard could not tell from the
+  evaluator's own refusal.) Since Task 4 the grammar parses calls,
+  selectors and operators that `lower` refuses; read those with
+  `exprRefusedAs` instead.
 * `ls` lowers a statement-list parse statement by statement, recursing into
   loop bodies, and puts `Go.rejectStmt` where `lower` refuses a statement.
   That reproduces what the grammar's partial builders used to produce for an
@@ -112,20 +166,21 @@ unchanged.
 
 namespace GoTest
 
-/-- An expression parse, lowered. See the section header. -/
-def lx (e : SExpr) : GoExpr :=
-  match Go.Lower.expr e with
+/-- An expression parse, lowered; a refusal fails at elaboration. See the
+    section header. -/
+def lx (e : SExpr) (h : (Go.Lower.expr e).isOk = true := by decide) : GoExpr :=
+  match hl : Go.Lower.expr e with
   | .ok g => g
-  | .error r => .var s!"<refused: {r.construct}>"
+  | .error _ => absurd h (by rw [hl]; simp [Except.isOk, Except.toBool])
 
 mutual
 
 /-- One statement of a parse, lowered; `[Go.rejectStmt]` where refused. -/
 def lsStmt : SStmt → List GoStmt
   | .forCount i bound body =>
-      match Go.Lower.expr bound with
-      | .ok b => [.forCount i b (ls body)]
-      | .error _ => [Go.rejectStmt]
+      match i == "_", Go.Lower.expr bound with
+      | false, .ok b => [.forCount i b (ls body)]
+      | _, _ => [Go.rejectStmt]
   | s =>
       match Go.Lower.stmt s with
       | .ok g => [g]
@@ -147,6 +202,20 @@ end GoTest
 #guard GoTest.ls [SStmt.exprStmt (.ident "x")] == [Go.rejectStmt]
 #guard GoTest.ls [SStmt.forCount "i" (.ident "n") [Go.Surface.rejectStmt]]
   == [GoStmt.forCount "i" (.var "n") [Go.rejectStmt]]
+-- And refuse `_` as a loop counter, as `lower` does.
+#guard GoTest.ls [SStmt.forCount "_" (.ident "n") [SStmt.ret []]] == [Go.rejectStmt]
+
+-- `lx` is loud: an expression `lower` refuses does not elaborate through it,
+-- so no guard written with `lx` can pass on a refusal.
+/--
+error: could not synthesize default value for parameter 'h' using tactics
+---
+error: Tactic `decide` proved that the proposition
+  (Lower.expr ((SExpr.ident "f").call [])).isOk = true
+is false
+-/
+#guard_msgs(error) in
+#check GoTest.lx (fromExternal go "f()")
 
 /-! ## The surface printer agrees with `go-oracle asts`
 

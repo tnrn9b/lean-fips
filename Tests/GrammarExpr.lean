@@ -240,10 +240,13 @@ def gSel (v x y : Int64) : State :=
 -- A name that is NOT a declared atom is a `var`, however Go-ish it looks.
 #guard (GoTest.lx (fromExternal go "length")) = .var "length"
 #guard (GoTest.lx (fromExternal go "minimum")) = .var "minimum"
--- But `len`, `min` and the conversion names ARE atoms, so they cannot be Go
--- variable names here: each is the head of a rule and fails on its own.
--- Go permits them as identifiers (predeclared, not keywords), so a body that
--- shadows one is outside the fragment. `constant_time.go` shadows none.
+-- Since Phase 1, Task 4 (Ruling P2), `len`, `min` and the conversion names
+-- are no longer atoms either: each is an ordinary identifier, as in Go
+-- (predeclared, not keywords), and a call of one is an ordinary call that
+-- `lower` recognises by name. Until then each was the head of a rule and
+-- failed on its own; `Tests/Rejection.lean` has the re-pinned guards.
+#guard (GoTest.lx (fromExternal go "len")) = .var "len"
+#guard (GoTest.lx (fromExternal go "uint32")) = .var "uint32"
 #guard ((GoTest.lx (fromExternal go "lengthy")) matches .var _)
 
 #guard (GoTest.lx (fromExternal go "0")) = .lit 0
@@ -544,3 +547,122 @@ def gSel (v x y : Int64) : State :=
   = (GoTest.lx (fromExternal go "^(v - 1) & x | (v - 1) & y"))
 #guard (GoTest.lx (fromExternal go "int((uint32(x^y) - 1) >> 31)"))
   = (GoTest.lx (fromExternal go "int( ( uint32( x ^ y ) - 1 ) >> 31 )"))
+
+/-! ## Calls, selectors and the remaining operators (Phase 1, Task 4)
+
+  These guards pin the SURFACE tree, the tree `go-oracle asts` prints, and not
+  a lowered one: `Go.lower` refuses every form in this section except a call of
+  `len`, `min` or one of the seven conversions, because the evaluated tree has
+  no call, selector, `!`, `&`, `/`, `%`, `&&` or `||`. The refusals are pinned
+  in `Tests/Lower.lean` and `Tests/Rejection.lean`.
+
+  `tools/oracle-fixtures/asts-exprs.json` holds the brief's nine expressions
+  and the precedence cases below, and `tools/oracle-check.sh asts` checks that
+  go/parser reads each one as this grammar does. -/
+
+section Task4
+open Go.Surface
+
+-- The brief's nine trees.
+#guard (fromExternal go "f()" : SExpr) = .call (.ident "f") []
+#guard (fromExternal go "bits.Mul64(x, y)" : SExpr)
+  = .call (.sel (.ident "bits") "Mul64") [.ident "x", .ident "y"]
+#guard (fromExternal go "a.b.c" : SExpr) = .sel (.sel (.ident "a") "b") "c"
+#guard (fromExternal go "!p" : SExpr) = .unop "!" (.ident "p")
+#guard (fromExternal go "&x" : SExpr) = .addrOf (.ident "x")
+-- `/` and `%` are Go level 5, with `*`, and associate left.
+#guard (fromExternal go "a / b % c" : SExpr)
+  = .binop "%" (.binop "/" (.ident "a") (.ident "b")) (.ident "c")
+-- `&&` (level 2) binds tighter than `||` (level 1).
+#guard (fromExternal go "a || b && c" : SExpr)
+  = .binop "||" (.ident "a") (.binop "&&" (.ident "b") (.ident "c"))
+-- The comparisons (level 3) bind tighter than `&&`.
+#guard (fromExternal go "a == b && c < d" : SExpr)
+  = .binop "&&" (.binop "==" (.ident "a") (.ident "b")) (.binop "<" (.ident "c") (.ident "d"))
+-- A conversion to a defined type is a call, as go/parser reads it.
+#guard (fromExternal go "uint64(p256Uint1(x))" : SExpr)
+  = .call (.ident "uint64") [.call (.ident "p256Uint1") [.ident "x"]]
+
+-- Calls of any arity, through one rule over a comma-separated list.
+#guard (fromExternal go "f(a)" : SExpr) = .call (.ident "f") [.ident "a"]
+#guard (fromExternal go "f(a, b, c)" : SExpr)
+  = .call (.ident "f") [.ident "a", .ident "b", .ident "c"]
+#guard (fromExternal go "f(a, b, c, d, e)" : SExpr)
+  = .call (.ident "f") [.ident "a", .ident "b", .ident "c", .ident "d", .ident "e"]
+-- An argument may be any expression, including the loosest operators: the
+-- comma sits below `||`.
+#guard (fromExternal go "f(a || b, c && d)" : SExpr)
+  = .call (.ident "f")
+      [.binop "||" (.ident "a") (.ident "b"), .binop "&&" (.ident "c") (.ident "d")]
+#guard (fromExternal go "f(a + b, c * d)" : SExpr)
+  = .call (.ident "f")
+      [.binop "+" (.ident "a") (.ident "b"), .binop "*" (.ident "c") (.ident "d")]
+-- Nested calls keep their own argument lists.
+#guard (fromExternal go "f(g(a, b), c)" : SExpr)
+  = .call (.ident "f") [.call (.ident "g") [.ident "a", .ident "b"], .ident "c"]
+#guard (fromExternal go "f(g(a), h())" : SExpr)
+  = .call (.ident "f") [.call (.ident "g") [.ident "a"], .call (.ident "h") []]
+-- `len`, `min` and the conversions are ordinary calls (Ruling P2), and lower
+-- as before.
+#guard (fromExternal go "len(s)" : SExpr) = .call (.ident "len") [.ident "s"]
+#guard (fromExternal go "min(a, b)" : SExpr) = .call (.ident "min") [.ident "a", .ident "b"]
+#guard (fromExternal go "uint32(x)" : SExpr) = .call (.ident "uint32") [.ident "x"]
+
+-- Calls, indexing and selectors are primaries and chain left to right.
+#guard (fromExternal go "f(x)(y)" : SExpr)
+  = .call (.call (.ident "f") [.ident "x"]) [.ident "y"]
+#guard (fromExternal go "f(x).y" : SExpr) = .sel (.call (.ident "f") [.ident "x"]) "y"
+#guard (fromExternal go "s[i].f" : SExpr) = .sel (.index (.ident "s") (.ident "i")) "f"
+#guard (fromExternal go "c.f[i]" : SExpr) = .index (.sel (.ident "c") "f") (.ident "i")
+#guard (fromExternal go "c.f(x)" : SExpr) = .call (.sel (.ident "c") "f") [.ident "x"]
+#guard (fromExternal go "f(x)[i]" : SExpr) = .index (.call (.ident "f") [.ident "x"]) (.ident "i")
+-- A dotted name is a selector wherever it stands, never one identifier.
+#guard (fromExternal go "c.f + 1" : SExpr) = .binop "+" (.sel (.ident "c") "f") (.lit 1)
+#guard (fromExternal go "(c).f" : SExpr) = .sel (.ident "c") "f"
+#guard (fromExternal go "c . f" : SExpr) = .sel (.ident "c") "f"
+
+-- Unary operators bind tighter than every binary one and looser than a
+-- primary.
+#guard (fromExternal go "-c.f" : SExpr) = .unop "-" (.sel (.ident "c") "f")
+#guard (fromExternal go "!f(x)" : SExpr) = .unop "!" (.call (.ident "f") [.ident "x"])
+#guard (fromExternal go "&x[i]" : SExpr) = .addrOf (.index (.ident "x") (.ident "i"))
+#guard (fromExternal go "&c.f" : SExpr) = .addrOf (.sel (.ident "c") "f")
+#guard (fromExternal go "!a == b" : SExpr) = .binop "==" (.unop "!" (.ident "a")) (.ident "b")
+#guard (fromExternal go "!!p" : SExpr) = .unop "!" (.unop "!" (.ident "p"))
+-- Unary `&` and binary `&`, told apart by position.
+#guard (fromExternal go "a & &b" : SExpr) = .binop "&" (.ident "a") (.addrOf (.ident "b"))
+
+-- The two new rungs, level by level.
+#guard (fromExternal go "a && b || c" : SExpr)
+  = .binop "||" (.binop "&&" (.ident "a") (.ident "b")) (.ident "c")
+#guard (fromExternal go "a || b || c" : SExpr)
+  = .binop "||" (.binop "||" (.ident "a") (.ident "b")) (.ident "c")
+#guard (fromExternal go "a && b && c" : SExpr)
+  = .binop "&&" (.binop "&&" (.ident "a") (.ident "b")) (.ident "c")
+#guard (fromExternal go "a < b || c >= d" : SExpr)
+  = .binop "||" (.binop "<" (.ident "a") (.ident "b")) (.binop ">=" (.ident "c") (.ident "d"))
+#guard (fromExternal go "a + b == c && d" : SExpr)
+  = .binop "&&" (.binop "==" (.binop "+" (.ident "a") (.ident "b")) (.ident "c")) (.ident "d")
+-- `/` and `%` are at the `*` level: tighter than `+`, left-associative with `*`.
+#guard (fromExternal go "a + b / c" : SExpr)
+  = .binop "+" (.ident "a") (.binop "/" (.ident "b") (.ident "c"))
+#guard (fromExternal go "a % b * c" : SExpr)
+  = .binop "*" (.binop "%" (.ident "a") (.ident "b")) (.ident "c")
+#guard (fromExternal go "a * b / c" : SExpr)
+  = .binop "/" (.binop "*" (.ident "a") (.ident "b")) (.ident "c")
+#guard (fromExternal go "a / b / c" : SExpr)
+  = .binop "/" (.binop "/" (.ident "a") (.ident "b")) (.ident "c")
+-- Parentheses still override the ladder.
+#guard (fromExternal go "(a || b) && c" : SExpr)
+  = .binop "&&" (.binop "||" (.ident "a") (.ident "b")) (.ident "c")
+
+-- In statement position.
+#guard (fromExternal go "return c.f" : List SStmt) = [.ret [.sel (.ident "c") "f"]]
+#guard (fromExternal go "return bits.Mul64(x, y)" : List SStmt)
+  = [.ret [.call (.sel (.ident "bits") "Mul64") [.ident "x", .ident "y"]]]
+#guard (fromExternal go "x = f(a, b)" : List SStmt)
+  = [.assign [.ident "x"] [.call (.ident "f") [.ident "a", .ident "b"]]]
+#guard (fromExternal go "x := a && b || c" : List SStmt)
+  = [.define ["x"] [.binop "||" (.binop "&&" (.ident "a") (.ident "b")) (.ident "c")]]
+
+end Task4

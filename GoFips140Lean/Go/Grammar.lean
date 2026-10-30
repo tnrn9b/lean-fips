@@ -69,44 +69,49 @@ namespace Go
     `a + b | c` is `(a + b) | c` — left-associatively, by the level rule, not
     because `+` outranks `|`.
 
-  Unary `^` (bitwise NOT) and unary `-` bind tighter than every binary
-  operator. `x[i]`, `len(x)`, `min(a, b)` and the conversions `T(e)` are
-  primaries and bind tightest of all.
+  Unary `^` (bitwise NOT), `-`, `!` (logical NOT) and `&` (address-of) bind
+  tighter than every binary operator. Calls `f(…)` (a conversion `T(e)`,
+  `len(x)` and `min(a, b)` among them), indexing `x[i]` and selectors `x.f`
+  are primaries and bind tightest of all.
 
   The ladder is encoded as `(precedence := k)` on each rule, NOT by
   declaration order — declaration order carries no precedence in DSLean. The
-  `k` values below are spaced by two and leave the `&&` and `||` rungs vacant,
-  because `GoBinOp` has no logical conjunction or disjunction and the fragment
-  does not admit them.
+  `k` values below are spaced by two. Every Go level has rules since Phase 1,
+  Task 4: `&&`, `||`, `/` and `%` parse, as go/parser reads them, and
+  `Go.lower` refuses them, since `GoBinOp` has none of them.
 
   Spacing by two is HEADROOM, NOT NECESSITY. Spacing by one was tried and the
   whole of `Tests/GrammarExpr.lean` passes at levels 0/1/2/3/4/5/6, so nothing
   here depends on the gap. The mechanism is why: a rule declared at `k` gets
   node precedence `60 + k` and requires `61 + k` of its right operand, so a
-  looser operator at `j < k` can never satisfy it at ANY spacing. The gap buys
-  room to insert a level later — Go's `&&` and `||` rungs are already named and
-  vacant — without renumbering the rules below them.
+  looser operator at `j < k` can never satisfy it at ANY spacing.
 
-  Division and remainder (`/`, `%`) are Go level 5 but are absent from
-  `GoBinOp` and so from this table; a Go body using them fails to parse, which
-  is the intended behaviour (Task 8's rejection corpus is the general form of
-  this). Were they added, they would take `mulLevel`. -/
+  **The ladder moved up by two in Task 4.** Until then `||` was named at rung
+  0 and vacant, and `stmtLevel` shared rung 0 with it. An occupied `||` cannot
+  sit there: a statement rule demands `61 + stmtLevel` = 61 of its right
+  operand, so the loosest expression must have a node of at least 61, that
+  is a rung of at least 1 (constraint 1 below). So `||` is at 2, and every
+  level above it moved up by two; no rule's relative order changed. -/
 namespace Precedence
 
-/-- Go level 1, `||`. Vacant: not in the fragment. -/
-def orOrLevel : Nat := 0
-/-- Go level 2, `&&`. Vacant: not in the fragment. -/
-def andAndLevel : Nat := 2
+/-- Go level 1, `||`. At 2, not 0: rung 0 is `stmtLevel`, and every
+    expression must sit strictly above it (see the statement rungs below). -/
+def orOrLevel : Nat := 2
+/-- Go level 2, `&&`. -/
+def andAndLevel : Nat := 4
 /-- Go level 3, the comparisons. -/
-def cmpLevel : Nat := 4
+def cmpLevel : Nat := 6
 /-- Go level 4, `+ - | ^`. -/
-def addLevel : Nat := 6
+def addLevel : Nat := 8
 /-- Go level 5, `* / % << >> & &^`. -/
-def mulLevel : Nat := 8
-/-- Unary `^` and `-`: tighter than every binary operator. -/
-def unaryLevel : Nat := 10
-/-- Indexing `x[i]`: a primary, tightest. -/
-def primaryLevel : Nat := 12
+def mulLevel : Nat := 10
+/-- Unary `^`, `-`, `!` and `&`: tighter than every binary operator. -/
+def unaryLevel : Nat := 12
+/-- Calls `f(…)`, indexing `x[i]` and selectors `x.f`: primaries, tightest. -/
+def primaryLevel : Nat := 14
+/-- The comma that separates call arguments: above the statements, below
+    every expression; see "Calls and the argument comma" below. -/
+def argLevel : Int := 1
 
 /-! ### The statement rungs (Task 8)
 
@@ -123,8 +128,10 @@ def primaryLevel : Nat := 12
 
   **1. `stmtLevel` must be at or below 0, so an operand slot takes a whole
   expression.** At `k` a statement rule demands `61 + k` of its right
-  operand; the expression rules run from `cmpLevel = 4` (node 64) up to
-  `primaryLevel = 12` (node 72), and the loosest of them is 64. Measured with
+  operand; the expression rules run from `orOrLevel = 2` (node 62) up to
+  `primaryLevel = 14` (node 74), and the loosest of them is 62. (In Task 8
+  they ran from `cmpLevel = 4`, node 64, to 72; the measurement below is from
+  then.) Measured with
   statements ABOVE the ladder at 14: the demand is 75, nothing supplies it,
   and `a = q ^ r` fails with "Type mismatch when filling in blank 'a' … got
   mkAssign (GoExpr.var "a") (GoExpr.var "q")" — the slot took the bare `a`,
@@ -147,6 +154,9 @@ def primaryLevel : Nat := 12
   "`var`, then the sequence `v byte`", which then wants the `byte`
   conversion's open paren and fails with "unexpected end of input; expected
   '('". At −1 the sequencing node is 59, below the floor, and both go away.
+  (Since Task 4 the `var` rule is `"var" x t`, whose `x` is not delimited and
+  demands 61, so that particular case no longer arises; the floor still
+  matters for every other delimited slot, and the `for` body below is one.)
 
   Sequencing being the loosest rule in the table is also what makes a
   statement list parse FLAT rather than right-nested.
@@ -180,11 +190,64 @@ def primaryLevel : Nat := 12
   have to take that change, and should find this note rather than the
   symptom.
 
-  **Consequence worth noting.** `stmtLevel = 0` is the rung `Precedence`
-  reserves for Go's `||`. The two cannot collide, because `GoBinOp` has no
-  logical connectives and `Tests/Rejection.lean` pins `a || b` as refused. If
-  a later slice adds `||`, it needs its own rung and these three constraints
-  re-checked, not a renumbering. -/
+  **`||` and `stmtLevel`.** Until Task 4, `stmtLevel = 0` shared its rung
+  with the vacant `||`. Task 4 gave `||` rules, and with them its own rung,
+  2: constraint 1 forbids any expression at rung 0. The three constraints
+  were re-checked with the moved ladder; `lake test` passes unchanged.
+
+  ### Calls and the argument comma (Task 4)
+
+  DSLean has one category per language, so a call's arguments are built by a
+  comma rule, `a "," b`, and the call rule `f "(" args ")"` takes one
+  expression or such a list in its argument slot (`Go.Surface.ToArgs`). The
+  comma sits at `argLevel = 1`, between the statements and `||`:
+
+  * **At least 0.** The argument slot is delimited, so it takes the flat 60
+    and refuses a node below it; the comma's node is `60 + argLevel`.
+  * **At most `orOrLevel - 1` = 1.** The comma's right operand demands
+    `61 + argLevel`, and must accept the loosest expression, `||` at node 62,
+    so that `f(a, b || c)` parses.
+  * **1, not 0. Measured.** At 0 the comma's left operand demands 60 and so
+    accepts a statement: `return a, b` parses as `(return a), b` and fails
+    only in elaboration, with "failed to synthesize ToArgs (List SStmt)". At
+    1 the left operand demands 61, which no statement supplies, and the comma
+    node (61) is what a statement's right operand accepts: `return a, b`
+    reaches the `return` rule with the list `a, b` as its operand, which is
+    the shape Task 5's multi-result `return` wants; today it fails there,
+    "Type mismatch when filling in blank 'e'". `lake test` passes at both.
+
+  A statement in an argument slot, `f(x = 1)`, reaches the call rule as a
+  statement list, which has no `ToArgs` instance, and fails to elaborate
+  (measured at both values).
+
+  **The spike (c) failures, re-measured against these rules.** The calls
+  spike needed two rungs for its two-target assignment (see
+  docs/design/spikes/2026-10-29-calls.md). Both of its failures were
+  re-run here with the spike's rules added temporarily (at `argLevel` 0 and
+  again at 1, with the same outcome except where noted):
+
+  * **The delimited-slot swallow** reproduces exactly. With
+    `x "," y "=" e` at `stmtLevel`, `y` is delimited (flat 60), so it takes
+    the whole statement `b = e` (node 60) and then wants a second `=`:
+    `a, b = e` fails with "some (unexpected end of input; expected '=')".
+    Calls are unaffected (`f(a, b)` and `x = f(a, b)` parse), because the
+    generic comma, not this rule, reads an argument list.
+  * **The argument-list failure** changes form. With the spike's
+    `x "," s` (its target `[assign b e]` appended to `a`) at `stmtLevel`, the
+    spike saw every call of two or more arguments fail with "expected '='".
+    Against the generic comma the rule now SUCCEEDS inside an argument list,
+    with `s` the plain expression `b`, consuming exactly what the comma
+    consumes, so the parse is ambiguous: `f(a, b)`, `x = f(a, b)` and
+    `a, b = e` all fail with "no elaborator found for external syntax of kind
+    'choice'", and so does `f(a, b, c)` at `argLevel` 0 (at 1 it fails
+    instead with a type mismatch on `s`).
+  * **The spike's remedy still holds.** The same rule at −1 (node 59, below
+    the argument slot's floor) with `seqLevel` at −2 (so the sequencing
+    rule's right operand, 60, still accepts that node 59): `a, b = e`,
+    `f(a, b)`, `f(a, b, c)`, `x = 1; a, b = f(c, d)` and `var v byte; v = 1`
+    all parse to the intended trees. So Task 5's multi-value rules need a
+    rung below the argument floor, as the spike found, and this note's three
+    constraints re-checked with `seqLevel` at −2. -/
 
 /-- Statements: 0, the lowest rung the delimited `for` init slot accepts and
     the highest at which an operand slot still takes a whole expression.
@@ -220,7 +283,11 @@ end Go
     identifier in the ambient local context. A Go variable name is data, not a
     reference into Lean's scope: `x` must become `GoExpr.var "x"` whatever (if
     anything) Lean has in scope under that name. `identCast` is a `-- GOFIPS`
-    addition to DSLean for exactly this; see `NOTES.md`.
+    addition to DSLean for exactly this; see `NOTES.md`. Since Phase 1,
+    Task 4, `identCast` never receives a dotted name: Lean's tokenizer reads
+    `c.f` as one identifier, and DSLean re-parses its parts through the
+    selector rule below instead (also `-- GOFIPS`), so a dotted name only
+    ever reaches the tree as `sel`.
 
   ## Negative literals, and the shapes that do NOT evaluate
 
@@ -286,27 +353,35 @@ end Go
   later slice that needs one finds the rule written down rather than a silent
   `none`.
 
-  ## Conversion and builtin names are reserved in this grammar
+  ## Conversion and builtin names are ordinary identifiers
 
-  `len`, `min`, `byte`, `uint8`, `uint32`, `uint64`, `int32`, `int64` and
-  `int` are declared as ATOMS below, so they cannot be used as Go variable
-  names in text this grammar parses — `uint32` in an operand position is the
-  head of a conversion rule, not a `GoExpr.var`. Go itself permits them as
-  identifiers (they are predeclared, not keywords), so a body that shadows one
-  is outside the fragment. `constant_time.go` shadows none of them. (These
-  atoms are scoped to the `go` category and do NOT become Lean keywords:
-  `Prelude.lean` defines `uint32`, `int` and `byte` as abbrevs and both
-  continue to work.)
+  Until Phase 1, Task 4, `len`, `min`, `byte`, `uint8`, `uint32`, `uint64`,
+  `int32`, `int64` and `int` were declared as ATOMS, one rule per name, so
+  none could be a Go variable name in text this grammar parsed. Ruling P2
+  replaced those rules with the one generic call rule, and an atom is a
+  keyword to Lean's scanner, so the names had to stop being atoms: `uint32(e)`
+  is now a call of the identifier `uint32`, exactly as go/parser reads it, and
+  `Go.lower` recognises `len`, `min` and the seven type names by identifier
+  and arity. Go itself permits them as identifiers (they are predeclared, not
+  keywords), and so does this grammar now. `lower`'s recognition is by name,
+  not by scope: see `Tests/Rejection.lean`, "Predeclared names are ordinary
+  identifiers", for what that means for a body that shadows one.
 
   ## `byte` and `uint8`
 
-  Both are declared, and they map to the distinct `GoType.byte` and
-  `GoType.uint8` constructors, because `Go/Syntax.lean` keeps them distinct in
-  syntax as Go source text does. `evalExpr` treats them as one type. -/
+  Both map to the distinct `GoType.byte` and `GoType.uint8` constructors,
+  because `Go/Syntax.lean` keeps them distinct in syntax as Go source text
+  does. `evalExpr` treats them as one type. -/
 
 open Go.Precedence
 
 external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.ident) (numberSyntax := "go") where
+  -- Go level 1: `||`. Go level 2: `&&`. Both short-circuit in Go; the parse
+  -- carries the operator and gives it no meaning, and `lower` refuses both,
+  -- since `GoBinOp` has neither.
+  a "||" b <==> Go.Surface.SExpr.binop "||" a b ; (precedence := orOrLevel)
+  a "&&" b <==> Go.Surface.SExpr.binop "&&" a b ; (precedence := andAndLevel)
+
   -- Go level 3: comparisons. Non-associative in Go (`a < b < c` is a type
   -- error, not a parse error), so they are declared left-associative here and
   -- the type error is left to `evalExpr`, which refuses a comparison whose
@@ -324,33 +399,53 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   a "|" b <==> Go.Surface.SExpr.binop "|" a b ; (precedence := addLevel)
   a "^" b <==> Go.Surface.SExpr.binop "^" a b ; (precedence := addLevel)
 
-  -- Go level 5: `* << >> & &^`. Note `&` is HERE, tighter than `+`.
+  -- Go level 5: `* / % << >> & &^`. Note `&` is HERE, tighter than `+`.
   a "*" b <==> Go.Surface.SExpr.binop "*" a b ; (precedence := mulLevel)
+  a "/" b <==> Go.Surface.SExpr.binop "/" a b ; (precedence := mulLevel)
+  a "%" b <==> Go.Surface.SExpr.binop "%" a b ; (precedence := mulLevel)
   a "<<" b <==> Go.Surface.SExpr.binop "<<" a b ; (precedence := mulLevel)
   a ">>" b <==> Go.Surface.SExpr.binop ">>" a b ; (precedence := mulLevel)
   a "&" b <==> Go.Surface.SExpr.binop "&" a b ; (precedence := mulLevel)
   a "&^" b <==> Go.Surface.SExpr.binop "&^" a b ; (precedence := mulLevel)
 
   -- Unary. Go spells bitwise NOT `^`, not `~`; the binary `^` above is xor.
+  -- `!` is logical NOT and `&` address-of; each is told apart from a binary
+  -- operator (`!=`, `&`, `&&`, `&^`) by position and by the scanner's
+  -- longest match, as in Go.
   "^" e <==> Go.Surface.SExpr.unop "^" e ; (precedence := unaryLevel)
   "-" e <==> Go.Surface.SExpr.unop "-" e ; (precedence := unaryLevel)
+  "!" e <==> Go.Surface.SExpr.unop "!" e ; (precedence := unaryLevel)
+  "&" e <==> Go.Surface.SExpr.addrOf e ; (precedence := unaryLevel)
 
   -- Primaries.
-  "(" e ")" <==> e
+  --
+  -- The parenthesis rule passes an EXPRESSION through, and only that: the
+  -- ascription is what stops `f((a, b))`, which go/parser refuses, from
+  -- flattening into the argument list `f(a, b)`. See `Go.Surface.ToArgs`.
+  "(" e ")" <==> (e : Go.Surface.SExpr)
   s "[" i "]" <==> Go.Surface.SExpr.index s i ; (precedence := primaryLevel)
-  "len" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "len") [e]
-  "min" "(" a "," b ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "min") [a, b]
 
-  -- Conversions, one per integer type in `GoType`. `slice` is absent: Go has
-  -- no conversion from an integer expression to a slice, and `evalExpr`
-  -- refuses one, so there is nothing for a rule to denote.
-  "byte" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "byte") [e]
-  "uint8" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "uint8") [e]
-  "uint32" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "uint32") [e]
-  "uint64" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "uint64") [e]
-  "int32" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "int32") [e]
-  "int64" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "int64") [e]
-  "int" "(" e ")" <==> Go.Surface.SExpr.call (Go.Surface.SExpr.ident "int") [e]
+  -- Selectors. A selector on an identifier never reaches this rule as text:
+  -- Lean's tokenizer reads `c.f` as one identifier, and DSLean re-parses its
+  -- parts as `c . f`, which this rule then reads (`-- GOFIPS`, see NOTES.md).
+  -- So `c.f`, `c . f` and `(c).f` are one tree, as in go/parser, and a dotted
+  -- name never reaches `identCast`. The field must be an identifier
+  -- (`Go.Surface.SelName`).
+  x "." f <==> Go.Surface.SExpr.sel x (Go.Surface.selName f) ; (precedence := primaryLevel)
+
+  -- Calls, of any arity, as go/parser reads them: the callee is any primary,
+  -- and a conversion `uint32(e)`, `len(x)` and `min(a, b)` are calls of an
+  -- identifier like any other (Ruling P2). `Go.lower` recognises those by
+  -- name. One rule takes one argument or a comma-separated list
+  -- (`Go.Surface.ToArgs`); the zero-argument call is its own rule, because
+  -- the argument slot cannot be empty.
+  f "(" ")" <==> Go.Surface.SExpr.call f [] ; (precedence := primaryLevel)
+  f "(" args ")" <==> Go.Surface.SExpr.call f (Go.Surface.ToArgs.toArgs args) ; (precedence := primaryLevel)
+
+  -- The argument comma: the loosest expression-side rule, at `argLevel`, so
+  -- each argument may be any expression (`f(a || b, c)`); see the note in
+  -- `Precedence`. Left-associative, so the list is built flat.
+  a "," b <==> Go.Surface.argsAppend a b ; (precedence := argLevel)
 
   -- ## Statements (Task 8)
   --
@@ -358,7 +453,7 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- rule at the bottom appends. So a statement list is flat, and a rule needs
   -- no notion of "the rest of the block".
   --
-  -- All of these sit at `stmtLevel`, above every expression level, so an
+  -- All of these sit at `stmtLevel`, below every expression level, so an
   -- operand position accepts a whole expression. Sequencing sits at
   -- `seqLevel`, one rung below, which is what makes the list flat rather than
   -- right-nested; see the note in `Precedence`.
@@ -368,7 +463,10 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- The rules therefore target the BUILDERS in `Go/StmtBuilders.lean` —
   -- `Go.Surface.mkDefine` and friends — which pattern-match the identifier
   -- out and send anything else to `Go.Surface.rejectStmt`, which `Go.lower`
-  -- refuses. (`assign` and `compound` take `SExpr` targets, so their
+  -- refuses. Since Phase 1, Task 4, `mkDefine` and `mkVarDecl` also demand
+  -- `Go.Surface.NotSelector` of the name, so a selector there (`c.f := e`,
+  -- a dotted name used as a variable) fails to parse rather than reaching the
+  -- builder. (`assign` and `compound` take `SExpr` targets, so their
   -- builders are total and `lower` checks the target.) Until Phase 1 these
   -- were the evaluated tree's partial builders, sending a non-name to
   -- `Go.rejectStmt`. See the note at the head of `Go/StmtBuilders.lean`
@@ -377,16 +475,18 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- builders return a statement list rather than `String`. No DSLean change was
   -- needed.
 
-  -- `var x T`. One rule per scalar type in `GoType`; `slice` is absent
-  -- because Go's zero slice is `nil`, which the fragment does not have and
-  -- `evalStmts` refuses.
-  "var" x "byte" <==> Go.Surface.mkVarDecl (.basic "byte") x ; (precedence := stmtLevel)
-  "var" x "uint8" <==> Go.Surface.mkVarDecl (.basic "uint8") x ; (precedence := stmtLevel)
-  "var" x "uint32" <==> Go.Surface.mkVarDecl (.basic "uint32") x ; (precedence := stmtLevel)
-  "var" x "uint64" <==> Go.Surface.mkVarDecl (.basic "uint64") x ; (precedence := stmtLevel)
-  "var" x "int32" <==> Go.Surface.mkVarDecl (.basic "int32") x ; (precedence := stmtLevel)
-  "var" x "int64" <==> Go.Surface.mkVarDecl (.basic "int64") x ; (precedence := stmtLevel)
-  "var" x "int" <==> Go.Surface.mkVarDecl (.basic "int") x ; (precedence := stmtLevel)
+  -- `var x T`. One rule, with the type parsed as an expression and checked
+  -- by `Go.Surface.mkVarDecl`, which admits the seven scalar types of
+  -- `GoType` and gives `rejectStmt` for any other. Until Ruling P2 there was
+  -- one rule per type, each naming the type as an ATOM; an atom is a keyword
+  -- to Lean's scanner, so `uint32(e)` could not then be an ordinary call of
+  -- the identifier `uint32`. `slice` is absent because Go's zero slice is
+  -- `nil`, which the fragment does not have and `evalStmts` refuses.
+  --
+  -- Neither operand is delimited (an atom on one side only), so each demands
+  -- `61 + stmtLevel` = 61: the sequencing node (59) cannot fill `x`, which is
+  -- constraint 3's `var v byte` case, still met.
+  "var" x t <==> Go.Surface.mkVarDecl x t ; (precedence := stmtLevel)
 
   -- `x := e` and `x = e`. Distinct statements: `:=` declares (and shadows),
   -- `=` updates in place and is refused on an undeclared name.

@@ -155,9 +155,17 @@ def rRefused (ss : List GoStmt) : Bool :=
   `GoStmt.define` binds ONE name, and Go's multi-value form also needs a call
   expression on the right, which `GoExpr` does not have. Refusing it matters
   more than it looks: a grammar that dropped the second name would silently
-  model a different function. -/
+  model a different function.
 
-/-- error: Syntax error in input: unexpected trailing characters , b := f() -/
+  RE-PINNED in Phase 1, Task 4, which adds calls and the argument comma.
+  Before: a parse failure, "unexpected trailing characters , b := f()", since
+  no rule read the comma. Now: the comma rule reads `a, b` as an argument
+  list, the `:=` rule's name slot wants an expression, and the list fails to
+  elaborate there. Still refused before any tree exists; Task 5 adds the
+  multi-name rules. -/
+
+/-- error: Type mismatch when filling in blank 'x': Type mismatch when filling in blank 'x': expected to unify with ?m.1, got Surface.argsAppend
+  (Surface.SExpr.ident "a") (Surface.SExpr.ident "b"). -/
 #guard_msgs(error) in
 #check (fromExternal go "a, b := f()" : List Go.Surface.SStmt)
 
@@ -404,34 +412,37 @@ def rGuardStore : Store :=
         x[i] = x[i]&xmask | y[i]&ymask
     }")) = false
 
-/-! ## Class 2: `s.field`, a dotted name
+/-! ## `s.field`, a dotted name: now a selector (was class 2)
 
   **Found by the mechanism, not predicted.** Lean's identifier parser accepts
-  a dot, because Lean's own names are hierarchical. So `s.field` parses — as
-  a SINGLE `GoExpr.var` whose name is the string `"s.field"`, not as a field
-  selection.
+  a dot, because Lean's own names are hierarchical. So until Phase 1, Task 4,
+  `s.field` parsed as a SINGLE `GoExpr.var` whose name was the string
+  `"s.field"`, and a program that first bound the name could read it back:
+  `c.f := uint32(3); return c.f` evaluated to 3 although Go rejects that
+  program.
 
-  It is not mistranslated into a selector, but it is not refused either: a
-  program that first binds the name (`define` takes any string) can read it
-  back, so `c.f := uint32(3); return c.f` evaluates to 3 although Go rejects
-  that program. This is a known gap, parked for Phase 1, and no pinned
-  function uses a dotted name (the AST oracle would catch one). The test below
-  only shows that an UNBOUND dotted name does not evaluate. Phase 1 must either
-  refuse dotted names or map them to selectors, and a fragment that adds
-  structs must not rely on this shape failing. -/
+  RE-PINNED in Task 4, which fixes the defect (Review Focus 4). Before:
+  `s.field` lowered to `.var "s.field"`, which evaluated to `none` for want
+  of a binding, and `s.field = c` to `[.assign "s.field" (.var "c")]`. Now:
+  `s.field` is the selector `sel (ident "s") "field"`, as go/parser reads it,
+  and `lower` refuses it (the evaluated tree has no selector), so neither
+  reaches the evaluator; `s.field = c` is an assignment through a selector,
+  refused by `lower`; and `c.f := …`, the program above, fails to parse (the
+  section at the end of this file). -/
 
-#guard (GoTest.lx (fromExternal go "s.field")) = .var "s.field"
--- Refused for want of a binding, in a state where plain `s` IS bound — so
--- the refusal is about the dotted name and not about the state.
-#guard evalExpr { env := [("s", .i64 7)], store := rStore }
-    (GoTest.lx (fromExternal go "s.field")) = none
-#guard evalExpr { env := [("s", .i64 7)], store := rStore }
-    (GoTest.lx (fromExternal go "s")) = some (GoValue.i64 7)
--- As a statement target it is a `.var`, so it builds an `assign` — which is
--- then refused, again for want of a binding. Stated because it is the one
--- place a dotted name reaches an AST slot that expects a real name.
-#guard (GoTest.ls (fromExternal go "s.field = c")) = [.assign "s.field" (.var "c")]
+#guard (fromExternal go "s.field" : Go.Surface.SExpr) = .sel (.ident "s") "field"
+#guard exprRefusedAs (fromExternal go "s.field") "sel"
+#guard (fromExternal go "s.field = c" : List Go.Surface.SStmt)
+  = [.assign [.sel (.ident "s") "field"] [.ident "c"]]
+#guard (GoTest.ls (fromExternal go "s.field = c")) = [Go.rejectStmt]
 #guard rRefused (GoTest.ls (fromExternal go "s.field = c")) = true
+-- The Phase 0 program, which evaluated to 3, no longer parses.
+/-- error: Type mismatch when filling in blank 'a': failed to synthesize
+  Surface.NotSelector ((Surface.SExpr.ident "c").sel (Surface.selName (Surface.SExpr.ident "f")))
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "c.f := uint32(3); return c.f" : List Go.Surface.SStmt)
 
 /-! ## Class 1: statement forms just outside the fragment
 
@@ -529,67 +540,80 @@ def rGuardStore : Store :=
 #guard_msgs(error) in
 #check (fromExternal go "select { }" : List Go.Surface.SStmt)
 
-/-! ## Class 1: expression shapes outside the fragment
+/-! ## Expression shapes outside the evaluated fragment
 
-  `GoExpr` has no call, no struct, no pointer and no slicing. -/
+  `GoExpr` has no call, no struct, no pointer and no slicing. Since Phase 1,
+  Task 4, the grammar parses calls, selectors, `!`, `&`, `/`, `%`, `&&` and
+  `||` into the surface tree as go/parser reads them, and `Go.lower` refuses
+  each by name; that moved the shapes below from class 1 (no rule) to a
+  refusal by `lower`, which the derivation applies to the whole body. -/
 
 /-! ### A function call
 
   `GoExpr` has no call constructor, which is why `ConstantTimeCompare`'s
-  `ConstantTimeByteEq(v, 0)` is inlined by hand rather than parsed. `len`,
-  `min` and the conversions look like calls but are rules with fixed heads;
-  an arbitrary call is not. -/
+  `ConstantTimeByteEq(v, 0)` is inlined by hand rather than parsed.
 
-/-- error: Syntax error in input: unexpected trailing characters (v, 0) -/
-#guard_msgs(error) in
-#check (fromExternal go "ConstantTimeByteEq(v, 0)" : Go.Surface.SExpr)
+  RE-PINNED in Task 4. Before: both were parse failures, "unexpected
+  trailing characters (v, 0)" and "unexpected trailing characters ()",
+  because `len`, `min` and the conversions were rules with fixed heads and an
+  arbitrary call was not. Now: both parse, to `call`, as go/parser reads
+  them (the same change spike (c) measured), and `lower` refuses both, since
+  it recognises only `len`, `min` and the seven conversions. -/
 
-/-- error: Syntax error in input: unexpected trailing characters () -/
-#guard_msgs(error) in
-#check (fromExternal go "f()" : Go.Surface.SExpr)
+#guard (fromExternal go "ConstantTimeByteEq(v, 0)" : Go.Surface.SExpr)
+  = .call (.ident "ConstantTimeByteEq") [.ident "v", .lit 0]
+#guard exprRefusedAs (fromExternal go "ConstantTimeByteEq(v, 0)") "call"
+#guard (fromExternal go "f()" : Go.Surface.SExpr) = .call (.ident "f") []
+#guard exprRefusedAs (fromExternal go "f()") "call"
+-- In statement position the whole body is refused, wherever the call sits.
+#guard refusedAs (fromExternal go "return ConstantTimeByteEq(v, 0)") "call"
 
 /-! ### Division and remainder
 
-  `/` and `%` are Go level 5 but absent from `GoBinOp`, so there is no rule
-  and no constructor. Named here because they are the most ordinary operators
-  the fragment lacks, and a Go body using one must fail rather than be read as
-  something else. -/
+  `/` and `%` are Go level 5 but absent from `GoBinOp`, so there is no
+  evaluated constructor. Named here because they are the most ordinary
+  operators the fragment lacks, and a Go body using one must be refused
+  rather than read as something else.
 
-/-- error: Syntax error in input: unexpected trailing characters / b -/
-#guard_msgs(error) in
-#check (fromExternal go "a / b" : Go.Surface.SExpr)
+  RE-PINNED in Task 4. Before: parse failures, "unexpected trailing
+  characters / b" and "… % b", since there was no rule. Now: both parse, at
+  Go level 5 (`Tests/GrammarExpr.lean`), and `lower` refuses both. -/
 
-/-- error: Syntax error in input: unexpected trailing characters % b -/
-#guard_msgs(error) in
-#check (fromExternal go "a % b" : Go.Surface.SExpr)
+#guard (fromExternal go "a / b" : Go.Surface.SExpr) = .binop "/" (.ident "a") (.ident "b")
+#guard exprRefusedAs (fromExternal go "a / b") "binop"
+#guard (fromExternal go "a % b" : Go.Surface.SExpr) = .binop "%" (.ident "a") (.ident "b")
+#guard exprRefusedAs (fromExternal go "a % b") "binop"
 
 /-! ### Logical `&&` and `||`
 
-  `GoBinOp` has no logical connectives — `Go.Precedence` names their rungs and
-  leaves them vacant. Go's `&&` and `||` also short-circuit, which the
-  fragment's strict `evalExpr` does not model, so admitting them would be
-  wrong twice over. -/
+  `GoBinOp` has no logical connectives. Go's `&&` and `||` also
+  short-circuit, which the fragment's strict `evalExpr` does not model, so
+  admitting them to the evaluated tree would be wrong twice over.
 
-/-- error: Syntax error in input: unexpected trailing characters && b -/
-#guard_msgs(error) in
-#check (fromExternal go "a && b" : Go.Surface.SExpr)
+  RE-PINNED in Task 4. Before: parse failures, "unexpected trailing
+  characters && b" and "… || b", with their rungs vacant. Now: both parse at
+  their own rungs, and `lower` refuses both. -/
 
-/-- error: Syntax error in input: unexpected trailing characters || b -/
-#guard_msgs(error) in
-#check (fromExternal go "a || b" : Go.Surface.SExpr)
+#guard (fromExternal go "a && b" : Go.Surface.SExpr) = .binop "&&" (.ident "a") (.ident "b")
+#guard exprRefusedAs (fromExternal go "a && b") "binop"
+#guard (fromExternal go "a || b" : Go.Surface.SExpr) = .binop "||" (.ident "a") (.ident "b")
+#guard exprRefusedAs (fromExternal go "a || b") "binop"
 
 /-! ### Unary `!`, `&` and `*`
 
-  Go's logical NOT, address-of and dereference. None has a constructor. The
-  fragment DOES have unary `^` (bitwise NOT) and unary `-`. -/
+  Go's logical NOT, address-of and dereference. None has an evaluated
+  constructor. The fragment DOES have unary `^` (bitwise NOT) and unary `-`.
 
-/-- error: Syntax error in input: some (expected go) -/
-#guard_msgs(error) in
-#check (fromExternal go "!b" : Go.Surface.SExpr)
+  RE-PINNED in Task 4 for `!` and `&`. Before: parse failures,
+  "some (expected go)". Now: `!b` is `unop "!"` and `&b` is `addrOf`, and
+  `lower` refuses both (spike (c) moved `&b` the same way). `*b` is
+  unchanged: still a parse failure, since no Phase 1 rule reads a
+  dereference. -/
 
-/-- error: Syntax error in input: some (expected go) -/
-#guard_msgs(error) in
-#check (fromExternal go "&b" : Go.Surface.SExpr)
+#guard (fromExternal go "!b" : Go.Surface.SExpr) = .unop "!" (.ident "b")
+#guard exprRefusedAs (fromExternal go "!b") "unop"
+#guard (fromExternal go "&b" : Go.Surface.SExpr) = .addrOf (.ident "b")
+#guard exprRefusedAs (fromExternal go "&b") "addrOf"
 
 /-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
@@ -597,7 +621,7 @@ def rGuardStore : Store :=
 
 /-! ### Slicing and a composite literal
 
-  (Field selection is class 2 — see `s.field` above.) -/
+  (Field selection parses since Task 4 — see `s.field` above.) -/
 
 /-- error: Syntax error in input: some (expected ']') -/
 #guard_msgs(error) in
@@ -617,30 +641,32 @@ def rGuardStore : Store :=
 #guard_msgs(error) in
 #check (fromExternal go "\"hello\"" : Go.Surface.SExpr)
 
-/-! ## Class 1: reserved names cannot be Go variables
+/-! ## Predeclared names are ordinary identifiers (was class 1)
 
-  `len`, `min`, `int`, `byte`, `uint8`, `uint32`, `uint64`, `int32` and
-  `int64` are declared as ATOMS, so each is the head of a rule and none can be
-  a variable name in text this grammar parses. Go permits them as identifiers
-  (they are predeclared, not keywords), so a body that shadows one is outside
-  the fragment — `constant_time.go` shadows none.
+  Until Phase 1, Task 4, `len`, `min`, `int`, `byte`, `uint8`, `uint32`,
+  `uint64`, `int32` and `int64` were declared as ATOMS, each the head of a
+  rule, so none could be a variable name in text this grammar parsed, though
+  Go permits them as identifiers (they are predeclared, not keywords).
 
-  A REAL limitation, not a refusal of bad Go, so it is pinned deliberately
-  rather than left to be discovered. -/
+  RE-PINNED in Task 4. Ruling P2 replaces those rules with the one generic
+  call rule, which needs them to be identifiers: an atom is a keyword to
+  Lean's scanner, so `uint32(e)` could not otherwise be a call of the
+  identifier `uint32`. Before: each of the three texts below failed to parse
+  with "some (expected '(')". Now: each parses, as go/parser reads it, to an
+  ordinary statement on a variable of that name.
 
-/-- error: Syntax error in input: some (expected '(') -/
-#guard_msgs(error) in
-#check (fromExternal go "len = q" : List Go.Surface.SStmt)
+  One consequence, recorded rather than fixed: `lower` recognises a call of
+  `len`, `min` or a type name BY NAME, so in a body that shadowed one (say
+  `uint32 := f`) a later `uint32(x)` would lower to a conversion. Go's
+  scoping would make it a call of the variable, which needs a function value
+  the fragment does not have; any other value there is a Go type error. No
+  pinned body shadows a predeclared name. -/
 
-/-- error: Syntax error in input: some (expected '(') -/
-#guard_msgs(error) in
-#check (fromExternal go "int := q" : List Go.Surface.SStmt)
+#guard (GoTest.ls (fromExternal go "len = q")) = [.assign "len" (.var "q")]
+#guard (GoTest.ls (fromExternal go "int := q")) = [.define "int" (.var "q")]
+#guard (GoTest.ls (fromExternal go "var uint32 byte")) = [.varDecl "uint32" .byte]
 
-/-- error: Syntax error in input: some (expected '(') -/
-#guard_msgs(error) in
-#check (fromExternal go "var uint32 byte" : List Go.Surface.SStmt)
-
--- A name that merely CONTAINS a reserved name is an ordinary variable.
+-- A name that merely CONTAINS a predeclared name is an ordinary variable.
 #guard (GoTest.ls (fromExternal go "length = q")) = [.assign "length" (.var "q")]
 #guard (GoTest.ls (fromExternal go "minimum := q")) = [.define "minimum" (.var "q")]
 
@@ -784,3 +810,91 @@ def rGuardStore : Store :=
 /-- error: Syntax error in input: some (unexpected end of input) -/
 #guard_msgs(error) in
 #check (fromExternal go "" : List Go.Surface.SStmt)
+
+/-! ## Dotted names, the blank identifier and argument lists (Phase 1, Task 4)
+
+  **A dotted name is a selector, never one identifier** (Review Focus 4).
+  Lean's tokenizer reads `c.f` as ONE identifier token, so the fix is not in
+  the rule table alone: DSLean never hands a dotted identifier to `identCast`.
+  It re-parses the parts as `c . f`, which the grammar's selector rule reads
+  as `sel (ident "c") "f"` (`-- GOFIPS`, see NOTES.md). A name on the left of
+  `:=` or after `var` must be an identifier, so the `define` and `var` rules
+  demand `Go.Surface.NotSelector` of it, and a selector there fails to
+  elaborate. -/
+
+/-- error: failed to synthesize
+  Surface.NotSelector ((Surface.SExpr.ident "c").sel (Surface.selName (Surface.SExpr.ident "f")))
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "c.f := e" : List Go.Surface.SStmt)
+
+/-- error: failed to synthesize
+  Surface.NotSelector ((Surface.SExpr.ident "c").sel (Surface.selName (Surface.SExpr.ident "f")))
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "var c.f uint64" : List Go.Surface.SStmt)
+
+-- An assignment THROUGH a selector is ordinary Go (a field or a package
+-- variable), so it parses, as go/parser reads it; `lower` refuses it, since
+-- the evaluated tree has no selector.
+#guard (fromExternal go "c.f = e" : List Go.Surface.SStmt)
+  = [.assign [.sel (.ident "c") "f"] [.ident "e"]]
+#guard refusedAs (fromExternal go "c.f = e") "assign"
+#guard (GoTest.ls (fromExternal go "c.f = e")) = [Go.rejectStmt]
+#guard refusedAs (fromExternal go "return c.f") "sel"
+
+/-! ### `_` is never a value (Ruling P4)
+
+  `_` is a Lean token, not an identifier, so no expression rule can produce
+  it; it is representable only as an assignment or define target, which
+  Task 5's multi-value rules add. -/
+
+/-- error: Syntax error in input: unexpected trailing characters _ -/
+#guard_msgs(error) in
+#check (fromExternal go "return _" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: some (expected ')' or go) -/
+#guard_msgs(error) in
+#check (fromExternal go "f(_)" : Go.Surface.SExpr)
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "x + _" : Go.Surface.SExpr)
+
+/-! ### A parenthesised list is not an argument
+
+  The comma rule builds the argument list, and the parenthesis rule passes an
+  EXPRESSION through and nothing else, so `f((a, b))`, which go/parser
+  refuses, cannot flatten to `f(a, b)`. -/
+
+/-- error: Type mismatch when filling in blank 'args': Type mismatch when filling in blank 'e': Type mismatch when filling in blank 'e': expected to unify with ?m.5, got Surface.argsAppend
+  (Surface.SExpr.ident "a") (Surface.SExpr.ident "b"). -/
+#guard_msgs(error) in
+#check (fromExternal go "f((a, b))" : Go.Surface.SExpr)
+
+/-! ### A type assertion is not a selector
+
+  `x.(T)` is go/parser's `TypeAssertExpr`. Lean's tokenizer reads `.(` as one
+  token, which no rule names, so it fails to parse rather than being read as
+  the selector `x.T`. -/
+
+/-- error: Syntax error in input: unexpected trailing characters .(T) -/
+#guard_msgs(error) in
+#check (fromExternal go "x.(T)" : Go.Surface.SExpr)
+
+-- A KNOWN LIMITATION, pinned so it is not rediscovered: with a space after
+-- the dot the tokenizer gives `.` and `(T)`, the parenthesis rule leaves no
+-- trace, and the selector rule reads `x . (T)` as `x.T`. gofmt never writes
+-- that space, and `go-oracle asts` refuses a type assertion, so a body
+-- containing one fails `tools/oracle-check.sh asts` in either spelling. A
+-- field that is not an identifier at all has no `SelName` and fails.
+#guard (fromExternal go "x . (T)" : Go.Surface.SExpr) = .sel (.ident "x") "T"
+
+/-- error: failed to synthesize
+  Surface.SelName (Surface.SExpr.binop "+" (Surface.SExpr.ident "a") (Surface.SExpr.ident "b"))
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "x . (a + b)" : Go.Surface.SExpr)

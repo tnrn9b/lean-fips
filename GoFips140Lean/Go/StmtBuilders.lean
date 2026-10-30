@@ -25,6 +25,13 @@
   `lower`, which refuses anything else at translation time. That is louder
   than before: a non-name target used to become a `rejectStmt` that the
   evaluator refused only WHEN EXECUTED.
+
+  **What Task 4 added.** The expression builders the call, comma and selector
+  rules target (`Surface.ToArgs`, `Surface.argsAppend`, `Surface.selName`),
+  and `Surface.NotSelector`, which the `:=` and `var` rules demand of their
+  name so that a selector there fails to parse. `mkVarDecl` now takes the
+  type as a parsed identifier, because the type names stopped being atoms
+  (Ruling P2).
 -/
 import GoFips140Lean.Go.Syntax
 import GoFips140Lean.Go.Surface
@@ -111,23 +118,130 @@ namespace Surface
     translation time wherever it sits, reachable or not. -/
 def rejectStmt : SStmt := .define [] []
 
+/-! ## A selector is never a name
+
+  `x := e` and `var x T` introduce a NAME, so their left slot must be an
+  identifier. A selector there (`c.f := e`, which Go's parser refuses with
+  "non-name on left side of :=") must not parse, because a dotted name used
+  as a variable is exactly the Phase 0 defect: `c.f` used to arrive as the one
+  identifier `"c.f"`.
+
+  The rules for `:=` and `var` therefore demand `NotSelector x` of their left
+  operand. It has an instance for every surface constructor except `sel`, so
+  a selector fails to elaborate ("failed to synthesize NotSelector …"), which
+  is a parse failure as `fromExternal` reports it. Every OTHER non-name keeps
+  the behaviour it had: it reaches the builder, which yields `rejectStmt`,
+  and `lower` refuses that. (`a + b := c` is pinned that way in
+  `Tests/Rejection.lean`.) DSLean resolves the instance after the blanks are
+  filled (`synthTCMVarsIn`), as it does for any instance a target leaves open,
+  and the instance is found by the head constructor alone, so the rule costs
+  nothing on an ordinary name. -/
+
+/-- Every surface expression but a selector. See the note above. A `Type`,
+    not a `Prop`, so that its instances are definitions: an instance of a
+    `Prop` class is a theorem, and `tools/check-axioms.sh` would count each
+    one against the gate's fixed theorem list. -/
+class NotSelector (x : SExpr) : Type where
+
+instance (n : Nat) : NotSelector (.lit n) := ⟨⟩
+instance (x : String) : NotSelector (.ident x) := ⟨⟩
+instance (f : SExpr) (args : List SExpr) : NotSelector (.call f args) := ⟨⟩
+instance (s i : SExpr) : NotSelector (.index s i) := ⟨⟩
+instance (op : String) (e : SExpr) : NotSelector (.unop op e) := ⟨⟩
+instance (op : String) (l r : SExpr) : NotSelector (.binop op l r) := ⟨⟩
+instance (t : Option SType) (es : List (Option SExpr × SExpr)) :
+    NotSelector (.composite t es) := ⟨⟩
+instance (e : SExpr) : NotSelector (.addrOf e) := ⟨⟩
+instance (t : SType) : NotSelector (.typeExpr t) := ⟨⟩
+
 /-- `x = e`. Total: the surface `assign` takes `SExpr` targets, and `lower`
-    accepts only a name or `x[i]` there. -/
+    accepts only a name or `x[i]` there. A selector target (`c.f = e`) is
+    ordinary Go and parses; `lower` refuses it. -/
 def mkAssign (x e : SExpr) : List SStmt := [.assign [x] [e]]
 
-/-- `x := e`, when `x` really is an identifier. -/
-def mkDefine : SExpr → SExpr → List SStmt
-  | .ident x, e => [.define [x] [e]]
-  | _, _ => [rejectStmt]
+/-- `x := e`, when `x` really is an identifier. A selector does not reach
+    here (`NotSelector`); any other non-name gives `rejectStmt`. -/
+def mkDefine (x e : SExpr) [NotSelector x] : List SStmt :=
+  match x with
+  | .ident x => [.define [x] [e]]
+  | _ => [rejectStmt]
 
 /-- `x op= e`, with `op` Go's spelling (`"|="`). Total: `lower` accepts only a
     name as the target. -/
 def mkCompound (op : String) (x e : SExpr) : List SStmt := [.compound op x e]
 
-/-- `var x T`, when `x` really is an identifier. -/
-def mkVarDecl (t : SType) : SExpr → List SStmt
-  | .ident x => [.varDecl x t]
-  | _ => [rejectStmt]
+/-- One of the seven basic type names `var x T` admits today. Task 5 widens
+    the `var` types; until then any other type gives `rejectStmt`. -/
+def varBasicType? : String → Option SType
+  | "byte" => some (.basic "byte")
+  | "uint8" => some (.basic "uint8")
+  | "uint32" => some (.basic "uint32")
+  | "uint64" => some (.basic "uint64")
+  | "int32" => some (.basic "int32")
+  | "int64" => some (.basic "int64")
+  | "int" => some (.basic "int")
+  | _ => none
+
+/-- `var x T`, when `x` really is an identifier and `T` one of the seven basic
+    type names. The type is parsed as an expression: since Ruling P2 the type
+    names are ordinary identifiers, not atoms, so that `uint32(e)` can be an
+    ordinary call. A selector name does not reach here (`NotSelector`); any
+    other shape gives `rejectStmt`. -/
+def mkVarDecl (x t : SExpr) [NotSelector x] : List SStmt :=
+  match x, t with
+  | .ident x, .ident n =>
+      match varBasicType? n with
+      | some ty => [.varDecl x ty]
+      | none => [rejectStmt]
+  | _, _ => [rejectStmt]
+
+/-! # Expression builders (Phase 1, Task 4)
+
+  **Argument lists.** DSLean has one category per language, so a call's
+  arguments cannot be a category of their own. The comma rule `a "," b`
+  builds the list instead, and the call rule takes either one expression or
+  such a list in its delimited argument slot. `ToArgs` is what lets one slot
+  take both: the comma rule and the call rule leave the operand types open,
+  and DSLean resolves the instance once the blanks are filled. A statement
+  list, or anything else that is neither an expression nor an argument list,
+  has no instance and fails to elaborate.
+
+  The parenthesis rule passes an `SExpr` through and nothing else, so a
+  parenthesised list (`f((a, b))`, which go/parser refuses) cannot flatten
+  into an argument list. -/
+
+/-- One expression, or an argument list built by the comma rule. -/
+class ToArgs (α : Type) where
+  toArgs : α → List SExpr
+
+instance : ToArgs SExpr := ⟨fun e => [e]⟩
+instance : ToArgs (List SExpr) := ⟨id⟩
+
+/-- The comma rule's target: the arguments of `a`, then those of `b`. -/
+def argsAppend {α β : Type} [ToArgs α] [ToArgs β] (a : α) (b : β) : List SExpr :=
+  ToArgs.toArgs a ++ ToArgs.toArgs b
+
+/-- **Selector names.** The selector rule `e "." f` parses its field as an
+    expression, because DSLean has no identifier slot that yields a string.
+    `SelName f` exists only when `f` is an identifier, so a field that is not
+    one (`x . 1`, `x . (a + b)`) fails to elaborate rather than being read as
+    a selector.
+
+    **One limitation.** The parenthesis rule leaves no trace, so `x . (T)`,
+    a type assertion written with a space after the dot, reaches here as the
+    identifier `T` and is read as the selector `x.T`. Written as Go writes it,
+    `x.(T)`, it fails to parse, because Lean's tokenizer reads `.(` as one
+    token that no rule names; gofmt never puts a space there; and
+    `go-oracle asts` refuses a type assertion, so a body containing one fails
+    `tools/oracle-check.sh asts` whichever spelling it uses.
+    `Tests/Rejection.lean` pins both spellings. -/
+class SelName (f : SExpr) where
+  name : String
+
+instance (x : String) : SelName (.ident x) := ⟨x⟩
+
+/-- The selector rule's field name. See `SelName`. -/
+def selName (f : SExpr) [h : SelName f] : String := h.name
 
 end Surface
 

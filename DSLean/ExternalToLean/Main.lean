@@ -124,11 +124,35 @@ partial def elabExternal (cat : Name) (input : Syntax) (expectedType? : Option E
   -- `numberCast`. No `identCast` declared means `identCastFn` is `none`, the
   -- `postprocess` field is `none`, and this branch does not fire at all, so
   -- every existing DSL keeps upstream behaviour exactly.
+  --
+  -- GOFIPS: a DOTTED identifier is never handed to `identCastFn`. Lean's
+  -- tokenizer reads `a.b.c` as ONE identifier (it continues an identifier
+  -- across any `.` followed by an identifier character), so a DSL whose
+  -- identifiers are data would otherwise receive the string "a.b.c" as a
+  -- single name, and the DSL's own rule for `.` could never see it. Instead
+  -- the parts are re-parsed, separated by " . ", in the DSL's own category,
+  -- and that parse is elaborated: so `a.b.c` means exactly what the DSL's
+  -- `.` rule makes of `a . b . c`, and each part reaches `identCastFn` on its
+  -- own. A DSL with no rule that parses the parts refuses the identifier. A
+  -- single-part name that still contains `.` (only spellable as `«a.b»`) is
+  -- refused too. Measured without this: the Go grammar parsed `c.f` as the
+  -- identifier "c.f", so `c.f := e` defined a variable of that name (see
+  -- NOTES.md).
   if input.getKind == (externalIdentKind (mkIdent cat)) then
     if let some e ← liftCommandElabM <| getExternalEquivalence ⟨externalIdentKind (mkIdent cat)⟩ then
       if let some identCastFn := e.postprocess then
         match input.getArg 0 with
-        | .ident _ _ name _ => return mkApp identCastFn (mkStrLit name.toString)
+        | .ident _ _ name _ =>
+          match name.components with
+          | [] | [_] =>
+            if (name.toString (escape := false)).contains '.' then
+              throwError m!"identifier '{name}' contains '.' and is not one name"
+            return mkApp identCastFn (mkStrLit name.toString)
+          | parts =>
+            let text := " . ".intercalate (parts.map (·.toString))
+            let stx ← try liftCommandElabM <| parseExternalWithNamespace cat text
+              catch _ => throwError m!"identifier '{name}' contains '.', and its parts '{text}' do not parse in this language"
+            return ← elabExternal cat stx expectedType? (depth + 1)
         | _ => throwError m!"Internal assertion failed: malformed ident syntax"
 
   if input.getKind == (externalNumKind (mkIdent cat)) then -- Hack: `num`s are processed separately since atoms don't play nice with numbers, so just manually translate them to `Nat`s

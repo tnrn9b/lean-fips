@@ -12,10 +12,12 @@
   compound assignment `"|="`, `"&^="`, ...), so this tree, its printer in
   `Go/Sexp.lean` and `tools/go-oracle asts` share one vocabulary.
 
-  The tree is wider than what the grammar produces today: `sel`, `composite`,
-  `addrOf`, `typeExpr`, `incDec` and `exprStmt`, and the multi-name forms of
-  `define`, `assign` and `ret`, have no rule yet. `lower` refuses each of them
-  by name, so a later rule that produces one cannot be silently evaluated.
+  The tree is wider than what the grammar produces today: `composite`,
+  `typeExpr`, `incDec` and `exprStmt`, and the multi-name forms of `define`,
+  `assign` and `ret`, have no rule yet. Calls of any callee, `sel`, `addrOf`
+  and the operators `!`, `/`, `%`, `&&` and `||` have rules since Phase 1,
+  Task 4. `lower` refuses each form the evaluated tree cannot express, by
+  name, so a rule that produces one cannot be silently evaluated.
 
   Only type definitions and their decidable equality live here; nothing in
   this file assigns meaning.
@@ -37,8 +39,20 @@ inductive SType where
 /-- A Go expression as go/parser reads it. `composite` is `T{k: v, ...}`,
     with the type absent for an elided inner literal and each key optional;
     `typeExpr` is a type in expression position (a `make` or `new`
-    argument). The blank identifier `_` is an assignment or define target
-    only; `lower` refuses it anywhere else. -/
+    argument).
+
+    **The blank identifier `_`** (Ruling P4) is representable only as an
+    assignment target, as `ident "_"` in `SStmt.assign`'s left-hand side, or
+    as a define target, as the name `"_"` in `SStmt.define`; never as an
+    expression anywhere else. The grammar cannot produce it as an expression
+    (`_` is a token to Lean's scanner, not an identifier), and Task 5's
+    multi-value rules are what will produce it as a target. `lower` refuses
+    `_` everywhere, each with its reason, because the evaluated tree can
+    express none of the uses: as a value it has no meaning; as the target of
+    `_ = e` it would need a discard, which `GoStmt` lacks; as the only name
+    of `_ := e` it declares nothing; and a `var` name or a loop counter is
+    not a target at all. `go-oracle asts` agrees: it prints `_` as an
+    assignment or define target and refuses it elsewhere. -/
 inductive SExpr where
   | lit (n : Nat)
   | ident (x : String)

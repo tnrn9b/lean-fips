@@ -26,7 +26,13 @@
 #                    GOROOT argument and applies no VERSION check: it builds
 #                    tools/go-oracle with whatever `go` is on PATH under
 #                    GOTOOLCHAIN=local and prints that `go version` on stderr.
-#                    CI runs it under the go1.24.7 setup-go step.
+#                    CI runs it under the go1.24.7 setup-go step. It also
+#                    checks tools/oracle-fixtures/asts-exprs.json, fragments
+#                    covering grammar forms the derived functions do not use:
+#                    go-oracle renders them, `fromExternal go` parses them in
+#                    a Lean file generated from the same JSON, and any
+#                    difference or refusal fails the check (stderr names the
+#                    fragment count on success).
 #   mutation-asts    prove the asts comparison can fail. The unmutated run must
 #                    pass; then PRINT_ASTS_MUTATE=1 (the first `(lit 1)` printed
 #                    as `(lit 2)`) must fail AS A DISAGREEMENT, not as a crash.
@@ -81,6 +87,42 @@ asts_main() {
       return 1
     fi
     wc -l < "$tmp/oracle.txt" | tr -d ' ' > "$tmp/count.txt"
+    compare_fixtures || return 1
+    return 0
+  }
+
+  # compare_fixtures: the grammar's expression and statement forms, beyond
+  # what the derived functions use. tools/oracle-fixtures/asts-exprs.json holds
+  # fragments in the --fragments format; go-oracle renders them with go/parser,
+  # and the Lean side parses each fragment with `fromExternal go` and prints it
+  # with `Go.Surface.stmtsToSexp`, from a file generated here from the same
+  # JSON, so the two sides cannot drift apart. Returns 1 when they disagree or
+  # either side refuses an entry.
+  compare_fixtures() {
+    local fx="$ROOT/tools/oracle-fixtures/asts-exprs.json"
+    "$tmp/go-oracle" asts "$fx" > "$tmp/fx-oracle.txt" 2> "$tmp/fx-oracle.err" \
+      || { echo "oracle-check: go-oracle asts refused a fixture:" >&2; head -n 20 "$tmp/fx-oracle.err" >&2; return 1; }
+    python3 - "$fx" > "$tmp/Fixtures.lean" <<'PY' \
+      || { echo "oracle-check: cannot read $fx" >&2; return 1; }
+import json, sys
+entries = json.load(open(sys.argv[1]))
+print("import GoFips140Lean.Go.Grammar")
+print("import GoFips140Lean.Go.Sexp")
+for e in entries:
+    # JSON string escapes are a subset of Lean's (\" \\ \n \t \uXXXX).
+    name = json.dumps(e["name"] + "\t", ensure_ascii=True)
+    frag = json.dumps(e["fragment"], ensure_ascii=True)
+    print("#eval IO.print (%s ++ Go.Surface.stmtsToSexp (fromExternal go %s : List Go.Surface.SStmt) ++ \"\\n\")"
+          % (name, frag))
+PY
+    ( cd "$ROOT" && lake env lean "$tmp/Fixtures.lean" ) > "$tmp/fx-lean.txt" 2> "$tmp/fx-lean.err" \
+      || { echo "oracle-check: the grammar refused a fixture:" >&2; head -n 20 "$tmp/fx-lean.txt" "$tmp/fx-lean.err" >&2; return 1; }
+    if ! diff "$tmp/fx-oracle.txt" "$tmp/fx-lean.txt" > "$tmp/fx-diff.txt"; then
+      echo "oracle-check: asts FAIL: fixtures: go-oracle (<) and the grammar (>) disagree:" >&2
+      head -n 20 "$tmp/fx-diff.txt" >&2
+      return 1
+    fi
+    echo "oracle-check: asts fixtures agree ($(wc -l < "$tmp/fx-oracle.txt" | tr -d ' ') fragments)" >&2
     return 0
   }
 

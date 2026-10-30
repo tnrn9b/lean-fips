@@ -222,12 +222,20 @@ var baseTypes = map[string]bool{
 
 // The operators today's grammar parses, printed as Go spells them
 // (token.Token.String), which is also how the Lean surface tree carries them.
+// That is every binary operator Go has, at all five levels.
 var binOps = map[token.Token]bool{
+	token.LOR: true, token.LAND: true,
 	token.XOR: true, token.AND: true, token.OR: true, token.AND_NOT: true,
-	token.ADD: true, token.SUB: true, token.MUL: true,
+	token.ADD: true, token.SUB: true, token.MUL: true, token.QUO: true, token.REM: true,
 	token.SHL: true, token.SHR: true,
 	token.EQL: true, token.NEQ: true, token.LSS: true, token.LEQ: true,
 	token.GTR: true, token.GEQ: true,
+}
+
+// The unary operators printed as (unop "op" x). Unary `&` is (addr x),
+// handled on its own.
+var unOps = map[token.Token]bool{
+	token.XOR: true, token.SUB: true, token.NOT: true,
 }
 
 var compoundOps = map[token.Token]bool{
@@ -271,6 +279,33 @@ func (c *converter) ident(e ast.Expr, what string) string {
 	return id.Name
 }
 
+// name is ident for a name that DECLARES something other than an assignment
+// target (a `var` name, a loop counter): `_` is refused there, as `Go.lower`
+// refuses it. The blank identifier is representable only as an assignment
+// or define target.
+func (c *converter) name(e ast.Expr, what string) string {
+	n := c.ident(e, what)
+	if n == "_" {
+		c.refuse(e, "the blank identifier as a "+what)
+	}
+	return n
+}
+
+// targets renders an assignment's left-hand side: expressions, except that
+// the blank identifier `_` is allowed there and prints as (ident "_"), the
+// one place an expression list may hold it.
+func (c *converter) targets(list []ast.Expr) string {
+	parts := make([]string, 0, len(list))
+	for _, e := range list {
+		if id, ok := e.(*ast.Ident); ok && id.Name == "_" {
+			parts = append(parts, "(ident "+quote(id.Name)+")")
+			continue
+		}
+		parts = append(parts, c.expr(e))
+	}
+	return "(" + strings.Join(parts, " ") + ")"
+}
+
 func (c *converter) stmt(s ast.Stmt) string {
 	switch s := s.(type) {
 	case *ast.DeclStmt:
@@ -282,7 +317,7 @@ func (c *converter) stmt(s ast.Stmt) string {
 		if len(vs.Names) != 1 || len(vs.Values) != 0 || vs.Type == nil {
 			c.refuse(vs, "var declaration (want `var x T`)")
 		}
-		return "(vardecl " + quote(vs.Names[0].Name) + " " + c.typ(vs.Type) + ")"
+		return "(vardecl " + quote(c.name(vs.Names[0], "var name")) + " " + c.typ(vs.Type) + ")"
 	case *ast.AssignStmt:
 		if len(s.Lhs) != 1 || len(s.Rhs) != 1 {
 			c.refuse(s, "multi-value assignment")
@@ -295,7 +330,7 @@ func (c *converter) stmt(s ast.Stmt) string {
 			}
 			return "(define (" + strings.Join(names, " ") + ") " + c.exprs(s.Rhs) + ")"
 		case token.ASSIGN:
-			return "(assign " + c.exprs(s.Lhs) + " " + c.exprs(s.Rhs) + ")"
+			return "(assign " + c.targets(s.Lhs) + " " + c.exprs(s.Rhs) + ")"
 		default:
 			if !compoundOps[s.Tok] {
 				c.refuse(s, "assignment operator "+s.Tok.String())
@@ -340,7 +375,7 @@ func (c *converter) stmt(s ast.Stmt) string {
 		if !ok || init.Tok != token.DEFINE || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
 			c.refuse(s, "for (want `for i := 0; i < b; i++`)")
 		}
-		i := c.ident(init.Lhs[0], "loop variable")
+		i := c.name(init.Lhs[0], "loop variable")
 		zero, ok := init.Rhs[0].(*ast.BasicLit)
 		if !ok || zero.Kind != token.INT || c.intValue(zero).Sign() != 0 {
 			c.refuse(init, "for init (want `i := 0`)")
@@ -387,7 +422,10 @@ func (c *converter) expr(e ast.Expr) string {
 		}
 		return "(lit " + c.intValue(e).String() + ")"
 	case *ast.UnaryExpr:
-		if e.Op != token.XOR && e.Op != token.SUB {
+		if e.Op == token.AND {
+			return "(addr " + c.expr(e.X) + ")"
+		}
+		if !unOps[e.Op] {
 			c.refuse(e, "unary operator "+e.Op.String())
 		}
 		return "(unop " + quote(e.Op.String()) + " " + c.expr(e.X) + ")"
@@ -397,19 +435,15 @@ func (c *converter) expr(e ast.Expr) string {
 		}
 		return "(binop " + quote(e.Op.String()) + " " + c.expr(e.X) + " " + c.expr(e.Y) + ")"
 	case *ast.CallExpr:
-		// Today's grammar parses calls of `len`, `min` and the seven basic
-		// type names only (a conversion is a call, as go/parser reads it).
-		id, ok := e.Fun.(*ast.Ident)
-		if !ok || e.Ellipsis.IsValid() {
-			c.refuse(e, fmt.Sprintf("call of %T", e.Fun))
+		// A call of any function expression and any arity, as the grammar
+		// parses it; a conversion is a call, as go/parser reads it. Only the
+		// variadic spread `f(xs...)` has no rule.
+		if e.Ellipsis.IsValid() {
+			c.refuse(e, "call with a ... argument")
 		}
-		switch {
-		case baseTypes[id.Name] && len(e.Args) == 1,
-			id.Name == "len" && len(e.Args) == 1,
-			id.Name == "min" && len(e.Args) == 2:
-			return "(call " + c.expr(e.Fun) + " " + c.exprs(e.Args) + ")"
-		}
-		c.refuse(e, fmt.Sprintf("call %s with %d arguments", id.Name, len(e.Args)))
+		return "(call " + c.expr(e.Fun) + " " + c.exprs(e.Args) + ")"
+	case *ast.SelectorExpr:
+		return "(sel " + c.expr(e.X) + " " + quote(e.Sel.Name) + ")"
 	case *ast.IndexExpr:
 		return "(index " + c.expr(e.X) + " " + c.expr(e.Index) + ")"
 	}
