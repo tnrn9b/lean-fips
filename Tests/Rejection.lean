@@ -853,7 +853,11 @@ Hint: Additional diagnostic information may be available using the `set_option d
   floor: a `;` inside them is refused, with the message it had before
   Task 8. Measured with the change applied to EVERY `"{" x "}"` slot, these
   inputs instead parsed and failed at elaboration ("failed to synthesize
-  Go.Surface.ElemItems (List Go.Surface.SStmt)"); see NOTES.md, change 10. -/
+  Go.Surface.ElemItems (List Go.Surface.SStmt)"); see NOTES.md, change 10.
+  One guard per composite brace slot: the named type `T{…}`, the slice
+  `[]T{…}`, the array `[2]T{…}` and the elided inner `{…}`. `T{a, b; c}`
+  (a separator after a comma list) is pinned with them; it was not among
+  the inputs measured with the change on every slot. -/
 
 /-- error: Syntax error in input: some (expected '}') -/
 #guard_msgs(error) in
@@ -862,6 +866,14 @@ Hint: Additional diagnostic information may be available using the `set_option d
 /-- error: Syntax error in input: some (expected '}') -/
 #guard_msgs(error) in
 #check (fromExternal go "x = []T{a; b}" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go "x = [2]T{a; b}" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go "x = T{a, b; c}" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: some (expected '}') -/
 #guard_msgs(error) in
@@ -888,6 +900,19 @@ Hint: Additional diagnostic information may be available using the `set_option d
 /-- error: Syntax error in input: some (expected '}') -/
 #guard_msgs(error) in
 #check (fromExternal go "for i := 0; i < n; i++ { v = q; }" : List Go.Surface.SStmt)
+
+-- Two more separator shapes the block-body slot must not admit: an empty
+-- statement between two separators, and a body that is only a separator.
+-- Go accepts both (an empty statement); the grammar has no empty statement,
+-- so both stay parse failures. The second fails at the slot's first token,
+-- where both alternatives of the block-body slot fail alike.
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go "for i := 0; i < n; i++ { v = q;; w = r }" : List Go.Surface.SStmt)
+
+/-- error: Syntax error in input: some (expected go) -/
+#guard_msgs(error) in
+#check (fromExternal go "for i := 0; i < n; i++ { ; }" : List Go.Surface.SStmt)
 
 /-- error: Syntax error in input: some (expected '}') -/
 #guard_msgs(error) in

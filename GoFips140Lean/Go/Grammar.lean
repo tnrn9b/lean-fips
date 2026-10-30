@@ -252,9 +252,12 @@ def typeLevel : Int := 16
   `t "{" "}"` and its kin have no slot.) Only the `for` rule opts in.
   **The composite braces are deliberately excluded.** An element list is not
   a statement list. Measured with the change applied to all five slots: no
-  accepted tree changed and no existing test failed, but `x = T{a; b}`,
-  `x = []T{a; b}`, `x = [2]T{a; b}`, `x = T{{a; b}}`, `x = T{f(); g()}` and
-  `{ a = b; c = d }` moved from the parse failure "expected '}'" to an
+  accepted tree changed and no existing test failed, but every input
+  measured with a `;` inside composite braces, namely `x = T{a; b}`,
+  `x = T{a = 1; b = 2}`, `x = []T{a; b}`, `x = [2]T{a; b}`,
+  `x = T{{a; b}}`, `x = T{{a = 1; b = 2}}`, `x = T{f(); g()}` and
+  `{ a = b; c = d }` (the same list as NOTES.md, change 10), moved from
+  the parse failure "expected '}'" to an
   elaboration failure ("failed to synthesize Go.Surface.ElemItems (List
   Go.Surface.SStmt)"). That widens what the composite braces parse, so the
   change is opt-in per rule and `Tests/Rejection.lean` pins the old

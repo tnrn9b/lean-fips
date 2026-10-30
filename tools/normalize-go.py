@@ -1518,6 +1518,15 @@ def selftest_manifest(failures, expect):
         scope("selftest_check_scope: a translated extra in a Phase 1 file is a difference",
               ["fips140/subtle/a.go\t-\tF"], 1,
               "in the manifest but not in the set: fips140/subtle/a.go T F")
+        # A key named in the exemption set is still refused when its function
+        # is not translated: the exemption is for a Phase 0 derivation, and a
+        # function that does not translate is not one. Here only T.F
+        # translates, so the exempt, untranslated F must fail.
+        expect("selftest_check_scope: F is not translated",
+               sfiles[0].translates(sfiles[0].functions[0]), False)
+        scope_ex("selftest_check_scope: an exempt key whose function is not translated is a difference",
+                 ["fips140/subtle/a.go\tT\tF"], {"fips140/subtle/a.go\t-\tF"}, 1,
+                 "in the manifest but not in the set: fips140/subtle/a.go - F")
         # The review's probe, on the real manifest and set: a translated
         # Phase 1 function dropped from the set must fail.
         real = mf.load_manifest(MANIFEST)

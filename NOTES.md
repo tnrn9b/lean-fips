@@ -1681,14 +1681,18 @@ has five: the `for` body, and the element list of `t "{" es "}"`,
 `"{" es "}"` (Task 6). An element list is not a statement list. The change
 was first measured applied to all five (the option forced on for every
 rule): `lake test` failed only in the guards this task adds, every accepted
-probe tree was unchanged, but `x = T{a; b}`, `x = T{a = 1; b = 2}`,
+probe tree was unchanged, but every input measured with a `;` inside
+composite braces, namely `x = T{a; b}`, `x = T{a = 1; b = 2}`,
 `x = []T{a; b}`, `x = [2]T{a; b}`, `x = T{{a; b}}`, `x = T{{a = 1; b = 2}}`,
-`x = T{f(); g()}` and `{ a = b; c = d }` moved from the parse failure
+`x = T{f(); g()}` and `{ a = b; c = d }` (the same list as the note in
+`Go/Grammar.lean`), moved from the parse failure
 `some (expected '}')` to the elaboration failure "failed to synthesize
 Go.Surface.ElemItems (List Go.Surface.SStmt)". That widens what composite
 braces parse, so the change is opt-in per rule, set on the `for` rule
-alone, and `Tests/Rejection.lean` pins the old message for three of those
-inputs. With the option on the `for` rule only, the same 37 probe inputs
+alone, and `Tests/Rejection.lean` pins the old message for one input per
+composite slot (`T{a; b}`, `[]T{a; b}`, `[2]T{a; b}`, and the elided inner
+braces of `T{{a = 1; b = 2}}`), plus `T{a, b; c}`, which was not among the
+measured inputs. With the option on the `for` rule only, the same 37 probe inputs
 give the old output for every input but the multi-statement `for` bodies.
 
 **What a later change must re-check.** A new rule below 60, or a new rule

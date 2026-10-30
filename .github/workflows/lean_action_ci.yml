@@ -58,6 +58,16 @@ jobs:
           go-version: '1.24.7'
           cache: false   # the repo has no go.sum, so the cache only logs a warning
 
+      # tools/phase1-set.tsv is a committed copy of what the inventory
+      # computes on go1.24.7. Re-run the inventory here and compare
+      # byte-for-byte, so the copy cannot go stale: a change to the scanner,
+      # to blockers.py or to report.py that moves the Phase 1 set fails CI
+      # until the copy (and with it the manifest) is updated on purpose.
+      - name: Check the committed Phase 1 set is what the inventory computes
+        run: |
+          tools/fips-inventory/run.sh "$(go env GOROOT)"
+          cmp tools/fips-inventory/out/phase1-set.tsv tools/phase1-set.tsv
+
       - name: Oracle check - function bodies agree with go/parser
         run: tools/oracle-check.sh bodies "$(go env GOROOT)"
 
@@ -73,7 +83,13 @@ jobs:
       # `Tests/Rejection.lean` left `lake build` at exit 0 while `lake test`
       # went to exit 1. The rejection corpus is the evidence for spec
       # criterion 2, so without this line that evidence is never checked.
+      #
+      # The time budget: building every generated source must finish within
+      # 15 minutes on the runner (Phase 1 design, "Time and size"). The step
+      # is stopped and fails at that limit. NOTES.md, "Build time", records
+      # the per-function elaboration table.
       - uses: leanprover/lean-action@v1
+        timeout-minutes: 15
         with:
           test: true
 
@@ -82,14 +98,21 @@ jobs:
       # the normalized Go text using go/parser; the two are diffed. Go only
       # compares, it never produces a derived definition. It runs after
       # `lean-action` (which builds the library) and under the go1.24.7
-      # setup-go step above; it needs no GOROOT argument. The second step
-      # proves the comparison can fail, by changing the first `(lit 1)` the
-      # Lean side prints and requiring the run to be caught as a disagreement.
+      # setup-go step above; it needs no GOROOT argument. The mutation steps
+      # prove the comparison can fail: each changes one literal on the Lean
+      # side and requires the run to be caught as a disagreement, once in the
+      # derived functions and once in the fixtures. The first plants the
+      # change at the first `(lit 1)` printed (a `subtle` function); the
+      # second plants it in a fiat function, so the check is shown to reach
+      # functions outside `subtle`.
       - name: Oracle check - derived ASTs agree with go/parser
         run: tools/oracle-check.sh asts
 
       - name: Oracle check - the AST comparison detects a changed literal
         run: tools/oracle-check.sh mutation-asts
+
+      - name: Oracle check - the AST comparison detects a changed literal in a fiat function
+        run: PRINT_ASTS_MUTATE_FN=nistec/fiat.p256Mul tools/oracle-check.sh mutation-asts
 
       # The axiom gate. Without this step CI never looked at axiom footprints
       # at all: a `bv_decide` (or `sorry`) slipped into a proof would have

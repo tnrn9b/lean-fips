@@ -33,10 +33,24 @@
 #                    a Lean file generated from the same JSON, and any
 #                    difference or refusal fails the check (stderr names the
 #                    fragment count on success).
-#   mutation-asts    prove the asts comparison can fail. The unmutated run must
-#                    pass; then PRINT_ASTS_MUTATE=1 (the first `(lit 1)` printed
-#                    as `(lit 2)`) must fail AS A DISAGREEMENT, not as a crash.
-#                    Exits 0 only if the mutation is caught.
+#   mutation-asts    prove the asts comparison can fail, on both of its paths.
+#                    The unmutated run must pass. Then two mutated runs must
+#                    each fail AS A DISAGREEMENT, not as a crash:
+#                    1. the derived functions: PRINT_ASTS_MUTATE=1 makes
+#                       print-asts change the first `(lit 1)` it prints to
+#                       `(lit 2)`. If PRINT_ASTS_MUTATE_FN names a function
+#                       (as print-asts prints it, e.g. nistec.p256Mul), the
+#                       change lands in that function's first `(lit N)`
+#                       instead, which becomes `(lit 1N)`, and the diff must
+#                       name that function. CI runs this once with a fiat
+#                       function, so the planted change is outside `subtle`.
+#                    2. the fixtures: ASTS_MUTATE_FIXTURE=1 makes the Lean
+#                       side parse a changed fragment (the first integer
+#                       literal of the first fixture without a string or rune
+#                       literal is increased by one), while go-oracle reads the
+#                       committed fixture file; the fixture comparison must
+#                       report the disagreement.
+#                    Exits 0 only if both mutations are caught.
 #
 # Exit codes: 0 ok. 1 the producers disagree, either producer refuses a file or
 # construct (go-oracle or the normalizer, in both modes), a pinned file differs
@@ -104,8 +118,26 @@ asts_main() {
       || { echo "oracle-check: go-oracle asts refused a fixture:" >&2; head -n 20 "$tmp/fx-oracle.err" >&2; return 1; }
     python3 - "$fx" > "$tmp/Fixtures.lean" <<'PY' \
       || { echo "oracle-check: cannot read $fx" >&2; return 1; }
-import json, sys
+import json, os, re, sys
 entries = json.load(open(sys.argv[1]))
+if os.environ.get("ASTS_MUTATE_FIXTURE", "") not in ("", "1"):
+    sys.exit("oracle-check: unknown ASTS_MUTATE_FIXTURE (only 1 is defined)")
+if os.environ.get("ASTS_MUTATE_FIXTURE") == "1":
+    # The Lean side only: increase the first decimal literal of the first
+    # fixture that holds no string or rune literal (so the literal cannot be
+    # inside one). A fixture file with no such literal is an error, not a
+    # silent no-op.
+    num = re.compile(r"(?<![\w.])([0-9]+)(?![\w.])")
+    for e in entries:
+        f = e["fragment"]
+        m = None if ('"' in f or "'" in f) else num.search(f)
+        if m and not (len(m.group(1)) > 1 and m.group(1).startswith("0")):
+            e["fragment"] = f[:m.start()] + str(int(m.group(1)) + 1) + f[m.end():]
+            sys.stderr.write("oracle-check: ASTS_MUTATE_FIXTURE: %s: %s -> %s\n"
+                             % (e["name"], m.group(1), int(m.group(1)) + 1))
+            break
+    else:
+        sys.exit("oracle-check: ASTS_MUTATE_FIXTURE=1 but no fixture literal to change")
 print("import GoFips140Lean.Go.Grammar")
 print("import GoFips140Lean.Go.Sexp")
 for e in entries:
@@ -136,17 +168,41 @@ PY
       ;;
     mutation-asts)
       compare || { echo "oracle-check: mutation-asts: the unmutated run already fails" >&2; exit 1; }
+      local fn="${PRINT_ASTS_MUTATE_FN:-}" what
+      if [[ -n "$fn" ]]; then what="first (lit N) of $fn -> (lit 1N)"; else what="(lit 1) -> (lit 2)"; fi
+      # 1. The derived functions' path.
       if PRINT_ASTS_MUTATE=1 compare 2> "$tmp/mut.err"; then
-        echo "oracle-check: mutation-asts FAIL: the (lit 1) -> (lit 2) mutation went unnoticed" >&2
+        echo "oracle-check: mutation-asts FAIL: the $what mutation went unnoticed" >&2
         exit 1
       fi
       # It must fail because the producers disagree, not because something broke.
-      if ! grep -q 'asts FAIL' "$tmp/mut.err"; then
+      if ! grep -q 'asts FAIL: go-oracle' "$tmp/mut.err"; then
         echo "oracle-check: mutation-asts FAIL: the mutated run failed for another reason:" >&2
         head -n 20 "$tmp/mut.err" >&2
         exit 1
       fi
-      echo "oracle-check: mutation-asts PASS ((lit 1) -> (lit 2) caught: $(grep -c '^[<>]' "$tmp/diff.txt") differing lines)"
+      # And in the named function, not somewhere else.
+      if [[ -n "$fn" ]] && ! awk -F'\t' -v want="> $fn" '$1 == want { found = 1 } END { exit !found }' "$tmp/diff.txt"; then
+        echo "oracle-check: mutation-asts FAIL: the diff does not name $fn:" >&2
+        head -n 4 "$tmp/diff.txt" >&2
+        exit 1
+      fi
+      local nderived
+      nderived="$(grep -c '^[<>]' "$tmp/diff.txt")"
+      # 2. The fixtures' path. The derived functions are unmutated here, so
+      # compare reaches compare_fixtures, which must report the disagreement.
+      if ASTS_MUTATE_FIXTURE=1 compare 2> "$tmp/mutfx.err"; then
+        echo "oracle-check: mutation-asts FAIL: the fixture mutation went unnoticed" >&2
+        exit 1
+      fi
+      if ! grep -q 'asts FAIL: fixtures' "$tmp/mutfx.err"; then
+        echo "oracle-check: mutation-asts FAIL: the mutated fixture run failed for another reason:" >&2
+        head -n 20 "$tmp/mutfx.err" >&2
+        exit 1
+      fi
+      local fxwhat
+      fxwhat="$(sed -n 's/^oracle-check: ASTS_MUTATE_FIXTURE: //p' "$tmp/mutfx.err")"
+      echo "oracle-check: mutation-asts PASS ($what caught: $nderived differing lines; fixture $fxwhat caught: $(grep -c '^[<>]' "$tmp/fx-diff.txt") differing lines)"
       exit 0
       ;;
   esac
