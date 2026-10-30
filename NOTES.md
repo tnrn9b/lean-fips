@@ -3785,7 +3785,7 @@ constructs.
   `decide +kernel`.
 * `p256Mul_eval`: for all `a b`, the evaluator's result is
   `p256MulRefWith p256CmovznzU64Ref a b`, a definitional equality checked by
-  the kernel alone (`kernel_rfl`, defined in the test file: it builds
+  the kernel alone (`kernel_rfl`, now in GoFips140Lean/Go/KernelRfl.lean: it builds
   `fun a b => Eq.refl lhs` and adds it with `addDecl`; the kernel refuses it
   unless both sides are definitionally equal, which a deliberately wrong
   reference confirmed).
@@ -3804,7 +3804,7 @@ with and without the theorem.
 | same, first 29 statements | elaborator `rfl` | stopped at 34 s | not reached | over 8 GB, stopped |
 | same, prefixes of 14, 29, 54, 104, 154, 204 statements | `kernel_rfl` | 2.0, 2.0, 2.1, 2.5, 3.3, 4.3 s (whole file) | n/a | 1.3 to 1.5 GB |
 | `p256Mul_eval`, all 274 statements (generated single-`let` reference) | `kernel_rfl` | 4.5 s whole file | n/a | 1.6 GB |
-| `p256Mul_eval`, final form | `kernel_rfl` | delta 0.95 s | 140 (elaborator side; the kernel's work is not counted in heartbeats) | 1.5 GB |
+| `p256Mul_eval`, final form | `kernel_rfl`, `maxHeartbeats 2000000` set on it | delta 0.95 s | the kernel check needs between 1000 and 2000 (it times out at 1000, passes at 2000) | 1.5 GB |
 | `p256Mul_concrete` (four operand pairs) | `decide +kernel` | delta 2.4 s | n/a | 1.9 GB |
 | the bridge lemmas and `p256Mul_symbolic` | tactics | delta 0.1 s | | |
 | Tests/MeasureP256Mul.lean, whole file | | 5.3 s | | 2.1 GB |
@@ -3820,9 +3820,15 @@ evaluator terms is the expensive part, not the evaluation itself: the kernel
 does the 274 statements in about a second. The same effect showed in Phase
 0's aliasing computations in Fips140/SubtleDerived.lean: with the extended
 evaluator, `copy_alias_shift_forward`'s `by rfl` alone went past 12 GB, so
-the `by rfl` and elaborator `decide` proofs of the five closed aliasing
-computations were switched to `decide +kernel` (the statements are
-unchanged), and the module now elaborates in 6 s at 1.8 GB. Before the
+the `by rfl` and elaborator `decide` proofs of the five closed evaluator
+computations (`copy_alias_shift_forward`, `copy_alias_backward_cascades`,
+`copy_alias_distinguishable`, `copy_alias_self_undefined_v` and
+`compare_alias_self`) were switched to `decide +kernel` and their
+`maxHeartbeats 0` removed, so a fallback stays bounded; the statements are
+unchanged, and the module now elaborates in about 5 s at 1.5 GB. (A sixth,
+`compare_writes_no_store`, was switched in the same sweep; it is a static
+property of the syntax, not an evaluator computation, and it is back to
+`by rfl`.) Before the
 change one process of the full build peaked at 19.4 GB; which module that
 was was not recorded, but these proofs are the likely cause, since the
 peak after is 3.8 GB.
@@ -3831,6 +3837,46 @@ String-keyed environment lookups did not show up as a cost: the kernel run
 is near-linear in the number of statements (about 0.5 s per hundred), so
 interning names is not needed now. It stays the first fallback if a larger
 function changes that.
+
+The v4.35.0 kernel honours `maxHeartbeats`: `kernel_rfl p256Mul_eval` under
+`maxHeartbeats 100` fails with "(kernel) deterministic timeout", and under
+`maxHeartbeats 1` the elaboration of the statement itself times out. The
+theorem carries `set_option maxHeartbeats 2000000` explicitly, about a
+thousand times what it uses. The first measurement ran under the default
+(200000), which was already enough.
+
+Both sides of `p256Mul_eval` come from tools/shallow-go.py (the lowered
+bodies from `--lower`, the reference from `--emit`), so a misreading of the
+Go source by the script could cancel. The independent checks are
+`p256Mul_concrete`, against piece 4's `montMul`, and the Go known answers
+that come with the Element methods. `shallow-go.py --check` also compares
+the scaffolding bodies in Tests/MeasureP256Mul.lean with `--lower`.
+
+### Pointers are names, so the fragment is restricted
+
+A pointer is `(frame, name, path)`, resolved when it is used; a Go pointer is
+a cell. The two agree only while the name still means the cell, so the
+evaluator refuses: a value containing a pointer as the right-hand side of
+`define`, `assign` or `store` (a tuple only writes `uint64`s); a returned
+pointer into the returning function's own frame or above; and, at function
+entry (`invoke`), a body that takes `&x` and declares `x` more than once,
+parameters included. The general rule, refusing every `define` that shadows a
+name of the current frame, was not taken: Phase 0's tests pin shadowing as
+intended behaviour (Tests/SemanticsStmt.lean). `runFn` does not need the
+entry check: it runs with no calls, and a pointer cannot be stored, so it
+never outlives the expression that takes the address. Each refusal is tested
+in Tests/Program.lean.
+
+### Kernel checking cannot be switched off
+
+`kernel_rfl` lives in GoFips140Lean/Go/KernelRfl.lean, the only file
+allowed to call `addDecl`. The axiom gate fails on `addDecl` anywhere else in
+the Lean sources and on the kernel-bypass option and function anywhere at
+all. `kernel_rfl` refuses a statement that still has metavariables or
+`sorry` after elaboration, and Tests/KernelRfl.lean pins the refusals of a
+false equation, a hole and `sorry`. A declaration the kernel refuses is an
+error, and Lean records it as an axiom of the same name, so any use of it
+would also fail the gate's axiom allowlist.
 
 ### Build
 
@@ -3849,6 +3895,6 @@ The symbolic `p256Mul` theorem is checked in about one second, under the
 directly, with two conditions:
 
 * symbolic equalities over the evaluator are checked by the kernel
-  (`kernel_rfl`, to move into the library when a library theorem needs it),
+  (`kernel_rfl`, in GoFips140Lean/Go/KernelRfl.lean),
   never by the elaborator's `rfl` or `decide`, which do not finish;
 * any concrete run is checked by `#guard` before `decide +kernel`.

@@ -1757,7 +1757,6 @@ def copyAliasBackward (v : Int64) (a : Array UInt8) (n : Nat) : Option (Array UI
   arrOf (runFn copyAst copyParams
     [.i64 v, .sl ⟨0, 1, n⟩, .sl ⟨0, 0, n⟩] (oneStore a)) 0
 
-set_option maxHeartbeats 0 in
 /-- Forward inexact overlap at `v = 1`: `a = #[1,2,3,4]`, `n = 3`, and the
     result is `#[2,3,4,4]`.
 
@@ -1768,7 +1767,6 @@ set_option maxHeartbeats 0 in
 theorem copy_alias_shift_forward :
     copyAliasShift 1 #[1, 2, 3, 4] 3 = some #[2, 3, 4, 4] := by decide +kernel
 
-set_option maxHeartbeats 0 in
 /-- **THE COUNTER-EXAMPLE: backward inexact overlap CASCADES, and the two
     models give different answers.**
 
@@ -1796,7 +1794,6 @@ theorem copy_alias_backward_cascades :
     ∧ copyAliasBackward 1 #[1, 2, 3, 4] 3 ≠ some #[1, 1, 2, 3] := by
   refine ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
 
-set_option maxHeartbeats 0 in
 /-- **Aliased is DISTINGUISHABLE from non-aliased** — Review Focus 5's literal
     requirement, over the store model.
 
@@ -1811,15 +1808,14 @@ theorem copy_alias_distinguishable :
     ∧ copyDerived 1 #[1, 2, 3] #[9, 9, 9] ≠ copyAliasSelf 1 #[1, 2, 3] := by
   refine ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
 
-set_option maxHeartbeats 0 in
 /-- Exact aliasing is the identity at `v ∉ {0, 1}` too, where the non-aliased
     function is UNDEFINED (`constantTimeCopy_undefined_v` gives `#[9,11,11]`
     at `v = 7`). The general theorem `copy_alias_self` covers this; it is
     pinned by computation as well because the contrast is the surprising part.
 
-    `maxHeartbeats 0` because `rfl` here runs the whole loop evaluator over a
-    3-byte slice in the kernel, which is the same cost the other computed
-    aliasing pins pay. -/
+    `decide +kernel` runs the whole loop evaluator over a 3-byte slice in the
+    kernel, as the other computed aliasing pins do; the elaborator's `rfl`
+    on these terms does not finish at an acceptable cost. -/
 theorem copy_alias_self_undefined_v :
     copyAliasSelf 7 #[1, 2, 3] = some #[1, 2, 3]
     ∧ copyAliasSelf 2 #[1, 2, 3] = some #[1, 2, 3] := by
@@ -1848,16 +1844,15 @@ theorem copy_alias_self_undefined_v :
 theorem compare_writes_no_store :
     GoStmt.writesStoreList cmpList = false
     ∧ GoStmt.writesStoreList cpyList = true := by
-  refine ⟨by decide +kernel, by decide +kernel⟩
+  refine ⟨by rfl, by rfl⟩
 
-set_option maxHeartbeats 0 in
 /-- Compare really does give the same answer aliased and not, which is the
     observable consequence of `compare_writes_no_store`: a slice compared with
     itself through one backing array answers 1, exactly as two equal arrays in
     distinct arrays do.
 
-    `maxHeartbeats 0`: both sides run the compare loop evaluator in the
-    kernel. -/
+    Both sides run the compare loop evaluator in the kernel
+    (`decide +kernel`). -/
 theorem compare_alias_self :
     valOf (runFn compareAst compareParams
       [.sl ⟨0, 0, 3⟩, .sl ⟨0, 0, 3⟩] (oneStore #[1, 2, 3]))
