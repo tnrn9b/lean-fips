@@ -78,11 +78,12 @@ real stdlib and pinned to `constant_time.go`'s sha256.
 `XORBytes`' body is outside the declared fragment **four times over**, each
 measured: it makes function calls (`alias.InexactOverlap`, `xorBytes`), it uses
 slice expressions (`dst[:n]`), it takes addresses (`&dst[0]`), and it uses `||`.
-The grammar has no constructor for any of those, and `tools/normalize-go.py`
-refuses the body outright over its `// arch-specific` line comment (correctly:
-appending `;` would land inside the comment). Neither of its panic messages is
-parseable either. So **no derived definition exists, and no theorem says
-`XORBytes` does anything.**
+The grammar has no constructor for any of those, so it refuses the body.
+(`tools/normalize-go.py` itself no longer stops at the `// arch-specific` line
+comment: it strips comments before it separates statements, and the body
+normalizes. The refusal comes later, from the grammar.) Neither of its panic
+messages is parseable either. So **no derived definition exists, and no theorem
+says `XORBytes` does anything.**
 
 What exists, all in `Fips140/SubtleDerived.lean`'s `XORBytes` section, whose
 header says in terms that none of it is derived from Go text (`XORBytes.result`
@@ -501,30 +502,196 @@ GoFips140Lean/Go/Grammar.lean        the `external go` rule table
 GoFips140Lean/Go/StmtBuilders.lean   targets of the statement rules, + containsReject
 GoFips140Lean/Go/Decide.lean         kernel-checked decision procedures
 GoFips140Lean/Go/Idioms.lean         reusable branch-free idiom lemmas
+GoFips140Lean/Go/Sexp.lean           s-expression printer for GoExpr/GoStmt (the Lean side of
+                                     the AST oracle)
+GoFips140Lean/Generated/AstTable.lean AUTO-GENERATED list of the derived <name>Ast terms
+                                     — do not hand-edit
+PrintAsts.lean                       `lake exe print-asts`: every derived Ast as an s-expression
 GoFips140Lean/Fips140/Subtle.lean    transliteration (namespace Legacy) + specs
 GoFips140Lean/Fips140/SubtleSrc.lean AUTO-GENERATED Go text + parses — do not hand-edit
 GoFips140Lean/Fips140/SubtleDerived.lean  derived definitions, bridges, aliasing, XORBytes (declared)
 GoFips140Lean/Fips140/SubtleKAT.lean AUTO-GENERATED vectors — do not hand-edit
 Tests/                               #guard / #guard_msgs / example files (lean_lib `Tests`)
+Tests/Prelude.lean                   the Prelude's integer rules and A5, as values printed
+                                     by tools/goprobe-shift
+Tests/Sexp.lean                      the s-expression printer's format
 DSLean/, DSLean.lean                 vendored DSLean (CC BY 4.0)
 reference/go1.24.7/constant_time.go  the pinned source of record, sha256-gated; DERIVED from
 reference/go1.24.7/xor.go            pinned, but NOT derived (see Status)
 tools/build-watcher.sh               same protocol as the other projects
 tools/check-axioms.sh                axiom gate (library + Tests/); ALLOW_NATIVE is empty
-tools/normalize-go.py                generates SubtleSrc.lean; --check runs in CI
+tools/manifest.toml                  the pinned Go files, and which functions are derived
+tools/manifest.py                    loads and verifies the manifest (sha256 pins, strict keys)
+tools/goscan.py                      Go tokenizer: comments, strings, runes, function finder
+tools/normalize-go.py                generates SubtleSrc.lean and AstTable.lean; --check and
+                                     --selftest run in CI
+tools/go-oracle/                     Go program: function-body ranges and ASTs from go/parser
+tools/oracle-check.sh                runs the two oracles and their mutation tests
+tools/purego-files.sh                the purego file list, for a go1.24.7 GOROOT only
+tools/oracle-fixtures/               fixture Go files and the expected body ranges
+tools/fips-inventory/                reproduces the roadmap's function counts (run.sh)
+tools/goprobe-shift/                 the probe behind the Prelude's integer rules
 tools/gen-kat.sh                     regenerates the vectors; refuses a non-pinned stdlib
 tools/kat/zz_kat_gen_test.go         the generator, compiled inside the stdlib package
-.github/workflows/lean_action_ci.yml normalize check, lake build, lake test, axiom gate
+.github/workflows/lean_action_ci.yml normalize --check and --selftest; bodies and
+                                     mutation-bodies oracles; lake build and lake test;
+                                     asts and mutation-asts oracles; axiom gate
 ```
 
-**Two generated files, two generators, and neither is ever hand-edited.**
-`SubtleSrc.lean` comes from `tools/normalize-go.py --emit` and CI runs
-`--check`; `SubtleKAT.lean` comes from `tools/gen-kat.sh`, which needs a
-go1.24.7 toolchain and refuses any other. A hand edit to either is a defect by
-construction.
+**Three generated files, two generators, and none is ever hand-edited.**
+`SubtleSrc.lean` and `Generated/AstTable.lean` come from
+`tools/normalize-go.py --emit` and CI runs `--check` on both; `SubtleKAT.lean`
+comes from `tools/gen-kat.sh`, which needs a go1.24.7 toolchain and refuses any
+other. A hand edit to any of them is a defect by construction.
 
 Note: unlike TWISTED-lean, the lake project is at the repo root rather than
 under `lean/`, so the watcher's default action is `lake build` in place.
+
+## The Phase 0 tooling
+
+Phase 0 adds no coverage. It adds what later phases check themselves against.
+
+**The manifest.** `tools/manifest.toml` lists each pinned file (path, sha256
+over the original bytes, package) and, for a file that is derived, its output
+module, namespace, and functions (name, prefix, parameters, and any fragment
+rewrites, each with a tag and a reason). `tools/manifest.py` loads it and
+refuses an unknown key, a missing field, a pinned file whose sha256 differs, and
+a function absent from its file. `constant_time.go` is derived; `xor.go` is
+pinned only. There is no path that skips a function and continues.
+
+**The tokenizer.** `tools/goscan.py` works on bytes and reports UTF-8 byte
+offsets, as go/token does. It understands line and block comments, interpreted
+and raw strings, and rune literals, and from them finds each top-level
+function and its body. It is not a parser. An unterminated comment, string or
+rune is an error naming the offset.
+
+**What the normalizer refuses, and why.** It strips comments, so a comment
+neither takes a `;` nor counts as a statement. It refuses a body containing a
+RAW string and nothing else at this stage: a raw string can span lines, the
+separator pass works per line, and a `;` inserted inside one changes its value
+while the result still parses (measured; a silent miscompile). Interpreted
+strings pass through to the grammar, which refuses any it cannot parse.
+Refusing them would refuse `ConstantTimeCopy`'s
+`panic("subtle: slices have different lengths")`. Separators are still placed
+per line in `insert_separators` (`tools/normalize-go.py`), with goscan used
+for brace depth only. Placing them from goscan's token stream, which already
+carries Go's own semicolon rule, is Phase 1 work, where multi-line literals
+first appear. Until then no silent path exists: comments are stripped, raw
+strings are refused, and a `;` inserted after a line ending in `+` or `,`, or
+inside a multi-line composite literal, makes the parse fail loudly.
+
+**The two oracles.** Go's toolchain never produces a derived definition; it is
+only compared against. `tools/oracle-check.sh` runs both.
+
+* `bodies GOROOT` compares function-body byte ranges. `go-oracle bodies` (using
+  go/parser) and `normalize-go.py --bodies` (using goscan's `find_functions`,
+  which the normalizer's own body extraction also uses, so there is one
+  discovery implementation) each list every function with a body, over the whole
+  go1.24.7 `purego` tree of `crypto/internal/fips140` (from
+  `tools/purego-files.sh`) plus the manifest's pinned files, and the lists are
+  diffed. It needs a go1.24.7 GOROOT. `purego-files.sh` (so `bodies`) requires the
+  first line of `$GOROOT/VERSION` to be `go1.24.7` as well as the bytes of two
+  pinned sources, because a patch release such as go1.24.13 keeps those two files
+  byte-identical while others may differ. Success prints
+  `oracle-check: bodies PASS (807 functions)`.
+* `asts` compares what the project computes with what go/parser sees. `lake exe
+  print-asts` prints every derived `<name>Ast` as an s-expression;
+  `go-oracle asts` parses `normalize-go.py --fragments` with go/parser and prints
+  the same format; the two are diffed. It reads only fragment text, so it takes
+  no GOROOT, skips the VERSION check, and uses the `go` on `PATH` (it prints that
+  `go version`). CI runs it under `setup-go` 1.24.7.
+* `mutation-bodies GOROOT` and `mutation-asts` prove each comparison can fail:
+  the unmutated run must pass, then a deliberate fault (`bodies-off-by-one`;
+  the first `(lit 1)` printed as `(lit 2)`) must be caught as a disagreement and
+  not as a crash. They exit 0 only if it is.
+
+Run them from the repository root:
+
+```
+tools/oracle-check.sh asts
+tools/oracle-check.sh mutation-asts
+tools/oracle-check.sh bodies "$(go env GOROOT)"          # go1.24.7 only
+tools/oracle-check.sh mutation-bodies "$(go env GOROOT)"
+```
+
+**Exit codes.** For `oracle-check.sh`: 0 is agreement; 1 is a disagreement, a
+refusal by either producer (the normalizer, or `go-oracle` on a file or
+construct it will not take), a pinned file that differs from the manifest, or a
+mutation that went unnoticed; 2 is that the check could not run (bad arguments,
+the wrong toolchain, a failure to build `go-oracle` or `print-asts`). The same
+convention holds in `asts` and `bodies`. `go-oracle` itself exits 1 on a refusal
+and 2 on bad arguments; `normalize-go.py` exits non-zero with a message on any
+refusal.
+
+**Known gaps in the kept grammar, parked for Phase 1.** Neither affects a
+pinned function, and the AST oracle would catch either.
+
+* Octal: the grammar decodes `017` as 17; Go gives 15.
+* Dotted names: `c.f` parses as one ordinary variable and the evaluator binds
+  it (`c.f := uint32(3); return c.f` gives `ok 3`), though Go rejects the
+  program. Phase 1 must refuse dotted names or map them to selectors. See
+  `Tests/Rejection.lean`, "Class 2".
+
+**Prelude and its probe.** The Prelude's one unfreeze landed in two commits,
+278ee307 and 1ee57def: review tightened A5 and A1 after the first. It is
+pinned at sha256 `1ee57defdcc3f0b66956f60720e79ea87ae373acb086610d68f4f0e4d3d035f6`.
+`tools/goprobe-shift`'s `check3` (the `/` and `%` cases for A5, and the
+`unsafe.Sizeof` lines for A1) was run on the version of record:
+
+```
+$ /usr/local/go1.24.7/bin/go version
+go version go1.24.7 linux/amd64
+$ uname -m
+x86_64
+$ GOTOOLCHAIN=local /usr/local/go1.24.7/bin/go run .      # in tools/goprobe-shift
+...
+-- round 3: / and % --
+int(-7) / 2 = -3
+int(-7) % 2 = -1
+int(7) / -2 = -3
+int(7) % -2 = 1
+int(MinInt) / -1 = -9223372036854775808
+int(MinInt) % -1 = 0
+int32(-7) / 2 = -3
+int32(-7) % 2 = -1
+int32(7) / -2 = -3
+int32(7) % -2 = 1
+int32(MinInt) / -1 = -2147483648
+int32(MinInt) % -1 = 0
+uint32(7) / 2 = 3
+uint16(7) % 4 = 3
+uint(7) / 2 = 3
+uint8(7) / 2 = 3
+uint8(7) % 4 = 3
+uint8(255) / 16 = 15
+uint8(255) % 16 = 15
+uint64(7) / 2 = 3
+uint64(7) % 4 = 3
+uint64(max) / 10 = 1844674407370955161
+uint64(max) % 10 = 5
+uint16(65535) / 10 = 6553
+uint16(65535) % 10 = 5
+uint32(max) / 10 = 429496729
+uint32(max) % 10 = 5
+uint(max) % 10 = 5
+int64(-7) / 2 = -3
+int64(-7) % 2 = -1
+int64(7) / -2 = -3
+int64(7) % -2 = 1
+int64(MinInt) / -1 = -9223372036854775808
+int64(MinInt) % -1 = 0
+unsafe.Sizeof(int(0)) = 8
+unsafe.Sizeof(uint(0)) = 8
+bool(true) && !false = true
+```
+
+(The earlier rounds' lines, which the program also prints, are omitted here;
+`check3` is the part from `-- round 3` on.) Every `#guard` in
+`Tests/Prelude.lean` agrees with a printed line: the `Go.int` cases with the
+`int` and `int64` lines, `int32`, `uint8`/`byte`, `uint16`, `uint32`, `uint64`
+and `uint` likewise, and `bool(true) && !false = true`. The two wrap-at-64-bits
+guards for A1 follow from the two `unsafe.Sizeof` lines (8 bytes each) rather than
+from a printed wrapped value.
 
 ## DSLean vendoring (Lean 4.33 to 4.35 port)
 
@@ -1398,28 +1565,30 @@ documented.
 
 ### What the normalizer REFUSES
 
-`insert_separators` works on whole LINES and understands neither Go comments
-nor raw (backquoted) strings, so `check_fragment_safe` **refuses** any body
-containing `//`, `/*` or a backtick. Measured on the normalizer before the
-guard existed:
+`insert_separators` still works on whole LINES, but it no longer sees comments:
+`mechanical` removes them first, using `tools/goscan.py` (a line comment is
+removed up to its newline; a block comment becomes a newline if it holds one
+and a space otherwise, as Go's own scanner treats it for semicolon insertion).
+A comment therefore cannot receive a `;` and never counts
+as a statement. The one thing the line-based pass cannot handle is a RAW
+(backquoted) string, so `check_fragment_safe` **refuses** any body containing
+one, naming the byte offset. Measured on the line-based pass before the
+tokenizer and the guard existed:
 
 ```
-mechanical("\ta := b // why\n\tc = d")
-  -> 'a := b // why;\nc = d'            -- `;` INSIDE a line comment
 mechanical("\ts := `line1\n    line2`\n\tc = d")
   -> 's := `line1;\nline2`;\nc = d'     -- `;` INJECTED INTO a raw string
-mechanical("\ta := b /* why */\n\tc = d")
-  -> 'a := b /* why;\nmore */;\nc = d'
 ```
 
-The comment cases fail loudly at the grammar today — no rule matches `//`.
-**The raw-string case does not:** it changes a string's VALUE and the result
-still parses, which is a silent miscompile, the one outcome this project's spec
-forbids. `constant_time.go` reaches none of these, but `xor.go` is a different
-file, and Task 11 then hit this guard for real: its `// arch-specific` comment
-is refused, and running `mechanical` anyway puts the `;` inside the comment.
-So it is an explicit refusal rather than a silent miscompile. The fix, when a body needs one, is to give
-`insert_separators` a real Go scanner — not to relax the guard.
+This is the case that does not fail at the grammar: it changes a string's VALUE
+and the result still parses, a silent miscompile, the one outcome this
+project's spec forbids. Interpreted strings are not refused: they cannot span
+a line, so the line-based pass cannot mislead them, and the grammar refuses any
+it cannot parse. Refusing them outright would refuse `ConstantTimeCopy`'s
+`panic("subtle: slices have different lengths")` and fail the first exit
+criterion. `constant_time.go` has no raw string. The fix, when a body needs
+one, is to place separators from goscan's token stream (see "The Phase 0
+tooling"), not to relax the guard.
 
 ### Three strings per function, and the only function that deviates
 
@@ -2020,8 +2189,8 @@ across go1.24.0, .7, 1.25.0 and 1.27.3 — a convenience, not the basis of the
 pin; the sha is. `tools/gen-kat.sh` checks it anyway.
 
 The body is outside the fragment four times over, each measured with the exact
-error: the shipped normalizer refuses it (`// arch-specific`; running
-`mechanical` anyway lands the `;` inside the comment); function calls have no
+error: the body normalizes (comments are stripped first, so the
+`// arch-specific` comment is gone) but the grammar refuses it; function calls have no
 constructor (`unexpected trailing characters (dst, x)`); slice expressions and
 address-of have none (`expected go`); and `||` is not in the fragment (the
 grammar's `or` is bitwise). Separately, neither panic message can be parsed,
@@ -2041,9 +2210,10 @@ input" is not "cannot fire", and it was **fixed in the final review round**
 synthetic Go text. Measured, on `func F(c byte) int { if c == '}' { return 1 };
 return 0 }`: the previous scanner returned `"\n\tif c == '"` with no error; the
 new one returns the whole body. A stray `'` that is not a valid rune literal --
-as in a comment, `// don't`, since the scanner still does not understand
-comments -- is refused loudly rather than guessed at. Comments and raw strings
-remain the coverage-extension work.
+as in a comment, `// don't`, at the time the scanner did not understand
+comments -- was refused loudly rather than guessed at. That sentence is
+superseded: the scanner is now `tools/goscan.py`, which understands comments,
+and only raw strings are still refused (see "The Phase 0 tooling").
 
 So what is stated is the Go *contract*, not the body: the length rule, the
 aliasing precondition (modelled on `alias.InexactOverlap`'s own go1.24.7 body,

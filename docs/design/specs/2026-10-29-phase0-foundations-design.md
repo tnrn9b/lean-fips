@@ -1,7 +1,8 @@
 # Phase 0: foundations for extending coverage
 
 Date: 2026-10-29
-Status: design approved, not yet implemented.
+Status: implemented on `sdd/phase0-foundations`, with the amendments at the end
+of this document.
 
 ## Why
 
@@ -200,8 +201,9 @@ offset, on:
 
 - a pinned file whose sha256 differs from the manifest;
 - an unterminated comment, string or rune;
-- a token the grammar cannot take (a string literal or raw string) in a
-  manifest function's body;
+- a raw string literal in a manifest function's body, or any other token the
+  grammar cannot take (interpreted string literals are passed to the grammar
+  rather than refused outright; see Amendment 1);
 - a manifest function absent from its file;
 - any disagreement between the normalizer and the oracle.
 
@@ -240,3 +242,66 @@ Any kept grammar change; any newly derived function; the specification port;
 Phase 1's semantics (calls, pointers, aggregates, multiple values); the
 derivation of `math/bits` and `byteorder`; CI on platforms other than
 linux/amd64.
+
+## Amendments
+
+Recorded after implementation. Each is a decision made when the design met the
+code, with its reason. `NOTES.md`, "The Phase 0 tooling", gives the commands
+and measurements.
+
+1. **The normalizer refuses raw strings only.** The design said a manifest
+   function's body is refused if it holds a string literal of any kind. Only
+   raw (backquoted) strings are refused. Interpreted string literals pass
+   through to the grammar, which refuses any it cannot parse. Refusing them
+   would refuse `ConstantTimeCopy`'s `panic("subtle: slices have different
+   lengths")` and break exit criterion 1. A raw string was the measured
+   miscompile: it can span lines, the separator pass works per line, and a `;`
+   inserted inside one changes the string's value while the result still
+   parses.
+2. **One function finder.** `tools/goscan.py` provides `find_functions`, and
+   both body extraction in the normalizer and the bodies oracle use it, so
+   there is one discovery implementation rather than two that could drift.
+3. **The theorem list change is one removal and one replacement.** Moving the
+   loop bridge onto `forCount_eq_foldl` removes `iterate_cpy` and adds
+   `foldl_cpy`. Relating the fold to `partialCopy` still needs an induction,
+   so the replacement is a theorem, not a rewrite.
+4. **The VERSION line is part of the toolchain check.** `tools/purego-files.sh`
+   (and so `run.sh` and the bodies oracle) requires the first line of
+   `$GOROOT/VERSION` to be `go1.24.7`, as well as the bytes of the two pinned
+   sources. A patch release such as go1.24.13 keeps those two files
+   byte-identical while other files in the tree may differ.
+5. **The `asts` modes take no GOROOT.** `oracle-check.sh asts` and
+   `mutation-asts` read only the normalized fragment text, so they skip the
+   VERSION check and use the `go` on `PATH`, printing its version. CI runs
+   them under the go1.24.7 `setup-go` step. The bodies modes read the real
+   standard library and keep the full check.
+6. **Spike branches may re-pin rejection guards, on conditions.** On a spike
+   branch a guard in the rejection corpus may be re-pinned only if each change
+   is listed with the old and the new behaviour. A construct that newly parses
+   must either be refused downstream or be disclosed as not refused, with a
+   rebuild item, so that a spike cannot loosen the grammar unnoticed.
+7. **Statement separators are still placed per line.** The design said
+   separators would be placed from tokens. They are still placed per line, in
+   `insert_separators` in `tools/normalize-go.py`, with goscan used only for
+   brace depth. No silent path exists. Comments are stripped, raw strings are
+   refused, and a `;` inserted after a line ending in `+` or `,`, or inside a
+   multi-line composite literal, makes the parse fail loudly. Moving the pass
+   onto goscan's token stream, which already carries Go's own semicolon rule
+   (`nl_before`, `ends_stmt`), is Phase 1 work, because multi-line literals
+   first appear there.
+8. **Octal literals are decoded wrongly, and this is parked.** The kept grammar
+   reads octal `017` as 17; Go gives 15. This predates Phase 0 and is left for
+   Phase 1. No pinned function contains an octal literal, and the AST oracle
+   would catch one.
+9. **Dotted names are accepted, and this is parked.** The kept grammar parses a
+   dotted name (`c.f`) as one ordinary variable, and the evaluator binds it:
+   `c.f := uint32(3); return c.f` gives ok 3, although Go rejects the program.
+   This predates Phase 0 and is left for Phase 1, which must refuse dotted names
+   or map them to selectors. No pinned function uses one, and the AST oracle
+   would catch one.
+10. **The Prelude change landed in two commits.** The single unfreeze of
+    `Go/Prelude.lean` is commits 278ee307 and then 1ee57def. Review tightened A5
+    and A1 after the first, so the pin in `check-axioms.sh` is that of the second.
+11. **`partialCopy_size` is kept.** No proof uses it, and none did before
+    Phase 0. It stays as a stated property of `partialCopy`, because exit
+    criterion 4 limits the theorem list change to the loop bridge.

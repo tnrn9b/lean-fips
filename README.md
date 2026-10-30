@@ -11,9 +11,11 @@ modelled**: only its contract is stated. The theorems are about functional
 correctness only; constant-time behaviour is out of scope.
 
 The Go version of record is **go1.24.7**. The pinned source this project models
-is in `reference/go1.24.7/`, and the derivation reads only that. Regenerating
-the KAT vectors is the one step that does need a live go1.24.7 toolchain
-(`tools/gen-kat.sh`, which refuses any other version by sha).
+is in `reference/go1.24.7/`, and the derivation reads only that. Two things
+need a live go1.24.7 toolchain: regenerating the KAT vectors (`tools/gen-kat.sh`,
+which refuses any other stdlib by sha) and the bodies oracle
+(`tools/oracle-check.sh bodies GOROOT`, see "The Go oracles"). The AST oracle
+needs only a Go on `PATH`.
 
 Lean 4.35.0 (`lean-toolchain`), core only, no Mathlib.
 
