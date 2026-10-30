@@ -103,6 +103,122 @@ def addPrecedences (syntaxPatterns : Array Syntax) (options : ExternalEquivalenc
     | x => x
 
 
+/-! GOFIPS: forbidden-token scopes (NOTES.md, "Forbidden-token scopes").
+
+  Inside `withForbidden tk p`, the token `tk` fails wherever `p` would read
+  it, unless a `withoutForbidden` lies in between (a nested `withForbidden`
+  adds its token to the set in force, it does not replace it); and a
+  trailing parser that would start with the forbidden token is not tried at
+  all, so the trailing loop stops without consuming it and the enclosing
+  rule gets the token. Lean uses this for `for x in arr do`.
+
+  Lean has a parser alias for `withoutForbidden` but none for
+  `withForbidden`, which takes a token argument. `withForbiddenLBrace` and
+  `withForbiddenColon` are registered here as unary aliases, so that a
+  `syntax` pattern can name them. Their formatter and parenthesizer aliases
+  are the identity: the wrapper changes what is accepted, not the shape of
+  the tree. -/
+
+/-- `withForbidden "{"`, as a unary parser for the alias table. -/
+def withForbiddenLBrace (p : Parser.Parser) : Parser.Parser := Parser.withForbidden "{" p
+
+/-- `withoutForbidden (withForbidden ":" p)`, as a unary parser for the alias
+    table: a bracket-pair slot that lifts every forbidden token in force and
+    then forbids `:` alone. The reset comes first because Lean 4.35's
+    `withForbidden` ADDS its token to those already in force (the context
+    holds a set, `forbiddenTks`); without it, `s[T{}]` in an `if` header
+    would still have `{` forbidden inside the brackets. -/
+def withForbiddenColon (p : Parser.Parser) : Parser.Parser :=
+  Parser.withoutForbidden (Parser.withForbidden ":" p)
+
+initialize
+  Parser.registerAlias `withForbiddenLBrace ``withForbiddenLBrace
+    (Parser.AliasValue.unary withForbiddenLBrace) (info := { stackSz? := none })
+  PrettyPrinter.Formatter.registerAlias `withForbiddenLBrace
+    (Parser.AliasValue.unary fun p => p)
+  PrettyPrinter.Parenthesizer.registerAlias `withForbiddenLBrace
+    (Parser.AliasValue.unary fun p => p)
+  Parser.registerAlias `withForbiddenColon ``withForbiddenColon
+    (Parser.AliasValue.unary withForbiddenColon) (info := { stackSz? := none })
+  PrettyPrinter.Formatter.registerAlias `withForbiddenColon
+    (Parser.AliasValue.unary fun p => p)
+  PrettyPrinter.Parenthesizer.registerAlias `withForbiddenColon
+    (Parser.AliasValue.unary fun p => p)
+
+/-- GOFIPS: wrap one `syntax` category node in the unary parser alias
+    `alias`. The alias adds no node of its own, so the parsed tree has the
+    same shape and the elaborator's positional slot lookup is unaffected. -/
+def wrapInAlias (alias : Name) (catNode : Syntax) : Syntax :=
+  Syntax.node SourceInfo.none ``Lean.Parser.Syntax.unary
+    #[mkIdent alias, Syntax.atom SourceInfo.none "(", mkNullNode #[catNode],
+      Syntax.atom SourceInfo.none ")"]
+
+/-- GOFIPS: is the pattern element at `i` inside a bracket pair? That is: the
+    atoms on its left, read outwards through any `","`-separated run of
+    category slots, end at an opening `(`, `[` or `{`; the atoms on its right
+    end the same way at the matching closing bracket. So `"(" e ")"`,
+    `s "[" i "]"` and both slots of `"(" a "," b ")"` qualify, and a slot
+    between any other two atoms (`"lt" e "gt"`, `"{" k ":"`, `"if" c "{"`)
+    does not. -/
+def insideBracketPair (syntaxPatterns : Array Syntax) (i : Nat) : Bool :=
+  let atomAt : Int → Option String := fun j =>
+    if j < 0 then none else
+    match syntaxPatterns[j.toNat]? with
+    | some (.node _ `Lean.Parser.Syntax.atom args) => args[0]?.bind (·.isStrLit?)
+    | _ => none
+  let isCatAt : Int → Bool := fun j =>
+    if j < 0 then false else
+    match syntaxPatterns[j.toNat]? with
+    | some (.node _ `Lean.Parser.Syntax.cat _) => true
+    | _ => false
+  -- Walk outwards over `slot "," slot "," …` until a non-comma atom.
+  let rec walk (fuel : Nat) (j : Int) (step : Int) : Option String :=
+    match fuel with
+    | 0 => none
+    | fuel + 1 =>
+      match atomAt j with
+      | some "," => if isCatAt (j + step) then walk fuel (j + 2 * step) step else none
+      | a => a
+  let n := syntaxPatterns.size
+  match walk n ((i : Int) - 1) (-1), walk n ((i : Int) + 1) 1 with
+  | some "(", some ")" => true
+  | some "[", some "]" => true
+  | some "{", some "}" => true
+  | _, _ => false
+
+/-- GOFIPS: place forbidden-token scopes on a rule's category slots. Runs
+    after `addPrecedences`. For each category slot other than the first:
+
+    * inside a bracket pair (`insideBracketPair`): wrapped in
+      `withoutForbidden`, or in `withForbiddenColon` when
+      `options.bracketForbids` is `":"`. This is Go's rule that parentheses,
+      brackets, argument lists and braces lift the header restriction;
+    * otherwise, with `options.header`, before the first `"{"` atom: wrapped
+      in `withForbiddenLBrace`;
+    * otherwise: unchanged, so the slot inherits whatever its context
+      forbids. In particular a slot between two atoms that are not a bracket
+      pair does NOT lift a restriction in force around it.
+
+    With no forbidden token in force `withoutForbidden` changes nothing, so a
+    DSL that never sets `header` or `bracketForbids` parses exactly as before.
+    The first element is never wrapped: a leading category slot is how
+    `toParserDescr` recognises a trailing rule. -/
+def addForbiddenScopes (syntaxPatterns : Array Syntax) (options : ExternalEquivalenceOptions) : Array Syntax :=
+  let isLBrace : Syntax → Bool := fun
+    | .node _ `Lean.Parser.Syntax.atom args => (args[0]?.bind (·.isStrLit?)) == some "{"
+    | _ => false
+  let firstBrace := (syntaxPatterns.findIdx? isLBrace).getD syntaxPatterns.size
+  let bracketAlias : Name := if options.bracketForbids == ":" then `withForbiddenColon else `withoutForbidden
+  syntaxPatterns.zipIdx.map fun (p, i) =>
+    match p with
+    | .node _ `Lean.Parser.Syntax.cat args =>
+      let catDecl := args[0]?.getD (mkIdent .anonymous |>.raw)
+      if i == 0 || [.anonymous, `ident, `num, `str].contains catDecl.getId then p
+      else if insideBracketPair syntaxPatterns i then wrapInAlias bracketAlias p
+      else if options.header && i < firstBrace then wrapInAlias `withForbiddenLBrace p
+      else p
+    | _ => p
+
 /-- From Lean/Elab/Syntax.lean -/
 private partial def mkNameFromParserSyntax (catName : Name) (stx : Syntax) : MacroM Name := do
   mkUnusedBaseName <| Name.mkSimple <| appendCatName <| visit stx ""
@@ -173,8 +289,17 @@ def declareExternalSyntax (cat : Name) (patterns : Array Syntax) (options : Exte
       | x => throwError m!"Unsupported syntax part: {x}"
 
     syntaxParts := addPrecedences syntaxParts options
+    syntaxParts := addForbiddenScopes syntaxParts options -- GOFIPS: forbidden-token scopes
     let syntaxParser := mkNullNode syntaxParts
     let (val, lhsPrec?) ← runTermElabM fun _ => Term.toParserDescr syntaxParser cat
+    -- GOFIPS: `resetForbidden` parses the whole rule body with no token
+    -- forbidden. For a trailing rule this covers everything after the left
+    -- operand. See `addForbiddenScopes`.
+    let val ← if options.resetForbidden then
+        `(Lean.ParserDescr.unary $(quote `withoutForbidden) $val)
+      else pure val
+    unless options.bracketForbids == "" || options.bracketForbids == ":" do
+      throwError m!"bracketForbids must be \"\" or \":\", got {repr options.bracketForbids}"
 
     let prio := 0
     let prec := 60 + options.precedence

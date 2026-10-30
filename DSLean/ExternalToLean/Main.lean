@@ -378,7 +378,10 @@ partial def elabExternal (cat : Name) (input : Syntax) (expectedType? : Option E
     match mm.2.1.filter (fun (_, c) => c.getKind == input.getKind) with
     | [b] => some b
     | _ => none
-  if !(chainable equiv.exprPattern) || (link? m).isNone then
+  let chain := match link? m with
+    | some (spineName, _) => chainable equiv.exprPattern spineName
+    | none => false
+  if !chain then
     return ← elabRule input expectedType? depth m none
   let mut spine : Array (Syntax × (ExternalEquivalenceKey × List (Name × Syntax) × List (Name × Syntax)) × Option (Name × Syntax)) := #[]
   let mut cur := input
@@ -427,8 +430,19 @@ where
   `AbstractMVarsResult.expr` is the target closed over its `numMVars`
   metavariables by that many leading `fun`s (`openAbstractMVarsResult`
   peels them off again), so those are skipped, and their binder types, which
-  are the metavariables' types, are checked instead. -/
-  chainable (pat : ExprPattern) : Bool :=
+  are the metavariables' types, are checked instead.
+
+  GOFIPS (Phase 1, Task 6): and the spine blank `spine` must not sit under an
+  `.mdata` node (an annotation, such as `no_index`). `ExprPattern.unify` does
+  not descend into `.mdata`, so upstream never elaborates a blank there; the
+  loop would elaborate it anyway, which could only change which error an
+  already-broken DSL reports, but the condition keeps such a rule on
+  upstream's path exactly. After `peel`, the metavariable at position `idx`
+  of `p.expr.mvars` is the loose bound variable `numMVars - 1 - idx`
+  (`abstractMVars` binds the first one outermost), and the body has no
+  binder, so no index shifts. A spine blank not found among the
+  metavariables is treated as unsafe. `Tests/DSLeanChains.lean` pins it. -/
+  chainable (pat : ExprPattern) (spine : Name) : Bool :=
     match pat with
     | .eager p =>
       let hasBinder := fun (e : Expr) =>
@@ -437,7 +451,22 @@ where
         | 0, e => if hasBinder e then none else some e
         | n + 1, .lam _ t b _ => if hasBinder t then none else peel n b
         | _ + 1, _ => none
-      p.binderVars.isEmpty && (peel p.expr.numMVars p.expr.expr).isSome
+      let mvs : Array Expr := p.expr.mvars
+      let spineIdx? := (List.range mvs.size).find? fun (idx : Nat) =>
+        match mvs[idx]? with
+        | some (Expr.mvar id) => p.varMap.get? id == some spine
+        | _ => false
+      let underMData := fun (body : Expr) =>
+        match spineIdx? with
+        | none => true
+        | some idx =>
+          let k := p.expr.numMVars - 1 - idx
+          (body.find? fun e => match e with
+            | .mdata _ b => b.hasLooseBVar k
+            | _ => false).isSome
+      p.binderVars.isEmpty && match peel p.expr.numMVars p.expr.expr with
+        | some body => !underMData body
+        | none => false
     | .postponed _ => false
 
   /-- Upstream's elaboration of one rule node, unchanged except (GOFIPS, see

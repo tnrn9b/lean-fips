@@ -502,9 +502,16 @@ Hint: Additional diagnostic information may be available using the `set_option d
   `for { }` and `for c { }` are Go's infinite and while loops. `forCount` is
   the counted loop and nothing else. An approximation would be worse than a
   refusal: a while loop silently read as a counted loop would terminate where
-  Go's does not. -/
+  Go's does not.
 
-/-- error: Syntax error in input: some (expected go) -/
+  RE-PINNED in Phase 1, Task 6. Before: `for { v = q }` failed with
+  "some (expected go)", the `for` rule finding no init clause at `{`. Now:
+  it fails with "some (expected forbidden token)": the `for` rule is a
+  header rule (`header := true`), its init slot is parsed with `{`
+  forbidden, and the parser stops at that `{`. Still a parse failure; only
+  the message moved. -/
+
+/-- error: Syntax error in input: some (expected forbidden token) -/
 #guard_msgs(error) in
 #check (fromExternal go "for { v = q }" : List Go.Surface.SStmt)
 
@@ -543,7 +550,17 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go "goto done" : List Go.Surface.SStmt)
 
-/-- error: Syntax error in input: unexpected trailing characters { } -/
+-- RE-PINNED in Phase 1, Task 6. Before: "unexpected trailing characters
+-- { }", since nothing could follow the identifier `select`. Now: the
+-- composite-literal rule reads `select { }` as a literal whose type is
+-- `select`, and `Go.Surface.TypeOf` refuses a keyword as a type, so it
+-- fails at elaboration. (Spike (b) parsed it to a literal of type `select`
+-- and refused it only as a statement; here no position accepts it, which
+-- the keyword check below pins for all 25 keywords.)
+/-- error: failed to synthesize
+  Surface.TypeOf (Surface.SExpr.ident "select") false
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
 #guard_msgs(error) in
 #check (fromExternal go "select { }" : List Go.Surface.SStmt)
 
@@ -613,16 +630,25 @@ Hint: Additional diagnostic information may be available using the `set_option d
 
   RE-PINNED in Task 4 for `!` and `&`. Before: parse failures,
   "some (expected go)". Now: `!b` is `unop "!"` and `&b` is `addrOf`, and
-  `lower` refuses both (spike (c) moved `&b` the same way). `*b` is
-  unchanged: still a parse failure, since no Phase 1 rule reads a
-  dereference. -/
+  `lower` refuses both (spike (c) moved `&b` the same way). `*b` stayed a
+  parse failure until Phase 1, Task 6; see its re-pin below. -/
 
 #guard (fromExternal go "!b" : Go.Surface.SExpr) = .unop "!" (.ident "b")
 #guard exprRefusedAs (fromExternal go "!b") "unop"
 #guard (fromExternal go "&b" : Go.Surface.SExpr) = .addrOf (.ident "b")
 #guard exprRefusedAs (fromExternal go "&b") "addrOf"
 
-/-- error: Syntax error in input: some (expected go) -/
+-- RE-PINNED in Phase 1, Task 6. Before: a parse failure, "some (expected
+-- go)", since no rule began with `*`. Now: the pointer-type rule `"*" t`
+-- reads `*b` as the TYPE `*b` (a `Go.Surface.TypeE`), which is not an
+-- `SExpr`, so it fails at elaboration. Still no dereference: no rule yields
+-- an expression from `*`, wherever it stands.
+/-- error: Type mismatch
+  Surface.ptrTo (Surface.SExpr.ident "b")
+has type
+  Surface.TypeE
+but is expected to have type
+  Surface.SExpr -/
 #guard_msgs(error) in
 #check (fromExternal go "*b" : Go.Surface.SExpr)
 
@@ -634,9 +660,12 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go "x[1:2]" : Go.Surface.SExpr)
 
-/-- error: Syntax error in input: some (expected go) -/
-#guard_msgs(error) in
-#check (fromExternal go "[]byte{1, 2}" : Go.Surface.SExpr)
+-- RE-PINNED in Phase 1, Task 6. Before: a parse failure, "some (expected
+-- go)", since no rule began with `[`. Now: it parses to the slice literal
+-- go/parser reads, and `lower` refuses it, as it refuses every composite.
+#guard (fromExternal go "[]byte{1, 2}" : Go.Surface.SExpr)
+  = .composite (some (.slice (.basic "byte"))) [(none, .lit 1), (none, .lit 2)]
+#guard exprRefusedAs (fromExternal go "[]byte{1, 2}") "composite"
 
 /-! ### A string literal in an expression position
 
@@ -937,15 +966,20 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #check (fromExternal go "x.(T)" : Go.Surface.SExpr)
 
 -- A KNOWN LIMITATION, pinned so it is not rediscovered: with a space after
--- the dot the tokenizer gives `.` and `(T)`, the parenthesis rule leaves no
--- trace, and the selector rule reads `x . (T)` as `x.T`. gofmt never writes
+-- the dot the tokenizer gives `.` and `(T)`, `SelName` looks through the
+-- parenthesis marker (`Go.Surface.paren`, since Phase 1, Task 6), and the
+-- selector rule reads `x . (T)` as `x.T`. gofmt never writes
 -- that space, and `go-oracle asts` refuses a type assertion, so a body
 -- containing one fails `tools/oracle-check.sh asts` in either spelling. A
 -- field that is not an identifier at all has no `SelName` and fails.
 #guard (fromExternal go "x . (T)" : Go.Surface.SExpr) = .sel (.ident "x") "T"
 
+-- RE-PINNED in Phase 1, Task 6 (message text only). Before, the failed goal
+-- printed as `SelName (SExpr.binop "+" …)`; now the parenthesis rule leaves
+-- the marker `Go.Surface.paren` (equal to its operand in value), so the goal
+-- prints as `SelName (paren (SExpr.binop "+" …))`. Refused as before.
 /-- error: failed to synthesize
-  Surface.SelName (Surface.SExpr.binop "+" (Surface.SExpr.ident "a") (Surface.SExpr.ident "b"))
+  Surface.SelName (Surface.paren (Surface.SExpr.binop "+" (Surface.SExpr.ident "a") (Surface.SExpr.ident "b")))
 
 Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
 #guard_msgs(error) in
@@ -1245,3 +1279,115 @@ but is expected to have type
   = [.assign [.ident "x"] [.binop "!=" (.ident "a") (.ident "b")]]
 #guard (fromExternal go "x = !a" : List Go.Surface.SStmt)
   = [.assign [.ident "x"] [.unop "!" (.ident "a")]]
+
+/-! ## A literal's type is a type, never a keyword or a parenthesized expression (Phase 1, Task 6)
+
+  A composite literal's type is a name, `pkg.T`, `[N]T` or `[]T`, as
+  go/parser's `isLiteralType` admits them. go/parser refuses a parenthesized
+  type ("cannot parenthesize type in composite literal") and never reads a
+  keyword as a type. Here `(T){}` fails because the parenthesis rule leaves a
+  marker (`Go.Surface.paren`) that no literal-type instance accepts, and a
+  keyword fails because `Go.Surface.TypeOf` reports it as one. -/
+
+/-- error: failed to synthesize
+  Surface.TypeOf (Surface.paren (Surface.SExpr.ident "T")) false
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "(T){}" : Go.Surface.SExpr)
+
+/-- error: failed to synthesize
+  Surface.TypeOf (Surface.SExpr.ident "select") false
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "select{}" : Go.Surface.SExpr)
+
+/-- error: failed to synthesize
+  Surface.TypeOf (Surface.SExpr.ident "func") false
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "func{}" : Go.Surface.SExpr)
+
+namespace GoTest.Keywords
+
+/-- The go1.24 keywords (the spec's "Keywords" section), all 25. -/
+def goKeywords : List String :=
+  [ "break", "case", "chan", "const", "continue", "default", "defer", "else",
+    "fallthrough", "for", "func", "go", "goto", "if", "import", "interface",
+    "map", "package", "range", "return", "select", "struct", "switch", "type",
+    "var" ]
+
+open Lean Elab Term Meta in
+/-- Does `fromExternal go s` elaborate, at type `SExpr`, to a term with no
+    open metavariable and no error? A parse failure, a failed instance and a
+    logged error all count as `false`. -/
+def elaboratesAsSExpr (s : String) : TermElabM Bool := do
+  let saved ← Core.getMessageLog
+  Core.resetMessageLog
+  let ok ← try
+      let e ← fromExternal' `go s (some (Lean.mkConst ``Go.Surface.SExpr))
+      let e ← instantiateMVars e
+      let ty ← instantiateMVars (← inferType e)
+      pure (!e.hasExprMVar && ty == Lean.mkConst ``Go.Surface.SExpr)
+    catch _ => pure false
+  let errs := (← Core.getMessageLog).hasErrors
+  Core.setMessageLog saved
+  return ok && !errs
+
+open Lean Elab Term in
+-- Every keyword is refused as a literal's type, with `{}`, with an element,
+-- and as the package of `pkg.T`; the same shapes with an ordinary name
+-- elaborate, so the check can tell the two apart.
+#eval show TermElabM Unit from do
+  unless goKeywords.length == 25 do throwError "want 25 keywords"
+  for ok in ["T{}", "T{1}", "pkg.T{}", "uint64{}"] do
+    unless ← elaboratesAsSExpr ok do throwError m!"{ok} should elaborate"
+  for kw in goKeywords do
+    for s in [kw ++ "{}", kw ++ "{1}", kw ++ ".T{}"] do
+      if ← elaboratesAsSExpr s then throwError m!"{s} elaborates, but its type is a keyword"
+
+end GoTest.Keywords
+
+-- The elided form is accepted only inside an outer literal.
+/-- error: failed to synthesize
+  Surface.ValueArgs Surface.Elided
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "x = {1}" : List Go.Surface.SStmt)
+
+-- An array length must be a literal: `SType.array` holds a `Nat`, and
+-- `go-oracle asts` refuses any other length too.
+/-- error: Type mismatch when filling in blank 't': failed to synthesize
+  Surface.ArrayLen (Surface.SExpr.ident "n")
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "var x [n]uint64" : List Go.Surface.SStmt)
+
+-- `*T{}` is `*(T{})` to Go, a dereference, which no rule reads; it is not
+-- the literal `(*T){}`.
+/-- error: Type mismatch when filling in blank 't': Type mismatch when filling in blank 't': expected to unify with ?m.1, got Surface.ptrTo
+  (Surface.SExpr.ident "T"). -/
+#guard_msgs(error) in
+#check (fromExternal go "*T{}" : Go.Surface.SExpr)
+
+-- A keyed element is not a slice expression, and not an argument or value.
+/-- error: Syntax error in input: some (expected ']') -/
+#guard_msgs(error) in
+#check (fromExternal go "x[1:2]" : Go.Surface.SExpr)
+
+/-- error: failed to synthesize
+  Surface.CallArgs Surface.KeyedElem
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "f(a: 1)" : Go.Surface.SExpr)
+
+-- Every composite, type and `&` is refused by `lower`.
+#guard exprRefusedAs (fromExternal go "T{}") "composite"
+#guard exprRefusedAs (fromExternal go "[4]uint64{1}") "composite"
+#guard refusedAs (fromExternal go "var x [4]uint64") "varDecl"
+#guard refusedAs (fromExternal go "var p *T") "varDecl"

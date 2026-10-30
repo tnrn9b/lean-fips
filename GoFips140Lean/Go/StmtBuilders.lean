@@ -172,46 +172,130 @@ instance (t : SType) : NotSelector (SExpr.typeExpr t) := ⟨⟩
     name as the target. -/
 def mkCompound (op : String) (x e : SExpr) : List SStmt := [.compound op x e]
 
-/-- A predeclared basic type name `var x T` admits: `bool` and the thirteen
-    predeclared integer type names (`byte` and `rune` are aliases of `uint8`
-    and `int32`, kept distinct as written, as `Go/Syntax.lean` keeps `byte`
-    and `uint8`). `string`, the floating-point and the complex types are not
-    admitted, and give `rejectStmt` like any other type. Each is
-    `SType.basic`, the representation `go-oracle asts` prints. `Go.lower`
-    accepts the seven of today's `GoType` and refuses the others by name
-    ("type bool (want one of the seven basic types)"). Array, pointer and
-    named types are Task 6's; until then any other type gives
-    `rejectStmt`. -/
-def varBasicType? : String → Option SType
-  | "byte" => some (.basic "byte")
-  | "uint8" => some (.basic "uint8")
-  | "uint16" => some (.basic "uint16")
-  | "uint32" => some (.basic "uint32")
-  | "uint64" => some (.basic "uint64")
-  | "uint" => some (.basic "uint")
-  | "uintptr" => some (.basic "uintptr")
-  | "int8" => some (.basic "int8")
-  | "int16" => some (.basic "int16")
-  | "int32" => some (.basic "int32")
-  | "int64" => some (.basic "int64")
-  | "int" => some (.basic "int")
-  | "rune" => some (.basic "rune")
-  | "bool" => some (.basic "bool")
-  | _ => none
+/-! ## Parentheses leave a marker (Phase 1, Task 6)
 
-/-- `var x T`, when `x` really is an identifier and `T` a basic type name
-    (`varBasicType?`). The type is parsed as an expression: since Ruling P2
-    the type names are ordinary identifiers, not atoms, so that `uint32(e)`
-    can be an ordinary call. A selector name does not reach here
-    (`NotSelector`), nor does `_` (a `Blank`, not an `SExpr`); any other
-    shape gives `rejectStmt`. -/
-def mkVarDecl (x t : SExpr) [NotSelector x] : List SStmt :=
-  match x, t with
-  | .ident x, .ident n =>
-      match varBasicType? n with
-      | some ty => [.varDecl x ty]
-      | none => [rejectStmt]
-  | _, _ => [rejectStmt]
+  The parenthesis rule targets `paren e`, which is `e`: every value is
+  unchanged, and every runtime match (`lower`, the builders' `match`es, the
+  printer) sees through it. What it changes is instance resolution, which
+  matches terms up to reducible transparency and so does NOT unfold a plain
+  `def`: a class indexed by the term sees `paren e`, not `e`. `TypeOf`
+  (below) has no instance for it, so `(T){}` fails, as go/parser refuses it
+  ("cannot parenthesize type in composite literal"). The classes that
+  existed before the marker (`NotSelector`, `SelName` and the call
+  statement's `CoeDep`) each get an instance that looks through it, so
+  everything they accepted or refused before, they accept or refuse now. -/
+
+/-- The parenthesis rule's target: `e`, marked. See the note above. -/
+def paren (e : SExpr) : SExpr := e
+
+instance (e : SExpr) [NotSelector e] : NotSelector (paren e) := ⟨⟩
+
+/-! ## Types (Phase 1, Task 6)
+
+  A type is parsed as go/parser parses one: a name (`T`, or `pkg.T`, which
+  reaches here as a selector) is an ordinary expression, and `[N]T`, `[]T`
+  and `*T` have rules of their own, whose result is a `TypeE`, a type with
+  no expression reading. So a type can stand where Go allows one (a `var`
+  type, a composite literal's type, an element type) and nowhere else: a
+  `TypeE` is not an `SExpr`, so `x = *p`, which would be a dereference, fails
+  to elaborate rather than being read as a pointer type.
+
+  A name is `SType.basic` if it is `bool` or one of the thirteen predeclared
+  integer type names (`byte` and `rune` kept as written, as `Go/Syntax.lean`
+  keeps `byte` apart from `uint8`), and `SType.named` otherwise, which is how
+  `go-oracle asts` prints it. go/parser cannot tell a predeclared name from a
+  defined one either; `Go.lower` accepts the seven of today's `GoType` and
+  refuses every other type by name. -/
+
+/-- A type with no expression reading: `[N]T`, `[]T` or `*T`. -/
+structure TypeE where
+  t : SType
+
+/-- `bool` and the thirteen predeclared integer type names: the names a type
+    prints as `SType.basic`. -/
+def basicTypeNames : List String :=
+  [ "bool", "byte", "rune", "uint8", "uint16", "uint32", "uint64", "uint", "uintptr",
+    "int8", "int16", "int32", "int64", "int" ]
+
+/-- The type a name denotes, as `go-oracle asts` prints it. -/
+def identType (x : String) : SType :=
+  if basicTypeNames.contains x then .basic x else .named none x
+
+/-- **What can be a type.** `TypeOf t false` holds when `t` is a type in
+    Go's syntax: an identifier, `pkg.T` (a selector of an identifier), or a
+    `TypeE`. `toSType` is that type.
+
+    **Keywords.** A Go keyword is never a type, though Lean's tokenizer reads
+    most of them as identifiers (only `if`, `for`, `var` and `return` are
+    atoms of this grammar). The `keyword` index, an out-parameter, is `true`
+    for a keyword and `false` otherwise, and every builder demands
+    `TypeOf t false`. Lean solves an out-parameter goal with the parameter
+    replaced by a metavariable, takes the FIRST solution, and only then
+    compares: so for `ident "select"` the keyword instance, which has the
+    default priority, is found before the low-priority instance for every
+    identifier, gives `true`, and the goal `… false` fails. For any other
+    identifier no keyword instance matches (string literals compare as
+    literals) and the low-priority one gives `false`. The builders' goals are
+    top-level goals, never subgoals of another instance, which is where the
+    first-solution rule holds. `Tests/Rejection.lean` checks every keyword.
+
+    **Parentheses.** No instance matches `paren e`, so `(T){}` fails. -/
+class TypeOf {α : Type} (t : α) (keyword : outParam Bool) where
+  toSType : SType
+
+instance (priority := low) (x : String) : TypeOf (SExpr.ident x) false := ⟨identType x⟩
+instance (priority := low) (p f : String) : TypeOf (SExpr.sel (SExpr.ident p) f) false :=
+  ⟨.named (some p) f⟩
+instance (t : TypeE) : TypeOf t false := ⟨t.t⟩
+
+/-- One `TypeOf … true` instance per keyword, for the keyword itself and for
+    the keyword as the package of `pkg.T`. -/
+local macro "go_keyword_types " kws:str* : command => do
+  let mut cmds : Array (Lean.TSyntax `command) := #[]
+  for kw in kws do
+    let n1 := Lean.mkIdent (.mkSimple s!"instTypeOfKeyword_{kw.getString}")
+    let n2 := Lean.mkIdent (.mkSimple s!"instTypeOfKeywordPkg_{kw.getString}")
+    cmds := cmds.push (← `(instance $n1:ident : TypeOf (SExpr.ident $kw) true := ⟨.named none $kw⟩))
+    cmds := cmds.push
+      (← `(instance $n2:ident (f : String) : TypeOf (SExpr.sel (SExpr.ident $kw) f) true :=
+            ⟨.named (some $kw) f⟩))
+  return ⟨Lean.mkNullNode cmds⟩
+
+-- The go1.24 keywords (the spec's "Keywords" section), all 25.
+go_keyword_types "break" "case" "chan" "const" "continue" "default" "defer" "else"
+  "fallthrough" "for" "func" "go" "goto" "if" "import" "interface" "map" "package"
+  "range" "return" "select" "struct" "switch" "type" "var"
+
+/-- An array length: a literal. `SType.array` holds a `Nat`, so a named
+    constant (`[n]T`) has no instance and fails to elaborate; `go-oracle asts`
+    refuses any length but an integer literal too. -/
+class ArrayLen (n : SExpr) where
+  len : Nat
+
+instance (k : Nat) : ArrayLen (SExpr.lit k) := ⟨k⟩
+
+/-- `[N]T`. -/
+def arrayOf (n : SExpr) [h : ArrayLen n] {α : Type} (t : α) [ht : TypeOf t false] : TypeE :=
+  ⟨.array h.len ht.toSType⟩
+
+/-- `[]T`. -/
+def sliceOf {α : Type} (t : α) [ht : TypeOf t false] : TypeE := ⟨.slice ht.toSType⟩
+
+/-- `*T`. -/
+def ptrTo {α : Type} (t : α) [ht : TypeOf t false] : TypeE := ⟨.ptr ht.toSType⟩
+
+/-- `var x T`, when `x` really is an identifier and `T` a type (`TypeOf`).
+    The type is parsed as an expression or a `TypeE`: since Ruling P2 the
+    type names are ordinary identifiers, not atoms, so that `uint32(e)` can be
+    an ordinary call. A selector name does not reach here (`NotSelector`),
+    nor does `_` (a `Blank`, not an `SExpr`), nor a type that is not one (a
+    keyword, a call, a parenthesized name: `TypeOf`). Any other name shape
+    gives `rejectStmt`. Until Phase 1, Task 6 only the fourteen basic names
+    were admitted and any other type gave `rejectStmt`. -/
+def mkVarDecl (x : SExpr) {β : Type} (t : β) [NotSelector x] [h : TypeOf t false] : List SStmt :=
+  match x with
+  | .ident x => [.varDecl x h.toSType]
+  | _ => [rejectStmt]
 
 /-! # Expression builders (Phase 1, Task 4)
 
@@ -252,42 +336,63 @@ def blank : Blank := {}
 structure Targets (named : Bool) where
   ts : List SExpr
 
-/-- An item or a list of the comma rule: one expression, `_`, an argument
-    list, or a list holding `_`. What the comma rule accepts as an operand;
-    what it builds is decided by `ArgsJoin`. A statement list, a
-    `TrailingArgs`, or anything else has no instance and fails to
-    elaborate. -/
-class ToArgs (α : Type) where
-  toArgs : α → List SExpr
+/-- The items of a list the comma rule builds as an argument or target list:
+    one expression, `_`, an argument list, or a list holding `_`, each `_`
+    held as `ident "_"`. Also what the target of `=` accepts (`mkAssign`).
+    Until Phase 1, Task 6 this was `ToArgs`'s field; it moved out when
+    composite elements joined the comma rule, because a keyed element has
+    items the comma takes but no targets `=` may take. -/
+class ArgItems (α : Type) where
+  items : α → List SExpr
 
-instance : ToArgs SExpr := ⟨fun e => [e]⟩
-instance : ToArgs (List SExpr) := ⟨id⟩
-instance : ToArgs Blank := ⟨fun _ => [.ident "_"]⟩
-instance (n : Bool) : ToArgs (Targets n) := ⟨Targets.ts⟩
+instance : ArgItems SExpr := ⟨fun e => [e]⟩
+instance : ArgItems (List SExpr) := ⟨id⟩
+instance : ArgItems Blank := ⟨fun _ => [.ident "_"]⟩
+instance (n : Bool) : ArgItems (Targets n) := ⟨Targets.ts⟩
+
+/-- An item or a list of the comma rule: one expression, `_`, an argument
+    list, a list holding `_`, and since Phase 1, Task 6 a composite literal's
+    keyed element, an elided inner literal, or a list of elements. What the
+    comma rule accepts as an operand; what it builds is decided by
+    `ArgsJoin`. A statement list, a `TrailingArgs`, or anything else has no
+    instance and fails to elaborate. -/
+class ToArgs (α : Type) : Type where
+
+instance : ToArgs SExpr := ⟨⟩
+instance : ToArgs (List SExpr) := ⟨⟩
+instance : ToArgs Blank := ⟨⟩
+instance (n : Bool) : ToArgs (Targets n) := ⟨⟩
 
 /-- What the comma rule builds from its operand types: an argument list
-    (`List SExpr`) when neither side holds `_`, otherwise `Targets`, with
-    `named` true once any non-blank item is present. The right operand is
-    always one item, because the comma associates to the left and the
-    parenthesis rule passes only an `SExpr` through. -/
+    (`List SExpr`) when neither side holds `_` or an element form, a target
+    list (`Targets`) when either side holds `_`, with `named` true once any
+    non-blank item is present, and a list of composite elements (`Elems`,
+    below) when either side holds a keyed element or an elided literal. The
+    right operand is always one item, because the comma associates to the
+    left and the parenthesis rule passes only an `SExpr` through. A pair
+    with no instance (`_` beside a keyed element) fails to elaborate. -/
 class ArgsJoin (α β : Type) (γ : outParam Type) where
-  join : List SExpr → γ
+  join : α → β → γ
 
-instance : ArgsJoin SExpr SExpr (List SExpr) := ⟨id⟩
-instance : ArgsJoin (List SExpr) SExpr (List SExpr) := ⟨id⟩
-instance : ArgsJoin SExpr Blank (Targets true) := ⟨Targets.mk⟩
-instance : ArgsJoin (List SExpr) Blank (Targets true) := ⟨Targets.mk⟩
-instance : ArgsJoin Blank SExpr (Targets true) := ⟨Targets.mk⟩
-instance : ArgsJoin Blank Blank (Targets false) := ⟨Targets.mk⟩
-instance (n : Bool) : ArgsJoin (Targets n) SExpr (Targets true) := ⟨Targets.mk⟩
-instance (n : Bool) : ArgsJoin (Targets n) Blank (Targets n) := ⟨Targets.mk⟩
+/-- The argument- and target-list joins: the items of `a`, then those of `b`. -/
+def joinItems {α β : Type} [ArgItems α] [ArgItems β] (a : α) (b : β) : List SExpr :=
+  ArgItems.items a ++ ArgItems.items b
+
+instance : ArgsJoin SExpr SExpr (List SExpr) := ⟨joinItems⟩
+instance : ArgsJoin (List SExpr) SExpr (List SExpr) := ⟨joinItems⟩
+instance : ArgsJoin SExpr Blank (Targets true) := ⟨fun a b => ⟨joinItems a b⟩⟩
+instance : ArgsJoin (List SExpr) Blank (Targets true) := ⟨fun a b => ⟨joinItems a b⟩⟩
+instance : ArgsJoin Blank SExpr (Targets true) := ⟨fun a b => ⟨joinItems a b⟩⟩
+instance : ArgsJoin Blank Blank (Targets false) := ⟨fun a b => ⟨joinItems a b⟩⟩
+instance (n : Bool) : ArgsJoin (Targets n) SExpr (Targets true) := ⟨fun a b => ⟨joinItems a b⟩⟩
+instance (n : Bool) : ArgsJoin (Targets n) Blank (Targets n) := ⟨fun a b => ⟨joinItems a b⟩⟩
 
 /-- The comma rule's target: the items of `a`, then those of `b`, as an
-    argument list or a target list (`ArgsJoin`). `ToArgs` is demanded of each
-    operand before the join, so an operand the comma cannot take at all is
-    reported as a missing `ToArgs` instance. -/
+    argument list, a target list or a list of elements (`ArgsJoin`).
+    `ToArgs` is demanded of each operand before the join, so an operand the
+    comma cannot take at all is reported as a missing `ToArgs` instance. -/
 def argsAppend {α β γ : Type} [ToArgs α] [ToArgs β] [h : ArgsJoin α β γ] (a : α) (b : β) : γ :=
-  h.join (ToArgs.toArgs a ++ ToArgs.toArgs b)
+  h.join a b
 
 /-- Values: one expression or an argument list, never a list holding `_`.
     What a `return`, a guarded `return`, the right-hand side of `=` and `:=`,
@@ -306,10 +411,21 @@ instance : ValueArgs (List SExpr) := ⟨id⟩
 structure TrailingArgs where
   args : List SExpr
 
+/-- What the trailing-comma rule builds: an argument list closed by a
+    trailing comma (`TrailingArgs`) from values, and since Phase 1, Task 6 a
+    list of composite elements closed by one (`TrailingElems`, below) from
+    an element form. A list holding `_` has no instance, so `f(a, _,)` fails
+    as `f(a, _)` does. -/
+class TrailJoin (α : Type) (γ : outParam Type) where
+  trail : α → γ
+
+instance : TrailJoin SExpr TrailingArgs := ⟨fun e => ⟨[e]⟩⟩
+instance : TrailJoin (List SExpr) TrailingArgs := ⟨fun es => ⟨es⟩⟩
+
 /-- The trailing-comma rule's target. `ToArgs` first, as for `argsAppend`,
-    then `ValueArgs`, so that `f(a, _,)` fails as `f(a, _)` does. -/
-def argsTrailing {α : Type} [ToArgs α] [ValueArgs α] (a : α) : TrailingArgs :=
-  ⟨ValueArgs.values a⟩
+    then `TrailJoin`. -/
+def argsTrailing {α γ : Type} [ToArgs α] [h : TrailJoin α γ] (a : α) : γ :=
+  h.trail a
 
 /-- What the call rule's argument slot takes: one expression, an argument
     list, or an argument list closed by a trailing comma. -/
@@ -320,13 +436,124 @@ instance : CallArgs SExpr := ⟨fun e => [e]⟩
 instance : CallArgs (List SExpr) := ⟨id⟩
 instance : CallArgs TrailingArgs := ⟨TrailingArgs.args⟩
 
+/-! # Composite literals (Phase 1, Task 6)
+
+  `T{…}`, `pkg.T{…}`, `[N]T{…}` and `[]T{…}`, with any number of elements,
+  each positional (`e`) or keyed (`k: e`), an inner literal's type elided
+  (`{…}`), and an optional trailing comma. The elements are built by the same
+  comma rule as an argument list, because DSLean has one category per
+  language and no repetition: the keyed-element rule `k ":" v` yields a
+  `KeyedElem`, the elided-literal rule `"{" es "}"` an `Elided`, and the
+  comma joins any mix of them, and of expressions, into `Elems` (`ArgsJoin`);
+  two expressions still join into a `List SExpr`, which a literal accepts
+  too. None of these is an `SExpr`, so a keyed element or an elided literal
+  is accepted inside a literal's braces (`ElemItems`) and nowhere else: not
+  as an argument, a value, an operand or an `=` target. -/
+
+/-- A keyed element `k: v`. The key may be any expression, as in an array or
+    map literal (`[4]uint64{0: x}`), or an elided literal (a map key). -/
+structure KeyedElem where
+  key : SExpr
+  val : SExpr
+
+/-- An inner literal whose type is elided, `{…}`. Accepted only as an
+    element (or key) of an outer literal. -/
+structure Elided where
+  elems : List (Option SExpr × SExpr)
+
+/-- A comma-separated list of composite elements holding at least one keyed
+    element or elided literal. -/
+structure Elems where
+  elems : List (Option SExpr × SExpr)
+
+/-- A list of composite elements closed by a trailing comma. Like
+    `TrailingArgs`, it has no `ToArgs` instance, so `T{a: 1,,}` fails. -/
+structure TrailingElems where
+  elems : List (Option SExpr × SExpr)
+
+/-- An element's value, or a key: an expression, or an elided literal, which
+    becomes `composite none …`. -/
+class ElemValue (α : Type) where
+  value : α → SExpr
+
+instance : ElemValue SExpr := ⟨id⟩
+instance : ElemValue Elided := ⟨fun e => .composite none e.elems⟩
+
+/-- The keyed-element rule's target. -/
+def keyed {α β : Type} [ElemValue α] [ElemValue β] (k : α) (v : β) : KeyedElem :=
+  ⟨ElemValue.value k, ElemValue.value v⟩
+
+/-- What a literal's braces take: one element or a comma-separated list, with
+    or without a trailing comma. `_`, or a list holding it, has no instance. -/
+class ElemItems (α : Type) where
+  elems : α → List (Option SExpr × SExpr)
+
+instance : ElemItems SExpr := ⟨fun e => [(none, e)]⟩
+instance : ElemItems (List SExpr) := ⟨fun es => es.map ((none, ·))⟩
+instance : ElemItems KeyedElem := ⟨fun k => [(some k.key, k.val)]⟩
+instance : ElemItems Elided := ⟨fun e => [(none, .composite none e.elems)]⟩
+instance : ElemItems Elems := ⟨Elems.elems⟩
+instance : ElemItems TrailingArgs := ⟨fun t => t.args.map ((none, ·))⟩
+instance : ElemItems TrailingElems := ⟨TrailingElems.elems⟩
+
+instance : ToArgs KeyedElem := ⟨⟩
+instance : ToArgs Elided := ⟨⟩
+instance : ToArgs Elems := ⟨⟩
+
+/-- The element joins: the elements of `a`, then those of `b`. -/
+def joinElems {α β : Type} [ElemItems α] [ElemItems β] (a : α) (b : β) : Elems :=
+  ⟨ElemItems.elems a ++ ElemItems.elems b⟩
+
+instance : ArgsJoin SExpr KeyedElem Elems := ⟨joinElems⟩
+instance : ArgsJoin SExpr Elided Elems := ⟨joinElems⟩
+instance : ArgsJoin (List SExpr) KeyedElem Elems := ⟨joinElems⟩
+instance : ArgsJoin (List SExpr) Elided Elems := ⟨joinElems⟩
+instance : ArgsJoin KeyedElem SExpr Elems := ⟨joinElems⟩
+instance : ArgsJoin KeyedElem KeyedElem Elems := ⟨joinElems⟩
+instance : ArgsJoin KeyedElem Elided Elems := ⟨joinElems⟩
+instance : ArgsJoin Elided SExpr Elems := ⟨joinElems⟩
+instance : ArgsJoin Elided KeyedElem Elems := ⟨joinElems⟩
+instance : ArgsJoin Elided Elided Elems := ⟨joinElems⟩
+instance : ArgsJoin Elems SExpr Elems := ⟨joinElems⟩
+instance : ArgsJoin Elems KeyedElem Elems := ⟨joinElems⟩
+instance : ArgsJoin Elems Elided Elems := ⟨joinElems⟩
+
+instance : TrailJoin KeyedElem TrailingElems := ⟨fun x => ⟨ElemItems.elems x⟩⟩
+instance : TrailJoin Elided TrailingElems := ⟨fun x => ⟨ElemItems.elems x⟩⟩
+instance : TrailJoin Elems TrailingElems := ⟨fun x => ⟨ElemItems.elems x⟩⟩
+
+/-- `{}`, an elided literal with no element. -/
+def elided0 : Elided := ⟨[]⟩
+
+/-- `{e1, …}`, an elided literal. -/
+def elided {α : Type} [ElemItems α] (es : α) : Elided := ⟨ElemItems.elems es⟩
+
+/-- `T{e1, …}` or `pkg.T{e1, …}`: the trailing literal rule's target. The
+    type is a name (`TypeOf`, so neither a keyword nor a parenthesized
+    expression); a `TypeE` is not an `SExpr` and never reaches here, so
+    `*T{}`, which Go reads as `*(T{})`, fails rather than becoming the
+    literal `(*T){}`. -/
+def mkComposite (t : SExpr) [h : TypeOf t false] {α : Type} [ElemItems α] (es : α) : SExpr :=
+  .composite (some h.toSType) (ElemItems.elems es)
+
+/-- `T{}` or `pkg.T{}`. -/
+def mkComposite0 (t : SExpr) [h : TypeOf t false] : SExpr := .composite (some h.toSType) []
+
+/-- `[N]T{e1, …}` or `[]T{e1, …}`: the leading literal rules' target. -/
+def mkTypedComposite (ty : TypeE) {α : Type} [ElemItems α] (es : α) : SExpr :=
+  .composite (some ty.t) (ElemItems.elems es)
+
+/-- `[N]T{}` or `[]T{}`. -/
+def mkTypedComposite0 (ty : TypeE) : SExpr := .composite (some ty.t) []
+
 /-- **Selector names.** The selector rule `e "." f` parses its field as an
     expression, because DSLean has no identifier slot that yields a string.
     `SelName f` exists only when `f` is an identifier, so a field that is not
     one (`x . 1`, `x . (a + b)`) fails to elaborate rather than being read as
     a selector.
 
-    **One limitation.** The parenthesis rule leaves no trace, so `x . (T)`,
+    **One limitation.** `SelName` looks through the parenthesis marker
+    (`paren`, since Phase 1, Task 6), so `x . (T)`,
     a type assertion written with a space after the dot, reaches here as the
     identifier `T` and is read as the selector `x.T`. Written as Go writes it,
     `x.(T)`, it fails to parse, because Lean's tokenizer reads `.(` as one
@@ -338,6 +565,9 @@ class SelName (f : SExpr) where
   name : String
 
 instance (x : String) : SelName (.ident x) := ⟨x⟩
+/-- Through the parenthesis marker (Phase 1, Task 6), so that `x . (T)` is
+    read as it was before the marker existed. -/
+instance (f : SExpr) [h : SelName f] : SelName (paren f) := ⟨h.name⟩
 
 /-- The selector rule's field name. See `SelName`. -/
 def selName (f : SExpr) [h : SelName f] : String := h.name
@@ -357,7 +587,7 @@ def selName (f : SExpr) [h : SelName f] : String := h.name
 
   | slot | class | one item | list | `_` | list with `_` |
   |---|---|---|---|---|---|
-  | `=` target | `ToArgs` | yes | yes | yes | yes |
+  | `=` target | `ArgItems` | yes | yes | yes | yes |
   | `:=` names | `DefineNames` | yes | yes | no | only with a name |
   | values, results | `ValueArgs` | yes | yes | no | no |
 
@@ -368,8 +598,8 @@ def selName (f : SExpr) [h : SelName f] : String := h.name
     one name or `x[i]` and one value. A selector target (`c.f = e`) is
     ordinary Go and parses; `lower` refuses it, as it refuses `_ = e`
     (the evaluated tree has no discard). -/
-def mkAssign {α β : Type} [ToArgs α] [ValueArgs β] (x : α) (e : β) : List SStmt :=
-  [.assign (ToArgs.toArgs x) (ValueArgs.values e)]
+def mkAssign {α β : Type} [ArgItems α] [ValueArgs β] (x : α) (e : β) : List SStmt :=
+  [.assign (ArgItems.items x) (ValueArgs.values e)]
 
 /-- What `:=` may introduce: one expression, an argument list, or a list
     holding `_` and at least one other item (`Targets true`). Neither `_`
@@ -462,6 +692,11 @@ instance : ToStmts SExpr := ⟨exprStmts⟩
 /-- A call used where a statement list is expected, as a whole input. -/
 instance (f : SExpr) (args : List SExpr) : CoeDep SExpr (.call f args) (List SStmt) :=
   ⟨[.exprStmt (.call f args)]⟩
+
+/-- Through the parenthesis marker (Phase 1, Task 6): `(f())` alone is the
+    call statement it was before the marker existed. -/
+instance (e : SExpr) [h : CoeDep SExpr e (List SStmt)] : CoeDep SExpr (paren e) (List SStmt) :=
+  ⟨h.coe⟩
 
 /-- The sequencing rule's target: the statements of `a`, then those of `b`.
     For two statement lists this is the append the rule targeted until

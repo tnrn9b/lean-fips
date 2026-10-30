@@ -112,6 +112,13 @@ def primaryLevel : Nat := 14
 /-- The comma that separates call arguments: above the statements, below
     every expression; see "Calls and the argument comma" below. -/
 def argLevel : Int := 1
+/-- Type operands (Phase 1, Task 6): the element type of `[N]T` and `[]T`,
+    the `T` of `*T`, and both operands of `var x T`. Above `primaryLevel`, so
+    such a slot takes a primary but no trailing rule: `[2]uint64{1, 2}` is a
+    literal of type `[2]uint64`, not an array of type `uint64{1, 2}`, and in
+    `var x [4]uint64` and `var p *T` the name is `x` and `p`, not the index
+    `x[4]` or the product `p * T`. See "Types and composite literals" below. -/
+def typeLevel : Int := 16
 
 /-! ### The statement rungs (Task 8)
 
@@ -441,8 +448,17 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- The parenthesis rule passes an EXPRESSION through, and only that: the
   -- ascription is what stops `f((a, b))`, which go/parser refuses, from
   -- flattening into the argument list `f(a, b)`. See `Go.Surface.ToArgs`.
-  "(" e ")" <==> (e : Go.Surface.SExpr)
-  s "[" i "]" <==> Go.Surface.SExpr.index s i ; (precedence := primaryLevel)
+  -- Since Phase 1, Task 6 it leaves a marker, `Go.Surface.paren`, equal to
+  -- its operand in value, which a composite literal's type refuses: `(T){}`
+  -- fails, as go/parser refuses it. See "Parentheses leave a marker" in
+  -- `Go/StmtBuilders.lean`.
+  "(" e ")" <==> Go.Surface.paren e
+  -- The subscript is parsed with `:` forbidden (`bracketForbids`, a
+  -- `-- GOFIPS` DSLean option), so the keyed-element rule below is never
+  -- tried inside `x[…]` and `x[1:2]`, a slice expression, stays a parse
+  -- failure ("expected ']'"). Being a bracket-pair slot, it lifts a header's
+  -- `{` restriction all the same, as Go does.
+  s "[" i "]" <==> Go.Surface.SExpr.index s i ; (precedence := primaryLevel) (bracketForbids := ":")
 
   -- Selectors. A selector on an identifier never reaches this rule as text:
   -- Lean's tokenizer reads `c.f` as one identifier, and DSLean re-parses its
@@ -482,6 +498,57 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- every other slot fails to elaborate. See `Go.Surface.Targets`.
   "_" <==> Go.Surface.blank
 
+  -- ## Types and composite literals (Phase 1, Task 6)
+  --
+  -- Types parse as go/parser parses them: a name `T` or `pkg.T` is an
+  -- ordinary expression, and `[N]T`, `[]T` and `*T` have rules whose result
+  -- is a `Go.Surface.TypeE`, which is not an expression. Each type operand
+  -- is at `typeLevel`, above `primaryLevel`, so it takes a primary and no
+  -- trailing rule (see `Precedence.typeLevel`). `*T` is a type only: no rule
+  -- reads a dereference, and `*p` where an expression is wanted fails to
+  -- elaborate (a `TypeE` is not an `SExpr`).
+  "[" n "]" t <==> Go.Surface.arrayOf n t ; (precedence := typeLevel)
+  "[" "]" t <==> Go.Surface.sliceOf t ; (precedence := typeLevel)
+  "*" t <==> Go.Surface.ptrTo t ; (precedence := typeLevel)
+
+  -- Composite literals. `T{…}` and `pkg.T{…}` are TRAILING rules at
+  -- `primaryLevel`: the type is the left operand, parsed as a primary, and
+  -- `Go.Surface.TypeOf` admits a name or `pkg.T`, never a keyword, a call or
+  -- a parenthesized expression. `[N]T{…}` and `[]T{…}` are LEADING rules of
+  -- their own: Lean's longest match prefers them to the type rules above
+  -- followed by the trailing rule, and they carry `resetForbidden`, because
+  -- Go accepts an array or slice literal unparenthesized in an `if` or `for`
+  -- header (`for i, l := range [5]uint64{…} {` in edwards25519). Their own
+  -- `header := true` keeps the element type from taking the `{` itself.
+  --
+  -- The braces hold one element or a comma-separated list, built by the
+  -- argument comma above; an element is an expression, a keyed element
+  -- `k: v`, or an elided inner literal `{…}`, and a trailing comma may close
+  -- the list. The braces are a bracket pair, so their slot lifts a header's
+  -- `{` restriction, as Go's braces do. See "Composite literals" in
+  -- `Go/StmtBuilders.lean`.
+  t "{" "}" <==> Go.Surface.mkComposite0 t ; (precedence := primaryLevel)
+  t "{" es "}" <==> Go.Surface.mkComposite t es ; (precedence := primaryLevel)
+  "[" n "]" t "{" "}" <==> Go.Surface.mkTypedComposite0 (Go.Surface.arrayOf n t)
+    ; (header := true) (resetForbidden := true)
+  "[" n "]" t "{" es "}" <==> Go.Surface.mkTypedComposite (Go.Surface.arrayOf n t) es
+    ; (header := true) (resetForbidden := true)
+  "[" "]" t "{" "}" <==> Go.Surface.mkTypedComposite0 (Go.Surface.sliceOf t)
+    ; (header := true) (resetForbidden := true)
+  "[" "]" t "{" es "}" <==> Go.Surface.mkTypedComposite (Go.Surface.sliceOf t) es
+    ; (header := true) (resetForbidden := true)
+
+  -- An elided inner literal, `{…}`. Its result (`Go.Surface.Elided`) is
+  -- accepted only as an element or key of an outer literal.
+  "{" "}" <==> Go.Surface.elided0
+  "{" es "}" <==> Go.Surface.elided es
+
+  -- A keyed element `k: v`. At `orOrLevel` and right-associative, so its
+  -- node (62) satisfies the comma's right operand (62) and its value takes
+  -- the loosest expression (`a: x || y`); the key demands 63. Its result
+  -- (`Go.Surface.KeyedElem`) is accepted only inside a literal's braces.
+  k ":" v <==> Go.Surface.keyed k v ; (precedence := orOrLevel) (rightAssociative := true)
+
   -- ## Statements (Task 8)
   --
   -- Every statement rule yields a SINGLETON `List Go.Surface.SStmt`, and the sequencing
@@ -510,18 +577,23 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- builders return a statement list rather than `String`. No DSLean change was
   -- needed.
 
-  -- `var x T`. One rule, with the type parsed as an expression and checked
-  -- by `Go.Surface.mkVarDecl`, which admits the seven scalar types of
-  -- `GoType` and gives `rejectStmt` for any other. Until Ruling P2 there was
+  -- `var x T`. One rule, with the type parsed as an expression (or a
+  -- `TypeE`) and checked by `Go.Surface.mkVarDecl`; `Go.lower` admits the
+  -- seven scalar types of `GoType` and refuses any other. Until Ruling P2 there was
   -- one rule per type, each naming the type as an ATOM; an atom is a keyword
   -- to Lean's scanner, so `uint32(e)` could not then be an ordinary call of
   -- the identifier `uint32`. `slice` is absent because Go's zero slice is
   -- `nil`, which the fragment does not have and `evalStmts` refuses.
   --
   -- Neither operand is delimited (an atom on one side only), so each demands
-  -- `61 + stmtLevel` = 61: the sequencing node (59) cannot fill `x`, which is
-  -- constraint 3's `var v byte` case, still met.
-  "var" x t <==> Go.Surface.mkVarDecl x t ; (precedence := stmtLevel)
+  -- `61 + k`. Until Phase 1, Task 6 `k` was `stmtLevel` (61): the sequencing
+  -- node (59) cannot fill `x`, which is constraint 3's `var v byte` case.
+  -- Since Task 6 `k` is `typeLevel` (77), which meets that too, and also
+  -- keeps the name a primary: at 61, `var x [4]uint64` read `x[4]` as the
+  -- name and `var p *T` read `p * T`. A leading rule's own node is 1024
+  -- whatever `k` is, so where a statement may stand is unchanged. The type is
+  -- any `Go.Surface.TypeOf`: a name, `pkg.T`, `[N]T`, `[]T` or `*T`.
+  "var" x t <==> Go.Surface.mkVarDecl x t ; (precedence := typeLevel)
 
   -- `x := e` and `x = e`. Distinct statements: `:=` declares (and shadows),
   -- `=` updates in place and is refused on an undeclared name.
@@ -553,7 +625,8 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- `GoStmt.assignIdx`. It keeps its own rule, producing the same surface
   -- tree `x "=" e` would for an index target, so the text it matches is
   -- unchanged.
-  s "[" i "]" "=" e <==> Go.Surface.mkAssign (Go.Surface.SExpr.index s i) e ; (precedence := stmtLevel)
+  s "[" i "]" "=" e <==> Go.Surface.mkAssign (Go.Surface.SExpr.index s i) e
+    ; (precedence := stmtLevel) (bracketForbids := ":")
 
   -- `x op= e`, one per compound operator Go actually spells. Go has no
   -- compound COMPARISON, so `GoBinOp`'s six comparisons get no rule — which
@@ -584,7 +657,24 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- `Tests/Rejection.lean` pins. The results are one expression or a list
   -- (`Go.Surface.mkIfReturn`, Phase 1, Task 5); the slot is delimited, so
   -- it takes the comma node (61) above its floor of 60.
-  "if" c "{" "return" e "}" <==> Go.Surface.mkIfReturn c e ; (precedence := stmtLevel)
+  --
+  -- **The header rule** (Phase 1, Task 6). Both `if` rules and the `for`
+  -- rule carry `header := true`, a `-- GOFIPS` DSLean option: every slot
+  -- before the rule's first `{` atom is parsed with `{` forbidden (Lean's
+  -- `withForbidden`, the mechanism behind `for x in arr do`), so no trailing
+  -- rule that starts with `{` is tried there. Go's parser does the same: in
+  -- `if x == T{} { return 1 }` it reads `if x == T` as the header and the
+  -- first `{` as the block, and fails ("expected ';', found '{'"). Every slot
+  -- inside a bracket pair, `(`…`)`, `[`…`]` or `{`…`}`, lifts the restriction,
+  -- as Go's parentheses, brackets, argument lists and braces do, so
+  -- `if x == (T{}) {` and `i < len([4]uint64{1, 2, 3, 4})` parse; a slot
+  -- between any other two atoms does not lift it. Without the option the
+  -- composite rule `t "{" es "}"` takes the `{` of EVERY `if c { … }`
+  -- (`y { return 1 }` read as a literal of type `y`), which breaks the
+  -- derived `constant_time.go` guards. See NOTES.md, "Forbidden-token
+  -- scopes".
+  "if" c "{" "return" e "}" <==> Go.Surface.mkIfReturn c e
+    ; (precedence := stmtLevel) (header := true)
 
   -- The panic message is matched as fixed ATOMS, not as a string literal:
   -- DSLean has no `str` leaf in an external category, and an atom may not
@@ -595,7 +685,7 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- and no other. See NOTES.md.
   "if" c "{" "panic" "(\"subtle:" "slices" "have" "different" "lengths\")" "}"
     <==> [Go.Surface.SStmt.ifPanic c "subtle: slices have different lengths"]
-    ; (precedence := stmtLevel)
+    ; (precedence := stmtLevel) (header := true)
 
   -- `for init ; cond ; post { body }`. The three clauses are parsed
   -- generically and checked by `Go.Surface.mkForCount`, because DSLean rejects a
@@ -610,8 +700,12 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- post slot takes `i++` whole and then finds no second `++`. So `i--` and
   -- `i += 2` there now reach `mkForCount`, which refuses them.
   -- See the note above `mkForCount` in `Go/StmtBuilders.lean`.
+  --
+  -- `header := true`, as on the `if` rules above: `init`, `cnd` and `post`
+  -- are parsed with `{` forbidden, so `for i := 0; i < T{}; i++ {` fails as
+  -- in Go, and the body slot, a bracket pair, lifts it.
   "for" init ";" cnd ";" post "{" body "}"
-    <==> Go.Surface.mkForCount init cnd post body ; (precedence := stmtLevel)
+    <==> Go.Surface.mkForCount init cnd post body ; (precedence := stmtLevel) (header := true)
 
   -- Sequencing: the LOOSEST rule in the table, which is what makes a
   -- statement list flat rather than right-nested.

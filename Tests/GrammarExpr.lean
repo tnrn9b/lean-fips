@@ -694,3 +694,170 @@ open Go.Surface
 #guard (fromExternal go "a/ -b" : SExpr) = .binop "/" (.ident "a") (.unop "-" (.ident "b"))
 
 end Task4
+
+/-! ## Types, composite literals and the header rule (Phase 1, Task 6)
+
+  The surface tree, as `go-oracle asts` prints it. Types parse as go/parser
+  reads them: `T` and `pkg.T` are names (`SType.basic` for a predeclared
+  integer type or `bool`, `SType.named` otherwise), `[N]T` is an array with a
+  literal length, `[]T` a slice and `*T` a pointer. A composite literal's
+  type is a name, `pkg.T`, `[N]T` or `[]T`; an inner literal may elide its
+  type (`composite none …`), and only inside an outer literal. `Go.lower`
+  refuses every composite, type and `&`; `tools/oracle-fixtures/asts-fixtures.json`
+  holds these forms for `tools/oracle-check.sh asts`. -/
+
+section Task6
+open Go.Surface
+
+-- The brief's eight trees.
+#guard (fromExternal go "&Modulus{nat: n}" : SExpr)
+  = .addrOf (.composite (some (.named none "Modulus")) [(some (.ident "nat"), .ident "n")])
+#guard (fromExternal go "[4]uint64{0x1, 0x2, 0x3, 0x4}" : SExpr)
+  = .composite (some (.array 4 (.basic "uint64")))
+      [(none, .lit 1), (none, .lit 2), (none, .lit 3), (none, .lit 4)]
+#guard (fromExternal go "[4]uint64{0: x}" : SExpr)
+  = .composite (some (.array 4 (.basic "uint64"))) [(some (.lit 0), .ident "x")]
+#guard (fromExternal go "T{{1}, {2}}" : SExpr)
+  = .composite (some (.named none "T"))
+      [(none, .composite none [(none, .lit 1)]), (none, .composite none [(none, .lit 2)])]
+#guard (fromExternal go "T{a: 1,}" : SExpr)
+  = .composite (some (.named none "T")) [(some (.ident "a"), .lit 1)]
+#guard (fromExternal go "fiat.P256Element{}" : SExpr)
+  = .composite (some (.named (some "fiat") "P256Element")) []
+#guard (fromExternal go "var x [4]uint64" : List SStmt)
+  = [.varDecl "x" (.array 4 (.basic "uint64"))]
+#guard (fromExternal go "var p *T" : List SStmt) = [.varDecl "p" (.ptr (.named none "T"))]
+
+-- Every element form: positional and keyed, any count, mixed, nested with an
+-- explicit or an elided type, and a trailing comma after any of them.
+#guard (fromExternal go "T{}" : SExpr) = .composite (some (.named none "T")) []
+#guard (fromExternal go "T{a}" : SExpr) = .composite (some (.named none "T")) [(none, .ident "a")]
+#guard (fromExternal go "T{a, b, c}" : SExpr)
+  = .composite (some (.named none "T")) [(none, .ident "a"), (none, .ident "b"), (none, .ident "c")]
+#guard (fromExternal go "T{a: 1, b: 2, c: 3}" : SExpr)
+  = .composite (some (.named none "T"))
+      [(some (.ident "a"), .lit 1), (some (.ident "b"), .lit 2), (some (.ident "c"), .lit 3)]
+#guard (fromExternal go "[3]uint64{1, 2: x, 4}" : SExpr)
+  = .composite (some (.array 3 (.basic "uint64")))
+      [(none, .lit 1), (some (.lit 2), .ident "x"), (none, .lit 4)]
+#guard (fromExternal go "T{1, 2,}" : SExpr)
+  = .composite (some (.named none "T")) [(none, .lit 1), (none, .lit 2)]
+#guard (fromExternal go "T{{1},}" : SExpr)
+  = .composite (some (.named none "T")) [(none, .composite none [(none, .lit 1)])]
+#guard (fromExternal go "T{a: {1}, b: {}}" : SExpr)
+  = .composite (some (.named none "T"))
+      [(some (.ident "a"), .composite none [(none, .lit 1)]), (some (.ident "b"), .composite none [])]
+#guard (fromExternal go "T{a: U{b: 1}}" : SExpr)
+  = .composite (some (.named none "T"))
+      [(some (.ident "a"), .composite (some (.named none "U")) [(some (.ident "b"), .lit 1)])]
+#guard (fromExternal go "T{
+    a: 1,
+    b: f(x, y),
+}" : SExpr)
+  = .composite (some (.named none "T"))
+      [(some (.ident "a"), .lit 1), (some (.ident "b"), .call (.ident "f") [.ident "x", .ident "y"])]
+-- A value or key may be any expression, including the loosest operator.
+#guard (fromExternal go "T{a: x || y, b: x + 1}" : SExpr)
+  = .composite (some (.named none "T"))
+      [(some (.ident "a"), .binop "||" (.ident "x") (.ident "y")),
+       (some (.ident "b"), .binop "+" (.ident "x") (.lit 1))]
+-- Slice and array types, and a predeclared element type.
+#guard (fromExternal go "[]byte{1, 2}" : SExpr)
+  = .composite (some (.slice (.basic "byte"))) [(none, .lit 1), (none, .lit 2)]
+#guard (fromExternal go "[2]fiat.P256Element{}" : SExpr)
+  = .composite (some (.array 2 (.named (some "fiat") "P256Element"))) []
+#guard (fromExternal go "[2]*T{}" : SExpr)
+  = .composite (some (.array 2 (.ptr (.named none "T")))) []
+-- A literal is a primary: indexing, selecting and `&` apply to it whole.
+#guard (fromExternal go "[2]uint64{1, 2}[i]" : SExpr)
+  = .index (.composite (some (.array 2 (.basic "uint64"))) [(none, .lit 1), (none, .lit 2)]) (.ident "i")
+#guard (fromExternal go "T{}.f" : SExpr) = .sel (.composite (some (.named none "T")) []) "f"
+#guard (fromExternal go "&T{}" : SExpr) = .addrOf (.composite (some (.named none "T")) [])
+#guard (fromExternal go "a + T{}" : SExpr)
+  = .binop "+" (.ident "a") (.composite (some (.named none "T")) [])
+
+-- `var` with each kind of type.
+#guard (fromExternal go "var s []byte" : List SStmt) = [.varDecl "s" (.slice (.basic "byte"))]
+#guard (fromExternal go "var e fiat.P256Element" : List SStmt)
+  = [.varDecl "e" (.named (some "fiat") "P256Element")]
+#guard (fromExternal go "var m Modulus" : List SStmt) = [.varDecl "m" (.named none "Modulus")]
+#guard (fromExternal go "var t [2][3]uint32" : List SStmt)
+  = [.varDecl "t" (.array 2 (.array 3 (.basic "uint32")))]
+#guard (fromExternal go "var q *[4]uint64" : List SStmt)
+  = [.varDecl "q" (.ptr (.array 4 (.basic "uint64")))]
+#guard (fromExternal go "var r [4]uint64; r[0] = 1" : List SStmt)
+  = [.varDecl "r" (.array 4 (.basic "uint64")), .assign [.index (.ident "r") (.lit 0)] [.lit 1]]
+
+-- In statement position.
+#guard (fromExternal go "x := T{a: 1}" : List SStmt)
+  = [.define ["x"] [.composite (some (.named none "T")) [(some (.ident "a"), .lit 1)]]]
+#guard (fromExternal go "return &Modulus{nat: n}, nil" : List SStmt)
+  = [.ret [.addrOf (.composite (some (.named none "Modulus")) [(some (.ident "nat"), .ident "n")]),
+           .ident "nil"]]
+
+/-! ### The header rule
+
+  go/parser reads an unparenthesized `T{` in an `if`, `for` or `switch`
+  header as the block: `if x == T{} { return 1 }` fails there with
+  "expected ';', found '{'". Parentheses, brackets, braces and argument
+  lists lift the restriction, and so does an array or slice type before the
+  `{`, which cannot be mistaken for an expression. -/
+
+#guard (fromExternal go "if x == (T{}) { return 1 }" : List SStmt)
+  = [.ifReturn (.binop "==" (.ident "x") (.composite (some (.named none "T")) [])) [.lit 1]]
+#guard (fromExternal go "if x == (T{a: U{}}) { return 1 }" : List SStmt)
+  = [.ifReturn
+      (.binop "==" (.ident "x")
+        (.composite (some (.named none "T")) [(some (.ident "a"), .composite (some (.named none "U")) [])]))
+      [.lit 1]]
+#guard (fromExternal go "for i := 0; i < len([4]uint64{1, 2, 3, 4}); i++ { n = n }" : List SStmt)
+  = [.forCount "i"
+      (.call (.ident "len")
+        [.composite (some (.array 4 (.basic "uint64")))
+          [(none, .lit 1), (none, .lit 2), (none, .lit 3), (none, .lit 4)]])
+      [.assign [.ident "n"] [.ident "n"]]]
+-- Brackets and an argument list lift it too, as in Go.
+#guard (fromExternal go "if x == f(T{}) { return 1 }" : List SStmt)
+  = [.ifReturn (.binop "==" (.ident "x") (.call (.ident "f") [.composite (some (.named none "T")) []]))
+      [.lit 1]]
+#guard (fromExternal go "if s[T{}.i] == 0 { return 1 }" : List SStmt)
+  = [.ifReturn
+      (.binop "==" (.index (.ident "s") (.sel (.composite (some (.named none "T")) []) "i")) (.lit 0))
+      [.lit 1]]
+-- An array or slice type before the `{` is a literal even unparenthesized,
+-- as go/parser reads it.
+#guard (fromExternal go "if x == [2]uint64{1, 2} { return 1 }" : List SStmt)
+  = [.ifReturn
+      (.binop "==" (.ident "x") (.composite (some (.array 2 (.basic "uint64"))) [(none, .lit 1), (none, .lit 2)]))
+      [.lit 1]]
+-- Inside a literal's braces in a header, a bare `T{` is a literal again.
+#guard (fromExternal go "if x == [1]T{T{}} { return 1 }" : List SStmt)
+  = [.ifReturn
+      (.binop "==" (.ident "x")
+        (.composite (some (.array 1 (.named none "T"))) [(none, .composite (some (.named none "T")) [])]))
+      [.lit 1]]
+-- The guards the header rule must not disturb.
+#guard (fromExternal go "if x == y { return 1 }" : List SStmt)
+  = [.ifReturn (.binop "==" (.ident "x") (.ident "y")) [.lit 1]]
+#guard (fromExternal go "for i := 0; i < n; i++ { n = T{} }" : List SStmt)
+  = [.forCount "i" (.ident "n") [.assign [.ident "n"] [.composite (some (.named none "T")) []]]]
+#guard (fromExternal go "if x == y { return T{} }" : List SStmt)
+  = [.ifReturn (.binop "==" (.ident "x") (.ident "y")) [.composite (some (.named none "T")) []]]
+
+/-- error: Syntax error in input: some (expected 'panic' or 'return') -/
+#guard_msgs(error) in
+#check (fromExternal go "if x == T{} { return 1 }" : List SStmt)
+
+/-- error: Syntax error in input: some (expected ';') -/
+#guard_msgs(error) in
+#check (fromExternal go "for i := 0; i < T{}; i++ { n = n }" : List SStmt)
+
+/-- error: Syntax error in input: some (expected 'panic' or 'return') -/
+#guard_msgs(error) in
+#check (fromExternal go "if p == &T{} { return 1 }" : List SStmt)
+
+/-- error: Syntax error in input: some (expected 'panic' or 'return') -/
+#guard_msgs(error) in
+#check (fromExternal go "if x == fiat.P256Element{} { return 1 }" : List SStmt)
+
+end Task6

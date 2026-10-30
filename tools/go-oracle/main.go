@@ -215,11 +215,11 @@ func quote(s string) string {
 	return b.String()
 }
 
-// The predeclared type names a `var x T` may name, printed as (basic "n"):
-// `bool` and the thirteen integer type names, as
-// Go.Surface.varBasicType? in GoFips140Lean/Go/StmtBuilders.lean admits
-// them. `byte` and `rune` are printed as written, not as the `uint8` and
-// `int32` they alias.
+// The type names printed as (basic "n"): `bool` and the thirteen integer
+// type names, as Go.Surface.basicTypeNames in
+// GoFips140Lean/Go/StmtBuilders.lean lists them. Any other name is
+// (named nil "n"). `byte` and `rune` are printed as written, not as the
+// `uint8` and `int32` they alias.
 var baseTypes = map[string]bool{
 	"bool": true, "byte": true, "rune": true,
 	"uint8": true, "uint16": true, "uint32": true, "uint64": true, "uint": true, "uintptr": true,
@@ -267,14 +267,63 @@ func (c *converter) exprs(list []ast.Expr) string {
 	return "(" + strings.Join(parts, " ") + ")"
 }
 
-// typ renders a `var` declaration's type. Only the predeclared names in
-// baseTypes are mapped; they print as (basic "n").
+// typ renders a type: a `var` declaration's type, a composite literal's
+// type, or an element type within one. As Go.Surface.TypeOf in
+// GoFips140Lean/Go/StmtBuilders.lean reads them:
+//
+//   - an identifier in baseTypes is (basic "n"), any other is (named nil "n");
+//   - `pkg.T`, a selector of an identifier, is (named "pkg" "T");
+//   - `[N]T` with N an integer literal is (array N type), `[]T` is
+//     (slice type), and `*T` is (ptr type).
+//
+// Anything else is refused: `[...]T`, an array length that is not an integer
+// literal (Go.Surface.SType.array holds a number), a parenthesized type, and
+// map, struct, function, channel, interface and generic types.
 func (c *converter) typ(e ast.Expr) string {
-	if id, ok := e.(*ast.Ident); ok && baseTypes[id.Name] {
-		return "(basic " + quote(id.Name) + ")"
+	switch t := e.(type) {
+	case *ast.Ident:
+		if t.Name == "_" {
+			c.refuse(t, "the blank identifier as a type")
+		}
+		if baseTypes[t.Name] {
+			return "(basic " + quote(t.Name) + ")"
+		}
+		return "(named nil " + quote(t.Name) + ")"
+	case *ast.SelectorExpr:
+		pkg, ok := t.X.(*ast.Ident)
+		if !ok {
+			c.refuse(t, fmt.Sprintf("qualified type %T (want pkg.T)", t.X))
+		}
+		return "(named " + quote(pkg.Name) + " " + quote(t.Sel.Name) + ")"
+	case *ast.ArrayType:
+		if t.Len == nil {
+			return "(slice " + c.typ(t.Elt) + ")"
+		}
+		lit, ok := t.Len.(*ast.BasicLit)
+		if !ok || lit.Kind != token.INT {
+			c.refuse(t, fmt.Sprintf("array length %T (want an integer literal)", t.Len))
+		}
+		return "(array " + c.intValue(lit).String() + " " + c.typ(t.Elt) + ")"
+	case *ast.StarExpr:
+		return "(ptr " + c.typ(t.X) + ")"
 	}
-	c.refuse(e, fmt.Sprintf("type %T (want bool or a predeclared integer type)", e))
+	c.refuse(e, fmt.Sprintf("type %T", e))
 	return ""
+}
+
+// elems renders a composite literal's elements, each (key value) with the
+// key nil for a positional element, as Go.Surface.SExpr.elemToSexp prints
+// them. A key is any expression, including an elided literal.
+func (c *converter) elems(list []ast.Expr) string {
+	parts := make([]string, 0, len(list))
+	for _, el := range list {
+		if kv, ok := el.(*ast.KeyValueExpr); ok {
+			parts = append(parts, "("+c.expr(kv.Key)+" "+c.expr(kv.Value)+")")
+			continue
+		}
+		parts = append(parts, "(nil "+c.expr(el)+")")
+	}
+	return "(" + strings.Join(parts, " ") + ")"
 }
 
 func (c *converter) ident(e ast.Expr, what string) string {
@@ -473,6 +522,15 @@ func (c *converter) expr(e ast.Expr) string {
 		return "(sel " + c.expr(e.X) + " " + quote(e.Sel.Name) + ")"
 	case *ast.IndexExpr:
 		return "(index " + c.expr(e.X) + " " + c.expr(e.Index) + ")"
+	case *ast.CompositeLit:
+		// `T{…}`, `pkg.T{…}`, `[N]T{…}`, `[]T{…}`, and an inner literal with
+		// its type elided, which go/parser produces only inside an outer
+		// literal (Type nil).
+		t := "nil"
+		if e.Type != nil {
+			t = c.typ(e.Type)
+		}
+		return "(composite " + t + " " + c.elems(e.Elts) + ")"
 	}
 	c.refuse(e, fmt.Sprintf("expression %T", e))
 	return ""

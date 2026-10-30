@@ -1119,10 +1119,12 @@ upstream rather than carrying forever.
 ## DSLean changes Phase 1 needed
 
 Phase 1, piece 1, Task 2 added two `-- GOFIPS` changes and Task 4 added two
-more. Change 5 is not opt-in and applies to every DSL in the tree; changes 6
-and 8 are opt-in; change 7 applies only to a DSL that declares `identCast`.
-The paragraph that follows is about changes 5 and 6; changes 7 and 8 have
-their own sections, which say what was checked for them.
+more; Task 6 added change 9 and one further condition on change 5 (spine
+blank not under `.mdata`). Change 5 is not opt-in and applies to every DSL
+in the tree; changes 6, 8 and 9 are opt-in; change 7 applies only to a DSL
+that declares `identCast`.
+The paragraph that follows is about changes 5 and 6; changes 7, 8 and 9
+have their own sections, which say what was checked for them.
 `Tests/DSLeanSmoke.lean`, `Tests/InductiveTarget.lean` and
 `DSLean/Examples.lean` still pass, `DSLean/Examples.lean`'s output is
 byte-identical to the output before the changes (measured: same sha1 over
@@ -1208,6 +1210,24 @@ instead of 2.0. `Tests/DSLeanChains.lean` pins upstream's behaviour on both
   printed in the innermost message is numbered differently (`?m.1` against
   `?m.3`), because fewer metavariables exist when the inner node runs.
 * **Order of messages and info-tree entries** emitted by different nodes.
+
+**The spine blank must not sit under `.mdata` (Phase 1, Task 6).**
+`ExprPattern.unify` does not descend into an `.mdata` node (an annotation,
+such as `no_index`), so upstream never elaborates a blank under one: it stays
+a metavariable. The loop, which hands the spine blank its value directly,
+would fill it anyway. So `chainable` (`Main.lean`, `-- GOFIPS`) now also
+requires that the spine blank, located through the pattern's `varMap` and its
+position among the abstracted metavariables, occurs under no `.mdata` node of
+the target; a spine blank it cannot locate counts as unsafe. Such a rule
+takes upstream's path exactly. `Tests/DSLeanChains.lean` pins it with
+`a ";" b <==> (no_index a + b : Nat)`: `one ; one ; one ; one` is
+`?m.1 + 1`, as `one ; one` is, which is upstream's term. At `e999060`,
+before the condition, the four-element chain printed `?m.5 + 1` (measured):
+the loop elaborated the inner nodes, whose results upstream's `unify` then
+never used, so only metavariable numbering showed it. The value was the
+same open term either way; the condition makes the path, and so every
+message, upstream's. No DSL in the tree puts a blank under `.mdata`, so no
+derived term changes.
 
 **The cap is unchanged at 1000**, so it still gives its early diagnostic for
 a specification that genuinely loops. The fallback of raising it was not
@@ -1307,7 +1327,9 @@ functions (`Go/StmtBuilders.lean`), resolved by DSLean's existing
 
 **One limitation, pinned.** `x.(T)` (a type assertion) fails to parse,
 because Lean reads `.(` as one token. Written with a space, `x . (T)`, the
-parenthesis rule leaves no trace and the selector rule reads it as `x.T`.
+selector rule reads it as `x.T` (`SelName` looks through the parenthesis
+marker `paren`, which since Phase 1, Task 6 is the parenthesis rule's only
+trace).
 gofmt never writes that space, and `go-oracle asts` refuses a type
 assertion, so a body containing either spelling fails
 `tools/oracle-check.sh asts`. `Tests/Rejection.lean` pins both spellings.
@@ -1420,6 +1442,86 @@ output is unchanged (sha1 `2317b89652b723f4779c76ea9fbcafb776ff9e5e` before
 and after, the value recorded above). Pinned in `Tests/Rejection.lean`
 ("Identifiers are read as Lean reads them"). (`a.x'`, which parsed as a
 selector with the field `x'` until Task 5, is refused by the same rule.)
+
+### 9. Forbidden-token scopes, for Go's header rule (Phase 1, Task 6)
+
+**The problem.** Go reads an unparenthesized `T{` in an `if`, `for` or
+`switch` header as the start of the block: go/parser refuses
+`if x == T{} { return 1 }` with "expected ';', found '{'". Once the grammar
+has a trailing composite-literal rule `t "{" es "}"`, nothing in DSLean stops
+it from taking the `{` of every `if c { … }`: `y { return 1 }` becomes a
+literal of type `y` and the `if` rule finds no block. Spike (b) measured
+this (its Evidence 5): without the rule, `if x == y { return 1 }` and the
+derived `constant_time.go` bodies fail, and `for i := 0; i < T{}; i++ { … }`
+is accepted.
+
+**Lean's mechanism.** `withForbidden tk p` parses `p` with `tk` forbidden:
+reading `tk` inside `p` fails ("forbidden token"), and a trailing parser that
+would start with `tk` is not tried, so the trailing loop stops in front of
+it and the enclosing rule gets the token. `withoutForbidden p` clears every
+forbidden token. Lean uses the pair for `for x in arr do` and for its
+brackets. In Lean 4.35 the context holds a SET of forbidden tokens
+(`forbiddenTks`), and a nested `withForbidden` adds to it rather than
+replacing it, which matters below.
+
+**The change** (`DSLean/ExternalToLean/Basic.lean`, `Parsing.lean`,
+`-- GOFIPS` at each site). Three rule options, all off by default:
+
+* `header := true`: every category slot before the rule's first `"{"` atom
+  that is not inside a bracket pair is wrapped in `withForbiddenLBrace`
+  (`withForbidden "{"`).
+* `resetForbidden := true`: the whole rule is wrapped in `withoutForbidden`
+  (for a trailing rule, everything after the left operand).
+* `bracketForbids := ":"`: the rule's bracket-pair slots are wrapped in
+  `withForbiddenColon` (`withoutForbidden (withForbidden ":" ·)`) instead of
+  `withoutForbidden`. The reset comes first because of the set semantics
+  above: without it, `s[T{}]` in a header still had `{` forbidden inside the
+  brackets (measured: "expected forbidden token"). `""` (the default) and
+  `":"` are the only values accepted; any other is refused when the DSL is
+  declared.
+
+`addForbiddenScopes`, run after `addPrecedences` in `declareExternalSyntax`,
+places the wrappers. A slot is **inside a bracket pair** when the atoms on
+its left, read outwards through a `,`-separated run of category slots, end
+at `(`, `[` or `{`, and those on its right end at the matching `)`, `]` or
+`}` (`insideBracketPair`). Such a slot is wrapped in `withoutForbidden` (or
+`withForbiddenColon`); this is Go's rule that parentheses, brackets, braces
+and argument lists lift the header restriction. Every other slot is left
+alone and inherits what its context forbids. In particular **a slot between
+two atoms that are not a bracket pair does not lift the restriction**
+(spike (b) reset every slot with an atom on each side; the controller ruled
+that too broad, because a future rule with a slot between, say, `"lt"` and
+`"gt"`, reachable from a header, would silently lift it there). The first
+element of a pattern is never wrapped, because a leading category slot is
+how `toParserDescr` recognises a trailing rule, and `ident`, `num` and `str`
+slots are never wrapped. `withForbiddenLBrace` and `withForbiddenColon` are
+registered in an `initialize` block as unary parser aliases, with identity
+formatter and parenthesizer aliases; Lean has an alias for
+`withoutForbidden` but none for the token-taking `withForbidden`. The
+wrappers add no syntax node, so DSLean's positional slot lookup is
+unaffected. The expected diff against upstream (see "Re-applying on a
+future carry from upstream") now also shows `ExternalToLean/Basic.lean`,
+for the three option fields.
+
+**Other DSLs are unaffected.** With no forbidden token in force,
+`withoutForbidden` changes nothing, so a DSL that never sets `header` or
+`bracketForbids` accepts exactly what it accepted before; the extra wrapper
+nodes in its parser descriptor are invisible to parsing.
+`DSLean/Examples.lean`'s output is byte-identical (sha1
+`2317b89652b723f4779c76ea9fbcafb776ff9e5e`, the value recorded under change
+8), and `Tests/DSLeanSmoke.lean`, `Tests/InductiveTarget.lean`,
+`Tests/DSLeanChains.lean` and `Tests/DSLeanDotted.lean` pass unedited apart
+from the `.mdata` check added to `DSLeanChains`.
+
+**Pinned in** `Tests/DSLeanForbidden.lean`, on a scratch DSL with a header
+rule `"when" c "{" "}"`, a trailing `x "{" "}"`, a parenthesis rule, a
+`"pair" "(" a "," b ")"` rule and a `"lt" e "gt"` rule: outside a header
+`x { }` is the trailing rule; in a header the `{` is the header's;
+parentheses and each slot of the `,` pair lift the restriction; `lt x gt`
+parses in a header, `lt x { } gt` fails with "expected forbidden token"
+(the bracket-pair-only reset), and `lt ( x { } ) gt` parses again. How the
+Go grammar uses the options is under "Types and composite literals"
+below.
 
 ## The expression grammar (Task 7)
 
@@ -1581,6 +1683,79 @@ go/parser.
   works, which is what Task 5 will need.
 * **Selectors** need DSLean change 7, above, and the instance arguments
   `SelName` and `NotSelector` (`Go/StmtBuilders.lean`).
+
+### Types and composite literals (Phase 1, Task 6)
+
+The grammar parses types and composite literals into the surface tree as
+go/parser reads them; `Go.lower` refuses every composite, every `&`, and
+every `var` type other than the seven basic types, by name. The derived
+trees are unchanged (`Tests/Derived.lean`, `asts PASS (6 functions)`), and
+`tools/oracle-fixtures/asts-fixtures.json` grew from 71 to 108 fragments
+covering the new forms and the header cases, all agreeing with go/parser.
+
+* **Types.** A name `T` or `pkg.T` is an ordinary expression (as in
+  go/parser); `[N]T`, `[]T` and `*T` have leading rules whose result is a
+  `Go.Surface.TypeE`, which is not an `SExpr`, so a type stands only where
+  one is accepted (a `var` type, a literal's type, an element type). Their
+  operand is at `typeLevel` (16, above `primaryLevel`), so it takes a
+  primary and no trailing rule. `Go.Surface.TypeOf t false` is the class of
+  things that are types; `identType` makes `bool` and the thirteen integer
+  names `SType.basic` and any other name `SType.named`, which is how
+  `go-oracle asts` prints them. An array length must be an integer literal
+  (`ArrayLen`; `SType.array` holds a `Nat`, and the oracle refuses any other
+  length). `*b` where an expression is wanted fails at elaboration (a
+  `TypeE` is not an `SExpr`): there is still no dereference.
+* **Literals.** `T{…}` and `pkg.T{…}` are trailing rules at `primaryLevel`
+  whose left operand must satisfy `TypeOf`; `[N]T{…}` and `[]T{…}` are
+  leading rules of their own (Lean's longest match prefers them to the type
+  rule followed by the trailing rule). Elements are built by the call
+  argument comma: a keyed element `k ":" v` (at `orOrLevel`,
+  right-associative) yields a `KeyedElem`, an elided inner literal
+  `"{" es "}"` an `Elided`, and the comma joins any mix of these and
+  expressions into `Elems` (`ArgsJoin`); a trailing comma is the call's
+  postfix comma rule, now yielding `TrailingElems` for element lists. None
+  of these is an `SExpr`, so a keyed element or an elided literal is
+  accepted inside a literal's braces (`ElemItems`) and nowhere else
+  (`x = {1}` and `f(a: 1)` fail). The subscript of `x[…]` and of the
+  `x[i] = e` rule is parsed with `:` forbidden (`bracketForbids`), so a
+  keyed element is never read there and `x[1:2]` stays a parse failure.
+* **Heads.** A literal's type is never a keyword and never a parenthesized
+  expression. Keywords: Lean's tokenizer reads most Go keywords as
+  identifiers, so `TypeOf` has one default-priority instance per go1.24
+  keyword (all 25) with its out-parameter `true`, beside the low-priority
+  instance for every identifier with `false`; the builders demand `false`,
+  and Lean's out-parameter resolution takes the first solution, so a keyword
+  fails. `Tests/Rejection.lean` checks every keyword as `kw{}`, `kw{1}` and
+  `kw.T{}`. Parentheses: the parenthesis rule now targets
+  `Go.Surface.paren e`, a plain `def` equal to `e`; instance resolution does
+  not unfold it, so no `TypeOf` instance matches and `(T){}` fails, as
+  go/parser refuses it ("cannot parenthesize type in composite literal").
+  `NotSelector`, `SelName` and the call statement's `CoeDep` each get an
+  instance through `paren`, so what they accepted before they accept now;
+  one message text changed (the `SelName` failure for `x . (a + b)` now
+  prints the marker), re-pinned in `Tests/Rejection.lean`.
+* **The header rule.** Both `if` rules and the `for` rule carry
+  `header := true` (change 9): their header slots are parsed with `{`
+  forbidden, so `if x == T{} { return 1 }` fails as in Go
+  ("expected 'panic' or 'return'"; go/parser: "expected ';', found '{'"),
+  as do `for i := 0; i < T{}; i++ { … }`, `if p == &T{} { … }` and
+  `if x == fiat.P256Element{} { … }`. Inside parentheses, brackets, braces
+  and argument lists the restriction is lifted: `if x == (T{}) {`,
+  `if x == (T{a: U{}}) {`, `if x == f(T{}) {`, `if s[T{}.i] == 0 {` and
+  `i < len([4]uint64{1, 2, 3, 4})` in a `for` condition parse. The
+  `[N]T{…}` and `[]T{…}` rules carry `resetForbidden` and `header`: an
+  array or slice literal is accepted unparenthesized in a header, as
+  go/parser accepts it (`for i, l := range [5]uint64{…} {` occurs in
+  edwards25519), and its element type does not take the `{` itself. A future
+  `switch` rule needs `header := true` on its tag slot.
+* **`var x T`** now admits any `TypeOf`. Its operands moved from
+  `stmtLevel` to `typeLevel`, so the name stays a primary: at `stmtLevel`,
+  `var x [4]uint64` read `x[4]` as the name and `var p *T` read `p * T`.
+* **Re-pinned guards** (`Tests/Rejection.lean`, each with its old and new
+  behaviour in a comment): `for { v = q }` (now "expected forbidden token"),
+  `select { }` (now a `TypeOf` failure), `*b` (now an elaboration failure),
+  `[]byte{1, 2}` (now parses; `lower` refuses it) and the `SelName` message
+  above. `&b` needed no re-pin here; Task 4 already moved it.
 
 ## The statement grammar (Task 8)
 
