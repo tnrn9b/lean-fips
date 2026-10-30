@@ -1900,7 +1900,9 @@ forbidden-token wrapper (`withoutForbidden` for a brace pair); `setCatPrec`
 changes only the precedence inside it. None of the three aliases adds a node
 to the parsed tree, so the elaborator's positional slot lookup is unchanged.
 A rule that sets the option and has no such slot is refused when the DSL is
-declared. In the Go grammar only the `for` rule sets it.
+declared. In the `go` category only the `for` rule sets it; the one other
+user is the `struct` rule of the `go_typedecl` category (see "The
+declaration grammar" below).
 
 - The first alternative parses the slot at precedence 0, which admits the
   sequencing node, and is kept only if the next token is the closing `}`.
@@ -2664,6 +2666,122 @@ reproduce parentheses from source text. Task 9 Step 4's "returns the original
 source string" is therefore not achievable for any body containing
 parentheses — which includes `ConstantTimeByteEq`. Either loosen the criterion
 to "re-parses to the same AST", or make the paren rule non-identity.
+
+## The declaration grammar: signatures, type declarations, the package clause (Phase 1, piece 2a)
+
+Piece 2a lowers whole fiat functions, so it needs each function's head and
+the package's types as parsed trees, not only the bodies. `Go/Grammar.lean`
+gains three categories for that, `Go/Surface.lean` the trees they parse into
+(`SParam`, `SSig`, `STypeDecl`, and `SType.strct` for a struct type), and the
+normalizer emits their input text for `nistec/fiat`.
+
+### Three categories, not rules of `go`
+
+`go_sig` parses a head (`func (e *P256Element) Add(t1, t2 *P256Element)
+*P256Element`) into an `SSig`; `go_typedecl` parses `type` declarations,
+one or a `;`-separated list, into `STypeDecl`s; `go_package` parses
+`package fiat` into `"fiat"`. A head, a type declaration and a package clause
+never occur inside a body, and the juxtaposition `x T` that every parameter
+and field needs is exactly the rule that made the statement grammar ambiguous
+when it was tried for sequencing (see "Sequencing must use an explicit `;`"
+above). In categories of their own these rules meet only declaration text,
+and the `go` table is unchanged.
+
+**No DSLean change was needed, so the count stays at ten.** DSLean already
+supports several `external` categories, and it declares each category's
+parsers as `scoped` in the category's namespace, so the new atoms (`func`,
+`type`, `struct`, `package`) are keywords only while these categories parse.
+Each category declares `identCast` (so a dotted name such as `pkg.T` is
+re-parsed through the category's own `.` rule, change 7), Go numerals
+(change 6, for array lengths) and the lexical pre-scan (change 8). The type
+rules of `go` are repeated in each category with the same targets
+(`arrayOf`, `sliceOf`, `star`, `SExpr.sel`), so a type has the tree it has
+in a `var` declaration. The `struct` rule uses change 10, `blockBody`; see
+below.
+
+### Rungs, and one measured failure
+
+The rungs are independent of the `go` ladder (`Go/Grammar.lean`, "The
+declaration categories' rungs"). In `go_sig` the parameter comma is at 0
+(its node, 60, fits the delimited `(`…`)` slot) and right-associative, and
+`x T` is at 1, so its node satisfies the comma's left operand (61). The
+`type` rules and the `func` rules' result slot are at 2, above every
+juxtaposition and separator.
+
+In `go_typedecl` the `;` and the field juxtaposition were first put at 0 and
+1 as in `go_sig`. Single declarations parsed, but a list failed:
+`type p256Uint1 uint64; type p256Int1 int64; …; type p256UntypedFieldElement
+= [4]uint64` gave "unexpected end of input; expected '='". The name slot of
+`"type" n "=" t` sits between two atoms, so it takes the flat 60 and read the
+juxtaposition `p256Uint1 uint64` (61) and the whole `;` chain (60) as the
+alias's name, failing further along than the definition rule succeeded. The
+fix moves both below the delimited floor, `;` to -2 and the field
+juxtaposition to -1, so no delimited slot takes either; the struct's braces,
+the one slot that must take a field list, carry `blockBody`, whose first
+alternative parses the slot at precedence 0 when `}` follows.
+
+The check change 10 asks of a new `blockBody` rule: the rules of
+`go_typedecl` below 60 are the `;` (58) and the field juxtaposition (59),
+and no other trailing rule there starts with `;`. The `struct` rule is new,
+so no earlier tree can change; through the fallback, a field list ending in
+a separator (`struct { x T; }`) is refused with `some (expected '}')`, as a
+loop body ending in one is, which `Tests/GrammarDecl.lean` pins.
+
+### Grouping parameters
+
+go/parser groups names that share a type, and a parse that reordered or
+regrouped them would mistype parameters silently. The comma associates to
+the right, so `a, b *T, cond int` is `a , ((b *T) , (cond int))`, and `paramJoin`
+(`Go/StmtBuilders.lean`) builds the groups from the right: an `x T` opens a
+group, and a bare name joins the group that starts its right-hand side. A
+list ending in a bare name (unnamed parameters, `(int)` or `(a, b)`) has no
+instance and fails to elaborate; a parenthesized result list, named results,
+a struct field list with several names, an embedded field and a tag have no
+rule and fail to parse. None occurs in the in-scope functions or the pinned struct types, and
+`go-oracle asts` refuses each as well. `Tests/GrammarDecl.lean` pins the
+trees for the grouping shapes (one group of two, groups after a run of bare
+names, several runs) and the refusals.
+
+### What the normalizer emits
+
+For the packages in `DECL_PACKAGES` (`nistec/fiat` alone), the generated
+module carries, beside each function, `<prefix>SigSrc` and `<prefix>Sig`
+(80 functions), and at its end `nistecFiatPackageSrc`, `nistecFiatPackage`
+(checked by a `#guard` against the clause's second token), and
+`nistecFiatTypesSrc` and `nistecFiatTypes`, the 24 top-level `type`
+declarations of the eight pinned files in manifest and source order. Every
+other generated module is byte-identical to before.
+
+The text is the source after one mechanical step, `decl_text`: comments
+removed, and each gap between two tokens made empty if it was empty, `; `
+if it holds a line break where Go's semicolon rule puts a `;`, and one space
+otherwise. So `type P256Element struct {` / `// comment` / `x …` / `}`
+becomes `type P256Element struct { x p256MontgomeryDomainFieldElement }`.
+No token changes. A grouped `type ( … )` declaration is refused rather
+than split, and the files of a package must agree on the package clause.
+
+### What the oracle checks
+
+`lake exe print-asts` prints, after the 324 body lines, one `<GoName>#sig`
+line per signature, and a `nistec/fiat#types` and a `nistec/fiat#package`
+line (`Go.Generated.sigTable`, `typesTable`, `packageTable` in the generated
+`AstTable.lean`). `go-oracle asts` prints the same lines from go/parser's
+reading of the normalized text, and checks each text against go/parser's
+reading of the pinned file it came from: a head against the function of
+the same name and receiver, the type declarations against every top-level
+type declaration of the package's files in order, the clause against each
+file's package name. A difference there is refused, naming the function or
+package, so the normalizer's step is checked against Go's reading of the
+source, as the originals comparison checks the body normalization.
+
+`tools/oracle-check.sh mutation-asts` gains two mutations. `swap-params`
+makes print-asts swap the first two parameter names of a signature (the
+first with two: `P224Element.Add`'s `t1` and `t2`), as a grammar that
+regrouped or reordered parameters would print them, and the diff must name
+that `#sig` line. `swap-sig-params` swaps two parameter names in one
+normalized head that go-oracle reads; both sides of the diff would agree on
+that text, so the check against the pinned file must refuse it, naming the
+function.
 
 ## The derived definitions (Task 9)
 

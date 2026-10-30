@@ -491,6 +491,7 @@ class Record:
     translate: bool
     refusal: str | None
     detail: str | None = None
+    sig_src: str | None = None  # the normalized head, for a DECL_PACKAGES function
 
     @property
     def table_name(self):
@@ -730,9 +731,74 @@ def emit_phase1(group):
                 out.append("/-- The parameter names `runFn` binds, in Go's order. -/")
                 out.append("def %sParams : List String := [%s]"
                            % (prefix, ", ".join('"%s"' % p for p in r.fn.params)))
+            if r.sig_src is not None:
+                out.append("")
+                out.append("/-- `%s`'s head, from `func` to the body's `{`, after the mechanical"
+                           % key)
+                out.append("    normalization of a declaration (see the section at the end). -/")
+                out.append("def %sSigSrc : String :=" % prefix)
+                out.append("  " + lean_str(r.sig_src))
+                out.append("")
+                out.append("/-- `%s`'s signature, parsed by the `go_sig` grammar. -/" % key)
+                out.append("def %sSig : Go.Surface.SSig :=" % prefix)
+                out.append("  fromExternal go_sig " + lean_str(r.sig_src))
+    if pf0.package in DECL_PACKAGES:
+        out.extend(emit_package_decls(group))
     out.append("")
     out.append(FOOTER % pf0.lean_namespace)
     return "\n".join(out)
+
+
+DECLS_SECTION = '''
+/-! ## Declarations
+
+  The package's type declarations and package clause, and (above, beside
+  each function) each function's head, for the declaration grammar of
+  `Go/Grammar.lean` (`go_typedecl`, `go_package`, `go_sig`).
+
+  Each text is the pinned source after the mechanical normalization of a
+  declaration in tools/normalize-go.py (`decl_text`): comments removed, and
+  each gap between two tokens made empty if it was empty, `; ` if it holds a
+  line break where Go's semicolon rule puts a `;`, and one space otherwise.
+  No token changes. `<pkg>TypesSrc` holds every top-level `type` declaration
+  of the package's pinned files, in file order (the provenance list above)
+  and source order, joined with `; `. Every file has the package clause in
+  `<pkg>PackageSrc`; the normalizer refuses files that disagree.
+  `tools/oracle-check.sh asts` compares each parse with go/parser's reading
+  of the same text, and that text with go/parser's reading of the pinned
+  files.
+-/'''
+
+
+def emit_package_decls(group):
+    """The `## Declarations` section of a DECL_PACKAGES module: the package
+    clause and the type declarations, each as text and as its parse."""
+    pf0 = group[0][0]
+    pre = decl_prefix(pf0.package)
+    clause, types, _paths = package_decls(group, ROOT)
+    types_src = "; ".join(types)
+    out = [DECLS_SECTION, ""]
+    out.append("/-- The package clause of every pinned file of the package. -/")
+    out.append("def %sPackageSrc : String :=" % pre)
+    out.append("  " + lean_str(clause))
+    out.append("")
+    out.append("/-- The package name, parsed from the clause by the `go_package` grammar. -/")
+    out.append("def %sPackage : String :=" % pre)
+    out.append("  fromExternal go_package " + lean_str(clause))
+    out.append("")
+    out.append("-- The parse names the identifier the clause's second token spells.")
+    out.append("#guard %sPackage = %s" % (pre, lean_str(clause.split(" ", 1)[1])))
+    out.append("")
+    out.append("/-- The package's %d type declarations, normalized and joined with `; `. -/"
+               % len(types))
+    out.append("def %sTypesSrc : String :=" % pre)
+    out.append("  " + lean_str(types_src))
+    out.append("")
+    out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+    out.append("/-- The package's type declarations, parsed by the `go_typedecl` grammar. -/")
+    out.append("def %sTypes : List Go.Surface.STypeDecl :=" % pre)
+    out.append("  fromExternal go_typedecl " + lean_str(types_src))
+    return out
 
 
 REFUSALS = os.path.join(ROOT, "tools", "refusals.tsv")
@@ -804,7 +870,9 @@ def build(pf, root, refusals=None):
         tr = pf.translates(fn)
         refusal, detail = (None, None) if tr or refusals is None else \
             refusals[(pf.set_path, fn.receiver, fn.name)]
-        records.append(Record(pf, fn, go_src, src, frag, applied, tr, refusal, detail))
+        sig_src = extract_sig_src(text, fn.name, pf.path, fn.receiver) \
+            if pf.package in DECL_PACKAGES else None
+        records.append(Record(pf, fn, go_src, src, frag, applied, tr, refusal, detail, sig_src))
     return records
 
 
@@ -886,6 +954,11 @@ AST_TABLE_HEADER = '''/-
   `tools/oracle-check.sh asts` diffs them. Regenerate with
   `tools/normalize-go.py --emit`; `--check` fails if this file is not what the
   normalizer emits now.
+
+  For the packages whose declarations are emitted (`DECL_PACKAGES` in
+  tools/normalize-go.py), three more tables, printed after the first in the
+  same way: every function's parsed `<prefix>Sig`, each package's parsed
+  type declarations `<pkg>Types`, and each package's name `<pkg>Package`.
 -/
 import GoFips140Lean.Go.Surface
 '''
@@ -906,6 +979,25 @@ def emit_ast_table(built):
     out.append("def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=")
     out.append("  [ " + "\n  , ".join(entries))
     out.append("  ]")
+    sigs, types, pkgs = [], [], []
+    for pf, records in built:
+        for r in records:
+            if r.sig_src is not None:
+                sigs.append('("%s", %s.%sSig)' % (r.table_name, pf.lean_namespace, r.fn.prefix))
+    seen = []
+    for pf, _records in built:
+        if pf.package in DECL_PACKAGES and pf.package not in seen:
+            seen.append(pf.package)
+            pre = decl_prefix(pf.package)
+            types.append('("%s", %s.%sTypes)' % (pf.package, pf.lean_namespace, pre))
+            pkgs.append('("%s", %s.%sPackage)' % (pf.package, pf.lean_namespace, pre))
+    def table(name, ty, items):
+        out.append("")
+        out.append("def Go.Generated.%s : List (String × %s) :=" % (name, ty))
+        out.append("  [ " + "\n  , ".join(items) + "\n  ]" if items else "  []")
+    table("sigTable", "Go.Surface.SSig", sigs)
+    table("typesTable", "List Go.Surface.STypeDecl", types)
+    table("packageTable", "String", pkgs)
     out.append("")
     return "\n".join(out)
 
@@ -955,7 +1047,194 @@ def extract_signature(text, name, source="the pinned source", recv="-"):
     return rest[len(name):].strip()
 
 
-FRAGMENT_MUTATIONS = ("drop-statement",)
+# ---------------------------------------------------------------------------
+# Declarations: signatures, type declarations and the package clause.
+#
+# For the packages in DECL_PACKAGES the generated module also carries, per
+# function, the function's head (`<prefix>SigSrc`, parsed by the `go_sig`
+# grammar into `<prefix>Sig`), and, per package, every top-level `type`
+# declaration of its pinned files (`<pkg>TypesSrc`, parsed by `go_typedecl`
+# into `<pkg>Types`) and its package clause (`<pkg>PackageSrc`, parsed by
+# `go_package` into `<pkg>Package`). `<pkg>` is the package path in camel
+# case (`nistec/fiat` is `nistecFiat`).
+#
+# The text of a declaration is normalized by ONE mechanical step,
+# `decl_text`: comments are removed, and the gap between two tokens becomes
+# nothing if it was empty, `; ` if it holds a line break where Go's own
+# semicolon rule puts a `;` (the previous token can end a statement and the
+# next is not `}`), and one space otherwise. So a declaration written over
+# several lines becomes one line with the `;` Go would read there
+# (`type P256Element struct {\n\t// comment\n\tx T\n}` becomes
+# `type P256Element struct { x T }`), and no token changes. Declarations of
+# one package are joined with `; `, in manifest file order and source order.
+# `go-oracle asts` checks the result against go/parser's reading of the
+# pinned files themselves, so the step is trusted to Go rather than to
+# argument.
+
+# The packages whose declarations are emitted. Others keep their modules
+# exactly as before; adding one is a deliberate edit.
+DECL_PACKAGES = frozenset({"nistec/fiat"})
+
+
+def decl_prefix(package):
+    """The Lean name prefix of a package's declarations: the path in camel
+    case, `nistec/fiat` -> `nistecFiat`."""
+    parts = [p for p in package.replace("_", "/").split("/") if p]
+    return parts[0] + "".join(p[:1].upper() + p[1:] for p in parts[1:])
+
+
+def decl_text(data, toks):
+    """The normalized text of the tokens `toks` of `data` (see above)."""
+    out = []
+    for k, t in enumerate(toks):
+        if k > 0:
+            prev = toks[k - 1]
+            gap = data[prev.end : t.start]
+            if gap:
+                if t.nl_before and goscan.ends_stmt_at(toks, k - 1) and t.text != b"}":
+                    out.append("; ")
+                else:
+                    out.append(" ")
+        out.append(t.text.decode("utf-8"))
+    return "".join(out)
+
+
+def extract_sig_src(text, name, source="the pinned source", recv="-"):
+    """The head of `func <name>`, from `func` up to the body's `{` (exclusive),
+    normalized by `decl_text`: e.g.
+    `func (e *P256Element) Add(t1, t2 *P256Element) *P256Element`. Located by
+    `goscan.find_functions`, as `extract_body` locates the body."""
+    data = text.encode("utf-8")
+    try:
+        decls = goscan.find_functions(data)
+    except goscan.GoScanError as e:
+        sys.exit("normalize-go: %s: %s" % (source, e))
+    found = [d for d in decls if d.recv == recv and d.name == name]
+    if len(found) != 1:
+        sys.exit("normalize-go: %d top-level funcs named %s in %s" % (len(found), name, source))
+    d = found[0]
+    head = data[d.func_offset : d.body_start - 1]
+    try:
+        toks = goscan.tokens(head)
+    except goscan.GoScanError as e:
+        sys.exit("normalize-go: %s: func %s: %s" % (source, name, e))
+    return decl_text(head, toks)
+
+
+def _top_level_decls(data, source):
+    """[(keyword, tokens)] for every top-level declaration of a Go file, in
+    source order: the tokens from the keyword to the end of the declaration,
+    which is the first token at bracket depth zero after which Go's semicolon
+    rule (or an explicit `;`) ends it."""
+    try:
+        toks = goscan.tokens(data)
+    except goscan.GoScanError as e:
+        sys.exit("normalize-go: %s: %s" % (source, e))
+    out = []
+    k = 0
+    while k < len(toks):
+        start = k
+        depth = 0
+        while k < len(toks):
+            t = toks[k]
+            if t.kind == "punct" and t.text in (b"(", b"[", b"{"):
+                depth += 1
+            elif t.kind == "punct" and t.text in (b")", b"]", b"}"):
+                depth -= 1
+            if depth == 0 and t.kind == "punct" and t.text == b";":
+                break
+            last = k + 1 == len(toks)
+            if depth == 0 and (last or (toks[k + 1].nl_before and goscan.ends_stmt_at(toks, k))):
+                k += 1
+                break
+            k += 1
+        decl = [t for t in toks[start:k] if not (t.kind == "punct" and t.text == b";")]
+        if k < len(toks) and toks[k].kind == "punct" and toks[k].text == b";":
+            k += 1
+        if decl:
+            out.append((decl[0].text.decode("utf-8"), decl))
+    return out
+
+
+def extract_type_decls(text, source="the pinned source"):
+    """Every top-level `type` declaration of a Go file, in source order, each
+    normalized by `decl_text`. A grouped declaration, `type ( … )`, is
+    refused: no pinned file has one, and splitting it is not a step this
+    normalizer takes."""
+    data = text.encode("utf-8")
+    out = []
+    for kw, toks in _top_level_decls(data, source):
+        if kw != "type":
+            continue
+        if len(toks) > 1 and toks[1].kind == "punct" and toks[1].text == b"(":
+            sys.exit("normalize-go: %s: a grouped `type ( … )` declaration at byte offset %d "
+                     "is not supported" % (source, toks[0].start))
+        out.append(decl_text(data, toks))
+    return out
+
+
+def extract_package(text, source="the pinned source"):
+    """The package clause of a Go file, `package <name>`, normalized."""
+    data = text.encode("utf-8")
+    decls = _top_level_decls(data, source)
+    if not decls or decls[0][0] != "package" or len(decls[0][1]) != 2:
+        sys.exit("normalize-go: %s: no package clause" % source)
+    return decl_text(data, decls[0][1])
+
+
+def package_decls(group, root):
+    """(package clause, [type declaration], [file path]) for one package's
+    pinned files (`group`, a list of (pf, records)), files in manifest order.
+    Every file must have the same package clause."""
+    clauses, types, paths = [], [], []
+    for pf, _records in group:
+        text = read_pinned(pf, root)
+        clauses.append(extract_package(text, pf.path))
+        types.extend(extract_type_decls(text, pf.path))
+        paths.append(pf.path)
+    if len(set(clauses)) != 1:
+        sys.exit("normalize-go: package %s: the files disagree on the package clause: %s"
+                 % (group[0][0].package, ", ".join(sorted(set(clauses)))))
+    if not types:
+        sys.exit("normalize-go: package %s: no type declaration" % group[0][0].package)
+    return clauses[0], types, paths
+
+
+def swap_sig_params(sig):
+    """The standing mutation behind `oracle-check.sh mutation-asts`' check of
+    the signatures against the pinned files: swap the first two parameter
+    names of `sig` (the identifiers that open an entry of the parameter list,
+    after its `(` or a `,`). Returns (new text, (a, b)) or None when the list
+    has fewer than two names."""
+    data = sig.encode("utf-8")
+    toks = goscan.tokens(data)
+    opens = [k for k, t in enumerate(toks) if t.kind == "punct" and t.text == b"("]
+    if not opens:
+        return None
+    # The parameter list is the group after the name: the second `(` of a
+    # method (the first is the receiver), the first of a plain function.
+    k0 = opens[1] if toks[1].kind == "punct" and toks[1].text == b"(" and len(opens) > 1 else opens[0]
+    names = []
+    depth = 0
+    for k in range(k0, len(toks)):
+        t = toks[k]
+        if t.kind == "punct" and t.text in (b"(", b"["):
+            depth += 1
+        elif t.kind == "punct" and t.text in (b")", b"]"):
+            depth -= 1
+            if depth == 0:
+                break
+        elif depth == 1 and t.kind == "ident" and toks[k - 1].kind == "punct" \
+                and toks[k - 1].text in (b"(", b","):
+            names.append(t)
+    if len(names) < 2:
+        return None
+    a, b = names[0], names[1]
+    out = data[: a.start] + b.text + data[a.end : b.start] + a.text + data[b.end :]
+    return out.decode("utf-8"), (a.text.decode("utf-8"), b.text.decode("utf-8"))
+
+
+FRAGMENT_MUTATIONS = ("drop-statement", "swap-sig-params")
 
 
 def mutate_fragment(frag):
@@ -975,7 +1254,15 @@ def mutate_fragment(frag):
 
 def fragments_json(built, root):
     """`--fragments`: a JSON array of {name, signature, fragment, original,
-    rewrites}, manifest order. `original` is the function's body BYTE-EXACT
+    rewrites}, manifest order, and for a DECL_PACKAGES function also
+    `sigsrc` (its normalized head, `<prefix>SigSrc`) and `sigfile` (the
+    absolute path of its pinned file). After the functions, one entry per
+    DECL_PACKAGES package, {name, decls, package, declfiles}: the package
+    path, its normalized type declarations (`<pkg>TypesSrc`), its package
+    clause (`<pkg>PackageSrc`) and the absolute paths of its pinned files.
+    `go-oracle asts` prints a `#sig` line per `sigsrc` and a `#types` and a
+    `#package` line per package entry, and checks each normalized text against
+    its reading of the pinned files. `original` is the function's body BYTE-EXACT
     from the pinned file (`GoSrc`); `rewrites` lists the manifest rewrite tags
     applied to the fragment (empty for most functions). `tools/oracle-check.sh
     asts` renders the original and the fragment with go/parser and requires
@@ -984,7 +1271,9 @@ def fragments_json(built, root):
     slash-minus spacing) against Go's own reading.
 
     NORMALIZE_GO_MUTATE_FRAGMENTS=drop-statement plants `mutate_fragment` in the
-    first fragment without a rewrite that it applies to (named on stderr)."""
+    first fragment without a rewrite that it applies to (named on stderr), and
+    NORMALIZE_GO_MUTATE_FRAGMENTS=swap-sig-params plants `swap_sig_params` in
+    the first `sigsrc` with two parameter names (named on stderr)."""
     mutate = os.environ.get("NORMALIZE_GO_MUTATE_FRAGMENTS")
     if mutate and mutate not in FRAGMENT_MUTATIONS:
         sys.exit("normalize-go: unknown NORMALIZE_GO_MUTATE_FRAGMENTS=%r (known: %s)"
@@ -994,20 +1283,45 @@ def fragments_json(built, root):
         text = read_pinned(pf, root)
         for r in records:
             frag = r.frag
-            if mutate and not r.applied:
+            if mutate == "drop-statement" and not r.applied:
                 m = mutate_fragment(frag)
                 if m is not None:
                     frag = m[0]
                     sys.stderr.write("normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS: %s: dropped %r\n"
                                      % (r.table_name, m[1]))
                     mutate = None
-            out.append({
+            entry = {
                 "name": r.table_name,
                 "signature": extract_signature(text, r.fn.name, pf.path, r.fn.receiver),
                 "fragment": frag,
                 "original": r.go_src,
                 "rewrites": list(r.applied),
-            })
+            }
+            if r.sig_src is not None:
+                sig = r.sig_src
+                if mutate == "swap-sig-params":
+                    m = swap_sig_params(sig)
+                    if m is not None:
+                        sig = m[0]
+                        sys.stderr.write("normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS: %s: swapped "
+                                         "%s and %s in the signature\n" % (r.table_name, m[1][0], m[1][1]))
+                        mutate = None
+                entry["sigsrc"] = sig
+                entry["sigfile"] = os.path.join(root, pf.path)
+            out.append(entry)
+    seen = []
+    for pf, _records in built:
+        if pf.package not in DECL_PACKAGES or pf.package in seen:
+            continue
+        seen.append(pf.package)
+        group = [(q, rs) for q, rs in built if q.package == pf.package]
+        clause, types, paths = package_decls(group, root)
+        out.append({
+            "name": pf.package,
+            "decls": "; ".join(types),
+            "package": clause,
+            "declfiles": [os.path.join(root, p) for p in paths],
+        })
     if mutate:
         sys.exit("normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS=%s: no fragment to change" % mutate)
     return json.dumps(out, indent=2, ensure_ascii=False) + "\n"
@@ -1711,9 +2025,49 @@ def selftest_manifest(failures, expect):
     # --fragments carries the original body and the rewrite tags.
     fr = json.loads(fragments_json([(pf, build(pf, ROOT)) for pf in
                                     [p for p in files if p.out is not None]], ROOT))
+    fr_pkgs = [e for e in fr if "fragment" not in e]
+    fr = [e for e in fr if "fragment" in e]
     expect("selftest_fragments: one entry per function", len(fr), 324)
     expect("selftest_fragments: keys", sorted(fr[0]),
            ["fragment", "name", "original", "rewrites", "signature"])
+    fiat_add = [e for e in fr if e["name"] == "nistec/fiat.P256Element.Add"]
+    expect("selftest_fragments: a declaration package's function carries its head",
+           [(e["sigsrc"], os.path.relpath(e["sigfile"], ROOT)) for e in fiat_add],
+           [("func (e *P256Element) Add(t1, t2 *P256Element) *P256Element",
+             "reference/go1.24.7/nistec/fiat/p256.go")])
+    expect("selftest_fragments: one head per nistec/fiat function, none elsewhere",
+           (len([e for e in fr if "sigsrc" in e]),
+            all(e["name"].startswith("nistec/fiat.") for e in fr if "sigsrc" in e)), (80, True))
+    expect("selftest_fragments: one package entry, after the functions",
+           [(e["name"], sorted(e), len(e["declfiles"]), e["package"]) for e in fr_pkgs],
+           [("nistec/fiat", ["declfiles", "decls", "name", "package"], 8, "package fiat")])
+    expect("selftest_fragments: the package's 24 type declarations",
+           fr_pkgs[0]["decls"].count("type "), 24)
+
+    # The declaration normalization: comments removed, line breaks made `; `
+    # where Go's semicolon rule puts one and a space elsewhere.
+    dsrc = ("package p\n\nimport (\n\t\"x\"\n)\n\nconst n = 4 // four\n\n"
+            "// S is a struct.\ntype S struct {\n\t// x is a field.\n\tx T\n\ty *[4]uint64\n}\n\n"
+            "type A = [n]uint64\ntype B uint64 // narrow\n\n"
+            "func (s *S) M(a,\n\tb *S, c int) *S {\n\treturn s\n}\n")
+    expect("selftest_decl: type declarations, in source order",
+           extract_type_decls(dsrc), ["type S struct { x T; y *[4]uint64 }",
+                                      "type A = [n]uint64", "type B uint64"])
+    expect("selftest_decl: the package clause", extract_package(dsrc), "package p")
+    expect("selftest_decl: a head broken after a comma is one line",
+           extract_sig_src(dsrc, "M", recv="S"), "func (s *S) M(a, b *S, c int) *S")
+    raises("selftest_decl: a grouped type declaration is refused",
+           lambda: extract_type_decls("package p\ntype (\n\tA int\n)\n", "g.go"), SystemExit,
+           "grouped", "g.go")
+    expect("selftest_decl: the package prefix", decl_prefix("nistec/fiat"), "nistecFiat")
+    expect("selftest_swap_sig_params: a method's first two names",
+           swap_sig_params("func (e *P) Add(t1, t2 *P) *P"),
+           ("func (e *P) Add(t2, t1 *P) *P", ("t1", "t2")))
+    expect("selftest_swap_sig_params: across groups",
+           swap_sig_params("func f(out1 *[4]uint64, arg1 u1)"),
+           ("func f(arg1 *[4]uint64, out1 u1)", ("out1", "arg1")))
+    expect("selftest_swap_sig_params: one name only",
+           swap_sig_params("func (e *P) Square(t *P) *P"), None)
     expect("selftest_fragments: the original is the body between the braces, tabs kept",
            fr[0]["original"].startswith("\n\t"), True)
     expect("selftest_fragments: only ConstantTimeCompare is rewritten",
@@ -1739,7 +2093,8 @@ def selftest_manifest(failures, expect):
     table = emit_ast_table([(pf, build(pf, ROOT)) for pf in derived])
     expect("selftest_ast_table: imports the derived module",
            "import GoFips140Lean.Fips140.SubtleSrc\n" in table, True)
-    entries = [l.strip(" ,[") for l in table.splitlines() if l.strip(" ,[").startswith('("')]
+    entries = [l.strip(" ,[") for l in table.splitlines()
+               if l.strip(" ,[").startswith('("') and l.endswith("Surface)")]
     expect("selftest_ast_table: entries in manifest order",
            entries[:6],
            ['("subtle.%s", Go.Fips140.Subtle.Src.%sSurface)' % (n, p) for n, p in
@@ -1752,6 +2107,11 @@ def selftest_manifest(failures, expect):
            in entries, True)
     expect("selftest_ast_table: a shared module is imported once",
            table.count("import GoFips140Lean.Phase1.NistecFiatSrc\n"), 1)
+    expect("selftest_ast_table: one signature per nistec/fiat function",
+           len([l for l in table.splitlines() if l.endswith("Sig)")]), 80)
+    expect("selftest_ast_table: the package's declarations and name",
+           ('("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)' in table,
+            '("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)' in table), (True, True))
 
 
 def main():

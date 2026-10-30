@@ -21,6 +21,9 @@
   refuses each form the evaluated tree cannot express, by name, so a rule
   that produces one cannot be silently evaluated.
 
+  The declaration grammar (`go_sig`, `go_typedecl`, `go_package`) parses into
+  `SSig`, `STypeDecl` and `SType.strct`, at the end of this file.
+
   Only type definitions and their decidable equality live here; nothing in
   this file assigns meaning.
 -/
@@ -39,7 +42,91 @@ inductive SType where
   /-- A generic type instantiated with one type argument, `T[A]`, as
       go/parser reads `Curve[*nistec.P224Point]` (Phase 1, Task 7). -/
   | generic (t arg : SType)
-  deriving DecidableEq, Repr
+  /-- A struct type, its fields in declaration order, as in
+      `type P256Element struct { x p256MontgomeryDomainFieldElement }`. Only
+      the type-declaration grammar (`go_typedecl`) produces it. -/
+  | strct (fields : List (String × SType))
+  deriving Repr
+
+/-! ### `DecidableEq SType`
+
+  Hand-written because `strct` makes `SType` nested (it holds a
+  `List (String × SType)`), which the `deriving` handler does not reach; in
+  the style of `GoType.eqDec` in `Go/Syntax.lean`: one function for types and
+  one for field lists, both structurally recursive. -/
+
+mutual
+
+def SType.eqDec : (a b : SType) → Decidable (a = b)
+  | .basic n, b => by
+      cases b
+      case basic n' =>
+        exact decidable_of_iff (n = n')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .named p n, b => by
+      cases b
+      case named p' n' =>
+        exact decidable_of_iff (p = p' ∧ n = n')
+          ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
+           fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
+      all_goals exact isFalse nofun
+  | .array len t, b => by
+      cases b
+      case array len' t' =>
+        exact match decEq len len', SType.eqDec t t' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
+          | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+      all_goals exact isFalse nofun
+  | .ptr t, b => by
+      cases b
+      case ptr t' =>
+        exact match SType.eqDec t t' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro e; injection e with e1; exact h e1)
+      all_goals exact isFalse nofun
+  | .slice t, b => by
+      cases b
+      case slice t' =>
+        exact match SType.eqDec t t' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro e; injection e with e1; exact h e1)
+      all_goals exact isFalse nofun
+  | .generic t a, b => by
+      cases b
+      case generic t' a' =>
+        exact match SType.eqDec t t', SType.eqDec a a' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
+          | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+      all_goals exact isFalse nofun
+  | .strct fs, b => by
+      cases b
+      case strct fs' =>
+        exact match SType.eqDecFields fs fs' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro e; injection e with e1; exact h e1)
+      all_goals exact isFalse nofun
+termination_by structural a => a
+
+def SType.eqDecFields : (as bs : List (String × SType)) → Decidable (as = bs)
+  | [], [] => isTrue rfl
+  | [], _ :: _ => isFalse nofun
+  | _ :: _, [] => isFalse nofun
+  | (x, a) :: as, (y, b) :: bs =>
+      match decEq x y, SType.eqDec a b, SType.eqDecFields as bs with
+      | isTrue h1, isTrue h2, isTrue h3 => isTrue (by subst h1 h2 h3; rfl)
+      | isFalse h, _, _ =>
+          isFalse (by intro e; injection e with e1 e2; injection e1 with e3; exact h e3)
+      | _, isFalse h, _ =>
+          isFalse (by intro e; injection e with e1 e2; injection e1 with e3 e4; exact h e4)
+      | _, _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+termination_by structural as => as
+
+end
+
+instance : DecidableEq SType := SType.eqDec
 
 /-- A Go expression as go/parser reads it. `composite` is `T{k: v, ...}`,
     with the type absent for an elided inner literal and each key optional;
@@ -341,5 +428,37 @@ def SStmt.eqDecList : (as bs : List SStmt) → Decidable (as = bs)
 end
 
 instance : DecidableEq SStmt := SStmt.eqDec
+
+/-! ## Declarations: signatures and type declarations
+
+  What the declaration categories of `Go/Grammar.lean` parse into:
+  `go_sig` gives an `SSig`, `go_typedecl` an `STypeDecl` (or a list of them),
+  and `go_package` the package name as a `String`. -/
+
+/-- One parameter group of a signature: the names that share one type, as
+    go/parser groups them. `Add(t1, t2 *P256Element)` has ONE group, with the
+    names `["t1", "t2"]`. -/
+structure SParam where
+  names : List String
+  ty : SType
+  deriving DecidableEq, Repr
+
+/-- A function or method head, `func (r T) name(params) result`. `recv` is the
+    receiver's name and type, absent for a plain function; `params` are the
+    groups in source order; `results` are the result types (unnamed). -/
+structure SSig where
+  recv : Option (String × SType)
+  name : String
+  params : List SParam
+  results : List SType
+  deriving DecidableEq, Repr
+
+/-- A `type` declaration: a definition `type T U`, which makes a new defined
+    type, or an alias `type T = U`, which names an existing type. The two are
+    different Go declarations and stay distinct here. -/
+inductive STypeDecl where
+  | defn (n : String) (t : SType)
+  | alias (n : String) (t : SType)
+  deriving DecidableEq, Repr
 
 end Go.Surface

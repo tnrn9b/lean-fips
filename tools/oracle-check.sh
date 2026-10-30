@@ -18,11 +18,17 @@
 #                    Exits 0 only if the mutation is caught.
 #
 #   asts             the AST oracle. Runs `lake exe print-asts` (every parsed
-#                    `<name>Surface` as an s-expression) and `go-oracle asts` on
+#                    `<name>Surface` as an s-expression, then every parsed
+#                    `<prefix>Sig` and each declaration package's parsed type
+#                    declarations and package name) and `go-oracle asts` on
 #                    `normalize-go.py --fragments` (the same s-expressions from
-#                    go/parser) and diffs them. Success prints
-#                    `oracle-check: asts PASS (<n> functions; originals: <c>
-#                    compared, <s> skipped)`. It reads only
+#                    go/parser) and diffs them. go-oracle also checks each
+#                    normalized signature and type declaration against its
+#                    reading of the pinned file it was taken from. Success
+#                    prints `oracle-check: asts PASS (<n> functions, <g>
+#                    signatures, the type declarations and package clause of
+#                    <p> package(s); originals: <c> compared, <s> skipped)`.
+#                    It reads only
 #                    the normalized fragments, never a GOROOT, so it takes no
 #                    GOROOT argument and applies no VERSION check: it builds
 #                    tools/go-oracle with whatever `go` is on PATH under
@@ -47,8 +53,10 @@
 #                    and a line on stderr names it and the rewrite tags. A
 #                    mismatch exits 1 and names the function.
 #   mutation-asts    prove the asts comparison can fail, on all of its paths.
-#                    The unmutated run must pass. Then three mutated runs must
-#                    each fail AS A DISAGREEMENT, not as a crash:
+#                    The unmutated run must pass. Then five mutated runs must
+#                    each fail for the reason planted (1 to 4 AS A
+#                    DISAGREEMENT, 5 as go-oracle's refusal of that one
+#                    text), not as a crash:
 #                    1. the derived functions: PRINT_ASTS_MUTATE=1 makes
 #                       print-asts change the first `(lit 1)` it prints to
 #                       `(lit 2)`. If PRINT_ASTS_MUTATE_FN names a function
@@ -73,7 +81,18 @@
 #                       (Dropping only an inserted `;` would not do: Go reads
 #                       a line break as a `;` there, so the rendering is the
 #                       same.)
-#                    Exits 0 only if all three mutations are caught.
+#                    4. the signatures: PRINT_ASTS_MUTATE=swap-params makes
+#                       print-asts swap the first two parameter names of the
+#                       first signature that has two (or of the signature
+#                       PRINT_ASTS_MUTATE_SIG_FN names, as `<GoName>#sig`), as
+#                       a grammar that misgrouped or reordered parameters
+#                       would; the diff must name that `#sig` line.
+#                    5. the signature text: NORMALIZE_GO_MUTATE_FRAGMENTS=
+#                       swap-sig-params swaps two parameter names in one
+#                       normalized signature that go-oracle reads; both sides
+#                       would agree on it, so go-oracle's check against the
+#                       pinned file must refuse it, naming the function.
+#                    Exits 0 only if all five mutations are caught.
 #
 # Exit codes: 0 ok. 1 the producers disagree, either producer refuses a file or
 # construct (go-oracle or the normalizer, in both modes), a pinned file differs
@@ -123,7 +142,10 @@ asts_main() {
       head -n 20 "$tmp/diff.txt" >&2
       return 1
     fi
-    wc -l < "$tmp/oracle.txt" | tr -d ' ' > "$tmp/count.txt"
+    # "<functions> <signatures> <packages>": body lines, `#sig` lines, and
+    # `#types` lines (each package also has a `#package` line).
+    awk -F'\t' '{ if ($1 ~ /#sig$/) s++; else if ($1 ~ /#types$/) t++; else if ($1 !~ /#package$/) f++ }
+      END { printf "%d %d %d\n", f, s, t }' "$tmp/oracle.txt" > "$tmp/count.txt"
     compare_originals "$tmp/frags.json" || return 1
     compare_fixtures || return 1
     return 0
@@ -144,6 +166,8 @@ import json, sys
 entries = json.load(open(sys.argv[1]))
 orig, frag, skipped = [], [], 0
 for e in entries:
+    if "fragment" not in e:
+        continue  # a package entry (type declarations and package clause)
     if e["rewrites"]:
         skipped += 1
         sys.stderr.write("oracle-check: asts originals: skipped %s (fragment rewrites: %s)\n"
@@ -224,7 +248,8 @@ PY
   case "$mode" in
     asts)
       if compare; then
-        echo "oracle-check: asts PASS ($(cat "$tmp/count.txt") functions; originals: $(cut -d' ' -f1 "$tmp/orig-counts.txt") compared, $(cut -d' ' -f2 "$tmp/orig-counts.txt") skipped)"
+        read -r nf ns np < "$tmp/count.txt"
+        echo "oracle-check: asts PASS ($nf functions, $ns signatures, the type declarations and package clause of $np package(s); originals: $(cut -d' ' -f1 "$tmp/orig-counts.txt") compared, $(cut -d' ' -f2 "$tmp/orig-counts.txt") skipped)"
         exit 0
       fi
       exit 1
@@ -287,7 +312,51 @@ PY
         head -n 4 "$tmp/mutorig.err" >&2
         exit 1
       fi
-      echo "oracle-check: mutation-asts PASS ($what caught: $nderived differing lines; fixture $fxwhat caught: $(grep -c '^[<>]' "$tmp/fx-diff.txt") differing lines; a statement dropped from $mutfn caught by the originals comparison)"
+      # 4. The signatures' path: PRINT_ASTS_MUTATE=swap-params makes
+      # print-asts swap the first two parameter names of a signature, as a
+      # grammar that misgrouped or reordered parameters would. The comparison
+      # must fail as a disagreement on that signature's `#sig` line.
+      local sigfn="${PRINT_ASTS_MUTATE_SIG_FN:-}"
+      if PRINT_ASTS_MUTATE=swap-params PRINT_ASTS_MUTATE_FN="$sigfn" compare 2> "$tmp/mutsig.err"; then
+        echo "oracle-check: mutation-asts FAIL: the swapped parameter names went unnoticed" >&2
+        exit 1
+      fi
+      if ! grep -q 'asts FAIL: go-oracle' "$tmp/mutsig.err"; then
+        echo "oracle-check: mutation-asts FAIL: the swapped-parameter run failed for another reason:" >&2
+        head -n 20 "$tmp/mutsig.err" >&2
+        exit 1
+      fi
+      local sigwhat sigline
+      # compare sends print-asts' stderr, which names the swap, to lean.err.
+      sigwhat="$(sed -n 's/^print-asts: PRINT_ASTS_MUTATE=swap-params: //p' "$tmp/lean.err")"
+      sigline="${sigwhat%%: *}"
+      if [[ -z "$sigline" ]] || ! awk -F'\t' -v want="> $sigline" '$1 == want { found = 1 } END { exit !found }' "$tmp/diff.txt"; then
+        echo "oracle-check: mutation-asts FAIL: the diff does not name the swapped signature ${sigline:-?}:" >&2
+        head -n 4 "$tmp/diff.txt" >&2
+        exit 1
+      fi
+      # 5. The normalizer's signature text against the pinned file:
+      # NORMALIZE_GO_MUTATE_FRAGMENTS=swap-sig-params swaps two parameter
+      # names in one `sigsrc` that go-oracle reads. Both sides of the
+      # comparison would agree on the swapped text, so only go-oracle's check
+      # against the pinned file can see it; it must refuse, naming the
+      # function.
+      NORMALIZE_GO_MUTATE_FRAGMENTS=swap-sig-params python3 "$ROOT/tools/normalize-go.py" --fragments \
+        > "$tmp/frags-sig.json" 2> "$tmp/frags-sig.err" \
+        || { echo "oracle-check: mutation-asts FAIL: the signature mutation could not be planted:" >&2; head -n 20 "$tmp/frags-sig.err" >&2; exit 1; }
+      local swapfn
+      swapfn="$(sed -n 's/^normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS: \(.*\): swapped .*/\1/p' "$tmp/frags-sig.err")"
+      [[ -n "$swapfn" ]] || { echo "oracle-check: mutation-asts FAIL: the signature mutation named no function" >&2; exit 1; }
+      if "$tmp/go-oracle" asts "$tmp/frags-sig.json" > /dev/null 2> "$tmp/mutsigsrc.err"; then
+        echo "oracle-check: mutation-asts FAIL: the parameter names swapped in $swapfn's signature text went unnoticed" >&2
+        exit 1
+      fi
+      if ! grep -q "asts: $swapfn: the normalized signature and the pinned file render differently" "$tmp/mutsigsrc.err"; then
+        echo "oracle-check: mutation-asts FAIL: the swapped signature text failed for another reason:" >&2
+        head -n 20 "$tmp/mutsigsrc.err" >&2
+        exit 1
+      fi
+      echo "oracle-check: mutation-asts PASS ($what caught: $nderived differing lines; fixture $fxwhat caught: $(grep -c '^[<>]' "$tmp/fx-diff.txt") differing lines; a statement dropped from $mutfn caught by the originals comparison; swap-params ($sigwhat) caught: $(grep -c '^[<>]' "$tmp/diff.txt") differing lines; parameter names swapped in $swapfn's signature text caught against the pinned file)"
       exit 0
       ;;
   esac

@@ -171,6 +171,15 @@ def p224ElementOneSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `P224Element.One`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224ElementOneSigSrc : String :=
+  "func (e *P224Element) One() *P224Element"
+
+/-- `P224Element.One`'s signature, parsed by the `go_sig` grammar. -/
+def p224ElementOneSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P224Element) One() *P224Element"
+
 /-! ### `P224Element.Equal` (p224.go) -/
 
 /-- `P224Element.Equal`'s body, byte-exact from the pinned file. -/
@@ -192,6 +201,15 @@ def p224ElementEqualSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p224ElementEqualSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
+
+/-- `P224Element.Equal`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224ElementEqualSigSrc : String :=
+  "func (e *P224Element) Equal(t *P224Element) int"
+
+/-- `P224Element.Equal`'s signature, parsed by the `go_sig` grammar. -/
+def p224ElementEqualSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P224Element) Equal(t *P224Element) int"
 
 /-! ### `P224Element.Set` (p224.go) -/
 
@@ -215,6 +233,15 @@ def p224ElementSetSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `P224Element.Set`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224ElementSetSigSrc : String :=
+  "func (e *P224Element) Set(t *P224Element) *P224Element"
+
+/-- `P224Element.Set`'s signature, parsed by the `go_sig` grammar. -/
+def p224ElementSetSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P224Element) Set(t *P224Element) *P224Element"
+
 /-! ### `P224Element.Add` (p224.go) -/
 
 /-- `P224Element.Add`'s body, byte-exact from the pinned file. -/
@@ -236,6 +263,15 @@ def p224ElementAddSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p224ElementAddSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `P224Element.Add`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224ElementAddSigSrc : String :=
+  "func (e *P224Element) Add(t1, t2 *P224Element) *P224Element"
+
+/-- `P224Element.Add`'s signature, parsed by the `go_sig` grammar. -/
+def p224ElementAddSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P224Element) Add(t1, t2 *P224Element) *P224Element"
 
 /-! ### `P224Element.Sub` (p224.go) -/
 
@@ -259,6 +295,15 @@ def p224ElementSubSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `P224Element.Sub`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224ElementSubSigSrc : String :=
+  "func (e *P224Element) Sub(t1, t2 *P224Element) *P224Element"
+
+/-- `P224Element.Sub`'s signature, parsed by the `go_sig` grammar. -/
+def p224ElementSubSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P224Element) Sub(t1, t2 *P224Element) *P224Element"
+
 /-! ### `P224Element.Mul` (p224.go) -/
 
 /-- `P224Element.Mul`'s body, byte-exact from the pinned file. -/
@@ -280,6 +325,15 @@ def p224ElementMulSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p224ElementMulSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `P224Element.Mul`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224ElementMulSigSrc : String :=
+  "func (e *P224Element) Mul(t1, t2 *P224Element) *P224Element"
+
+/-- `P224Element.Mul`'s signature, parsed by the `go_sig` grammar. -/
+def p224ElementMulSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P224Element) Mul(t1, t2 *P224Element) *P224Element"
 
 /-! ### `P224Element.Square` (p224.go) -/
 
@@ -303,6 +357,15 @@ def p224ElementSquareSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `P224Element.Square`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224ElementSquareSigSrc : String :=
+  "func (e *P224Element) Square(t *P224Element) *P224Element"
+
+/-- `P224Element.Square`'s signature, parsed by the `go_sig` grammar. -/
+def p224ElementSquareSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P224Element) Square(t *P224Element) *P224Element"
+
 /-! ### `P224Element.Select` (p224.go) -/
 
 /-- `P224Element.Select`'s body, byte-exact from the pinned file. -/
@@ -324,6 +387,15 @@ def p224ElementSelectSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p224ElementSelectSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `P224Element.Select`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224ElementSelectSigSrc : String :=
+  "func (v *P224Element) Select(a, b *P224Element, cond int) *P224Element"
+
+/-- `P224Element.Select`'s signature, parsed by the `go_sig` grammar. -/
+def p224ElementSelectSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *P224Element) Select(a, b *P224Element, cond int) *P224Element"
 
 /-! ### `p224InvertEndianness` (p224.go) -/
 
@@ -347,6 +419,15 @@ def p224InvertEndiannessSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("binop", "operator /")
 
+/-- `p224InvertEndianness`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224InvertEndiannessSigSrc : String :=
+  "func p224InvertEndianness(v []byte)"
+
+/-- `p224InvertEndianness`'s signature, parsed by the `go_sig` grammar. -/
+def p224InvertEndiannessSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p224InvertEndianness(v []byte)"
+
 /-! ### `p224CmovznzU64` (p224_fiat64.go) -/
 
 /-- `p224CmovznzU64`'s body, byte-exact from the pinned file. -/
@@ -368,6 +449,15 @@ def p224CmovznzU64Surface : List Go.Surface.SStmt :=
 #guard (match Go.lower p224CmovznzU64Surface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p224CmovznzU64`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224CmovznzU64SigSrc : String :=
+  "func p224CmovznzU64(out1 *uint64, arg1 p224Uint1, arg2 uint64, arg3 uint64)"
+
+/-- `p224CmovznzU64`'s signature, parsed by the `go_sig` grammar. -/
+def p224CmovznzU64Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func p224CmovznzU64(out1 *uint64, arg1 p224Uint1, arg2 uint64, arg3 uint64)"
 
 /-! ### `p224Mul` (p224_fiat64.go) -/
 
@@ -391,6 +481,15 @@ def p224MulSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `p224Mul`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224MulSigSrc : String :=
+  "func p224Mul(out1 *p224MontgomeryDomainFieldElement, arg1 *p224MontgomeryDomainFieldElement, arg2 *p224MontgomeryDomainFieldElement)"
+
+/-- `p224Mul`'s signature, parsed by the `go_sig` grammar. -/
+def p224MulSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p224Mul(out1 *p224MontgomeryDomainFieldElement, arg1 *p224MontgomeryDomainFieldElement, arg2 *p224MontgomeryDomainFieldElement)"
+
 /-! ### `p224Square` (p224_fiat64.go) -/
 
 /-- `p224Square`'s body, byte-exact from the pinned file. -/
@@ -412,6 +511,15 @@ def p224SquareSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p224SquareSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p224Square`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224SquareSigSrc : String :=
+  "func p224Square(out1 *p224MontgomeryDomainFieldElement, arg1 *p224MontgomeryDomainFieldElement)"
+
+/-- `p224Square`'s signature, parsed by the `go_sig` grammar. -/
+def p224SquareSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p224Square(out1 *p224MontgomeryDomainFieldElement, arg1 *p224MontgomeryDomainFieldElement)"
 
 /-! ### `p224Add` (p224_fiat64.go) -/
 
@@ -435,6 +543,15 @@ def p224AddSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `p224Add`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224AddSigSrc : String :=
+  "func p224Add(out1 *p224MontgomeryDomainFieldElement, arg1 *p224MontgomeryDomainFieldElement, arg2 *p224MontgomeryDomainFieldElement)"
+
+/-- `p224Add`'s signature, parsed by the `go_sig` grammar. -/
+def p224AddSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p224Add(out1 *p224MontgomeryDomainFieldElement, arg1 *p224MontgomeryDomainFieldElement, arg2 *p224MontgomeryDomainFieldElement)"
+
 /-! ### `p224Sub` (p224_fiat64.go) -/
 
 /-- `p224Sub`'s body, byte-exact from the pinned file. -/
@@ -456,6 +573,15 @@ def p224SubSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p224SubSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p224Sub`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224SubSigSrc : String :=
+  "func p224Sub(out1 *p224MontgomeryDomainFieldElement, arg1 *p224MontgomeryDomainFieldElement, arg2 *p224MontgomeryDomainFieldElement)"
+
+/-- `p224Sub`'s signature, parsed by the `go_sig` grammar. -/
+def p224SubSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p224Sub(out1 *p224MontgomeryDomainFieldElement, arg1 *p224MontgomeryDomainFieldElement, arg2 *p224MontgomeryDomainFieldElement)"
 
 /-! ### `p224SetOne` (p224_fiat64.go) -/
 
@@ -479,6 +605,15 @@ set_option maxRecDepth 100000 in
 def p224SetOneAst : List Go.GoStmt :=
   Go.lowered p224SetOneSurface (by decide)
 
+/-- `p224SetOne`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224SetOneSigSrc : String :=
+  "func p224SetOne(out1 *p224MontgomeryDomainFieldElement)"
+
+/-- `p224SetOne`'s signature, parsed by the `go_sig` grammar. -/
+def p224SetOneSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p224SetOne(out1 *p224MontgomeryDomainFieldElement)"
+
 /-! ### `p224FromMontgomery` (p224_fiat64.go) -/
 
 /-- `p224FromMontgomery`'s body, byte-exact from the pinned file. -/
@@ -500,6 +635,15 @@ def p224FromMontgomerySurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p224FromMontgomerySurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p224FromMontgomery`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224FromMontgomerySigSrc : String :=
+  "func p224FromMontgomery(out1 *p224NonMontgomeryDomainFieldElement, arg1 *p224MontgomeryDomainFieldElement)"
+
+/-- `p224FromMontgomery`'s signature, parsed by the `go_sig` grammar. -/
+def p224FromMontgomerySig : Go.Surface.SSig :=
+  fromExternal go_sig "func p224FromMontgomery(out1 *p224NonMontgomeryDomainFieldElement, arg1 *p224MontgomeryDomainFieldElement)"
 
 /-! ### `p224ToMontgomery` (p224_fiat64.go) -/
 
@@ -523,6 +667,15 @@ def p224ToMontgomerySurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `p224ToMontgomery`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224ToMontgomerySigSrc : String :=
+  "func p224ToMontgomery(out1 *p224MontgomeryDomainFieldElement, arg1 *p224NonMontgomeryDomainFieldElement)"
+
+/-- `p224ToMontgomery`'s signature, parsed by the `go_sig` grammar. -/
+def p224ToMontgomerySig : Go.Surface.SSig :=
+  fromExternal go_sig "func p224ToMontgomery(out1 *p224MontgomeryDomainFieldElement, arg1 *p224NonMontgomeryDomainFieldElement)"
+
 /-! ### `p224Selectznz` (p224_fiat64.go) -/
 
 /-- `p224Selectznz`'s body, byte-exact from the pinned file. -/
@@ -544,6 +697,15 @@ def p224SelectznzSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p224SelectznzSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `p224Selectznz`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224SelectznzSigSrc : String :=
+  "func p224Selectznz(out1 *[4]uint64, arg1 p224Uint1, arg2 *[4]uint64, arg3 *[4]uint64)"
+
+/-- `p224Selectznz`'s signature, parsed by the `go_sig` grammar. -/
+def p224SelectznzSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p224Selectznz(out1 *[4]uint64, arg1 p224Uint1, arg2 *[4]uint64, arg3 *[4]uint64)"
 
 /-! ### `p224ToBytes` (p224_fiat64.go) -/
 
@@ -567,6 +729,15 @@ set_option maxRecDepth 100000 in
 def p224ToBytesAst : List Go.GoStmt :=
   Go.lowered p224ToBytesSurface (by decide)
 
+/-- `p224ToBytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224ToBytesSigSrc : String :=
+  "func p224ToBytes(out1 *[28]uint8, arg1 *[4]uint64)"
+
+/-- `p224ToBytes`'s signature, parsed by the `go_sig` grammar. -/
+def p224ToBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p224ToBytes(out1 *[28]uint8, arg1 *[4]uint64)"
+
 /-! ### `p224FromBytes` (p224_fiat64.go) -/
 
 /-- `p224FromBytes`'s body, byte-exact from the pinned file. -/
@@ -588,6 +759,15 @@ set_option maxRecDepth 100000 in
     types are not modelled; see the module header). -/
 def p224FromBytesAst : List Go.GoStmt :=
   Go.lowered p224FromBytesSurface (by decide)
+
+/-- `p224FromBytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p224FromBytesSigSrc : String :=
+  "func p224FromBytes(out1 *[4]uint64, arg1 *[28]uint8)"
+
+/-- `p224FromBytes`'s signature, parsed by the `go_sig` grammar. -/
+def p224FromBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p224FromBytes(out1 *[4]uint64, arg1 *[28]uint8)"
 
 /-! ### `P256Element.One` (p256.go) -/
 
@@ -611,6 +791,15 @@ def p256ElementOneSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `P256Element.One`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256ElementOneSigSrc : String :=
+  "func (e *P256Element) One() *P256Element"
+
+/-- `P256Element.One`'s signature, parsed by the `go_sig` grammar. -/
+def p256ElementOneSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P256Element) One() *P256Element"
+
 /-! ### `P256Element.Equal` (p256.go) -/
 
 /-- `P256Element.Equal`'s body, byte-exact from the pinned file. -/
@@ -632,6 +821,15 @@ def p256ElementEqualSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p256ElementEqualSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
+
+/-- `P256Element.Equal`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256ElementEqualSigSrc : String :=
+  "func (e *P256Element) Equal(t *P256Element) int"
+
+/-- `P256Element.Equal`'s signature, parsed by the `go_sig` grammar. -/
+def p256ElementEqualSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P256Element) Equal(t *P256Element) int"
 
 /-! ### `P256Element.Set` (p256.go) -/
 
@@ -655,6 +853,15 @@ def p256ElementSetSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `P256Element.Set`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256ElementSetSigSrc : String :=
+  "func (e *P256Element) Set(t *P256Element) *P256Element"
+
+/-- `P256Element.Set`'s signature, parsed by the `go_sig` grammar. -/
+def p256ElementSetSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P256Element) Set(t *P256Element) *P256Element"
+
 /-! ### `P256Element.Add` (p256.go) -/
 
 /-- `P256Element.Add`'s body, byte-exact from the pinned file. -/
@@ -676,6 +883,15 @@ def p256ElementAddSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p256ElementAddSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `P256Element.Add`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256ElementAddSigSrc : String :=
+  "func (e *P256Element) Add(t1, t2 *P256Element) *P256Element"
+
+/-- `P256Element.Add`'s signature, parsed by the `go_sig` grammar. -/
+def p256ElementAddSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P256Element) Add(t1, t2 *P256Element) *P256Element"
 
 /-! ### `P256Element.Sub` (p256.go) -/
 
@@ -699,6 +915,15 @@ def p256ElementSubSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `P256Element.Sub`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256ElementSubSigSrc : String :=
+  "func (e *P256Element) Sub(t1, t2 *P256Element) *P256Element"
+
+/-- `P256Element.Sub`'s signature, parsed by the `go_sig` grammar. -/
+def p256ElementSubSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P256Element) Sub(t1, t2 *P256Element) *P256Element"
+
 /-! ### `P256Element.Mul` (p256.go) -/
 
 /-- `P256Element.Mul`'s body, byte-exact from the pinned file. -/
@@ -720,6 +945,15 @@ def p256ElementMulSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p256ElementMulSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `P256Element.Mul`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256ElementMulSigSrc : String :=
+  "func (e *P256Element) Mul(t1, t2 *P256Element) *P256Element"
+
+/-- `P256Element.Mul`'s signature, parsed by the `go_sig` grammar. -/
+def p256ElementMulSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P256Element) Mul(t1, t2 *P256Element) *P256Element"
 
 /-! ### `P256Element.Square` (p256.go) -/
 
@@ -743,6 +977,15 @@ def p256ElementSquareSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `P256Element.Square`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256ElementSquareSigSrc : String :=
+  "func (e *P256Element) Square(t *P256Element) *P256Element"
+
+/-- `P256Element.Square`'s signature, parsed by the `go_sig` grammar. -/
+def p256ElementSquareSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P256Element) Square(t *P256Element) *P256Element"
+
 /-! ### `P256Element.Select` (p256.go) -/
 
 /-- `P256Element.Select`'s body, byte-exact from the pinned file. -/
@@ -764,6 +1007,15 @@ def p256ElementSelectSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p256ElementSelectSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `P256Element.Select`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256ElementSelectSigSrc : String :=
+  "func (v *P256Element) Select(a, b *P256Element, cond int) *P256Element"
+
+/-- `P256Element.Select`'s signature, parsed by the `go_sig` grammar. -/
+def p256ElementSelectSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *P256Element) Select(a, b *P256Element, cond int) *P256Element"
 
 /-! ### `p256InvertEndianness` (p256.go) -/
 
@@ -787,6 +1039,15 @@ def p256InvertEndiannessSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("binop", "operator /")
 
+/-- `p256InvertEndianness`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256InvertEndiannessSigSrc : String :=
+  "func p256InvertEndianness(v []byte)"
+
+/-- `p256InvertEndianness`'s signature, parsed by the `go_sig` grammar. -/
+def p256InvertEndiannessSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p256InvertEndianness(v []byte)"
+
 /-! ### `p256CmovznzU64` (p256_fiat64.go) -/
 
 /-- `p256CmovznzU64`'s body, byte-exact from the pinned file. -/
@@ -808,6 +1069,15 @@ def p256CmovznzU64Surface : List Go.Surface.SStmt :=
 #guard (match Go.lower p256CmovznzU64Surface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p256CmovznzU64`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256CmovznzU64SigSrc : String :=
+  "func p256CmovznzU64(out1 *uint64, arg1 p256Uint1, arg2 uint64, arg3 uint64)"
+
+/-- `p256CmovznzU64`'s signature, parsed by the `go_sig` grammar. -/
+def p256CmovznzU64Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func p256CmovznzU64(out1 *uint64, arg1 p256Uint1, arg2 uint64, arg3 uint64)"
 
 /-! ### `p256Mul` (p256_fiat64.go) -/
 
@@ -831,6 +1101,15 @@ def p256MulSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `p256Mul`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256MulSigSrc : String :=
+  "func p256Mul(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement, arg2 *p256MontgomeryDomainFieldElement)"
+
+/-- `p256Mul`'s signature, parsed by the `go_sig` grammar. -/
+def p256MulSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p256Mul(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement, arg2 *p256MontgomeryDomainFieldElement)"
+
 /-! ### `p256Square` (p256_fiat64.go) -/
 
 /-- `p256Square`'s body, byte-exact from the pinned file. -/
@@ -852,6 +1131,15 @@ def p256SquareSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p256SquareSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p256Square`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256SquareSigSrc : String :=
+  "func p256Square(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement)"
+
+/-- `p256Square`'s signature, parsed by the `go_sig` grammar. -/
+def p256SquareSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p256Square(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement)"
 
 /-! ### `p256Add` (p256_fiat64.go) -/
 
@@ -875,6 +1163,15 @@ def p256AddSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `p256Add`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256AddSigSrc : String :=
+  "func p256Add(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement, arg2 *p256MontgomeryDomainFieldElement)"
+
+/-- `p256Add`'s signature, parsed by the `go_sig` grammar. -/
+def p256AddSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p256Add(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement, arg2 *p256MontgomeryDomainFieldElement)"
+
 /-! ### `p256Sub` (p256_fiat64.go) -/
 
 /-- `p256Sub`'s body, byte-exact from the pinned file. -/
@@ -896,6 +1193,15 @@ def p256SubSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p256SubSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p256Sub`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256SubSigSrc : String :=
+  "func p256Sub(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement, arg2 *p256MontgomeryDomainFieldElement)"
+
+/-- `p256Sub`'s signature, parsed by the `go_sig` grammar. -/
+def p256SubSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p256Sub(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement, arg2 *p256MontgomeryDomainFieldElement)"
 
 /-! ### `p256SetOne` (p256_fiat64.go) -/
 
@@ -919,6 +1225,15 @@ set_option maxRecDepth 100000 in
 def p256SetOneAst : List Go.GoStmt :=
   Go.lowered p256SetOneSurface (by decide)
 
+/-- `p256SetOne`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256SetOneSigSrc : String :=
+  "func p256SetOne(out1 *p256MontgomeryDomainFieldElement)"
+
+/-- `p256SetOne`'s signature, parsed by the `go_sig` grammar. -/
+def p256SetOneSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p256SetOne(out1 *p256MontgomeryDomainFieldElement)"
+
 /-! ### `p256FromMontgomery` (p256_fiat64.go) -/
 
 /-- `p256FromMontgomery`'s body, byte-exact from the pinned file. -/
@@ -940,6 +1255,15 @@ def p256FromMontgomerySurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p256FromMontgomerySurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p256FromMontgomery`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256FromMontgomerySigSrc : String :=
+  "func p256FromMontgomery(out1 *p256NonMontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement)"
+
+/-- `p256FromMontgomery`'s signature, parsed by the `go_sig` grammar. -/
+def p256FromMontgomerySig : Go.Surface.SSig :=
+  fromExternal go_sig "func p256FromMontgomery(out1 *p256NonMontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement)"
 
 /-! ### `p256ToMontgomery` (p256_fiat64.go) -/
 
@@ -963,6 +1287,15 @@ def p256ToMontgomerySurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `p256ToMontgomery`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256ToMontgomerySigSrc : String :=
+  "func p256ToMontgomery(out1 *p256MontgomeryDomainFieldElement, arg1 *p256NonMontgomeryDomainFieldElement)"
+
+/-- `p256ToMontgomery`'s signature, parsed by the `go_sig` grammar. -/
+def p256ToMontgomerySig : Go.Surface.SSig :=
+  fromExternal go_sig "func p256ToMontgomery(out1 *p256MontgomeryDomainFieldElement, arg1 *p256NonMontgomeryDomainFieldElement)"
+
 /-! ### `p256Selectznz` (p256_fiat64.go) -/
 
 /-- `p256Selectznz`'s body, byte-exact from the pinned file. -/
@@ -984,6 +1317,15 @@ def p256SelectznzSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p256SelectznzSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `p256Selectznz`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256SelectznzSigSrc : String :=
+  "func p256Selectznz(out1 *[4]uint64, arg1 p256Uint1, arg2 *[4]uint64, arg3 *[4]uint64)"
+
+/-- `p256Selectznz`'s signature, parsed by the `go_sig` grammar. -/
+def p256SelectznzSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p256Selectznz(out1 *[4]uint64, arg1 p256Uint1, arg2 *[4]uint64, arg3 *[4]uint64)"
 
 /-! ### `p256ToBytes` (p256_fiat64.go) -/
 
@@ -1007,6 +1349,15 @@ set_option maxRecDepth 100000 in
 def p256ToBytesAst : List Go.GoStmt :=
   Go.lowered p256ToBytesSurface (by decide)
 
+/-- `p256ToBytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256ToBytesSigSrc : String :=
+  "func p256ToBytes(out1 *[32]uint8, arg1 *[4]uint64)"
+
+/-- `p256ToBytes`'s signature, parsed by the `go_sig` grammar. -/
+def p256ToBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p256ToBytes(out1 *[32]uint8, arg1 *[4]uint64)"
+
 /-! ### `p256FromBytes` (p256_fiat64.go) -/
 
 /-- `p256FromBytes`'s body, byte-exact from the pinned file. -/
@@ -1028,6 +1379,15 @@ set_option maxRecDepth 100000 in
     types are not modelled; see the module header). -/
 def p256FromBytesAst : List Go.GoStmt :=
   Go.lowered p256FromBytesSurface (by decide)
+
+/-- `p256FromBytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p256FromBytesSigSrc : String :=
+  "func p256FromBytes(out1 *[4]uint64, arg1 *[32]uint8)"
+
+/-- `p256FromBytes`'s signature, parsed by the `go_sig` grammar. -/
+def p256FromBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p256FromBytes(out1 *[4]uint64, arg1 *[32]uint8)"
 
 /-! ### `P384Element.One` (p384.go) -/
 
@@ -1051,6 +1411,15 @@ def p384ElementOneSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `P384Element.One`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384ElementOneSigSrc : String :=
+  "func (e *P384Element) One() *P384Element"
+
+/-- `P384Element.One`'s signature, parsed by the `go_sig` grammar. -/
+def p384ElementOneSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P384Element) One() *P384Element"
+
 /-! ### `P384Element.Equal` (p384.go) -/
 
 /-- `P384Element.Equal`'s body, byte-exact from the pinned file. -/
@@ -1072,6 +1441,15 @@ def p384ElementEqualSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p384ElementEqualSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
+
+/-- `P384Element.Equal`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384ElementEqualSigSrc : String :=
+  "func (e *P384Element) Equal(t *P384Element) int"
+
+/-- `P384Element.Equal`'s signature, parsed by the `go_sig` grammar. -/
+def p384ElementEqualSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P384Element) Equal(t *P384Element) int"
 
 /-! ### `P384Element.Set` (p384.go) -/
 
@@ -1095,6 +1473,15 @@ def p384ElementSetSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `P384Element.Set`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384ElementSetSigSrc : String :=
+  "func (e *P384Element) Set(t *P384Element) *P384Element"
+
+/-- `P384Element.Set`'s signature, parsed by the `go_sig` grammar. -/
+def p384ElementSetSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P384Element) Set(t *P384Element) *P384Element"
+
 /-! ### `P384Element.Add` (p384.go) -/
 
 /-- `P384Element.Add`'s body, byte-exact from the pinned file. -/
@@ -1116,6 +1503,15 @@ def p384ElementAddSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p384ElementAddSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `P384Element.Add`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384ElementAddSigSrc : String :=
+  "func (e *P384Element) Add(t1, t2 *P384Element) *P384Element"
+
+/-- `P384Element.Add`'s signature, parsed by the `go_sig` grammar. -/
+def p384ElementAddSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P384Element) Add(t1, t2 *P384Element) *P384Element"
 
 /-! ### `P384Element.Sub` (p384.go) -/
 
@@ -1139,6 +1535,15 @@ def p384ElementSubSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `P384Element.Sub`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384ElementSubSigSrc : String :=
+  "func (e *P384Element) Sub(t1, t2 *P384Element) *P384Element"
+
+/-- `P384Element.Sub`'s signature, parsed by the `go_sig` grammar. -/
+def p384ElementSubSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P384Element) Sub(t1, t2 *P384Element) *P384Element"
+
 /-! ### `P384Element.Mul` (p384.go) -/
 
 /-- `P384Element.Mul`'s body, byte-exact from the pinned file. -/
@@ -1160,6 +1565,15 @@ def p384ElementMulSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p384ElementMulSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `P384Element.Mul`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384ElementMulSigSrc : String :=
+  "func (e *P384Element) Mul(t1, t2 *P384Element) *P384Element"
+
+/-- `P384Element.Mul`'s signature, parsed by the `go_sig` grammar. -/
+def p384ElementMulSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P384Element) Mul(t1, t2 *P384Element) *P384Element"
 
 /-! ### `P384Element.Square` (p384.go) -/
 
@@ -1183,6 +1597,15 @@ def p384ElementSquareSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `P384Element.Square`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384ElementSquareSigSrc : String :=
+  "func (e *P384Element) Square(t *P384Element) *P384Element"
+
+/-- `P384Element.Square`'s signature, parsed by the `go_sig` grammar. -/
+def p384ElementSquareSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P384Element) Square(t *P384Element) *P384Element"
+
 /-! ### `P384Element.Select` (p384.go) -/
 
 /-- `P384Element.Select`'s body, byte-exact from the pinned file. -/
@@ -1204,6 +1627,15 @@ def p384ElementSelectSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p384ElementSelectSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `P384Element.Select`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384ElementSelectSigSrc : String :=
+  "func (v *P384Element) Select(a, b *P384Element, cond int) *P384Element"
+
+/-- `P384Element.Select`'s signature, parsed by the `go_sig` grammar. -/
+def p384ElementSelectSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *P384Element) Select(a, b *P384Element, cond int) *P384Element"
 
 /-! ### `p384InvertEndianness` (p384.go) -/
 
@@ -1227,6 +1659,15 @@ def p384InvertEndiannessSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("binop", "operator /")
 
+/-- `p384InvertEndianness`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384InvertEndiannessSigSrc : String :=
+  "func p384InvertEndianness(v []byte)"
+
+/-- `p384InvertEndianness`'s signature, parsed by the `go_sig` grammar. -/
+def p384InvertEndiannessSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p384InvertEndianness(v []byte)"
+
 /-! ### `p384CmovznzU64` (p384_fiat64.go) -/
 
 /-- `p384CmovznzU64`'s body, byte-exact from the pinned file. -/
@@ -1248,6 +1689,15 @@ def p384CmovznzU64Surface : List Go.Surface.SStmt :=
 #guard (match Go.lower p384CmovznzU64Surface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p384CmovznzU64`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384CmovznzU64SigSrc : String :=
+  "func p384CmovznzU64(out1 *uint64, arg1 p384Uint1, arg2 uint64, arg3 uint64)"
+
+/-- `p384CmovznzU64`'s signature, parsed by the `go_sig` grammar. -/
+def p384CmovznzU64Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func p384CmovznzU64(out1 *uint64, arg1 p384Uint1, arg2 uint64, arg3 uint64)"
 
 /-! ### `p384Mul` (p384_fiat64.go) -/
 
@@ -1271,6 +1721,15 @@ def p384MulSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `p384Mul`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384MulSigSrc : String :=
+  "func p384Mul(out1 *p384MontgomeryDomainFieldElement, arg1 *p384MontgomeryDomainFieldElement, arg2 *p384MontgomeryDomainFieldElement)"
+
+/-- `p384Mul`'s signature, parsed by the `go_sig` grammar. -/
+def p384MulSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p384Mul(out1 *p384MontgomeryDomainFieldElement, arg1 *p384MontgomeryDomainFieldElement, arg2 *p384MontgomeryDomainFieldElement)"
+
 /-! ### `p384Square` (p384_fiat64.go) -/
 
 /-- `p384Square`'s body, byte-exact from the pinned file. -/
@@ -1292,6 +1751,15 @@ def p384SquareSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p384SquareSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p384Square`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384SquareSigSrc : String :=
+  "func p384Square(out1 *p384MontgomeryDomainFieldElement, arg1 *p384MontgomeryDomainFieldElement)"
+
+/-- `p384Square`'s signature, parsed by the `go_sig` grammar. -/
+def p384SquareSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p384Square(out1 *p384MontgomeryDomainFieldElement, arg1 *p384MontgomeryDomainFieldElement)"
 
 /-! ### `p384Add` (p384_fiat64.go) -/
 
@@ -1315,6 +1783,15 @@ def p384AddSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `p384Add`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384AddSigSrc : String :=
+  "func p384Add(out1 *p384MontgomeryDomainFieldElement, arg1 *p384MontgomeryDomainFieldElement, arg2 *p384MontgomeryDomainFieldElement)"
+
+/-- `p384Add`'s signature, parsed by the `go_sig` grammar. -/
+def p384AddSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p384Add(out1 *p384MontgomeryDomainFieldElement, arg1 *p384MontgomeryDomainFieldElement, arg2 *p384MontgomeryDomainFieldElement)"
+
 /-! ### `p384Sub` (p384_fiat64.go) -/
 
 /-- `p384Sub`'s body, byte-exact from the pinned file. -/
@@ -1336,6 +1813,15 @@ def p384SubSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p384SubSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p384Sub`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384SubSigSrc : String :=
+  "func p384Sub(out1 *p384MontgomeryDomainFieldElement, arg1 *p384MontgomeryDomainFieldElement, arg2 *p384MontgomeryDomainFieldElement)"
+
+/-- `p384Sub`'s signature, parsed by the `go_sig` grammar. -/
+def p384SubSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p384Sub(out1 *p384MontgomeryDomainFieldElement, arg1 *p384MontgomeryDomainFieldElement, arg2 *p384MontgomeryDomainFieldElement)"
 
 /-! ### `p384SetOne` (p384_fiat64.go) -/
 
@@ -1359,6 +1845,15 @@ set_option maxRecDepth 100000 in
 def p384SetOneAst : List Go.GoStmt :=
   Go.lowered p384SetOneSurface (by decide)
 
+/-- `p384SetOne`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384SetOneSigSrc : String :=
+  "func p384SetOne(out1 *p384MontgomeryDomainFieldElement)"
+
+/-- `p384SetOne`'s signature, parsed by the `go_sig` grammar. -/
+def p384SetOneSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p384SetOne(out1 *p384MontgomeryDomainFieldElement)"
+
 /-! ### `p384FromMontgomery` (p384_fiat64.go) -/
 
 /-- `p384FromMontgomery`'s body, byte-exact from the pinned file. -/
@@ -1380,6 +1875,15 @@ def p384FromMontgomerySurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p384FromMontgomerySurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p384FromMontgomery`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384FromMontgomerySigSrc : String :=
+  "func p384FromMontgomery(out1 *p384NonMontgomeryDomainFieldElement, arg1 *p384MontgomeryDomainFieldElement)"
+
+/-- `p384FromMontgomery`'s signature, parsed by the `go_sig` grammar. -/
+def p384FromMontgomerySig : Go.Surface.SSig :=
+  fromExternal go_sig "func p384FromMontgomery(out1 *p384NonMontgomeryDomainFieldElement, arg1 *p384MontgomeryDomainFieldElement)"
 
 /-! ### `p384ToMontgomery` (p384_fiat64.go) -/
 
@@ -1403,6 +1907,15 @@ def p384ToMontgomerySurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `p384ToMontgomery`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384ToMontgomerySigSrc : String :=
+  "func p384ToMontgomery(out1 *p384MontgomeryDomainFieldElement, arg1 *p384NonMontgomeryDomainFieldElement)"
+
+/-- `p384ToMontgomery`'s signature, parsed by the `go_sig` grammar. -/
+def p384ToMontgomerySig : Go.Surface.SSig :=
+  fromExternal go_sig "func p384ToMontgomery(out1 *p384MontgomeryDomainFieldElement, arg1 *p384NonMontgomeryDomainFieldElement)"
+
 /-! ### `p384Selectznz` (p384_fiat64.go) -/
 
 /-- `p384Selectznz`'s body, byte-exact from the pinned file. -/
@@ -1424,6 +1937,15 @@ def p384SelectznzSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p384SelectznzSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `p384Selectznz`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384SelectznzSigSrc : String :=
+  "func p384Selectznz(out1 *[6]uint64, arg1 p384Uint1, arg2 *[6]uint64, arg3 *[6]uint64)"
+
+/-- `p384Selectznz`'s signature, parsed by the `go_sig` grammar. -/
+def p384SelectznzSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p384Selectznz(out1 *[6]uint64, arg1 p384Uint1, arg2 *[6]uint64, arg3 *[6]uint64)"
 
 /-! ### `p384ToBytes` (p384_fiat64.go) -/
 
@@ -1447,6 +1969,15 @@ set_option maxRecDepth 100000 in
 def p384ToBytesAst : List Go.GoStmt :=
   Go.lowered p384ToBytesSurface (by decide)
 
+/-- `p384ToBytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384ToBytesSigSrc : String :=
+  "func p384ToBytes(out1 *[48]uint8, arg1 *[6]uint64)"
+
+/-- `p384ToBytes`'s signature, parsed by the `go_sig` grammar. -/
+def p384ToBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p384ToBytes(out1 *[48]uint8, arg1 *[6]uint64)"
+
 /-! ### `p384FromBytes` (p384_fiat64.go) -/
 
 /-- `p384FromBytes`'s body, byte-exact from the pinned file. -/
@@ -1468,6 +1999,15 @@ set_option maxRecDepth 100000 in
     types are not modelled; see the module header). -/
 def p384FromBytesAst : List Go.GoStmt :=
   Go.lowered p384FromBytesSurface (by decide)
+
+/-- `p384FromBytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p384FromBytesSigSrc : String :=
+  "func p384FromBytes(out1 *[6]uint64, arg1 *[48]uint8)"
+
+/-- `p384FromBytes`'s signature, parsed by the `go_sig` grammar. -/
+def p384FromBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p384FromBytes(out1 *[6]uint64, arg1 *[48]uint8)"
 
 /-! ### `P521Element.One` (p521.go) -/
 
@@ -1491,6 +2031,15 @@ def p521ElementOneSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `P521Element.One`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521ElementOneSigSrc : String :=
+  "func (e *P521Element) One() *P521Element"
+
+/-- `P521Element.One`'s signature, parsed by the `go_sig` grammar. -/
+def p521ElementOneSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P521Element) One() *P521Element"
+
 /-! ### `P521Element.Equal` (p521.go) -/
 
 /-- `P521Element.Equal`'s body, byte-exact from the pinned file. -/
@@ -1512,6 +2061,15 @@ def p521ElementEqualSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p521ElementEqualSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
+
+/-- `P521Element.Equal`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521ElementEqualSigSrc : String :=
+  "func (e *P521Element) Equal(t *P521Element) int"
+
+/-- `P521Element.Equal`'s signature, parsed by the `go_sig` grammar. -/
+def p521ElementEqualSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P521Element) Equal(t *P521Element) int"
 
 /-! ### `P521Element.Set` (p521.go) -/
 
@@ -1535,6 +2093,15 @@ def p521ElementSetSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `P521Element.Set`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521ElementSetSigSrc : String :=
+  "func (e *P521Element) Set(t *P521Element) *P521Element"
+
+/-- `P521Element.Set`'s signature, parsed by the `go_sig` grammar. -/
+def p521ElementSetSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P521Element) Set(t *P521Element) *P521Element"
+
 /-! ### `P521Element.Add` (p521.go) -/
 
 /-- `P521Element.Add`'s body, byte-exact from the pinned file. -/
@@ -1556,6 +2123,15 @@ def p521ElementAddSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p521ElementAddSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `P521Element.Add`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521ElementAddSigSrc : String :=
+  "func (e *P521Element) Add(t1, t2 *P521Element) *P521Element"
+
+/-- `P521Element.Add`'s signature, parsed by the `go_sig` grammar. -/
+def p521ElementAddSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P521Element) Add(t1, t2 *P521Element) *P521Element"
 
 /-! ### `P521Element.Sub` (p521.go) -/
 
@@ -1579,6 +2155,15 @@ def p521ElementSubSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `P521Element.Sub`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521ElementSubSigSrc : String :=
+  "func (e *P521Element) Sub(t1, t2 *P521Element) *P521Element"
+
+/-- `P521Element.Sub`'s signature, parsed by the `go_sig` grammar. -/
+def p521ElementSubSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P521Element) Sub(t1, t2 *P521Element) *P521Element"
+
 /-! ### `P521Element.Mul` (p521.go) -/
 
 /-- `P521Element.Mul`'s body, byte-exact from the pinned file. -/
@@ -1600,6 +2185,15 @@ def p521ElementMulSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p521ElementMulSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `P521Element.Mul`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521ElementMulSigSrc : String :=
+  "func (e *P521Element) Mul(t1, t2 *P521Element) *P521Element"
+
+/-- `P521Element.Mul`'s signature, parsed by the `go_sig` grammar. -/
+def p521ElementMulSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P521Element) Mul(t1, t2 *P521Element) *P521Element"
 
 /-! ### `P521Element.Square` (p521.go) -/
 
@@ -1623,6 +2217,15 @@ def p521ElementSquareSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `P521Element.Square`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521ElementSquareSigSrc : String :=
+  "func (e *P521Element) Square(t *P521Element) *P521Element"
+
+/-- `P521Element.Square`'s signature, parsed by the `go_sig` grammar. -/
+def p521ElementSquareSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P521Element) Square(t *P521Element) *P521Element"
+
 /-! ### `P521Element.Select` (p521.go) -/
 
 /-- `P521Element.Select`'s body, byte-exact from the pinned file. -/
@@ -1644,6 +2247,15 @@ def p521ElementSelectSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p521ElementSelectSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `P521Element.Select`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521ElementSelectSigSrc : String :=
+  "func (v *P521Element) Select(a, b *P521Element, cond int) *P521Element"
+
+/-- `P521Element.Select`'s signature, parsed by the `go_sig` grammar. -/
+def p521ElementSelectSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *P521Element) Select(a, b *P521Element, cond int) *P521Element"
 
 /-! ### `p521InvertEndianness` (p521.go) -/
 
@@ -1667,6 +2279,15 @@ def p521InvertEndiannessSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("binop", "operator /")
 
+/-- `p521InvertEndianness`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521InvertEndiannessSigSrc : String :=
+  "func p521InvertEndianness(v []byte)"
+
+/-- `p521InvertEndianness`'s signature, parsed by the `go_sig` grammar. -/
+def p521InvertEndiannessSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p521InvertEndianness(v []byte)"
+
 /-! ### `p521CmovznzU64` (p521_fiat64.go) -/
 
 /-- `p521CmovznzU64`'s body, byte-exact from the pinned file. -/
@@ -1688,6 +2309,15 @@ def p521CmovznzU64Surface : List Go.Surface.SStmt :=
 #guard (match Go.lower p521CmovznzU64Surface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p521CmovznzU64`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521CmovznzU64SigSrc : String :=
+  "func p521CmovznzU64(out1 *uint64, arg1 p521Uint1, arg2 uint64, arg3 uint64)"
+
+/-- `p521CmovznzU64`'s signature, parsed by the `go_sig` grammar. -/
+def p521CmovznzU64Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func p521CmovznzU64(out1 *uint64, arg1 p521Uint1, arg2 uint64, arg3 uint64)"
 
 /-! ### `p521Mul` (p521_fiat64.go) -/
 
@@ -1711,6 +2341,15 @@ def p521MulSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `p521Mul`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521MulSigSrc : String :=
+  "func p521Mul(out1 *p521MontgomeryDomainFieldElement, arg1 *p521MontgomeryDomainFieldElement, arg2 *p521MontgomeryDomainFieldElement)"
+
+/-- `p521Mul`'s signature, parsed by the `go_sig` grammar. -/
+def p521MulSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p521Mul(out1 *p521MontgomeryDomainFieldElement, arg1 *p521MontgomeryDomainFieldElement, arg2 *p521MontgomeryDomainFieldElement)"
+
 /-! ### `p521Square` (p521_fiat64.go) -/
 
 /-- `p521Square`'s body, byte-exact from the pinned file. -/
@@ -1732,6 +2371,15 @@ def p521SquareSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p521SquareSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p521Square`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521SquareSigSrc : String :=
+  "func p521Square(out1 *p521MontgomeryDomainFieldElement, arg1 *p521MontgomeryDomainFieldElement)"
+
+/-- `p521Square`'s signature, parsed by the `go_sig` grammar. -/
+def p521SquareSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p521Square(out1 *p521MontgomeryDomainFieldElement, arg1 *p521MontgomeryDomainFieldElement)"
 
 /-! ### `p521Add` (p521_fiat64.go) -/
 
@@ -1755,6 +2403,15 @@ def p521AddSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `p521Add`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521AddSigSrc : String :=
+  "func p521Add(out1 *p521MontgomeryDomainFieldElement, arg1 *p521MontgomeryDomainFieldElement, arg2 *p521MontgomeryDomainFieldElement)"
+
+/-- `p521Add`'s signature, parsed by the `go_sig` grammar. -/
+def p521AddSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p521Add(out1 *p521MontgomeryDomainFieldElement, arg1 *p521MontgomeryDomainFieldElement, arg2 *p521MontgomeryDomainFieldElement)"
+
 /-! ### `p521Sub` (p521_fiat64.go) -/
 
 /-- `p521Sub`'s body, byte-exact from the pinned file. -/
@@ -1776,6 +2433,15 @@ def p521SubSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p521SubSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p521Sub`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521SubSigSrc : String :=
+  "func p521Sub(out1 *p521MontgomeryDomainFieldElement, arg1 *p521MontgomeryDomainFieldElement, arg2 *p521MontgomeryDomainFieldElement)"
+
+/-- `p521Sub`'s signature, parsed by the `go_sig` grammar. -/
+def p521SubSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p521Sub(out1 *p521MontgomeryDomainFieldElement, arg1 *p521MontgomeryDomainFieldElement, arg2 *p521MontgomeryDomainFieldElement)"
 
 /-! ### `p521SetOne` (p521_fiat64.go) -/
 
@@ -1799,6 +2465,15 @@ set_option maxRecDepth 100000 in
 def p521SetOneAst : List Go.GoStmt :=
   Go.lowered p521SetOneSurface (by decide)
 
+/-- `p521SetOne`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521SetOneSigSrc : String :=
+  "func p521SetOne(out1 *p521MontgomeryDomainFieldElement)"
+
+/-- `p521SetOne`'s signature, parsed by the `go_sig` grammar. -/
+def p521SetOneSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p521SetOne(out1 *p521MontgomeryDomainFieldElement)"
+
 /-! ### `p521FromMontgomery` (p521_fiat64.go) -/
 
 /-- `p521FromMontgomery`'s body, byte-exact from the pinned file. -/
@@ -1820,6 +2495,15 @@ def p521FromMontgomerySurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p521FromMontgomerySurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `p521FromMontgomery`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521FromMontgomerySigSrc : String :=
+  "func p521FromMontgomery(out1 *p521NonMontgomeryDomainFieldElement, arg1 *p521MontgomeryDomainFieldElement)"
+
+/-- `p521FromMontgomery`'s signature, parsed by the `go_sig` grammar. -/
+def p521FromMontgomerySig : Go.Surface.SSig :=
+  fromExternal go_sig "func p521FromMontgomery(out1 *p521NonMontgomeryDomainFieldElement, arg1 *p521MontgomeryDomainFieldElement)"
 
 /-! ### `p521ToMontgomery` (p521_fiat64.go) -/
 
@@ -1843,6 +2527,15 @@ def p521ToMontgomerySurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `p521ToMontgomery`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521ToMontgomerySigSrc : String :=
+  "func p521ToMontgomery(out1 *p521MontgomeryDomainFieldElement, arg1 *p521NonMontgomeryDomainFieldElement)"
+
+/-- `p521ToMontgomery`'s signature, parsed by the `go_sig` grammar. -/
+def p521ToMontgomerySig : Go.Surface.SSig :=
+  fromExternal go_sig "func p521ToMontgomery(out1 *p521MontgomeryDomainFieldElement, arg1 *p521NonMontgomeryDomainFieldElement)"
+
 /-! ### `p521Selectznz` (p521_fiat64.go) -/
 
 /-- `p521Selectznz`'s body, byte-exact from the pinned file. -/
@@ -1864,6 +2557,15 @@ def p521SelectznzSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p521SelectznzSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `p521Selectznz`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521SelectznzSigSrc : String :=
+  "func p521Selectznz(out1 *[9]uint64, arg1 p521Uint1, arg2 *[9]uint64, arg3 *[9]uint64)"
+
+/-- `p521Selectznz`'s signature, parsed by the `go_sig` grammar. -/
+def p521SelectznzSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p521Selectznz(out1 *[9]uint64, arg1 p521Uint1, arg2 *[9]uint64, arg3 *[9]uint64)"
 
 /-! ### `p521ToBytes` (p521_fiat64.go) -/
 
@@ -1887,6 +2589,15 @@ def p521ToBytesSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("call", "call of p521Uint1 (want len, min or a conversion)")
 
+/-- `p521ToBytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521ToBytesSigSrc : String :=
+  "func p521ToBytes(out1 *[66]uint8, arg1 *[9]uint64)"
+
+/-- `p521ToBytes`'s signature, parsed by the `go_sig` grammar. -/
+def p521ToBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p521ToBytes(out1 *[66]uint8, arg1 *[9]uint64)"
+
 /-! ### `p521FromBytes` (p521_fiat64.go) -/
 
 /-- `p521FromBytes`'s body, byte-exact from the pinned file. -/
@@ -1908,5 +2619,53 @@ def p521FromBytesSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower p521FromBytesSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("call", "call of p521Uint1 (want len, min or a conversion)")
+
+/-- `p521FromBytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def p521FromBytesSigSrc : String :=
+  "func p521FromBytes(out1 *[9]uint64, arg1 *[66]uint8)"
+
+/-- `p521FromBytes`'s signature, parsed by the `go_sig` grammar. -/
+def p521FromBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func p521FromBytes(out1 *[9]uint64, arg1 *[66]uint8)"
+
+/-! ## Declarations
+
+  The package's type declarations and package clause, and (above, beside
+  each function) each function's head, for the declaration grammar of
+  `Go/Grammar.lean` (`go_typedecl`, `go_package`, `go_sig`).
+
+  Each text is the pinned source after the mechanical normalization of a
+  declaration in tools/normalize-go.py (`decl_text`): comments removed, and
+  each gap between two tokens made empty if it was empty, `; ` if it holds a
+  line break where Go's semicolon rule puts a `;`, and one space otherwise.
+  No token changes. `<pkg>TypesSrc` holds every top-level `type` declaration
+  of the package's pinned files, in file order (the provenance list above)
+  and source order, joined with `; `. Every file has the package clause in
+  `<pkg>PackageSrc`; the normalizer refuses files that disagree.
+  `tools/oracle-check.sh asts` compares each parse with go/parser's reading
+  of the same text, and that text with go/parser's reading of the pinned
+  files.
+-/
+
+/-- The package clause of every pinned file of the package. -/
+def nistecFiatPackageSrc : String :=
+  "package fiat"
+
+/-- The package name, parsed from the clause by the `go_package` grammar. -/
+def nistecFiatPackage : String :=
+  fromExternal go_package "package fiat"
+
+-- The parse names the identifier the clause's second token spells.
+#guard nistecFiatPackage = "fiat"
+
+/-- The package's 24 type declarations, normalized and joined with `; `. -/
+def nistecFiatTypesSrc : String :=
+  "type P224Element struct { x p224MontgomeryDomainFieldElement }; type p224UntypedFieldElement = [4]uint64; type p224Uint1 uint64; type p224Int1 int64; type p224MontgomeryDomainFieldElement [4]uint64; type p224NonMontgomeryDomainFieldElement [4]uint64; type P256Element struct { x p256MontgomeryDomainFieldElement }; type p256UntypedFieldElement = [4]uint64; type p256Uint1 uint64; type p256Int1 int64; type p256MontgomeryDomainFieldElement [4]uint64; type p256NonMontgomeryDomainFieldElement [4]uint64; type P384Element struct { x p384MontgomeryDomainFieldElement }; type p384UntypedFieldElement = [6]uint64; type p384Uint1 uint64; type p384Int1 int64; type p384MontgomeryDomainFieldElement [6]uint64; type p384NonMontgomeryDomainFieldElement [6]uint64; type P521Element struct { x p521MontgomeryDomainFieldElement }; type p521UntypedFieldElement = [9]uint64; type p521Uint1 uint64; type p521Int1 int64; type p521MontgomeryDomainFieldElement [9]uint64; type p521NonMontgomeryDomainFieldElement [9]uint64"
+
+set_option maxRecDepth 100000 in
+/-- The package's type declarations, parsed by the `go_typedecl` grammar. -/
+def nistecFiatTypes : List Go.Surface.STypeDecl :=
+  fromExternal go_typedecl "type P224Element struct { x p224MontgomeryDomainFieldElement }; type p224UntypedFieldElement = [4]uint64; type p224Uint1 uint64; type p224Int1 int64; type p224MontgomeryDomainFieldElement [4]uint64; type p224NonMontgomeryDomainFieldElement [4]uint64; type P256Element struct { x p256MontgomeryDomainFieldElement }; type p256UntypedFieldElement = [4]uint64; type p256Uint1 uint64; type p256Int1 int64; type p256MontgomeryDomainFieldElement [4]uint64; type p256NonMontgomeryDomainFieldElement [4]uint64; type P384Element struct { x p384MontgomeryDomainFieldElement }; type p384UntypedFieldElement = [6]uint64; type p384Uint1 uint64; type p384Int1 int64; type p384MontgomeryDomainFieldElement [6]uint64; type p384NonMontgomeryDomainFieldElement [6]uint64; type P521Element struct { x p521MontgomeryDomainFieldElement }; type p521UntypedFieldElement = [9]uint64; type p521Uint1 uint64; type p521Int1 int64; type p521MontgomeryDomainFieldElement [9]uint64; type p521NonMontgomeryDomainFieldElement [9]uint64"
 
 end Go.Phase1.NistecFiat.Src

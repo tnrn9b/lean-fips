@@ -1,0 +1,157 @@
+import GoFips140Lean.Go.Grammar
+
+/-! # Declaration grammar: signatures, type declarations, the package clause
+
+The three declaration categories of `Go/Grammar.lean`: `go_sig` parses a
+function or method head (`func (e *P256Element) Add(t1, t2 *P256Element)
+*P256Element`) into `Go.Surface.SSig`, `go_typedecl` parses `type`
+declarations into `Go.Surface.STypeDecl`, and `go_package` parses the package
+clause into the package name. Each `#guard` below gives the exact surface
+tree.
+
+**Grouping.** go/parser groups parameters that share a type: in
+`Add(t1, t2 *P256Element)` the names `t1` and `t2` form ONE group with one
+type. A misparse could reorder or mistype parameters silently, so the
+grouping is pinned here on every shape the comma admits, and the generated
+signatures are compared with go/parser by `tools/oracle-check.sh asts`. -/
+
+open Go.Surface
+
+/-- `*T` for a defined type `T`. -/
+private def ptrN (n : String) : SType := .ptr (.named none n)
+
+/-! ## Signatures -/
+
+-- A method: the receiver, and one group holding two names.
+#guard (fromExternal go_sig "func (e *P256Element) Add(t1, t2 *P256Element) *P256Element"
+    : SSig) =
+  { recv := some ("e", ptrN "P256Element"), name := "Add",
+    params := [{ names := ["t1", "t2"], ty := ptrN "P256Element" }],
+    results := [ptrN "P256Element"] }
+
+-- A plain function: four groups of one name each, no result.
+#guard (fromExternal go_sig
+    "func p256CmovznzU64(out1 *uint64, arg1 p256Uint1, arg2 uint64, arg3 uint64)" : SSig) =
+  { recv := none, name := "p256CmovznzU64",
+    params := [{ names := ["out1"], ty := .ptr (.basic "uint64") },
+               { names := ["arg1"], ty := .named none "p256Uint1" },
+               { names := ["arg2"], ty := .basic "uint64" },
+               { names := ["arg3"], ty := .basic "uint64" }],
+    results := [] }
+
+-- Grouping across groups: a leading run of names joins the next typed name.
+#guard (fromExternal go_sig "func (v *P256Element) Select(a, b *P256Element, cond int) *P256Element"
+    : SSig) =
+  { recv := some ("v", ptrN "P256Element"), name := "Select",
+    params := [{ names := ["a", "b"], ty := ptrN "P256Element" },
+               { names := ["cond"], ty := .basic "int" }],
+    results := [ptrN "P256Element"] }
+
+#guard (fromExternal go_sig "func f(a, b, c uint64, d int, e, g []byte)" : SSig) =
+  { recv := none, name := "f",
+    params := [{ names := ["a", "b", "c"], ty := .basic "uint64" },
+               { names := ["d"], ty := .basic "int" },
+               { names := ["e", "g"], ty := .slice (.basic "byte") }],
+    results := [] }
+
+-- No parameters, with and without a result; pointers to arrays.
+#guard (fromExternal go_sig "func (e *P256Element) One() *P256Element" : SSig) =
+  { recv := some ("e", ptrN "P256Element"), name := "One", params := [],
+    results := [ptrN "P256Element"] }
+
+#guard (fromExternal go_sig "func f()" : SSig) =
+  { recv := none, name := "f", params := [], results := [] }
+
+#guard (fromExternal go_sig "func p256ToBytes(out1 *[32]uint8, arg1 *[4]uint64)" : SSig) =
+  { recv := none, name := "p256ToBytes",
+    params := [{ names := ["out1"], ty := .ptr (.array 32 (.basic "uint8")) },
+               { names := ["arg1"], ty := .ptr (.array 4 (.basic "uint64")) }],
+    results := [] }
+
+-- Qualified types, through the category's own selector rule.
+#guard (fromExternal go_sig "func f(x pkg.T) bits.U" : SSig) =
+  { recv := none, name := "f", params := [{ names := ["x"], ty := .named (some "pkg") "T" }],
+    results := [.named (some "bits") "U"] }
+
+/-! ### Refused heads
+
+  Each is outside what the fiat files need, and each fails loudly. -/
+
+-- Parameters with no names: a list that ends in a bare name.
+/-- error: Type mismatch when filling in blank 'ps': failed to synthesize
+  ParamRight SExpr
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go_sig "func f(a, b)" : SSig)
+
+/-- error: failed to synthesize
+  ParamList SExpr
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go_sig "func f(int)" : SSig)
+
+-- A parenthesized result list has no rule.
+/-- error: Syntax error in input: unexpected trailing characters (int, int) -/
+#guard_msgs(error) in
+#check (fromExternal go_sig "func f() (int, int)" : SSig)
+
+-- A keyword is not a type, here as in a `var` declaration.
+/-- error: Type mismatch when filling in blank 'ps': failed to synthesize
+  TypeOf (SExpr.ident "map") false
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go_sig "func f(m map)" : SSig)
+
+/-! ## Type declarations -/
+
+#guard (fromExternal go_typedecl "type p256Uint1 uint64" : STypeDecl) =
+  .defn "p256Uint1" (.basic "uint64")
+
+-- `=` makes an alias, which is a different declaration from a definition.
+#guard (fromExternal go_typedecl "type p256UntypedFieldElement = [4]uint64" : STypeDecl) =
+  .alias "p256UntypedFieldElement" (.array 4 (.basic "uint64"))
+
+#guard (fromExternal go_typedecl "type p256UntypedFieldElement = [4]uint64" : STypeDecl) ≠
+  .defn "p256UntypedFieldElement" (.array 4 (.basic "uint64"))
+
+#guard (fromExternal go_typedecl "type P256Element struct { x p256MontgomeryDomainFieldElement }"
+    : STypeDecl) =
+  .defn "P256Element" (.strct [("x", .named none "p256MontgomeryDomainFieldElement")])
+
+-- Several fields, separated by `;` as a struct written on one line is.
+#guard (fromExternal go_typedecl "type S struct { x uint64; y *[4]uint64 }" : STypeDecl) =
+  .defn "S" (.strct [("x", .basic "uint64"), ("y", .ptr (.array 4 (.basic "uint64")))])
+
+-- A list of declarations, separated by `;`, in order.
+#guard (fromExternal go_typedecl
+    "type p256Uint1 uint64; type p256Int1 int64; type P256Element struct { x p256MontgomeryDomainFieldElement }; type p256UntypedFieldElement = [4]uint64"
+    : List STypeDecl) =
+  [ .defn "p256Uint1" (.basic "uint64"),
+    .defn "p256Int1" (.basic "int64"),
+    .defn "P256Element" (.strct [("x", .named none "p256MontgomeryDomainFieldElement")]),
+    .alias "p256UntypedFieldElement" (.array 4 (.basic "uint64")) ]
+
+#guard (fromExternal go_typedecl "type E struct {}" : STypeDecl) = .defn "E" (.strct [])
+
+/-! ### Refused struct forms -/
+
+-- A field list of several names has no rule.
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go_typedecl "type A struct { a, b T }" : STypeDecl)
+
+-- A separator is BETWEEN fields, never after the last, as between statements.
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go_typedecl "type A struct { x T; }" : STypeDecl)
+
+/-! ## The package clause -/
+
+#guard (fromExternal go_package "package fiat" : String) = "fiat"
+
+/-- error: Type mismatch when filling in blank 'x': identifier 'a.b' contains '.', and its parts 'a . b' do not parse in this language -/
+#guard_msgs(error) in
+#check (fromExternal go_package "package a.b" : String)

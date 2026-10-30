@@ -828,6 +828,149 @@ instance (e : SExpr) [h : CoeDep SExpr e (List SStmt)] : CoeDep SExpr (paren e) 
 def seq {α β : Type} [ToStmts α] [ToStmts β] (a : α) (b : β) : List SStmt :=
   ToStmts.toStmts a ++ ToStmts.toStmts b
 
+/-! # Declaration builders: signatures, type declarations, the package clause
+
+  The targets of the three declaration categories of `Go/Grammar.lean`
+  (`go_sig`, `go_typedecl`, `go_package`). Each category has its own rules,
+  so none of this is reachable from the `go` statement category. Types reuse
+  the builders above (`TypeOf`, `arrayOf`, `sliceOf`, `star`), so a type in a
+  signature or a type declaration has the tree it has in a `var` declaration.
+
+  **`x T`.** A parameter, a receiver and a struct field are each a name
+  followed by a type, read by a juxtaposition rule into a `NameType`. Both
+  operands are checked by instance: the name must be an identifier
+  (`IdentName`), the type must be a type (`TypeOf … false`, so a keyword is
+  refused there as everywhere else).
+
+  **Parameter grouping.** In `Add(t1, t2 *P256Element)` the names `t1` and
+  `t2` share one type, and go/parser groups them as one field. The comma
+  rule of `go_sig` associates to the RIGHT, so the list
+  `a, b *T, cond int` is read `a , ((b *T) , (cond int))`, and the join
+  (`paramJoin`) builds the groups from the right: a `NameType` on the left
+  opens a new group, and a bare name on the left joins the group that starts
+  its right-hand side. So the bare names before a typed name join that
+  name's group, which is Go's rule. A list that ENDS in a bare name (`(a,
+  b)`, `(int)`: parameters with no names) has no `ParamRight` or `ParamList`
+  instance and fails to elaborate; the fiat files have none, and
+  `go-oracle asts` refuses them too. -/
+
+/-- The name an identifier spells, where only a name may stand: a function,
+    parameter, receiver, field, type or package name. Any other expression
+    (a selector, a literal, a call) has no instance and fails to
+    elaborate. -/
+class IdentName (x : SExpr) where
+  name : String
+
+instance (x : String) : IdentName (.ident x) := ⟨x⟩
+
+/-- The name an identifier spells. See `IdentName`. -/
+def identName (x : SExpr) [h : IdentName x] : String := h.name
+
+/-- The type a type-position operand denotes. See `TypeOf`. -/
+def typeOf {α : Type} (t : α) [h : TypeOf t false] : SType := h.toSType
+
+/-- One name and its type, `x T`: a parameter, a receiver or a struct field.
+    Its own type, not an `SExpr`, so that it is accepted by the slots of the
+    declaration rules and nowhere else. -/
+structure NameType where
+  name : String
+  ty : SType
+
+/-- The juxtaposition rule's target, `x T`. -/
+def nameType (x : SExpr) [h : IdentName x] {α : Type} (t : α) [ht : TypeOf t false] :
+    NameType :=
+  ⟨h.name, ht.toSType⟩
+
+/-- An item on the LEFT of a parameter comma: a bare name, or a name with its
+    type. -/
+inductive ParamItem where
+  | name (n : String)
+  | named (p : NameType)
+
+/-- What the left operand of a parameter comma may be: an identifier (a bare
+    name, which joins the group to its right) or a `NameType` (which opens a
+    group of its own). Anything else has no instance. -/
+class ParamLeft {α : Type} (a : α) where
+  item : ParamItem
+
+instance (x : String) : ParamLeft (SExpr.ident x) := ⟨.name x⟩
+instance (p : NameType) : ParamLeft p := ⟨.named p⟩
+
+/-- What the right operand of a parameter comma may be: a `NameType`, or the
+    groups a comma to its right already built. Never a bare name: a list
+    that ends in one has no instance. `groups` is never empty. -/
+class ParamRight (β : Type) where
+  groups : β → List SParam
+
+instance : ParamRight NameType := ⟨fun p => [⟨[p.name], p.ty⟩]⟩
+instance : ParamRight (List SParam) := ⟨id⟩
+
+/-- The parameter comma's target. A bare name on the left joins the first
+    group on the right; a `NameType` on the left is a group of its own. The
+    `[]` case cannot arise (`ParamRight.groups` is never empty) and returns
+    the empty list. -/
+def paramJoin {α : Type} (a : α) [ha : ParamLeft a] {β : Type} (b : β) [hb : ParamRight β] :
+    List SParam :=
+  match ha.item, hb.groups b with
+  | .name x, g :: gs => ⟨x :: g.names, g.ty⟩ :: gs
+  | .name _, [] => []
+  | .named p, gs => ⟨[p.name], p.ty⟩ :: gs
+
+/-- What a signature's parameter list may be: one `x T`, or the groups the
+    comma built. A bare name or a list ending in one has no instance. -/
+class ParamList (α : Type) where
+  params : α → List SParam
+
+instance : ParamList NameType := ⟨fun p => [⟨[p.name], p.ty⟩]⟩
+instance : ParamList (List SParam) := ⟨id⟩
+
+/-- A parameter list. See `ParamList`. -/
+def paramList {α : Type} (ps : α) [h : ParamList α] : List SParam := h.params ps
+
+/-- A receiver, `(e *P256Element)`: exactly one `x T`. -/
+def recvOf (r : NameType) : Option (String × SType) := some (r.name, r.ty)
+
+/-- What the `;` of the type-declaration category joins: struct fields
+    (`x T; y U`) into a field list, and declarations into a declaration
+    list. Left-associative, so the right operand is always one item. A pair
+    of different kinds has no instance. -/
+class DeclJoin (α β : Type) (γ : outParam Type) where
+  join : α → β → γ
+
+instance : DeclJoin NameType NameType (List NameType) := ⟨fun a b => [a, b]⟩
+instance : DeclJoin (List NameType) NameType (List NameType) := ⟨fun as b => as ++ [b]⟩
+instance : DeclJoin STypeDecl STypeDecl (List STypeDecl) := ⟨fun a b => [a, b]⟩
+instance : DeclJoin (List STypeDecl) STypeDecl (List STypeDecl) := ⟨fun as b => as ++ [b]⟩
+
+/-- The `;` rule's target in the type-declaration category. See
+    `DeclJoin`. -/
+def declJoin {α β γ : Type} [h : DeclJoin α β γ] (a : α) (b : β) : γ := h.join a b
+
+/-- What a struct's braces may hold: one field, or a `;`-separated list. -/
+class StructFields (α : Type) where
+  fields : α → List NameType
+
+instance : StructFields NameType := ⟨fun f => [f]⟩
+instance : StructFields (List NameType) := ⟨id⟩
+
+/-- `struct { … }`: a `TypeE`, so it stands where a type may and nowhere
+    else. -/
+def structOf {α : Type} (fs : α) [h : StructFields α] : TypeE :=
+  ⟨.strct ((h.fields fs).map fun f => (f.name, f.ty))⟩
+
+/-- `struct {}`. -/
+def structEmpty : TypeE := ⟨.strct []⟩
+
+/-- `type T U`, a type definition. -/
+def typeDefn (n : SExpr) [h : IdentName n] {α : Type} (t : α) [ht : TypeOf t false] :
+    STypeDecl :=
+  .defn h.name ht.toSType
+
+/-- `type T = U`, an alias. -/
+def typeAlias (n : SExpr) [h : IdentName n] {α : Type} (t : α) [ht : TypeOf t false] :
+    STypeDecl :=
+  .alias h.name ht.toSType
+
 end Surface
 
 /-! # Validating the `for` header

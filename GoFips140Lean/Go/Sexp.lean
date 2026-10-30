@@ -19,6 +19,7 @@ import GoFips140Lean.Go.Surface
 
       type ::= (basic "n") | (named nil "n") | (named "pkg" "n")
              | (array N type) | (ptr type) | (slice type) | (generic type type)
+             | (struct (("f" type) ...))
       expr ::= (lit N) | (ident "x") | (sel expr "f") | (call expr (expr ...))
              | (index expr expr) | (unop "op" expr) | (binop "op" expr expr)
              | (composite type-or-nil (elem ...)) | (addr expr) | (type type)
@@ -30,6 +31,15 @@ import GoFips140Lean.Go.Surface
              | (incdec expr "++") | (incdec expr "--") | (expr expr)
              | (ifreturn expr (expr ...)) | (ifpanic expr "msg")
              | (forcount "i" expr (stmt ...)) | (ret (expr ...))
+
+  The declaration trees (`SSig`, `STypeDecl`) print in the same style, for
+  the `#sig` and `#types` lines of the oracle:
+
+      sig   ::= (sig recv "name" (param ...) (type ...))
+      recv  ::= nil | ("name" type)
+      param ::= (("name" ...) type)
+      decl  ::= (defn "name" type) | (alias "name" type)
+      types ::= (decl ...)
 
   ## The evaluated tree
 
@@ -200,6 +210,8 @@ open Go (sexpQuote)
 def sexpList (items : List String) : String :=
   "(" ++ " ".intercalate items ++ ")"
 
+mutual
+
 def SType.toSexp : SType → String
   | .basic n => "(basic " ++ sexpQuote n ++ ")"
   | .named none n => "(named nil " ++ sexpQuote n ++ ")"
@@ -208,6 +220,16 @@ def SType.toSexp : SType → String
   | .ptr t => "(ptr " ++ t.toSexp ++ ")"
   | .slice t => "(slice " ++ t.toSexp ++ ")"
   | .generic t a => "(generic " ++ t.toSexp ++ " " ++ a.toSexp ++ ")"
+  | .strct fs => "(struct (" ++ SType.fieldItems fs ++ "))"
+
+/-- The fields of a struct type, each `("name" type)`, separated by single
+    spaces, as `GoType.fieldItems` prints them. -/
+def SType.fieldItems : List (String × SType) → String
+  | [] => ""
+  | [(f, t)] => "(" ++ sexpQuote f ++ " " ++ t.toSexp ++ ")"
+  | (f, t) :: rest => "(" ++ sexpQuote f ++ " " ++ t.toSexp ++ ") " ++ SType.fieldItems rest
+
+end
 
 mutual
 
@@ -285,5 +307,28 @@ end
     format. -/
 def stmtsToSexp (ss : List SStmt) : String :=
   "(" ++ SStmt.listItems ss ++ ")"
+
+/-- One parameter group, `(("name" ...) type)`. -/
+def SParam.toSexp (p : SParam) : String :=
+  "(" ++ sexpList (p.names.map sexpQuote) ++ " " ++ p.ty.toSexp ++ ")"
+
+/-- A signature, `(sig recv "name" (param ...) (type ...))`, the receiver
+    `("name" type)` or `nil`: the `line` payload of a `#sig` line. -/
+def SSig.toSexp (s : SSig) : String :=
+  let recv := match s.recv with
+    | none => "nil"
+    | some (n, t) => "(" ++ sexpQuote n ++ " " ++ t.toSexp ++ ")"
+  "(sig " ++ recv ++ " " ++ sexpQuote s.name ++ " " ++ sexpList (s.params.map SParam.toSexp)
+    ++ " " ++ sexpList (s.results.map SType.toSexp) ++ ")"
+
+/-- A type declaration, `(defn "name" type)` or `(alias "name" type)`. -/
+def STypeDecl.toSexp : STypeDecl → String
+  | .defn n t => "(defn " ++ sexpQuote n ++ " " ++ t.toSexp ++ ")"
+  | .alias n t => "(alias " ++ sexpQuote n ++ " " ++ t.toSexp ++ ")"
+
+/-- A package's type declarations, parenthesised: the `line` payload of a
+    `#types` line. -/
+def typeDeclsToSexp (ds : List STypeDecl) : String :=
+  sexpList (ds.map STypeDecl.toSexp)
 
 end Go.Surface

@@ -8,6 +8,11 @@
   `tools/oracle-check.sh asts` diffs them. Regenerate with
   `tools/normalize-go.py --emit`; `--check` fails if this file is not what the
   normalizer emits now.
+
+  For the packages whose declarations are emitted (`DECL_PACKAGES` in
+  tools/normalize-go.py), three more tables, printed after the first in the
+  same way: every function's parsed `<prefix>Sig`, each package's parsed
+  type declarations `<pkg>Types`, and each package's name `<pkg>Package`.
 -/
 import GoFips140Lean.Go.Surface
 import GoFips140Lean.Fips140.SubtleSrc
@@ -356,4 +361,95 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("sha512.block", Go.Phase1.Sha512.Src.blockSurface)
   , ("tls13.MasterSecret.ExporterMasterSecret", Go.Phase1.Tls13.Src.masterSecretExporterMasterSecretSurface)
   , ("tls13.EarlySecret.EarlyExporterMasterSecret", Go.Phase1.Tls13.Src.earlySecretEarlyExporterMasterSecretSurface)
+  ]
+
+def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
+  [ ("nistec/fiat.P224Element.One", Go.Phase1.NistecFiat.Src.p224ElementOneSig)
+  , ("nistec/fiat.P224Element.Equal", Go.Phase1.NistecFiat.Src.p224ElementEqualSig)
+  , ("nistec/fiat.P224Element.Set", Go.Phase1.NistecFiat.Src.p224ElementSetSig)
+  , ("nistec/fiat.P224Element.Add", Go.Phase1.NistecFiat.Src.p224ElementAddSig)
+  , ("nistec/fiat.P224Element.Sub", Go.Phase1.NistecFiat.Src.p224ElementSubSig)
+  , ("nistec/fiat.P224Element.Mul", Go.Phase1.NistecFiat.Src.p224ElementMulSig)
+  , ("nistec/fiat.P224Element.Square", Go.Phase1.NistecFiat.Src.p224ElementSquareSig)
+  , ("nistec/fiat.P224Element.Select", Go.Phase1.NistecFiat.Src.p224ElementSelectSig)
+  , ("nistec/fiat.p224InvertEndianness", Go.Phase1.NistecFiat.Src.p224InvertEndiannessSig)
+  , ("nistec/fiat.p224CmovznzU64", Go.Phase1.NistecFiat.Src.p224CmovznzU64Sig)
+  , ("nistec/fiat.p224Mul", Go.Phase1.NistecFiat.Src.p224MulSig)
+  , ("nistec/fiat.p224Square", Go.Phase1.NistecFiat.Src.p224SquareSig)
+  , ("nistec/fiat.p224Add", Go.Phase1.NistecFiat.Src.p224AddSig)
+  , ("nistec/fiat.p224Sub", Go.Phase1.NistecFiat.Src.p224SubSig)
+  , ("nistec/fiat.p224SetOne", Go.Phase1.NistecFiat.Src.p224SetOneSig)
+  , ("nistec/fiat.p224FromMontgomery", Go.Phase1.NistecFiat.Src.p224FromMontgomerySig)
+  , ("nistec/fiat.p224ToMontgomery", Go.Phase1.NistecFiat.Src.p224ToMontgomerySig)
+  , ("nistec/fiat.p224Selectznz", Go.Phase1.NistecFiat.Src.p224SelectznzSig)
+  , ("nistec/fiat.p224ToBytes", Go.Phase1.NistecFiat.Src.p224ToBytesSig)
+  , ("nistec/fiat.p224FromBytes", Go.Phase1.NistecFiat.Src.p224FromBytesSig)
+  , ("nistec/fiat.P256Element.One", Go.Phase1.NistecFiat.Src.p256ElementOneSig)
+  , ("nistec/fiat.P256Element.Equal", Go.Phase1.NistecFiat.Src.p256ElementEqualSig)
+  , ("nistec/fiat.P256Element.Set", Go.Phase1.NistecFiat.Src.p256ElementSetSig)
+  , ("nistec/fiat.P256Element.Add", Go.Phase1.NistecFiat.Src.p256ElementAddSig)
+  , ("nistec/fiat.P256Element.Sub", Go.Phase1.NistecFiat.Src.p256ElementSubSig)
+  , ("nistec/fiat.P256Element.Mul", Go.Phase1.NistecFiat.Src.p256ElementMulSig)
+  , ("nistec/fiat.P256Element.Square", Go.Phase1.NistecFiat.Src.p256ElementSquareSig)
+  , ("nistec/fiat.P256Element.Select", Go.Phase1.NistecFiat.Src.p256ElementSelectSig)
+  , ("nistec/fiat.p256InvertEndianness", Go.Phase1.NistecFiat.Src.p256InvertEndiannessSig)
+  , ("nistec/fiat.p256CmovznzU64", Go.Phase1.NistecFiat.Src.p256CmovznzU64Sig)
+  , ("nistec/fiat.p256Mul", Go.Phase1.NistecFiat.Src.p256MulSig)
+  , ("nistec/fiat.p256Square", Go.Phase1.NistecFiat.Src.p256SquareSig)
+  , ("nistec/fiat.p256Add", Go.Phase1.NistecFiat.Src.p256AddSig)
+  , ("nistec/fiat.p256Sub", Go.Phase1.NistecFiat.Src.p256SubSig)
+  , ("nistec/fiat.p256SetOne", Go.Phase1.NistecFiat.Src.p256SetOneSig)
+  , ("nistec/fiat.p256FromMontgomery", Go.Phase1.NistecFiat.Src.p256FromMontgomerySig)
+  , ("nistec/fiat.p256ToMontgomery", Go.Phase1.NistecFiat.Src.p256ToMontgomerySig)
+  , ("nistec/fiat.p256Selectznz", Go.Phase1.NistecFiat.Src.p256SelectznzSig)
+  , ("nistec/fiat.p256ToBytes", Go.Phase1.NistecFiat.Src.p256ToBytesSig)
+  , ("nistec/fiat.p256FromBytes", Go.Phase1.NistecFiat.Src.p256FromBytesSig)
+  , ("nistec/fiat.P384Element.One", Go.Phase1.NistecFiat.Src.p384ElementOneSig)
+  , ("nistec/fiat.P384Element.Equal", Go.Phase1.NistecFiat.Src.p384ElementEqualSig)
+  , ("nistec/fiat.P384Element.Set", Go.Phase1.NistecFiat.Src.p384ElementSetSig)
+  , ("nistec/fiat.P384Element.Add", Go.Phase1.NistecFiat.Src.p384ElementAddSig)
+  , ("nistec/fiat.P384Element.Sub", Go.Phase1.NistecFiat.Src.p384ElementSubSig)
+  , ("nistec/fiat.P384Element.Mul", Go.Phase1.NistecFiat.Src.p384ElementMulSig)
+  , ("nistec/fiat.P384Element.Square", Go.Phase1.NistecFiat.Src.p384ElementSquareSig)
+  , ("nistec/fiat.P384Element.Select", Go.Phase1.NistecFiat.Src.p384ElementSelectSig)
+  , ("nistec/fiat.p384InvertEndianness", Go.Phase1.NistecFiat.Src.p384InvertEndiannessSig)
+  , ("nistec/fiat.p384CmovznzU64", Go.Phase1.NistecFiat.Src.p384CmovznzU64Sig)
+  , ("nistec/fiat.p384Mul", Go.Phase1.NistecFiat.Src.p384MulSig)
+  , ("nistec/fiat.p384Square", Go.Phase1.NistecFiat.Src.p384SquareSig)
+  , ("nistec/fiat.p384Add", Go.Phase1.NistecFiat.Src.p384AddSig)
+  , ("nistec/fiat.p384Sub", Go.Phase1.NistecFiat.Src.p384SubSig)
+  , ("nistec/fiat.p384SetOne", Go.Phase1.NistecFiat.Src.p384SetOneSig)
+  , ("nistec/fiat.p384FromMontgomery", Go.Phase1.NistecFiat.Src.p384FromMontgomerySig)
+  , ("nistec/fiat.p384ToMontgomery", Go.Phase1.NistecFiat.Src.p384ToMontgomerySig)
+  , ("nistec/fiat.p384Selectznz", Go.Phase1.NistecFiat.Src.p384SelectznzSig)
+  , ("nistec/fiat.p384ToBytes", Go.Phase1.NistecFiat.Src.p384ToBytesSig)
+  , ("nistec/fiat.p384FromBytes", Go.Phase1.NistecFiat.Src.p384FromBytesSig)
+  , ("nistec/fiat.P521Element.One", Go.Phase1.NistecFiat.Src.p521ElementOneSig)
+  , ("nistec/fiat.P521Element.Equal", Go.Phase1.NistecFiat.Src.p521ElementEqualSig)
+  , ("nistec/fiat.P521Element.Set", Go.Phase1.NistecFiat.Src.p521ElementSetSig)
+  , ("nistec/fiat.P521Element.Add", Go.Phase1.NistecFiat.Src.p521ElementAddSig)
+  , ("nistec/fiat.P521Element.Sub", Go.Phase1.NistecFiat.Src.p521ElementSubSig)
+  , ("nistec/fiat.P521Element.Mul", Go.Phase1.NistecFiat.Src.p521ElementMulSig)
+  , ("nistec/fiat.P521Element.Square", Go.Phase1.NistecFiat.Src.p521ElementSquareSig)
+  , ("nistec/fiat.P521Element.Select", Go.Phase1.NistecFiat.Src.p521ElementSelectSig)
+  , ("nistec/fiat.p521InvertEndianness", Go.Phase1.NistecFiat.Src.p521InvertEndiannessSig)
+  , ("nistec/fiat.p521CmovznzU64", Go.Phase1.NistecFiat.Src.p521CmovznzU64Sig)
+  , ("nistec/fiat.p521Mul", Go.Phase1.NistecFiat.Src.p521MulSig)
+  , ("nistec/fiat.p521Square", Go.Phase1.NistecFiat.Src.p521SquareSig)
+  , ("nistec/fiat.p521Add", Go.Phase1.NistecFiat.Src.p521AddSig)
+  , ("nistec/fiat.p521Sub", Go.Phase1.NistecFiat.Src.p521SubSig)
+  , ("nistec/fiat.p521SetOne", Go.Phase1.NistecFiat.Src.p521SetOneSig)
+  , ("nistec/fiat.p521FromMontgomery", Go.Phase1.NistecFiat.Src.p521FromMontgomerySig)
+  , ("nistec/fiat.p521ToMontgomery", Go.Phase1.NistecFiat.Src.p521ToMontgomerySig)
+  , ("nistec/fiat.p521Selectznz", Go.Phase1.NistecFiat.Src.p521SelectznzSig)
+  , ("nistec/fiat.p521ToBytes", Go.Phase1.NistecFiat.Src.p521ToBytesSig)
+  , ("nistec/fiat.p521FromBytes", Go.Phase1.NistecFiat.Src.p521FromBytesSig)
+  ]
+
+def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=
+  [ ("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)
+  ]
+
+def Go.Generated.packageTable : List (String × String) :=
+  [ ("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)
   ]

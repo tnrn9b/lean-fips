@@ -40,6 +40,15 @@
 //
 // Anything outside the mapping table (see `astStmt` and `astExpr`) exits 1
 // naming the construct and its position in the synthesized source.
+//
+// An entry may also carry a function's normalized head ("sigsrc", with the
+// pinned file it comes from in "sigfile"), and a package entry carries the
+// package's normalized type declarations and package clause ("decls",
+// "package", with its pinned files in "declfiles"). After the body lines
+// the mode prints `<name>#sig\t(sig ...)` per head, then
+// `<name>#types\t(...)` and `<name>#package\t"name"` per package, and checks
+// each normalized text against go/parser's reading of the pinned files; see
+// `sigLine` and `declLines`.
 package main
 
 import (
@@ -143,8 +152,21 @@ type fragmentEntry struct {
 	// the original body through this same mode; astLine uses neither.
 	Original string   `json:"original,omitempty"`
 	Rewrites []string `json:"rewrites,omitempty"`
+	// SigSrc is the function's normalized head (`<prefix>SigSrc`) and SigFile
+	// the pinned file it comes from; see sigLine.
+	SigSrc  string `json:"sigsrc,omitempty"`
+	SigFile string `json:"sigfile,omitempty"`
+	// A package entry has Decls, Package and DeclFiles and no fragment; see
+	// declLines.
+	Decls     string   `json:"decls,omitempty"`
+	Package   string   `json:"package,omitempty"`
+	DeclFiles []string `json:"declfiles,omitempty"`
 }
 
+// asts prints, in order: one body line per function entry (an entry without
+// Decls); then one `<name>#sig` line per function entry with a SigSrc; then a
+// `<name>#types` and a `<name>#package` line per package entry. This is the
+// order of `lake exe print-asts`.
 func asts(path string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -160,8 +182,241 @@ func asts(path string) {
 		fail("asts: %s: no fragments", path)
 	}
 	for _, e := range entries {
-		fmt.Printf("%s\t%s\n", e.Name, astLine(e))
+		if e.Decls == "" {
+			fmt.Printf("%s\t%s\n", e.Name, astLine(e))
+		}
 	}
+	for _, e := range entries {
+		if e.SigSrc != "" {
+			fmt.Printf("%s#sig\t%s\n", e.Name, sigLine(e))
+		}
+	}
+	for _, e := range entries {
+		if e.Decls != "" {
+			types, pkg := declLines(e)
+			fmt.Printf("%s#types\t%s\n%s#package\t%s\n", e.Name, types, e.Name, pkg)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Declarations: signatures, type declarations and the package clause, in the
+// format of Go.Surface.SSig.toSexp, typeDeclsToSexp and sexpQuote
+// (GoFips140Lean/Go/Sexp.lean):
+//
+//	sig   ::= (sig recv "name" (param ...) (type ...))
+//	recv  ::= nil | ("name" type)
+//	param ::= (("name" ...) type)
+//	decl  ::= (defn "name" type) | (alias "name" type)
+//	types ::= (decl ...)
+//
+// Each normalized text is also checked against the pinned file it was taken
+// from: the text and the file's own declaration must render the same, or the
+// run fails naming the function or package. That is what trusts the
+// normalizer's declaration step (tools/normalize-go.py, `decl_text`) to Go's
+// reading of the source.
+
+// parsedFile is a pinned file as go/parser read it, with its file set.
+type parsedFile struct {
+	fset *token.FileSet
+	f    *ast.File
+}
+
+// parsedFiles caches the pinned files a run reads.
+var parsedFiles = map[string]parsedFile{}
+
+func parsePinned(path string) (*token.FileSet, *ast.File) {
+	if p, ok := parsedFiles[path]; ok {
+		return p.fset, p.f
+	}
+	src, err := os.ReadFile(path)
+	if err != nil {
+		fail("asts: %v", err)
+	}
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, path, src, 0)
+	if err != nil {
+		fail("asts: %s: %v", path, err)
+	}
+	parsedFiles[path] = parsedFile{fset, f}
+	return fset, f
+}
+
+// sigLine renders e.SigSrc, and fails unless the function of the same name
+// and receiver in e.SigFile renders the same.
+func sigLine(e fragmentEntry) string {
+	src := "package p\n" + e.SigSrc + " {}\n"
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, e.Name+".go", src, 0)
+	if err != nil {
+		fail("asts: %s: the signature does not parse: %v", e.Name, err)
+	}
+	if len(f.Decls) != 1 {
+		fail("asts: %s: the signature is not one declaration", e.Name)
+	}
+	fn, ok := f.Decls[0].(*ast.FuncDecl)
+	if !ok {
+		fail("asts: %s: the signature is not a function", e.Name)
+	}
+	c := &converter{fset: fset, fn: e.Name}
+	got := c.sig(fn)
+	if e.SigFile == "" {
+		fail("asts: %s: a signature with no pinned file", e.Name)
+	}
+	pfset, pf := parsePinned(e.SigFile)
+	pc := &converter{fset: pfset, fn: e.Name + " (pinned file)"}
+	var match []*ast.FuncDecl
+	for _, d := range pf.Decls {
+		g, ok := d.(*ast.FuncDecl)
+		if ok && g.Name.Name == fn.Name.Name && recvBase(g) == recvBase(fn) {
+			match = append(match, g)
+		}
+	}
+	if len(match) != 1 {
+		fail("asts: %s: %d functions named %s in %s", e.Name, len(match), fn.Name.Name, e.SigFile)
+	}
+	if want := pc.sig(match[0]); want != got {
+		fail("asts: %s: the normalized signature and the pinned file render differently:\n  normalized %s\n  pinned     %s",
+			e.Name, got, want)
+	}
+	return got
+}
+
+// recvBase is the receiver's base type name, or "-" for a plain function.
+func recvBase(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 {
+		return "-"
+	}
+	t := fn.Recv.List[0].Type
+	if s, ok := t.(*ast.StarExpr); ok {
+		t = s.X
+	}
+	if id, ok := t.(*ast.Ident); ok {
+		return id.Name
+	}
+	return "?"
+}
+
+// sig renders a function's head. The grammar admits one named receiver,
+// named parameters, and at most one unnamed result; anything else is
+// refused.
+func (c *converter) sig(fn *ast.FuncDecl) string {
+	if fn.Type.TypeParams != nil {
+		c.refuse(fn, "type parameters")
+	}
+	recv := "nil"
+	if fn.Recv != nil {
+		if len(fn.Recv.List) != 1 || len(fn.Recv.List[0].Names) != 1 {
+			c.refuse(fn.Recv, "receiver (want one named receiver)")
+		}
+		r := fn.Recv.List[0]
+		recv = "(" + quote(c.name(r.Names[0], "receiver name")) + " " + c.typ(r.Type) + ")"
+	}
+	params := make([]string, 0, len(fn.Type.Params.List))
+	for _, p := range fn.Type.Params.List {
+		if len(p.Names) == 0 {
+			c.refuse(p, "parameter with no name")
+		}
+		if _, ok := p.Type.(*ast.Ellipsis); ok {
+			c.refuse(p, "variadic parameter")
+		}
+		names := make([]string, 0, len(p.Names))
+		for _, n := range p.Names {
+			names = append(names, quote(c.name(n, "parameter name")))
+		}
+		params = append(params, "(("+strings.Join(names, " ")+") "+c.typ(p.Type)+")")
+	}
+	results := []string{}
+	if fn.Type.Results != nil {
+		if len(fn.Type.Results.List) != 1 || len(fn.Type.Results.List[0].Names) != 0 {
+			c.refuse(fn.Type.Results, "results (want at most one unnamed result)")
+		}
+		results = append(results, c.typ(fn.Type.Results.List[0].Type))
+	}
+	return "(sig " + recv + " " + quote(fn.Name.Name) + " (" + strings.Join(params, " ") + ") (" +
+		strings.Join(results, " ") + "))"
+}
+
+// typeDecls renders every top-level type declaration of f, in source order.
+func (c *converter) typeDecls(f *ast.File) []string {
+	var out []string
+	for _, d := range f.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.TYPE {
+			continue
+		}
+		if gd.Lparen.IsValid() {
+			c.refuse(gd, "grouped type declaration")
+		}
+		for _, s := range gd.Specs {
+			ts := s.(*ast.TypeSpec)
+			if ts.TypeParams != nil {
+				c.refuse(ts, "type parameters")
+			}
+			kind := "defn"
+			if ts.Assign.IsValid() {
+				kind = "alias"
+			}
+			out = append(out, "("+kind+" "+quote(c.name(ts.Name, "type name"))+" "+c.declType(ts.Type)+")")
+		}
+	}
+	return out
+}
+
+// declType is typ, and a struct type: named fields, one name each, no tags.
+func (c *converter) declType(e ast.Expr) string {
+	st, ok := e.(*ast.StructType)
+	if !ok {
+		return c.typ(e)
+	}
+	fields := []string{}
+	for _, fl := range st.Fields.List {
+		if len(fl.Names) != 1 {
+			c.refuse(fl, "struct field (want one name and a type)")
+		}
+		if fl.Tag != nil {
+			c.refuse(fl, "struct field tag")
+		}
+		fields = append(fields, "("+quote(c.name(fl.Names[0], "field name"))+" "+c.typ(fl.Type)+")")
+	}
+	return "(struct (" + strings.Join(fields, " ") + "))"
+}
+
+// declLines renders e.Decls and e.Package, and fails unless the pinned files
+// e.DeclFiles, in order, hold the same type declarations and each has the
+// same package clause.
+func declLines(e fragmentEntry) (string, string) {
+	src := e.Package + "\n" + e.Decls + "\n"
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, e.Name+".go", src, 0)
+	if err != nil {
+		fail("asts: %s: the declarations do not parse: %v", e.Name, err)
+	}
+	c := &converter{fset: fset, fn: e.Name}
+	for _, d := range f.Decls {
+		if gd, ok := d.(*ast.GenDecl); !ok || gd.Tok != token.TYPE {
+			c.refuse(d, "declaration other than `type`")
+		}
+	}
+	got := c.typeDecls(f)
+	if len(e.DeclFiles) == 0 {
+		fail("asts: %s: declarations with no pinned files", e.Name)
+	}
+	var want []string
+	for _, path := range e.DeclFiles {
+		pfset, pf := parsePinned(path)
+		if pf.Name.Name != f.Name.Name {
+			fail("asts: %s: %s has package %s, the clause says %s", e.Name, path, pf.Name.Name, f.Name.Name)
+		}
+		pc := &converter{fset: pfset, fn: e.Name + " (" + path + ")"}
+		want = append(want, pc.typeDecls(pf)...)
+	}
+	gs, ws := "("+strings.Join(got, " ")+")", "("+strings.Join(want, " ")+")"
+	if gs != ws {
+		fail("asts: %s: the normalized type declarations and the pinned files render differently:\n  normalized %s\n  pinned     %s",
+			e.Name, gs, ws)
+	}
+	return gs, quote(f.Name.Name)
 }
 
 // astLine parses `package p; func F<signature> { <fragment> }` and renders the

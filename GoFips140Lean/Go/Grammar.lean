@@ -339,6 +339,54 @@ def stmtLevel : Int := 0
     floor of 60. The loosest rule in the table. -/
 def seqLevel : Int := -1
 
+/-! ### The declaration categories' rungs
+
+  `go_sig`, `go_typedecl` and `go_package` are categories of their own (see
+  "The declaration categories" at the end of this file), so their rungs are
+  independent of the ladder above; only `typeLevel` and `primaryLevel` are
+  shared, for the type rules each category repeats. Each rung is forced by
+  the slot it must fit.
+
+  In `go_sig`:
+
+  * `paramSepLevel = 0`: the parameter comma. The parameter list sits
+    between `(` and `)`, a delimited slot, which takes the flat 60, so the
+    comma's node must be at least 60, a rung of at least 0. Being
+    right-associative, it demands 61 of its left operand and 60 of its right.
+  * `paramLevel = 1`: the juxtaposition `x T`. Its node (61) must satisfy the
+    comma's left operand (61), so the rung is at least 1.
+
+  In `go_typedecl` both rungs sit BELOW the delimited floor of 60, and must:
+
+  * `typeSepLevel = -2`, `fieldLevel = -1`: the `;` (node 58, operands 58
+    and 59) and the juxtaposition `x T` of a struct field (node 59). The name
+    slot of `type n "=" t` is delimited, so it takes the flat 60 and would
+    take any node at or above it. Measured with the two at 0 and 1 (nodes 60
+    and 61): that slot took `p256Uint1 uint64; type p256Int1 int64; …` whole,
+    and a list of declarations failed with "unexpected end of input; expected
+    '='". Below 60 the slot takes the name alone. The struct's braces, the
+    one slot that must take a field list, carry `blockBody` (DSLean change
+    10), whose first alternative parses the slot at 0, as the `for` body's
+    does.
+  * `typeDeclLevel = 2`: the `type` rules, and the result slot of the `func`
+    rules in `go_sig`. Their undelimited slots demand `61 + 2 = 63`
+    (`type n t`) or `60 + 2 = 62` (`type n "=" t` and `func … ")" r`,
+    patterns interspersed with atoms), above every juxtaposition and
+    separator of both categories: in `type p256Uint1 uint64` the name slot
+    stops at `p256Uint1`, and in `type A = [4]uint64; type B …` the type stops
+    before the `;`. -/
+
+/-- The parameter comma of `go_sig`. -/
+def paramSepLevel : Int := 0
+/-- `x T` in `go_sig`: a parameter or the receiver. -/
+def paramLevel : Int := 1
+/-- The `;` of `go_typedecl`, between struct fields and between declarations. -/
+def typeSepLevel : Int := -2
+/-- `x T` in `go_typedecl`: a struct field. -/
+def fieldLevel : Int := -1
+/-- The `type` rules, and the `func` rules' result slot. -/
+def typeDeclLevel : Int := 2
+
 end Precedence
 
 end Go
@@ -824,8 +872,9 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- so it takes a `;`-separated statement list (the sequencing node, 59, is
   -- below the delimited floor of 60) when the closing `}` follows, and
   -- otherwise is parsed exactly as before. This is the only rule in the
-  -- table with the option; the composite-literal braces above do not take
-  -- it, because an element list is not a statement list. See the note above
+  -- `go` table with the option (the one other is `go_typedecl`'s `struct`
+  -- rule, at the end of this file); the composite-literal braces above do
+  -- not take it, because an element list is not a statement list. See the note above
   -- `Precedence.stmtLevel` for why no previously accepted tree changes.
   "for" init ";" cnd ";" post "{" body "}"
     <==> Go.Surface.mkForCount init cnd post body
@@ -882,3 +931,113 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- `(a ++ b : List Go.Surface.SStmt)`; for two statement lists
   -- `Go.Surface.seq` is that same append.
   a ";" b <==> Go.Surface.seq a b ; (precedence := seqLevel)
+
+/-! # The declaration categories
+
+  Three categories of their own, one per kind of declaration text the
+  normalizer emits beside a function body: `go_sig` parses a function or
+  method head (`func (e *P256Element) Add(t1, t2 *P256Element) *P256Element`)
+  into a `Go.Surface.SSig`, `go_typedecl` parses `type` declarations into a
+  `Go.Surface.STypeDecl` or, separated by `;`, a list of them, and
+  `go_package` parses the package clause into the package name.
+
+  **Why categories of their own, not rules of `go`.** A head, a `type`
+  declaration and a package clause never occur inside a function body, so
+  rules for them in `go` would only add readings to body text: `x T`, the
+  juxtaposition every parameter needs, would make the statement grammar
+  ambiguous exactly as the juxtaposition sequencing rule did (see the note on
+  the sequencing rule above). In their own categories the rules meet only
+  declaration text, and the `go` table is untouched. Each `external` is at
+  the top level for the reason given for `go` at the head of this file.
+
+  **No DSLean change was needed.** DSLean's parsers are scoped to the
+  category's namespace, so the atoms `func`, `type`, `struct` and `package`
+  are keywords only while these categories parse and do not reach the `go`
+  category or ordinary Lean. Each category declares the same four clauses as
+  `go`: identifiers are data (`identCast`), so a dotted name is re-parsed in
+  the category through its own `.` rule (DSLean change 7); numerals follow
+  Go's rules; and the input passes Go's lexical pre-scan.
+
+  **Types** are the type rules of `go`, repeated per category with the same
+  targets (`Go.Surface.arrayOf`, `sliceOf`, `star`, `SExpr.sel`), so a type
+  here has the tree it has in a `var` declaration; `go_typedecl` adds
+  `struct { … }`. They sit at `typeLevel`, so an element or pointee type
+  takes a primary and nothing after it. -/
+
+external go_sig (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.ident) (numberSyntax := "go") (lexicalSyntax := "go") where
+  -- Types, as in `go`.
+  "[" n "]" t <==> Go.Surface.arrayOf n t ; (precedence := typeLevel)
+  "[" "]" t <==> Go.Surface.sliceOf t ; (precedence := typeLevel)
+  "*" e <==> Go.Surface.star e ; (precedence := typeLevel)
+  x "." f <==> Go.Surface.SExpr.sel x (Go.Surface.selName f) ; (precedence := primaryLevel)
+
+  -- `x T`: a parameter or the receiver (`Go.Surface.nameType`).
+  x t <==> Go.Surface.nameType x t ; (precedence := paramLevel)
+
+  -- The parameter comma. RIGHT-associative, so that `a, b *T, cond int` is
+  -- `a , ((b *T) , (cond int))` and a run of bare names joins the group of
+  -- the typed name after it (`Go.Surface.paramJoin`). The list sits in the
+  -- delimited `(`…`)` slot, which takes the comma's node (60).
+  a "," b <==> Go.Surface.paramJoin a b ; (precedence := paramSepLevel) (rightAssociative := true)
+
+  -- `func name(params) result` and `func (r T) name(params) result`, with
+  -- the parameter list and the one unnamed result each optional: eight
+  -- rules, since a slot cannot be empty. A parenthesized result list,
+  -- `(*P256Element, error)`, and named results have no rule; no in-scope
+  -- function has either, and `go-oracle asts` refuses both.
+  "func" n "(" ")" <==> Go.Surface.SSig.mk none (Go.Surface.identName n) [] []
+    ; (precedence := typeDeclLevel)
+  "func" n "(" ps ")" <==> Go.Surface.SSig.mk none (Go.Surface.identName n) (Go.Surface.paramList ps) []
+    ; (precedence := typeDeclLevel)
+  "func" n "(" ")" r <==> Go.Surface.SSig.mk none (Go.Surface.identName n) [] [Go.Surface.typeOf r]
+    ; (precedence := typeDeclLevel)
+  "func" n "(" ps ")" r <==>
+    Go.Surface.SSig.mk none (Go.Surface.identName n) (Go.Surface.paramList ps) [Go.Surface.typeOf r]
+    ; (precedence := typeDeclLevel)
+  "func" "(" rv ")" n "(" ")" <==>
+    Go.Surface.SSig.mk (Go.Surface.recvOf rv) (Go.Surface.identName n) [] []
+    ; (precedence := typeDeclLevel)
+  "func" "(" rv ")" n "(" ps ")" <==>
+    Go.Surface.SSig.mk (Go.Surface.recvOf rv) (Go.Surface.identName n) (Go.Surface.paramList ps) []
+    ; (precedence := typeDeclLevel)
+  "func" "(" rv ")" n "(" ")" r <==>
+    Go.Surface.SSig.mk (Go.Surface.recvOf rv) (Go.Surface.identName n) [] [Go.Surface.typeOf r]
+    ; (precedence := typeDeclLevel)
+  "func" "(" rv ")" n "(" ps ")" r <==>
+    Go.Surface.SSig.mk (Go.Surface.recvOf rv) (Go.Surface.identName n) (Go.Surface.paramList ps)
+      [Go.Surface.typeOf r]
+    ; (precedence := typeDeclLevel)
+
+external go_typedecl (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.ident) (numberSyntax := "go") (lexicalSyntax := "go") where
+  -- Types, as in `go`, and `struct { … }`, whose fields are `x T` items
+  -- separated by `;`, as a struct written on one line separates them. A
+  -- field list of several names (`a, b T`), an embedded field and a tag have
+  -- no rule; no pinned struct has one, and `go-oracle asts` refuses them.
+  -- The braces carry `blockBody` (DSLean change 10): the field list's nodes
+  -- sit below the delimited floor of 60 (see `Precedence.typeSepLevel`), and
+  -- the option's first alternative parses the slot at 0 when `}` follows.
+  "[" n "]" t <==> Go.Surface.arrayOf n t ; (precedence := typeLevel)
+  "[" "]" t <==> Go.Surface.sliceOf t ; (precedence := typeLevel)
+  "*" e <==> Go.Surface.star e ; (precedence := typeLevel)
+  x "." f <==> Go.Surface.SExpr.sel x (Go.Surface.selName f) ; (precedence := primaryLevel)
+  "struct" "{" "}" <==> Go.Surface.structEmpty ; (precedence := typeLevel)
+  "struct" "{" fs "}" <==> Go.Surface.structOf fs ; (precedence := typeLevel) (blockBody := true)
+
+  -- `x T`: a struct field.
+  x t <==> Go.Surface.nameType x t ; (precedence := fieldLevel)
+
+  -- `type T U` and `type T = U`: a definition and an alias, which are
+  -- different declarations. Lean's longest match tells them apart: on
+  -- `type T = U` the definition rule fails at `=`.
+  "type" n t <==> Go.Surface.typeDefn n t ; (precedence := typeDeclLevel)
+  "type" n "=" t <==> Go.Surface.typeAlias n t ; (precedence := typeDeclLevel)
+
+  -- `;` between struct fields and between declarations, which the normalizer
+  -- writes where Go's semicolon rule puts one (`Go.Surface.DeclJoin` keeps
+  -- the two kinds of list apart). Left-associative, so a list is flat.
+  a ";" b <==> Go.Surface.declJoin a b ; (precedence := typeSepLevel)
+
+external go_package (identCast := Go.Surface.SExpr.ident) (lexicalSyntax := "go") where
+  -- `package fiat`: the package name. The name must be an identifier
+  -- (`Go.Surface.IdentName`).
+  "package" x <==> Go.Surface.identName x

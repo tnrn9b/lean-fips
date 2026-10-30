@@ -119,7 +119,11 @@ jobs:
       # original body and requires it to equal the normalized fragment's
       # rendering (the normalization pass is checked against go/parser);
       # `mutation-asts` also drops a statement from one fragment and requires
-      # that comparison to fail.
+      # that comparison to fail. For `nistec/fiat`, `asts` also compares each
+      # parsed signature and the parsed type declarations and package clause,
+      # and checks their normalized text against the pinned files;
+      # `mutation-asts` swaps two parameter names, once on the Lean side and
+      # once in a signature's text, and requires each to be caught.
       - name: Oracle check - derived ASTs agree with go/parser
         run: tools/oracle-check.sh asts
 
