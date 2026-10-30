@@ -7,7 +7,8 @@
 #   and the two pinned sources; the script refuses any tree that differs.
 #
 # Writes into tools/fips-inventory/out/ (git-ignored) and prints the report
-# that reproduces the figures in the FIPS-140 coverage roadmap.
+# that reproduces the figures in the FIPS-140 coverage roadmap. Among its
+# outputs is out/phase1-set.tsv, the Phase 1 function set.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -49,5 +50,10 @@ keep = {l.strip() for l in open(os.path.join(out, "purego-files.txt")) if l.stri
 fns = [f for f in d["functions"] if f"{f['Pkg']}/{f['File']}" in keep and not f["NoBody"]]
 json.dump(fns, open(os.path.join(out, "purego.json"), "w"))
 PY
+
+# The Phase 1 function set: one line per function, `<file below
+# crypto/internal/>\t<receiver or ->\t<name>`, sorted. tools/phase1-set.tsv is
+# the committed copy; `normalize-go.py --check-scope` holds the manifest to it.
+( cd "$OUT" && PYTHONDONTWRITEBYTECODE=1 python3 "$HERE/report.py" --phase1-set ) > "$OUT/phase1-set.tsv"
 
 ( cd "$OUT" && PYTHONDONTWRITEBYTECODE=1 python3 "$HERE/report.py" )

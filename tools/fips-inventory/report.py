@@ -24,6 +24,32 @@ def selftest(f):
     return f["Name"] == "init" and any(
         k in f["PkgCalls"] for k in ("crypto/internal/fips140.CAST", "crypto/internal/fips140.PCT"))
 
+def phase_sets():
+    """The cumulative function set after each phase: [(phase, indices into R)]."""
+    out = []
+    have = set(); done = set(i for i, (f, b) in enumerate(R) if not b)
+    for ph, cs in PHASES:
+        have |= cs
+        done |= {i for i, (f, b) in enumerate(R)
+                 if i not in done and (b <= have or (selftest(f) and ph >= "2"))}
+        out.append((ph, set(done)))
+    return out
+
+def phase1_lines():
+    """`--phase1-set`: one line per Phase 1 function,
+    `<file path below crypto/internal/>\t<receiver or ->\t<name>`, sorted."""
+    ph, idx = phase_sets()[0]
+    assert ph == "1"
+    lines = []
+    for i in idx:
+        f = R[i][0]
+        recv, _, name = f["Name"].rpartition(".")
+        lines.append("%s/%s\t%s\t%s" % (f["Pkg"], f["File"], recv or "-", name))
+    if len(set(lines)) != len(lines):
+        dup = sorted({l for l in lines if lines.count(l) > 1})
+        sys.exit("report.py: --phase1-set: a function occurs twice: %s" % ", ".join(dup))
+    return sorted(lines)
+
 def short(p):
     return p.replace("fips140/", "") or "fips140"
 
@@ -62,4 +88,9 @@ def main():
               f"fit {sum(1 for _, b in L if not b)}  complete in {comp}")
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--phase1-set"]:
+        sys.stdout.write("".join(l + "\n" for l in phase1_lines()))
+    elif sys.argv[1:]:
+        sys.exit("usage: report.py [--phase1-set]")
+    else:
+        main()
