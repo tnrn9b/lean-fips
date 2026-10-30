@@ -26,8 +26,8 @@ meaning:
 `vhead`, recurses on `vtail` and rebuilds with `vcons`. Their lemmas are then
 by induction on `n`, with `val_vcons` (the value of a cons) and
 `vcons_vhead_vtail` (the eta law) as the only vector facts the inductions need.
-Tasks 3 and 4 build on these, so the same one-limb-at-a-time shape is kept
-throughout.
+The modular add/sub and Montgomery files build on these, so the same
+one-limb-at-a-time shape is kept throughout.
 
 `val v` is `v[0].toNat + 2^64 * v[1].toNat + 2^128 * v[2].toNat + ...`, that is
 `Σ i, v[i].toNat * 2^(64*i)`.

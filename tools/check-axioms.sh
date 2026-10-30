@@ -375,6 +375,14 @@ THEOREMS=(
   "Go.Arith.selectV_one"
   "Go.Arith.maskV_zero"
   "Go.Arith.maskV_ones"
+  # Phase 1 piece 4: generic modular add, sub and select
+  # (Arith/ModArith.lean).
+  "Go.Arith.modSelect_correct"
+  "Go.Arith.u64_eq_zero_of_toNat"
+  "Go.Arith.u64_eq_one_of_toNat"
+  "Go.Arith.sub64_zero_borrow"
+  "Go.Arith.modAdd_correct"
+  "Go.Arith.modSub_correct"
 )
 
 # ---------------------------------------------------------------------------

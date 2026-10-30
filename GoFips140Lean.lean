@@ -37,3 +37,4 @@ import GoFips140Lean.Fips140.SubtleDerived
 import GoFips140Lean.Fips140.SubtleKAT
 import GoFips140Lean.Arith.Word
 import GoFips140Lean.Arith.Limbs
+import GoFips140Lean.Arith.ModArith

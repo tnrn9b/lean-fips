@@ -34,3 +34,15 @@ open Go.Arith
 #guard maskV 0 (#v[1, 2] : Vector UInt64 2) = #v[0, 0]
 #guard maskV 0xffffffffffffffff (#v[1, 2] : Vector UInt64 2) = #v[1, 2]
 #guard maskV 0xff (#v[0x1ff, 2] : Vector UInt64 2) = #v[0xff, 2]
+
+-- selectV where only some limbs differ.
+#guard selectV 0 (#v[1, 2, 3] : Vector UInt64 3) #v[1, 9, 3] = #v[1, 2, 3]
+#guard selectV 1 (#v[1, 2, 3] : Vector UInt64 3) #v[1, 9, 3] = #v[1, 9, 3]
+#guard selectV 1 (#v[1, 2, 3] : Vector UInt64 3) #v[7, 2, 3] = #v[7, 2, 3]
+
+-- One limb with a carry or borrow out.
+#guard addChain (#v[0xffffffffffffffff] : Vector UInt64 1) #v[1] 0 = (#v[0], 1)
+#guard addChain (#v[0xffffffffffffffff] : Vector UInt64 1) #v[0xffffffffffffffff] 1
+  = (#v[0xffffffffffffffff], 1)
+#guard subChain (#v[0] : Vector UInt64 1) #v[1] 0 = (#v[0xffffffffffffffff], 1)
+#guard subChain (#v[0] : Vector UInt64 1) #v[0xffffffffffffffff] 1 = (#v[0], 1)
