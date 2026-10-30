@@ -206,7 +206,7 @@ def _is_ident_byte(b: int) -> bool:
     return b == 0x5F or 0x30 <= b <= 0x39 or 0x41 <= b <= 0x5A or 0x61 <= b <= 0x7A or b >= 0x80
 
 
-def _tokens(src: bytes) -> list:
+def tokens(src: bytes) -> list:
     regions = scan_regions(src)
     toks = []
     ri = 0
@@ -370,7 +370,7 @@ def find_functions(src: bytes) -> list:
     literals, that begins a declaration (so not `var f func()` or `type F
     func()`, and not a func literal inside a body or a `var (...)` block).
     """
-    toks = _tokens(src)
+    toks = tokens(src)
     out = []
     depth = 0
     k = 0

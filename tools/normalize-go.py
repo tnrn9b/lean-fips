@@ -43,11 +43,14 @@ hand-written. Neither changes how a derived definition is produced.
          removed, so the text starts at column 0;
      (c) `;` inserted as a SEPARATOR between consecutive statements at the
          same nesting level — never before a closing `}`, never after the
-         final statement of a block.
+         final statement of a block. The positions come from goscan's token
+         stream by Go's own automatic-semicolon rule (a `;` after a token that
+         can end a statement when the next token starts a line), with the
+         `;` that would precede a `}` or end the body then dropped.
 
-   Step (c) is NOT Go's automatic semicolon insertion. ASI terminates every
-   statement, the last one in a block included, and the grammar rejects
-   precisely that (see Tests/GrammarStmt.lean for the three measured
+   Step (c) is Go's automatic semicolon insertion MINUS its trailing
+   semicolons. ASI terminates every statement, the last one in a block
+   included, and the grammar rejects precisely that (see Tests/GrammarStmt.lean for the three measured
    positions). Both forms are legal Go with the same meaning; that was checked
    with `go build`, `go vet` and `gofmt -d` rather than argued.
 
@@ -89,9 +92,9 @@ interpreted and raw strings and rune literals, and finds functions by token
 rather than by regex. Comments are STRIPPED before separators are inserted
 (`<name>GoSrc` still carries them: it is byte-exact).
 
-`insert_separators` still works on whole LINES, and a raw (backquoted) string
-can span lines and has its VALUE changed by an inserted `;` while the result
-still parses. So `check_fragment_safe` refuses any body containing one,
+`insert_separators` works on goscan's token stream, but a raw (backquoted)
+string can span lines and an inserted `;` would change its VALUE while the
+result still parses. So `check_fragment_safe` refuses any body containing one,
 naming the byte offset. Interpreted strings are fine (they cannot span
 lines). `constant_time.go` has no raw string; `xor.go` is a different file
 and Task 11 processes it, so this is an explicit refusal now rather than a
@@ -128,13 +131,11 @@ def read_pinned(pf, root):
 def check_fragment_safe(name, body):
     """Refuse a body this normalizer cannot separate correctly.
 
-    `insert_separators` works on whole LINES. Comments are stripped before it
-    runs (see `mechanical`) and an interpreted string cannot span lines, so
-    neither can mislead it. A RAW (backquoted) string can: it may span lines,
+    Comments are stripped before `insert_separators` runs (see `mechanical`)
+    and an interpreted string cannot span lines, so neither can mislead it. A RAW (backquoted) string can: it may span lines,
     and appending `;` inside one changes the string's VALUE while the result
     still parses, which is a silent miscompile -- the one outcome this
-    project's spec forbids. Measured on the line-based pass before the
-    tokenizer existed:
+    project's spec forbids. Measured on the earlier line-based pass:
 
         mechanical("\\ts := `line1\\n    line2`\\n\\tc = d")
           -> 's := `line1;\\nline2`;\\nc = d'   -- `;` INJECTED INTO a raw string
@@ -147,8 +148,8 @@ def check_fragment_safe(name, body):
         goscan.refuse_literals(body.encode("utf-8"), "normalize-go: %s's body" % name)
     except goscan.GoScanError as e:
         sys.exit(
-            "%s\n  insert_separators works on whole lines and would append ';' "
-            "inside a raw string. Refusing rather than guessing." % e
+            "%s\n  a raw string is not supported by the separator pass and could "
+            "have a ';' placed inside it. Refusing rather than guessing." % e
         )
 
 
@@ -204,8 +205,10 @@ def net_depth(line):
         sys.exit("normalize-go: net_depth: %s" % e)
 
 
-def insert_separators(lines):
-    """Insert `;` between consecutive statements at the same nesting level.
+def _insert_separators_by_line(lines):
+    """REFERENCE ONLY (the selftest compares against it): the earlier line-based pass.
+
+    Insert `;` between consecutive statements at the same nesting level.
 
     Operates on a list of lines whose braces are balanced overall. A STATEMENT
     UNIT is a maximal run of lines whose brace depth returns to where it
@@ -253,7 +256,7 @@ def insert_separators(lines):
         # between the header line and the closing line.
         if len(unit) > 1:
             inner = [ln for _, ln in unit[1:-1]]
-            rewritten = insert_separators(inner)
+            rewritten = _insert_separators_by_line(inner)
             for (idx, _), new in zip(unit[1:-1], rewritten):
                 out[idx] = new
         # Separator, not terminator: nothing after the last statement.
@@ -261,6 +264,56 @@ def insert_separators(lines):
             last_idx = unit[-1][0]
             out[last_idx] = out[last_idx] + ";"
     return out
+
+
+def insert_separators(lines):
+    """Insert `;` between statements, where Go's own rule puts one.
+
+    The rule is the one the Go spec states and the Go lexer applies: a `;`
+    follows a token that can end a statement (an identifier, a literal,
+    `break` `continue` `fallthrough` `return`, `++` `--`, or a closing
+    `)` `]` `}`) when the next token starts a new line, or when the input
+    ends. `goscan` carries both facts on each token (`ends_stmt`,
+    `nl_before`), so the rule is applied to the token stream and not to
+    lines. It is purely lexical: it does not look at brackets or braces. gofmt
+    never leaves a statement-ending token at the end of a line inside a call or
+    a literal (a broken argument or element list ends in a comma, and a broken
+    expression ends in an operator), so a multi-line literal, call or
+    expression gets no separator inside it.
+
+    One step follows, because the grammar treats a trailing separator as an
+    error (Tests/Rejection.lean pins `for ... { v = q; }` as refused): a `;`
+    that would land immediately before a closing `}`, or at the very end of the
+    body, is dropped. What remains is a separator BETWEEN statements.
+
+    Takes and returns a list of lines. A `;` is appended directly after the
+    token it follows, so it never lands in a comment (comments are already
+    stripped) or inside a string (a raw string is refused upstream, and an
+    interpreted one is a single token).
+    """
+    text = "\n".join(lines)
+    try:
+        toks = goscan.tokens(text.encode("utf-8"))
+    except goscan.GoScanError as e:
+        sys.exit("normalize-go: insert_separators: %s" % e)
+    data = text.encode("utf-8")
+    cuts = []  # byte offsets after which a `;` goes
+    for k, t in enumerate(toks):
+        if not t.ends_stmt:
+            continue
+        if k + 1 < len(toks):
+            nxt = toks[k + 1]
+            if nxt.nl_before and nxt.text != b"}":
+                cuts.append(t.end)
+        # k is the last token: the rule would add `;` at end of input, and
+        # that trailing separator is dropped.
+    out = bytearray()
+    prev = 0
+    for c in cuts:
+        out += data[prev:c] + b";"
+        prev = c
+    out += data[prev:]
+    return out.decode("utf-8").split("\n")
 
 
 def dedent(lines):
@@ -695,6 +748,47 @@ def selftest():
     expect("insert_separators: runes holding braces",
            insert_separators(["x := '{'", "y := '}'", "return x"]),
            ["x := '{';", "y := '}';", "return x"])
+
+    # Separators from the token stream (Go's automatic-semicolon rule, minus
+    # any separator before a `}` or at the end of the body).
+    def sep(text):
+        return "\n".join(insert_separators(text.split("\n")))
+
+    expect("selftest_sep_multiline_literal",
+           sep("x := T{\n\ta: 1,\n\tb: 2,\n}\ny = x"),
+           "x := T{\n\ta: 1,\n\tb: 2,\n};\ny = x")
+    expect("selftest_sep_trailing_operator",
+           sep("a := b +\n\tc\nd = a"), "a := b +\n\tc;\nd = a")
+    expect("selftest_sep_multiline_call",
+           sep("f(a,\n\tb)\ng()"), "f(a,\n\tb);\ng()")
+    expect("selftest_sep_comment_between",
+           mechanical("\n\ta := b\n\t// note\n\tc = d\n"), "a := b;\n\nc = d")
+    expect("selftest_sep_no_trailing: before } and at the end",
+           sep("for i := 0; i < n; i++ {\n\tv = q\n}"),
+           "for i := 0; i < n; i++ {\n\tv = q\n}")
+    expect("selftest_sep_nested",
+           sep("if c {\n\tpanic(x)\n}\nreturn y"),
+           "if c {\n\tpanic(x)\n};\nreturn y")
+
+    # The six subtle bodies give exactly what the line-based pass gave.
+    try:
+        files = manifest.load_manifest(MANIFEST)
+        manifest.verify_pins(files, ROOT)
+    except manifest.ManifestError as e:
+        failures.append("selftest_sep_existing_bodies\n    manifest: %s" % e)
+        files = []
+    nbodies = 0
+    for pf in files:
+        if pf.out is None:
+            continue
+        text = read_pinned(pf, ROOT)
+        for fn in pf.functions:
+            body = goscan.strip_comments(extract_body(text, fn.name, pf.path).encode("utf-8")).decode("utf-8")
+            lines = dedent(trim_padding([ln.expandtabs(TAB_WIDTH) for ln in body.split("\n")]))
+            expect("selftest_sep_existing_bodies: %s" % fn.name,
+                   insert_separators(lines), _insert_separators_by_line(lines))
+            nbodies += 1
+    expect("selftest_sep_existing_bodies: count", nbodies, 6)
 
     # Comments are understood now, so an apostrophe or a brace in one is
     # just comment text; a genuinely malformed rune literal is still refused.

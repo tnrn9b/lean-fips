@@ -583,18 +583,20 @@ rune is an error naming the offset.
 
 **What the normalizer refuses, and why.** It strips comments, so a comment
 neither takes a `;` nor counts as a statement. It refuses a body containing a
-RAW string and nothing else at this stage: a raw string can span lines, the
-separator pass works per line, and a `;` inserted inside one changes its value
-while the result still parses (measured; a silent miscompile). Interpreted
+RAW string and nothing else at this stage: a raw string can span lines, and a
+`;` inserted inside one by the earlier line-based pass changed its value while
+the result still parsed (measured; a silent miscompile). The guard stays. Interpreted
 strings pass through to the grammar, which refuses any it cannot parse.
 Refusing them would refuse `ConstantTimeCopy`'s
-`panic("subtle: slices have different lengths")`. Separators are still placed
-per line in `insert_separators` (`tools/normalize-go.py`), with goscan used
-for brace depth only. Placing them from goscan's token stream, which already
-carries Go's own semicolon rule, is Phase 1 work, where multi-line literals
-first appear. Until then no silent path exists: comments are stripped, raw
-strings are refused, and a `;` inserted after a line ending in `+` or `,`, or
-inside a multi-line composite literal, makes the parse fail loudly.
+`panic("subtle: slices have different lengths")`. Separators are placed from
+goscan's token stream (`goscan.tokens`) by `insert_separators`
+(`tools/normalize-go.py`), using Go's own automatic-semicolon rule: a `;` after
+a token that can end a statement (`ends_stmt`) when the next token starts a
+line (`nl_before`). The rule is lexical and ignores brackets and braces. A `;`
+that would land before a closing `}` or at the end of the body is then dropped,
+because the grammar treats a trailing separator as an error. A multi-line
+composite literal, call or expression gets no separator inside it: gofmt ends
+every broken line in a comma or an operator, which cannot end a statement.
 
 **The two oracles.** Go's toolchain never produces a derived definition; it is
 only compared against. `tools/oracle-check.sh` runs both.
@@ -1663,9 +1665,10 @@ expansion".
 
 `;` goes BETWEEN consecutive statements at the same nesting level — never
 before a closing `}`, never after a block's final statement. `insert_separators`
-in the normalizer implements exactly that, recursing into each compound
-statement's block so nesting is handled by one rule at every level. It is **not
-Go's ASI**, which terminates every statement including the last in a block;
+in the normalizer implements exactly that: Go's automatic-semicolon rule applied
+to goscan's token stream, with each `;` that would precede a `}` or end the body
+dropped, so one rule serves every nesting level. It is **not
+Go's ASI alone**, which terminates every statement including the last in a block;
 this grammar rejects precisely that, and Task 8 measured all three positions.
 
 The sha256 gate is on the ORIGINAL pinned file and is never recomputed over a
@@ -1724,13 +1727,12 @@ documented.
 
 ### What the normalizer REFUSES
 
-`insert_separators` still works on whole LINES, but it no longer sees comments:
-`mechanical` removes them first, using `tools/goscan.py` (a line comment is
+`insert_separators` works on goscan's token stream (it was line-based before
+Phase 1), and it never sees comments: `mechanical` removes them first, using `tools/goscan.py` (a line comment is
 removed up to its newline; a block comment becomes a newline if it holds one
 and a space otherwise, as Go's own scanner treats it for semicolon insertion).
 A comment therefore cannot receive a `;` and never counts
-as a statement. The one thing the line-based pass cannot handle is a RAW
-(backquoted) string, so `check_fragment_safe` **refuses** any body containing
+as a statement. A RAW (backquoted) string is still refused, so `check_fragment_safe` **refuses** any body containing
 one, naming the byte offset. Measured on the line-based pass before the
 tokenizer and the guard existed:
 
@@ -1742,12 +1744,11 @@ mechanical("\ts := `line1\n    line2`\n\tc = d")
 This is the case that does not fail at the grammar: it changes a string's VALUE
 and the result still parses, a silent miscompile, the one outcome this
 project's spec forbids. Interpreted strings are not refused: they cannot span
-a line, so the line-based pass cannot mislead them, and the grammar refuses any
+a line, so the separator pass cannot mislead them, and the grammar refuses any
 it cannot parse. Refusing them outright would refuse `ConstantTimeCopy`'s
 `panic("subtle: slices have different lengths")` and fail the first exit
 criterion. `constant_time.go` has no raw string. The fix, when a body needs
-one, is to place separators from goscan's token stream (see "The Phase 0
-tooling"), not to relax the guard.
+one, is to teach the separator pass about raw strings, not to relax the guard.
 
 ### Three strings per function, and the only function that deviates
 
