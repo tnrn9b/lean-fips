@@ -1,4 +1,4 @@
-import Lean
+import GoFips140Lean.Go.KernelRfl
 import GoFips140Lean.Go.Program
 import GoFips140Lean.Phase1.P256MulRef
 import GoFips140Lean.Arith.Curves
@@ -15,13 +15,24 @@ the decision they support are recorded in NOTES.md.
 
 `p256Mul_eval` is a definitional equality: the evaluator, run on two
 arbitrary limb vectors, reduces to the reference. It is added by
-`kernel_rfl`, which elaborates the statement, builds the proof
-`fun a b => Eq.refl lhs` and hands it to the kernel. The kernel alone checks
-that `lhs` and the right-hand side are definitionally equal; nothing is
+`kernel_rfl` (Go/KernelRfl.lean), which elaborates the statement, builds
+the proof `fun a b => Eq.refl lhs` and hands it to the kernel. The kernel
+alone checks that `lhs` and the right-hand side are definitionally equal;
+nothing is
 assumed and no native code runs. The elaborator's own `rfl`, which tries the
 same definitional equality with its unifier before the kernel sees it, does
 not finish: on the first 14 statements of the body it passed 8 GB in 34 s
-and was stopped (NOTES.md). -/
+and was stopped (NOTES.md).
+
+## What is independent of what
+
+Both sides of `p256Mul_eval` come from tools/shallow-go.py: the lowered
+bodies below (`--lower`) and the reference `p256MulRef` (`--emit`), each
+translated from `p256MulSrc`. A mistake in the script's reading of the Go
+source could therefore appear on both sides and cancel. The checks that do
+not share that dependence are `p256Mul_concrete`, against piece 4's
+`montMul`, and the known answers from Go itself that come with the Element
+methods. -/
 
 open Go Go.Arith Go.Phase1.NistecFiat.Ref
 
@@ -38,6 +49,7 @@ namespace Tests.MeasureP256Mul
   `out1[k] = x` a store through `out1`, and `p256Uint1(e)` is lowered as
   `uint64(e)`, the conversion to its underlying type. -/
 
+-- BEGIN output of tools/shallow-go.py --lower
 /-- `p256CmovznzU64`'s body, lowered by `tools/shallow-go.py --lower`. -/
 def p256CmovznzU64Body : List GoStmt :=
   [ .define "x1" (.bin .mul (.conv .uint64 (.var "arg1")) (.lit 0xffffffffffffffff))
@@ -321,6 +333,7 @@ def p256MulBody : List GoStmt :=
   , .store (.idx (.deref (.var "out1")) (.lit 1)) (.var "x185")
   , .store (.idx (.deref (.var "out1")) (.lit 2)) (.var "x186")
   , .store (.idx (.deref (.var "out1")) (.lit 3)) (.var "x187") ]
+-- END output of tools/shallow-go.py --lower
 
 /-- The two functions, with their parameter lists from p256_fiat64.go
     (lines 71 and 88). `p256MontgomeryDomainFieldElement` is `[4]uint64`. -/
@@ -397,25 +410,11 @@ theorem p256Mul_concrete :
 
 /-! ## Symbolic inputs -/
 
-open Lean Elab Command Term Meta in
-/-- `kernel_rfl n : ∀ xs, lhs = rhs` adds the theorem `n`, in the current
-    namespace, with the proof
-    `fun xs => Eq.refl lhs`, checked by the kernel alone: the declaration is
-    refused unless `lhs` and `rhs` are definitionally equal. -/
-elab "kernel_rfl " n:ident " : " t:term : command => do
-  liftTermElabM do
-    let ty ← instantiateMVars (← elabType t)
-    let pf ← forallTelescope ty fun xs body => do
-      let some (_, lhs, _) := body.eq? | throwError "kernel_rfl: not an equation"
-      mkLambdaFVars xs (← mkEqRefl lhs)
-    let name := (← getCurrNamespace) ++ n.getId
-    addDecl (.thmDecl { name, levelParams := [], type := ty, value := pf })
-    addDeclarationRangesFromSyntax name (← getRef) n
-
 /- `p256Mul` through the evaluator, on any inputs, IS the generated shallow
    reference with fiat's own masked conditional move: a definitional
    equality, checked by the kernel. -/
 set_option maxRecDepth 100000 in
+set_option maxHeartbeats 2000000 in
 kernel_rfl p256Mul_eval : ∀ a b : Vector UInt64 4,
     outArray (runMul a b) = some (p256MulRefWith p256CmovznzU64Ref a b)
 

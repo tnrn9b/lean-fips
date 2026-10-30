@@ -9,6 +9,7 @@ import GoFips140Lean.Go.Value
 import GoFips140Lean.Go.Semantics
 import GoFips140Lean.Go.Bits
 import GoFips140Lean.Go.Program
+import GoFips140Lean.Go.KernelRfl
 import GoFips140Lean.Go.Loop
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Sexp

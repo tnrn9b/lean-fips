@@ -507,6 +507,8 @@ TEST_THEOREMS=(
   "Tests.MeasureP256Mul.p256MulRefWith_congr"
   "Tests.MeasureP256Mul.p256MulRefWith_cmov"
   "Tests.MeasureP256Mul.p256Mul_symbolic"
+  # The positive case of `kernel_rfl`'s own test (Tests/KernelRfl.lean).
+  "Tests.KernelRfl.two_eq"
 )
 
 # ---------------------------------------------------------------------------
@@ -741,17 +743,19 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
-#   Semantics.lean  41eb77d9... Phase 1 piece 2a: arrays and one-field
+#   Semantics.lean  3e62ff39... Phase 1 piece 2a: arrays and one-field
 #                   structs as values, frame-relative pointers and locations,
 #                   tuple assignment from the declared `math/bits` stand-ins,
-#                   and call statements through a `Calls` parameter. It was
+#                   and call statements through a `Calls` parameter, with
+#                   pointers refused where they could outlive their name
+#                   (no stored pointer, no dangling return). It was
 #                   360ad512... before that, behaviourally identical to 349babf
 #                   (5172b56f...) apart from header/docstring text.
 #
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "1ee57defdcc3f0b66956f60720e79ea87ae373acb086610d68f4f0e4d3d035f6  GoFips140Lean/Go/Prelude.lean"
-  "41eb77d94f719411a5d8e39fa6417b8d6dc42f37209b283a59556b63b2211386  GoFips140Lean/Go/Semantics.lean"
+  "3e62ff393869a26d954a416530b75f65616c042e454911001a7e6ec32b8370ee  GoFips140Lean/Go/Semantics.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships
@@ -782,6 +786,36 @@ check_trusted() {
   echo "axiom gate: [trusted] ${#TRUSTED_SHA256[@]} trusted files checked against their recorded sha256"
 }
 check_trusted
+
+# ---------------------------------------------------------------------------
+# KERNEL CHECKING CANNOT BE SWITCHED OFF. Every footprint above means
+# something only if the kernel checked the proof. Lean has an option that
+# skips the kernel (`debug.skipKernelTC`) and a function that adds a
+# declaration without checking it (`addDeclWithoutChecking`); either would
+# let a false theorem through with a clean footprint. So the gate fails on
+# any occurrence of either name in the Lean sources or the lakefile, and on
+# `addDecl` (which a hand-written command could misuse, for instance by
+# passing a bypass option) anywhere except APPROVED_ADDDECL, the file that
+# defines `kernel_rfl`. Comments count: the check is textual, deliberately.
+APPROVED_ADDDECL="GoFips140Lean/Go/KernelRfl.lean"
+check_kernel_bypass() {
+  local srcs hits bad=0
+  srcs="$( { find GoFips140Lean Tests DSLean -name '*.lean'; ls ./*.lean lakefile.toml 2>/dev/null; } | sed 's|^\./||' | LC_ALL=C sort -u)"
+  hits="$(echo "$srcs" | xargs grep -nE '(skipKernelTC|addDeclWithoutChecking)' 2>/dev/null)"
+  if [[ -n "$hits" ]]; then
+    bad=1
+    fail "[kernel] a kernel-check bypass is named in the sources:"
+    echo "$hits" | sed 's/^/    /'
+  fi
+  hits="$(echo "$srcs" | grep -vxF "$APPROVED_ADDDECL" | xargs grep -nE '(^|[^A-Za-z0-9_.])addDecl([^A-Za-z0-9_]|$)' 2>/dev/null)"
+  if [[ -n "$hits" ]]; then
+    bad=1
+    fail "[kernel] addDecl is called outside $APPROVED_ADDDECL:"
+    echo "$hits" | sed 's/^/    /'
+  fi
+  (( bad == 0 )) && echo "axiom gate: [kernel] no kernel-check bypass; addDecl only in $APPROVED_ADDDECL"
+}
+check_kernel_bypass
 
 mkdir -p .build
 

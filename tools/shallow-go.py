@@ -11,7 +11,10 @@ keeps current against the sha256-pinned fiat files) and translates them
 statement by statement, in source order.
 
     tools/shallow-go.py --emit     # (re)write GoFips140Lean/Phase1/P256MulRef.lean
-    tools/shallow-go.py --check    # fail if that file is not what --emit writes
+    tools/shallow-go.py --check    # fail if that file is not what --emit writes,
+                                   # or if the scaffolding bodies in
+                                   # Tests/MeasureP256Mul.lean are not what
+                                   # --lower prints
     tools/shallow-go.py --print    # print the generated module
     tools/shallow-go.py --lower    # print the evaluator trees (`List GoStmt`) of
                                    # the same bodies, as Lean text
@@ -85,6 +88,11 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_MODULE = os.path.join(ROOT, "GoFips140Lean", "Phase1", "NistecFiatSrc.lean")
 OUT = os.path.join(ROOT, "GoFips140Lean", "Phase1", "P256MulRef.lean")
+# The test file that carries the `--lower` output as scaffolding, between
+# these two marker lines; `--check` compares that region too.
+SCAFFOLD = os.path.join(ROOT, "Tests", "MeasureP256Mul.lean")
+BEGIN = "-- BEGIN output of tools/shallow-go.py --lower"
+END = "-- END output of tools/shallow-go.py --lower"
 NAMESPACE = "Go.Phase1.NistecFiat.Ref"
 
 # The functions translated, with how their parameters map to Lean.
@@ -581,8 +589,32 @@ def go_body(fn):
 def render_lower():
     return ("/-- `p256CmovznzU64`'s body, lowered by `tools/shallow-go.py --lower`. -/\n"
             "def p256CmovznzU64Body : List GoStmt :=\n%s\n\n"
+            "set_option maxRecDepth 100000 in\n"
             "/-- `p256Mul`'s body, lowered by `tools/shallow-go.py --lower`. -/\n"
             "def p256MulBody : List GoStmt :=\n%s\n" % (go_body(CMOV), go_body(MUL)))
+
+
+def check_scaffold():
+    """The lowered bodies in the measurement test are exactly `--lower`'s
+    output, between the marker lines."""
+    rel = os.path.relpath(SCAFFOLD, ROOT)
+    try:
+        with open(SCAFFOLD, encoding="utf-8") as f:
+            have = f.read()
+    except FileNotFoundError:
+        sys.exit("shallow-go: %s is missing" % rel)
+    if have.count(BEGIN + "\n") != 1 or have.count(END + "\n") != 1:
+        sys.exit("shallow-go: %s must hold the markers %r and %r once each"
+                 % (rel, BEGIN, END))
+    region = have.split(BEGIN + "\n", 1)[1].split(END + "\n", 1)[0]
+    try:
+        want = render_lower()
+    except Refused as e:
+        sys.exit(str(e))
+    if region != want:
+        sys.exit("shallow-go: the scaffolding in %s is not what --lower prints; "
+                 "replace the region between the markers with its output" % rel)
+    print("shallow-go: the scaffolding in %s matches --lower" % rel)
 
 
 def main():
@@ -617,6 +649,7 @@ def main():
             sys.exit("shallow-go: %s is stale; run tools/shallow-go.py --emit"
                      % os.path.relpath(OUT, ROOT))
         print("shallow-go: %s is current" % os.path.relpath(OUT, ROOT))
+        check_scaffold()
 
 
 if __name__ == "__main__":
