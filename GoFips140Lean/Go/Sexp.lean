@@ -72,6 +72,8 @@ def sexpQuote (s : String) : String :=
     else String.singleton c
   "\"" ++ String.join (s.toList.map esc) ++ "\""
 
+mutual
+
 def GoType.toSexp : GoType → String
   | .byte => "byte"
   | .uint8 => "uint8"
@@ -81,6 +83,23 @@ def GoType.toSexp : GoType → String
   | .int64 => "int64"
   | .int => "int"
   | .slice t => "(slice " ++ t.toSexp ++ ")"
+  | .array n t => "(array " ++ toString n ++ " " ++ t.toSexp ++ ")"
+  | .strct fs => "(struct (" ++ GoType.fieldItems fs ++ "))"
+  | .ptr t => "(ptr " ++ t.toSexp ++ ")"
+
+/-- The fields of a struct type, each `(name type)`, separated by spaces. -/
+def GoType.fieldItems : List (String × GoType) → String
+  | [] => ""
+  | [(f, t)] => "(" ++ sexpQuote f ++ " " ++ t.toSexp ++ ")"
+  | (f, t) :: rest =>
+      "(" ++ sexpQuote f ++ " " ++ t.toSexp ++ ") " ++ GoType.fieldItems rest
+
+end
+
+def Builtin.toSexp : Builtin → String
+  | .mul64 => "mul64"
+  | .add64 => "add64"
+  | .sub64 => "sub64"
 
 def GoBinOp.toSexp : GoBinOp → String
   | .xor => "xor"
@@ -99,6 +118,8 @@ def GoBinOp.toSexp : GoBinOp → String
   | .gt => "gt"
   | .ge => "ge"
 
+mutual
+
 def GoExpr.toSexp : GoExpr → String
   | .lit n => "(lit " ++ toString n ++ ")"
   | .var x => "(var " ++ sexpQuote x ++ ")"
@@ -109,6 +130,21 @@ def GoExpr.toSexp : GoExpr → String
   | .index s i => "(index " ++ s.toSexp ++ " " ++ i.toSexp ++ ")"
   | .len s => "(len " ++ s.toSexp ++ ")"
   | .min2 a b => "(min " ++ a.toSexp ++ " " ++ b.toSexp ++ ")"
+  | .addr p => "(addr " ++ p.toSexp ++ ")"
+  | .load p => "(load " ++ p.toSexp ++ ")"
+
+def GoPlace.toSexp : GoPlace → String
+  | .var x => "(pvar " ++ sexpQuote x ++ ")"
+  | .idx p i => "(pidx " ++ p.toSexp ++ " " ++ i.toSexp ++ ")"
+  | .fld p f => "(pfld " ++ p.toSexp ++ " " ++ sexpQuote f ++ ")"
+  | .deref e => "(deref " ++ e.toSexp ++ ")"
+
+end
+
+/-- An assignment target, `_` for a blank. -/
+def optPlaceToSexp : Option GoPlace → String
+  | none => "_"
+  | some p => p.toSexp
 
 mutual
 
@@ -127,6 +163,13 @@ def GoStmt.toSexp : GoStmt → String
         ++ GoStmt.listItems body ++ "))"
   | .ret e => "(ret " ++ e.toSexp ++ ")"
   | .retVoid => "(retvoid)"
+  | .store p e => "(store " ++ p.toSexp ++ " " ++ e.toSexp ++ ")"
+  | .tuple lhs b args =>
+      "(tuple (" ++ " ".intercalate (lhs.map optPlaceToSexp) ++ ") " ++ b.toSexp
+        ++ " (" ++ " ".intercalate (args.map GoExpr.toSexp) ++ "))"
+  | .call f args =>
+      "(callstmt " ++ sexpQuote f ++ " ("
+        ++ " ".intercalate (args.map GoExpr.toSexp) ++ "))"
 
 /-- The statements of a list, separated by single spaces, unparenthesised. -/
 def GoStmt.listItems : List GoStmt → String

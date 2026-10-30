@@ -35,15 +35,21 @@
   What this file does take from Prelude is the arithmetic: `add sub mul` rest
   on (A2), and an in-range `>>` on (A3).
 
-  The three decisions that are genuinely this file's own are documented at the
+  The decisions that are genuinely this file's own are documented at the
   point they are made:
     * how an untyped constant acquires a type — `litLike`, and the `.bin` case
       of `evalExpr`;
     * what a shift does at or beyond the operand width, and what a negative
       count does — `shlVal`, `shrVal`, `countOf`;
-    * when a binary operator's operands are compatible — `binVal`.
+    * when a binary operator's operands are compatible — `binVal`;
+    * how locations, pointers and value-copying arrays and structs behave —
+      the "Locations" section;
+    * how a tuple assignment from `math/bits` orders its reads and writes —
+      `evalStmt`'s `tuple` case. The three `math/bits` functions themselves
+      are declared stand-ins in Go/Bits.lean, counted by the axiom gate.
 -/
 import GoFips140Lean.Go.Analysis
+import GoFips140Lean.Go.Bits
 import GoFips140Lean.Go.Prelude
 import GoFips140Lean.Go.Syntax
 import GoFips140Lean.Go.Value
@@ -162,9 +168,13 @@ def coerceLit (n : Nat) : GoValue → Option GoValue
   | .u64 _ => if n < 2 ^ 64 then some (.u64 (UInt64.ofNat n)) else none
   | .i32 _ => if n < 2 ^ 31 then some (.i32 (Int32.ofNat n))  else none
   | .i64 _ => if n < 2 ^ 63 then some (.i64 (Int64.ofNat n))  else none
-  -- Go has no conversion from an integer constant to a slice or a bool.
+  -- Go has no conversion from an integer constant to a slice, a bool, an
+  -- array, a struct or a pointer.
   | .sl _ => none
   | .bool _ => none
+  | .arr _ => none
+  | .strct _ => none
+  | .ptr _ => none
 
 /-- Give the untyped constant `n` the Go type `t`, as `conv t (.lit n)` does.
     `byte` and `uint8` are the same type, and `int` is `int64` on a 64-bit
@@ -176,7 +186,7 @@ def coerceLitToType (t : GoType) (n : Nat) : Option GoValue :=
   | .uint64 => coerceLit n (.u64 0)
   | .int32 => coerceLit n (.i32 0)
   | .int64 | .int => coerceLit n (.i64 0)
-  | .slice _ => none
+  | .slice _ | .array _ _ | .strct _ | .ptr _ => none
 
 /-! ## Shifts
 
@@ -246,6 +256,7 @@ def countOf : GoValue → Option Nat
   | .i64 v => if v.toInt < 0 then none else some v.toInt.toNat
   | .sl _ => none
   | .bool _ => none
+  | .arr _ | .strct _ | .ptr _ => none
 
 /-- Go `x << k`. The result has the type of `x`; a count at or beyond the
     operand's width gives zero at every type. -/
@@ -259,6 +270,7 @@ def shlVal (x : GoValue) (k : Nat) : Option GoValue :=
   -- Go has no shift on slices or bools.
   | .sl _ => none
   | .bool _ => none
+  | .arr _ | .strct _ | .ptr _ => none
 
 /-- Go `x >> k`. Logical on an unsigned `x`, arithmetic on a signed one
     (Prelude A3). A count at or beyond the operand's width gives zero for an
@@ -277,6 +289,7 @@ def shrVal (x : GoValue) (k : Nat) : Option GoValue :=
                   else v >>> Int64.ofNat k))
   | .sl _ => none
   | .bool _ => none
+  | .arr _ | .strct _ | .ptr _ => none
 
 /-! ## Conversions
 
@@ -323,6 +336,7 @@ def bnotVal : GoValue → Option GoValue
   | .i64 v => some (.i64 (i64Ops.not v))
   | .sl _ => none
   | .bool _ => none
+  | .arr _ | .strct _ | .ptr _ => none
 
 /-- Go `-x`, unary minus, which the spec defines as `0 - x` and which
     therefore wraps two's-complement at every width (Prelude A2). -/
@@ -334,6 +348,7 @@ def negVal : GoValue → Option GoValue
   | .i64 v => some (.i64 (i64Ops.sub 0 v))
   | .sl _ => none
   | .bool _ => none
+  | .arr _ | .strct _ | .ptr _ => none
 
 /-! ## Binary operators
 
@@ -424,6 +439,129 @@ def min2Val : GoValue → GoValue → Option GoValue
   -- Go's `min` is defined on ordered types only.
   | _, _ => none
 
+/-! ## Locations
+
+  A location is a variable of some call frame, followed by a path of array
+  indices and struct field names into its value (`Ptr`). A pointer value IS a
+  location. Frames are numbered from the bottom of the call stack and the
+  current frame is number `st.frames.length` (see `State`), so a pointer a
+  caller passes down keeps naming the caller's variable while the callee
+  runs, and a write through it lands in the caller's frame.
+
+  Arrays and structs are values, held whole in a variable. Reading `a` gives
+  the whole array and `b := a` binds a copy; there is no sharing between
+  variables. A write to `a[i]` or through `&a` rebuilds `a`'s value along the
+  path and leaves every other variable alone. This is Go's semantics for
+  arrays and structs, and it differs from the slice model above, where
+  writes go to a shared backing array.
+
+  A write keeps the location's type: the new value must have the same kind
+  as the old one at the end of the path (`sameKind`), as `envSet` requires
+  for a plain assignment. An index past the end, a field that is not there, a
+  frame that does not exist and an unbound variable are all refusals.
+
+  Every function here is structurally recursive on a `List`, so the kernel
+  can evaluate them. -/
+
+/-- Element `i` of a list, or `none` past the end. -/
+def nth? {α : Type} : List α → Nat → Option α
+  | [], _ => none
+  | a :: _, 0 => some a
+  | _ :: as, n + 1 => nth? as n
+
+/-- Replace element `i` of a list, or `none` past the end. -/
+def setNth? {α : Type} : List α → Nat → α → Option (List α)
+  | [], _, _ => none
+  | _ :: as, 0, b => some (b :: as)
+  | a :: as, n + 1, b => (setNth? as n b).map (a :: ·)
+
+/-- Replace the first field named `f`, or `none` if there is none. -/
+def setField? : List (String × GoValue) → String → GoValue →
+    Option (List (String × GoValue))
+  | [], _, _ => none
+  | (g, w) :: rest, f, v =>
+      if g == f then some ((g, v) :: rest)
+      else (setField? rest f v).map ((g, w) :: ·)
+
+mutual
+
+/-- Do two values have the same Go type? Compares the `GoValue` constructor,
+    and for arrays and structs the elements and fields too, so `[2]uint64`
+    and `[3]uint64` differ. Two slice headers of different lengths are the
+    same type, which is right, since `[]byte` is one Go type. Two pointers are
+    the same kind whatever they point to: the fragment does not track pointer
+    target types. -/
+def sameKind : GoValue → GoValue → Bool
+  | .u8 _, .u8 _ | .u32 _, .u32 _ | .u64 _, .u64 _
+  | .i32 _, .i32 _ | .i64 _, .i64 _
+  | .sl _, .sl _ | .bool _, .bool _ | .ptr _, .ptr _ => true
+  | .arr xs, .arr ys => sameKindList xs ys
+  | .strct fs, .strct gs => sameKindFields fs gs
+  | _, _ => false
+
+/-- `sameKind` elementwise, on lists of the same length. -/
+def sameKindList : List GoValue → List GoValue → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => sameKind x y && sameKindList xs ys
+  | _, _ => false
+
+/-- `sameKind` fieldwise, with the same field names in the same order. -/
+def sameKindFields : List (String × GoValue) → List (String × GoValue) → Bool
+  | [], [] => true
+  | (f, x) :: xs, (g, y) :: ys => f == g && sameKind x y && sameKindFields xs ys
+  | _, _ => false
+
+end
+
+/-- The value at `path` inside `v`. -/
+def readPath : GoValue → List Step → Option GoValue
+  | v, [] => some v
+  | .arr es, .idx i :: rest => do readPath (← nth? es i) rest
+  | .strct fs, .fld f :: rest => do readPath (← fs.lookup f) rest
+  | _, _ :: _ => none
+
+/-- `v` with the value at `path` replaced by `w`, which must have the same
+    kind as the value it replaces. -/
+def writePath : GoValue → List Step → GoValue → Option GoValue
+  | old, [], w => if sameKind old w then some w else none
+  | .arr es, .idx i :: rest, w => do
+      let e ← writePath (← nth? es i) rest w
+      return .arr (← setNth? es i e)
+  | .strct fs, .fld f :: rest, w => do
+      let e ← writePath (← fs.lookup f) rest w
+      return .strct (← setField? fs f e)
+  | _, _ :: _, _ => none
+
+/-- Apply `f` to the first binding of `x`, or `none` if `x` is unbound or
+    `f` refuses. Length-preserving, like `envSet`. -/
+def updVar : List (String × GoValue) → String → (GoValue → Option GoValue) →
+    Option (List (String × GoValue))
+  | [], _, _ => none
+  | (y, w) :: rest, x, f =>
+      if y == x then (f w).map (fun w' => (y, w') :: rest)
+      else (updVar rest x f).map ((y, w) :: ·)
+
+/-- The environment of frame `k`: the current one when `k` is the current
+    frame's number, a caller's otherwise. -/
+def frameEnv (st : State) (k : Nat) : Option (List (String × GoValue)) :=
+  if k = st.frames.length then some st.env else nth? st.frames k
+
+/-- Read the location `p`. -/
+def readPtr (st : State) (p : Ptr) : Option GoValue := do
+  let env ← frameEnv st p.frame
+  readPath (← env.lookup p.var) p.path
+
+/-- Write `v` to the location `p`, in the frame `p` names. -/
+def writePtr (st : State) (p : Ptr) (v : GoValue) : Option State :=
+  if p.frame = st.frames.length then do
+    let env ← updVar st.env p.var (fun w => writePath w p.path v)
+    some { st with env := env }
+  else do
+    let fr ← nth? st.frames p.frame
+    let fr' ← updVar fr p.var (fun w => writePath w p.path v)
+    let frames ← setNth? st.frames p.frame fr'
+    some { st with frames := frames }
+
 /-! ## The evaluator -/
 
 /-- Is this expression a bare untyped constant, and if so which one? Used to
@@ -452,6 +590,8 @@ def natOperand (e : GoExpr) (ev : Option GoValue) : Option Nat :=
   | some n => if n < 2 ^ 64 then some n else none
   | none => do countOf (← ev)
 
+mutual
+
 /-- Go expression evaluation. Total in Lean, partial as a model of Go:
     `none` means the expression is outside the fragment or ill-typed under the
     fragment's leaf-determined typing rule. Never means "unimplemented".
@@ -460,7 +600,11 @@ def natOperand (e : GoExpr) (ev : Option GoValue) : Option Nat :=
     in the `.bin` and `.min2` cases: when exactly one operand is syntactically
     a `.lit`, the other is evaluated first and its type is given to the
     literal. When both are literals, neither can type the other and the result
-    is `none` — this is Review Focus item 3. -/
+    is `none` — this is Review Focus item 3.
+
+    Mutual with `resolvePlace`, which turns an addressable place into the
+    location it names; `addr` and `load` are the two expressions that use
+    it. -/
 def evalExpr (st : State) : GoExpr → Option GoValue
   -- A bare untyped constant has no type, so it has no value. The fragment
   -- does not default to `int` the way Go does; see the note above `coerceLit`.
@@ -518,6 +662,31 @@ def evalExpr (st : State) : GoExpr → Option GoValue
           let av ← evalExpr st a
           min2Val av (← coerceLit n av)
       | none, none => do min2Val (← evalExpr st a) (← evalExpr st b)
+  -- `&p`: the location `p` names, as a pointer value.
+  | .addr p => do some (.ptr (← resolvePlace st p))
+  -- The value at the location `p` names.
+  | .load p => do readPtr st (← resolvePlace st p)
+
+/-- The location a place names, without reading it. `var x` is `x` in the
+    CURRENT frame; `deref e` is wherever the pointer `e` evaluates to points,
+    which may be a caller's frame. An index is read as a `Nat`, as for
+    slices; it is checked against the array's length when the location is
+    read or written, not here. -/
+def resolvePlace (st : State) : GoPlace → Option Ptr
+  | .var x => some ⟨st.frames.length, x, []⟩
+  | .idx p i => do
+      let q ← resolvePlace st p
+      let n ← natOperand i (evalExpr st i)
+      some { q with path := q.path ++ [.idx n] }
+  | .fld p f => do
+      let q ← resolvePlace st p
+      some { q with path := q.path ++ [.fld f] }
+  | .deref e => do
+      match ← evalExpr st e with
+      | .ptr q => some q
+      | _ => none
+
+end
 
 /-! # Statements
 
@@ -584,6 +753,8 @@ def reqVal {α : Type} : Option α → Except GoPanic α
   | some a => .ok a
   | none => .error .typeError
 
+mutual
+
 /-- The Go zero value of a declared type, as `var x T` produces.
 
     `slice` is REFUSED rather than given an empty slice header. Go's zero
@@ -600,15 +771,20 @@ def zeroVal : GoType → Option GoValue
   | .int32 => some (.i32 0)
   | .int64 | .int => some (.i64 0)
   | .slice _ => none
+  -- `[n]T`: `n` zero values of `T`.
+  | .array n t => do some (.arr (List.replicate n (← zeroVal t)))
+  -- A struct: each field's zero value, in declaration order.
+  | .strct fs => do some (.strct (← zeroFields fs))
+  -- A pointer's zero value is `nil`, which the fragment does not have, for
+  -- the reason given above for slices.
+  | .ptr _ => none
 
-/-- Do two values have the same Go type? Compares the `GoValue` constructor
-    only, so two slice headers of different lengths are the same type —
-    which is right, since `[]byte` is one Go type. -/
-def sameKind : GoValue → GoValue → Bool
-  | .u8 _, .u8 _ | .u32 _, .u32 _ | .u64 _, .u64 _
-  | .i32 _, .i32 _ | .i64 _, .i64 _
-  | .sl _, .sl _ | .bool _, .bool _ => true
-  | _, _ => false
+/-- The zero values of a struct's fields. -/
+def zeroFields : List (String × GoType) → Option (List (String × GoValue))
+  | [] => some []
+  | (f, t) :: rest => do some ((f, ← zeroVal t) :: (← zeroFields rest))
+
+end
 
 /-- Update the first binding of `x` to `v`, or `none` if `x` is not bound or
     if `v` does not have the type `x` already has.
@@ -764,10 +940,17 @@ def iterate (step : Nat → State → Except GoPanic (State × Flow))
   a bound's value is a function of the environment and the store alone and
   these are the only two ways a body can change either. That exhaustiveness is
   a claim about THIS fragment, not a general theorem: the fragment has no
-  re-slicing, no `append`, no function calls and no pointers. If a later task
-  adds any of those, this guard is where the assumption must be re-examined.
-  `GoStmt.assigned` and `GoStmt.writesStore` are each written as a total match
-  over every constructor so that adding one forces a decision at both.
+  re-slicing and no `append`. If a later task adds either, this guard is
+  where the assumption must be re-examined. `GoStmt.assigned` and
+  `GoStmt.writesStore` are each written as a total match over every
+  constructor so that adding one forces a decision at both.
+
+  Pointers and calls were re-examined when they were added: a write through a
+  pointer and a call can change a variable without naming it, so
+  `loopBoundSafe` refuses any body that contains one
+  (`GoStmt.writesIndirectList`), a write to a place rooted at a local counts
+  as rebinding that local, and any write to a location counts as a store
+  write against a bound that loads from one.
 
   ### The counter's type is `int`
 
@@ -783,24 +966,99 @@ def iterate (step : Nat → State → Except GoPanic (State × Flow))
   to variables declared outside the loop DO survive — which is the whole point
   of `ConstantTimeCompare`'s accumulator `v`. -/
 
+/-! ## Calls
+
+  A call statement evaluates its arguments and hands them to a `Calls`
+  function, which runs the callee and returns the caller's state after the
+  call. The statement evaluator does not know how functions are looked up or
+  how deep calls may go: `Go/Program.lean` supplies a `Calls` built from a
+  program table and fuel. `Calls.none` refuses every call, so a statement
+  list evaluated without a program behaves as it did before calls existed. -/
+
+/-- How a call statement is run: callee name, argument values and the
+    caller's state, to the caller's state after the call. -/
+abbrev Calls := String → List GoValue → State → Except GoPanic State
+
+/-- No functions: every call is refused. -/
+def Calls.none : Calls := fun _ _ _ => .error .typeError
+
+/-- Evaluate call arguments left to right. A bare untyped constant has no
+    type here, as anywhere else without a sibling, and is refused. -/
+def evalArgs (st : State) : List GoExpr → Option (List GoValue)
+  | [] => some []
+  | e :: es => do
+      let v ← evalExpr st e
+      let vs ← evalArgs st es
+      some (v :: vs)
+
+/-! ## `math/bits`
+
+  `bits.Mul64`, `Add64` and `Sub64` take `uint64` arguments and return two
+  `uint64` results. An argument that is a bare untyped constant takes the
+  parameter type `uint64`, as Go gives it (`bits.Mul64(x11,
+  0xffffffff00000001)`); any other argument must evaluate to a `uint64`.
+  The functions themselves are the declared stand-ins of Go/Bits.lean. -/
+
+/-- One `uint64` argument of a `math/bits` call. -/
+def u64Arg (st : State) (e : GoExpr) : Option UInt64 :=
+  match litLike e with
+  | some n =>
+      match coerceLit n (.u64 0) with
+      | some (.u64 v) => some v
+      | _ => none
+  | none =>
+      match evalExpr st e with
+      | some (.u64 v) => some v
+      | _ => none
+
+/-- The `uint64` arguments of a `math/bits` call, left to right. -/
+def u64Args (st : State) : List GoExpr → Option (List UInt64)
+  | [] => some []
+  | e :: es => do
+      let v ← u64Arg st e
+      let vs ← u64Args st es
+      some (v :: vs)
+
+/-- Apply a `math/bits` function to its arguments; `none` on a wrong arity. -/
+def applyBuiltin : Builtin → List UInt64 → Option (UInt64 × UInt64)
+  | .mul64, [x, y] => some (bitsMul64 x y)
+  | .add64, [x, y, c] => some (bitsAdd64 x y c)
+  | .sub64, [x, y, b] => some (bitsSub64 x y b)
+  | _, _ => none
+
+/-- Resolve assignment targets to locations, left to right; `none` is `_`. -/
+def resolveTargets (st : State) : List (Option GoPlace) → Option (List (Option Ptr))
+  | [] => some []
+  | none :: ts => do some (none :: (← resolveTargets st ts))
+  | some p :: ts => do
+      let q ← resolvePlace st p
+      let qs ← resolveTargets st ts
+      some (some q :: qs)
+
+/-- Write `v` to a target; `_` discards it. -/
+def writeTarget (st : State) : Option Ptr → GoValue → Option State
+  | none, _ => some st
+  | some p, v => writePtr st p v
+
 mutual
 
 /-- Execute one Go statement. `Flow` says whether control fell through or
     returned; `Except GoPanic` carries a `panic(...)` from the Go source
     (`.msg`) and the fragment's refusals (`.typeError`) as described at the
-    top of this section. -/
-def evalStmt (st : State) : GoStmt → Except GoPanic (State × Flow)
+    top of this section. `calls` runs call statements; see `Calls`. -/
+def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
+    Except GoPanic (State × Flow)
   -- `var x T`: Go's zero value for `T`. A slice type is refused; see `zeroVal`.
-  | .varDecl x t => do
+  | .varDecl x t, _ => do
       let v ← reqVal (zeroVal t)
       .ok ({ st with env := (x, v) :: st.env }, .fallthrough)
   -- `x := e`: a new binding, shadowing any existing `x`, as Go's `:=` does.
-  | .define x e => do
+  | .define x e, _ => do
       let v ← reqVal (evalExpr st e)
       .ok ({ st with env := (x, v) :: st.env }, .fallthrough)
   -- `x = e`: update in place; refused if `x` is not already bound, which Go
   -- rejects at compile time.
-  | .assign x e => do
+  | .assign x e, _ => do
       let v ← reqVal (evalExpr st e)
       let env ← reqVal (envSet st.env x v)
       .ok ({ st with env := env }, .fallthrough)
@@ -809,7 +1067,7 @@ def evalStmt (st : State) : GoStmt → Except GoPanic (State × Flow)
   -- as it would to the spelled-out assignment and there is no second copy of
   -- it. Go evaluates the left operand once; `.var x` is a pure lookup, so
   -- that is automatic.
-  | .compound op x e => do
+  | .compound op x e, _ => do
       let v ← reqVal (evalExpr st (.bin op (.var x) e))
       let env ← reqVal (envSet st.env x v)
       .ok ({ st with env := env }, .fallthrough)
@@ -818,7 +1076,7 @@ def evalStmt (st : State) : GoStmt → Except GoPanic (State × Flow)
   -- aliasing observable (Review Focus item 5, Task 11). Only `byte` elements
   -- exist in the fragment. An out-of-range index is refused rather than
   -- fabricated, matching `evalExpr`'s treatment of a read.
-  | .assignIdx s i e => do
+  | .assignIdx s i e, _ => do
       let sv ← reqVal (evalExpr st s)
       let n ← reqVal (natOperand i (evalExpr st i))
       let v ← reqVal (evalExpr st e)
@@ -838,7 +1096,7 @@ def evalStmt (st : State) : GoStmt → Except GoPanic (State × Flow)
   -- `if c { return e }`. The condition must be a `bool`: Go has no truthiness,
   -- and Task 5's comparisons already yield `GoValue.bool`. A numeric condition
   -- is an error, NOT a falsy value.
-  | .ifReturn c e => do
+  | .ifReturn c e, _ => do
       match ← reqVal (evalExpr st c) with
       | .bool true => do
           let v ← reqVal (evalExpr st e)
@@ -849,12 +1107,12 @@ def evalStmt (st : State) : GoStmt → Except GoPanic (State × Flow)
   -- never a return value: the panic is MODELLED behaviour, so a caller can
   -- prove what the Go function does on a length mismatch instead of having to
   -- assume it never happens.
-  | .ifPanic c msg => do
+  | .ifPanic c msg, _ => do
       match ← reqVal (evalExpr st c) with
       | .bool true => .error (.msg msg)
       | .bool false => .ok (st, .fallthrough)
       | _ => .error .typeError
-  | .forCount i bound body =>
+  | .forCount i bound body, calls =>
       -- The bound-evaluated-once guard: refuses a body that could move the
       -- bound either by rebinding a name it reads or by writing a backing
       -- array it reads. Static, and checked BEFORE the bound is evaluated,
@@ -868,23 +1126,56 @@ def evalStmt (st : State) : GoStmt → Except GoPanic (State × Flow)
         iterate (fun k stk => do
             let stIn : State :=
               { stk with env := (i, GoValue.i64 (Int64.ofNat k)) :: stk.env }
-            let (stOut, fl) ← evalStmtList stIn body
+            let (stOut, fl) ← evalStmtList stIn body calls
             -- Cut the iteration's own bindings, `i` included, back off.
             .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl))
           0 n st
-  | .ret e => do
+  | .ret e, _ => do
       let v ← reqVal (evalExpr st e)
       .ok (st, .returned (some v))
-  | .retVoid => .ok (st, .returned none)
+  | .retVoid, _ => .ok (st, .returned none)
+  -- `p = e`: write to the location `p` names, which may be in a caller's
+  -- frame when `p` goes through a pointer. The value keeps the location's
+  -- type; see the "Locations" section.
+  | .store p e, _ => do
+      let v ← reqVal (evalExpr st e)
+      let q ← reqVal (resolvePlace st p)
+      let st' ← reqVal (writePtr st q v)
+      .ok (st', .fallthrough)
+  -- `l1, l2 = bits.F(args)`. Go assigns in two phases: first the operands of
+  -- index expressions and pointer indirections on the left and the
+  -- expressions on the right are all evaluated, then the assignments are
+  -- carried out left to right. So every argument is evaluated and every
+  -- target resolved in the state BEFORE the statement, and only then are the
+  -- two results written: `x, c = bits.Add64(x, y, c)` uses the old `x` and
+  -- `c`, and `i, a[i] = ...` writes the old `a[i]`. Exactly two targets,
+  -- since each of the three functions has two results.
+  | .tuple lhs b args, _ => do
+      let vs ← reqVal (u64Args st args)
+      let r ← reqVal (applyBuiltin b vs)
+      let qs ← reqVal (resolveTargets st lhs)
+      match qs with
+      | [q1, q2] => do
+          let st1 ← reqVal (writeTarget st q1 (.u64 r.1))
+          let st2 ← reqVal (writeTarget st1 q2 (.u64 r.2))
+          .ok (st2, .fallthrough)
+      | _ => .error .typeError
+  -- `f(args)`: the arguments are evaluated in the caller's state and `calls`
+  -- runs the callee; see `Calls`. A call returns no value to a statement.
+  | .call f args, calls => do
+      let vs ← reqVal (evalArgs st args)
+      let st' ← calls f vs st
+      .ok (st', .fallthrough)
 
 /-- Execute statements in order, stopping at the first `return`. A panic
     propagates and nothing after it runs. -/
-def evalStmtList (st : State) : List GoStmt → Except GoPanic (State × Flow)
-  | [] => .ok (st, .fallthrough)
-  | s :: rest => do
-      match ← evalStmt st s with
+def evalStmtList (st : State) : List GoStmt → (calls : Calls := Calls.none) →
+    Except GoPanic (State × Flow)
+  | [], _ => .ok (st, .fallthrough)
+  | s :: rest, calls => do
+      match ← evalStmt st s calls with
       | (st', .returned v) => .ok (st', .returned v)
-      | (st', .fallthrough) => evalStmtList st' rest
+      | (st', .fallthrough) => evalStmtList st' rest calls
 
 end
 
@@ -894,9 +1185,9 @@ end
     that it hit a bare `return`. Those are the same thing at a function
     boundary — neither produces a value — so `Flow`'s distinction between them
     is collapsed here and does not leak into the interface. -/
-def evalStmts (st : State) (ss : List GoStmt) :
+def evalStmts (st : State) (ss : List GoStmt) (calls : Calls := Calls.none) :
     Except GoPanic (State × Option GoValue) := do
-  match ← evalStmtList st ss with
+  match ← evalStmtList st ss calls with
   | (st', .fallthrough) => .ok (st', none)
   | (st', .returned v) => .ok (st', v)
 

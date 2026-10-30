@@ -82,8 +82,10 @@ ALLOW_NATIVE=(
 )
 
 # The number of definitions whose docstring contains `GOFIPS: declared`. Today
-# that is `XORBytes.result` alone. Changing the number is a reviewed act.
-DECLARED_COUNT=1
+# that is `XORBytes.result` and the three `math/bits` stand-ins in
+# Go/Bits.lean (`bitsMul64`, `bitsAdd64`, `bitsSub64`, bound to
+# `Go.Arith.mul64`, `add64` and `sub64`). Changing the number is a reviewed act.
+DECLARED_COUNT=4
 
 # The ONLY axioms any theorem footprint may contain. This is an ALLOWLIST, and
 # it is enforced positively in `scan_axioms`: every name in every
@@ -701,7 +703,7 @@ check_declared() {
     echo "$uses" | sed 's/^\([^ ]*\) \(.*\)$/    theorem \1 names declared definition \2/'
   fi
   if [[ "$n" == "$DECLARED_COUNT" && -z "$uses" ]]; then
-    echo "axiom gate: [declared] $n declared definition, named by no library or Tests theorem"
+    echo "axiom gate: [declared] $n declared definition(s), named by no library or Tests theorem"
   fi
 }
 
@@ -727,15 +729,17 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
-#   Semantics.lean  360ad512... as of this branch's completion. Behaviourally
-#                   identical to 349babf (5172b56f...): the only change since is
-#                   header/docstring text (the trusted-surface list, and the
-#                   slice-equality remark).
+#   Semantics.lean  41eb77d9... Phase 1 piece 2a: arrays and one-field
+#                   structs as values, frame-relative pointers and locations,
+#                   tuple assignment from the declared `math/bits` stand-ins,
+#                   and call statements through a `Calls` parameter. It was
+#                   360ad512... before that, behaviourally identical to 349babf
+#                   (5172b56f...) apart from header/docstring text.
 #
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "1ee57defdcc3f0b66956f60720e79ea87ae373acb086610d68f4f0e4d3d035f6  GoFips140Lean/Go/Prelude.lean"
-  "360ad512f4f3dcb95d09ff86075c38717eb0dac825d47f8670b2aa69a4720155  GoFips140Lean/Go/Semantics.lean"
+  "41eb77d94f719411a5d8e39fa6417b8d6dc42f37209b283a59556b63b2211386  GoFips140Lean/Go/Semantics.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

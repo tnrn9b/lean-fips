@@ -764,7 +764,7 @@ theorem cpyStep_eq (v : Int64) (a y : Array UInt8) (n k : Nat)
   show Except.ok ((⟨List.drop ((("i", GoValue.i64 (Int64.ofNat k)) :: cpyEnv v n).length
       - (cpyEnv v n).length) (("i", GoValue.i64 (Int64.ofNat k)) :: cpyEnv v n),
       Store.mk (fun j => if j = 0 then a.set (0 + k)
-        (a[k] &&& xm v ||| y[k] &&& ym v) hoff else (twoStore a y).arrays j)⟩ : State),
+        (a[k] &&& xm v ||| y[k] &&& ym v) hoff else (twoStore a y).arrays j), []⟩ : State),
       Flow.fallthrough) = _
   simp only [List.length_cons, Nat.zero_add]
   congr 2
@@ -772,7 +772,7 @@ theorem cpyStep_eq (v : Int64) (a y : Array UInt8) (n k : Nat)
   rw [hd]
   simp only [List.drop_one, List.tail_cons]
   rw [State.mk.injEq]
-  refine ⟨rfl, ?_⟩
+  refine ⟨rfl, ?_, rfl⟩
   show Store.mk _ = Store.mk _
   rw [Store.mk.injEq]
   funext j
@@ -1334,7 +1334,7 @@ theorem accT_accEnv (x y : Array UInt8) (acc : UInt8) (j : Nat)
     (hjx : j < x.size) (hjy : j < y.size) :
     accT x y j { env := accEnv x y acc, store := twoStore x y }
       = { env := accEnv x y (acc ||| (x[j] ^^^ y[j])), store := twoStore x y } := by
-  show { (⟨accEnv x y acc, twoStore x y⟩ : State) with
+  show { (⟨accEnv x y acc, twoStore x y, []⟩ : State) with
          env := ("v", GoValue.u8 (acc ||| (x[j]! ^^^ y[j]!))) :: (argEnv x y) } = _
   simp [accEnv, getElem!_pos, hjx, hjy]
 
@@ -1575,14 +1575,14 @@ theorem aliasStep_eq (v : Int64) (a : Array UInt8) (n k : Nat)
   show Except.ok ((⟨List.drop ((("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n).length
       - (aliasEnv v n).length) (("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n),
       Store.mk (fun j => if j = 0 then a.set (0 + k) a[k] hoff
-        else (oneStore a).arrays j)⟩ : State), Flow.fallthrough) = _
+        else (oneStore a).arrays j), []⟩ : State), Flow.fallthrough) = _
   simp only [List.length_cons, Nat.zero_add]
   congr 2
   have hd : (aliasEnv v n).length + 1 - (aliasEnv v n).length = 1 := by omega
   rw [hd]
   simp only [List.drop_one, List.tail_cons]
   rw [State.mk.injEq]
-  refine ⟨rfl, ?_⟩
+  refine ⟨rfl, ?_, rfl⟩
   show Store.mk _ = Store.mk _
   rw [Store.mk.injEq]
   funext j
@@ -1766,7 +1766,7 @@ set_option maxHeartbeats 0 in
     is exactly why the forward case is NOT evidence that the models agree, and
     why `copy_alias_backward_cascades` below is the one that matters. -/
 theorem copy_alias_shift_forward :
-    copyAliasShift 1 #[1, 2, 3, 4] 3 = some #[2, 3, 4, 4] := by rfl
+    copyAliasShift 1 #[1, 2, 3, 4] 3 = some #[2, 3, 4, 4] := by decide +kernel
 
 set_option maxHeartbeats 0 in
 /-- **THE COUNTER-EXAMPLE: backward inexact overlap CASCADES, and the two
@@ -1794,7 +1794,7 @@ theorem copy_alias_backward_cascades :
     copyAliasBackward 1 #[1, 2, 3, 4] 3 = some #[1, 1, 1, 1]
     ∧ Legacy.constantTimeCopy 1 #[2, 3, 4] #[1, 2, 3] rfl = #[1, 2, 3]
     ∧ copyAliasBackward 1 #[1, 2, 3, 4] 3 ≠ some #[1, 1, 2, 3] := by
-  refine ⟨by rfl, by rfl, by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 set_option maxHeartbeats 0 in
 /-- **Aliased is DISTINGUISHABLE from non-aliased** — Review Focus 5's literal
@@ -1809,7 +1809,7 @@ theorem copy_alias_distinguishable :
     copyDerived 1 #[1, 2, 3] #[9, 9, 9] = some #[9, 9, 9]
     ∧ copyAliasSelf 1 #[1, 2, 3] = some #[1, 2, 3]
     ∧ copyDerived 1 #[1, 2, 3] #[9, 9, 9] ≠ copyAliasSelf 1 #[1, 2, 3] := by
-  refine ⟨by rfl, by rfl, by decide⟩
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 set_option maxHeartbeats 0 in
 /-- Exact aliasing is the identity at `v ∉ {0, 1}` too, where the non-aliased
@@ -1823,7 +1823,7 @@ set_option maxHeartbeats 0 in
 theorem copy_alias_self_undefined_v :
     copyAliasSelf 7 #[1, 2, 3] = some #[1, 2, 3]
     ∧ copyAliasSelf 2 #[1, 2, 3] = some #[1, 2, 3] := by
-  refine ⟨by rfl, by rfl⟩
+  refine ⟨by decide +kernel, by decide +kernel⟩
 
 /-! ## `ConstantTimeCompare` cannot observe aliasing, and that is CHECKED
 
@@ -1848,7 +1848,7 @@ theorem copy_alias_self_undefined_v :
 theorem compare_writes_no_store :
     GoStmt.writesStoreList cmpList = false
     ∧ GoStmt.writesStoreList cpyList = true := by
-  refine ⟨by rfl, by rfl⟩
+  refine ⟨by decide +kernel, by decide +kernel⟩
 
 set_option maxHeartbeats 0 in
 /-- Compare really does give the same answer aliased and not, which is the
@@ -1863,7 +1863,7 @@ theorem compare_alias_self :
       [.sl ⟨0, 0, 3⟩, .sl ⟨0, 0, 3⟩] (oneStore #[1, 2, 3]))
       = some (.i64 1)
     ∧ compareDerived #[1, 2, 3] #[1, 2, 3] = some (.i64 1) := by
-  refine ⟨by rfl, by rfl⟩
+  refine ⟨by decide +kernel, by decide +kernel⟩
 
 /-! # `XORBytes`: THE ASSESSMENT, AND WHY NO DERIVED DEFINITION FOLLOWS
 

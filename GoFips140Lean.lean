@@ -7,6 +7,8 @@ import GoFips140Lean.Go.Surface
 import GoFips140Lean.Go.Lower
 import GoFips140Lean.Go.Value
 import GoFips140Lean.Go.Semantics
+import GoFips140Lean.Go.Bits
+import GoFips140Lean.Go.Program
 import GoFips140Lean.Go.Loop
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Sexp
@@ -24,6 +26,7 @@ import GoFips140Lean.Phase1.Fips140Src
 import GoFips140Lean.Phase1.HmacSrc
 import GoFips140Lean.Phase1.MlkemSrc
 import GoFips140Lean.Phase1.NistecFiatSrc
+import GoFips140Lean.Phase1.P256MulRef
 import GoFips140Lean.Phase1.NistecSrc
 import GoFips140Lean.Phase1.Pbkdf2Src
 import GoFips140Lean.Phase1.RsaSrc

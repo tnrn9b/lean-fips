@@ -11,7 +11,11 @@
 namespace Go
 
 /-- Go types in the fragment. `byte` and `uint8` are kept distinct in syntax,
-    as they are in source text, even though they denote the same type. -/
+    as they are in source text, even though they denote the same type.
+
+    `array n t` is `[n]t`, `strct fs` a struct with fields `fs` in declaration
+    order, and `ptr t` is `*t`. `GoType` is a nested inductive (`strct` holds
+    a `List (String × GoType)`), so `DecidableEq` is written by hand below. -/
 inductive GoType where
   | byte
   | uint8
@@ -21,7 +25,94 @@ inductive GoType where
   | int64
   | int
   | slice (t : GoType)
-  deriving DecidableEq, Repr
+  | array (n : Nat) (t : GoType)
+  | strct (fs : List (String × GoType))
+  | ptr (t : GoType)
+  deriving Repr
+
+/-! ### `DecidableEq GoType`
+
+  Hand-written because of the nested field list, in the style of
+  `GoStmt.eqDec` below: one function for types and one for field lists, both
+  structurally recursive. -/
+
+mutual
+
+def GoType.eqDec : (a b : GoType) → Decidable (a = b)
+  | .byte, b => by
+      cases b
+      case byte => exact isTrue rfl
+      all_goals exact isFalse nofun
+  | .uint8, b => by
+      cases b
+      case uint8 => exact isTrue rfl
+      all_goals exact isFalse nofun
+  | .uint32, b => by
+      cases b
+      case uint32 => exact isTrue rfl
+      all_goals exact isFalse nofun
+  | .uint64, b => by
+      cases b
+      case uint64 => exact isTrue rfl
+      all_goals exact isFalse nofun
+  | .int32, b => by
+      cases b
+      case int32 => exact isTrue rfl
+      all_goals exact isFalse nofun
+  | .int64, b => by
+      cases b
+      case int64 => exact isTrue rfl
+      all_goals exact isFalse nofun
+  | .int, b => by
+      cases b
+      case int => exact isTrue rfl
+      all_goals exact isFalse nofun
+  | .slice t, b => by
+      cases b
+      case slice t' =>
+        exact match GoType.eqDec t t' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro e; injection e with e1; exact h e1)
+      all_goals exact isFalse nofun
+  | .array n t, b => by
+      cases b
+      case array n' t' =>
+        exact match decEq n n', GoType.eqDec t t' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
+          | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+      all_goals exact isFalse nofun
+  | .strct fs, b => by
+      cases b
+      case strct fs' =>
+        exact match GoType.eqDecFields fs fs' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro e; injection e with e1; exact h e1)
+      all_goals exact isFalse nofun
+  | .ptr t, b => by
+      cases b
+      case ptr t' =>
+        exact match GoType.eqDec t t' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro e; injection e with e1; exact h e1)
+      all_goals exact isFalse nofun
+
+def GoType.eqDecFields : (as bs : List (String × GoType)) → Decidable (as = bs)
+  | [], [] => isTrue rfl
+  | [], _ :: _ => isFalse nofun
+  | _ :: _, [] => isFalse nofun
+  | (x, a) :: as, (y, b) :: bs =>
+      match decEq x y, GoType.eqDec a b, GoType.eqDecFields as bs with
+      | isTrue h1, isTrue h2, isTrue h3 => isTrue (by subst h1 h2 h3; rfl)
+      | isFalse h, _, _ =>
+          isFalse (by intro e; injection e with e1 e2; injection e1 with e3; exact h e3)
+      | _, isFalse h, _ =>
+          isFalse (by intro e; injection e with e1 e2; injection e1 with e3 e4; exact h e4)
+      | _, _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+
+end
+
+instance : DecidableEq GoType := GoType.eqDec
 
 /-- Go binary operators, including comparisons. -/
 inductive GoBinOp where
@@ -31,7 +122,20 @@ inductive GoBinOp where
   | eq | ne | lt | le | gt | ge
   deriving DecidableEq, Repr
 
-/-- Go expressions. -/
+/-- The `math/bits` functions the fragment calls, each returning two
+    `uint64` results: `Mul64` gives `(hi, lo)`, `Add64` `(sum, carryOut)`,
+    `Sub64` `(diff, borrowOut)`. -/
+inductive Builtin where
+  | mul64 | add64 | sub64
+  deriving DecidableEq, Repr
+
+mutual
+
+/-- Go expressions.
+
+    `addr p` is `&p` and `load p` reads the location `p` names. A plain local
+    is still read with `var x`; `load` is for locations reached through an
+    index, a field or a pointer. -/
 inductive GoExpr where
   | lit (n : Nat)
   | var (x : String)
@@ -42,7 +146,22 @@ inductive GoExpr where
   | index (s i : GoExpr)
   | len (s : GoExpr)
   | min2 (a b : GoExpr)
+  | addr (p : GoPlace)
+  | load (p : GoPlace)
   deriving DecidableEq, Repr
+
+/-- Addressable locations: a local, an array element, a struct field, or the
+    target of a pointer. Go writes `arg1[1]` for an element of the array
+    `arg1` points to; that is `idx (deref (var "arg1")) (lit 1)` here, with the
+    implicit dereference made explicit. -/
+inductive GoPlace where
+  | var (x : String)
+  | idx (p : GoPlace) (i : GoExpr)
+  | fld (p : GoPlace) (f : String)
+  | deref (e : GoExpr)
+  deriving DecidableEq, Repr
+
+end
 
 /-- Go statements. `forCount` is `for i := 0; i < bound; i++ { body }`.
 
@@ -60,6 +179,12 @@ inductive GoStmt where
   | forCount (i : String) (bound : GoExpr) (body : List GoStmt)
   | ret (e : GoExpr)
   | retVoid
+  /-- `p = e`, a write to the location `p` names. -/
+  | store (p : GoPlace) (e : GoExpr)
+  /-- `l1, l2 = bits.F(args)`. `none` on the left is `_`. -/
+  | tuple (lhs : List (Option GoPlace)) (b : Builtin) (args : List GoExpr)
+  /-- `f(args)` as a statement, for a function with no results. -/
+  | call (f : String) (args : List GoExpr)
   deriving Repr
 
 /-! ### `DecidableEq GoStmt`
@@ -141,6 +266,27 @@ def GoStmt.eqDec : (a b : GoStmt) → Decidable (a = b)
   | .retVoid, b => by
       cases b
       case retVoid => exact isTrue rfl
+      all_goals exact isFalse nofun
+  | .store p e, b => by
+      cases b
+      case store p' e' =>
+        exact decidable_of_iff (p = p' ∧ e = e')
+          ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
+           fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
+      all_goals exact isFalse nofun
+  | .tuple lhs f args, b => by
+      cases b
+      case tuple lhs' f' args' =>
+        exact decidable_of_iff (lhs = lhs' ∧ f = f' ∧ args = args')
+          ⟨fun ⟨h1, h2, h3⟩ => by subst h1 h2 h3; rfl,
+           fun h => by injection h with h1 h2 h3; exact ⟨h1, h2, h3⟩⟩
+      all_goals exact isFalse nofun
+  | .call f args, b => by
+      cases b
+      case call f' args' =>
+        exact decidable_of_iff (f = f' ∧ args = args')
+          ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
+           fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
       all_goals exact isFalse nofun
 
 def GoStmt.eqDecList : (as bs : List GoStmt) → Decidable (as = bs)

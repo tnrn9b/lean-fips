@@ -16,6 +16,8 @@ import GoFips140Lean.Go.Syntax
 
 namespace Go
 
+mutual
+
 /-- The variables a Go expression reads. Used to protect the
     bound-evaluated-once assumption; see `evalStmt`'s `forCount` case.
 
@@ -29,6 +31,26 @@ def GoExpr.vars : GoExpr → List String
   | .bin _ l r => l.vars ++ r.vars
   | .index s i => s.vars ++ i.vars
   | .min2 a b => a.vars ++ b.vars
+  | .addr p | .load p => p.vars
+
+/-- The variables a place names or reads: its root and its index operands. -/
+def GoPlace.vars : GoPlace → List String
+  | .var x => [x]
+  | .idx p i => p.vars ++ i.vars
+  | .fld p _ => p.vars
+  | .deref e => e.vars
+
+end
+
+/-- The local a place is rooted at, when it reaches no pointer: `x` for
+    `x`, `x[i]` and `x.f`, and `none` for anything under a `*`. A write to a
+    place with a root rebinds that local; a write under a `*` can reach any
+    variable of any frame. -/
+def GoPlace.root? : GoPlace → Option String
+  | .var x => some x
+  | .idx p _ => p.root?
+  | .fld p _ => p.root?
+  | .deref _ => none
 
 /-! ### Reading the store
 
@@ -65,6 +87,8 @@ def GoExpr.vars : GoExpr → List String
   of the thing that actually reads the store, so it stays correct if `len`'s
   own rule is ever revisited. -/
 
+mutual
+
 /-- Does this expression read the backing arrays? True exactly when it
     contains an `.index`, which is the only `GoExpr` form `evalExpr` consults
     `State.store` for; `len` reads only the slice header. See the note
@@ -76,6 +100,20 @@ def GoExpr.readsStore : GoExpr → Bool
   | .bin _ l r => l.readsStore || r.readsStore
   | .index _ _ => true
   | .min2 a b => a.readsStore || b.readsStore
+  -- `&p` reads nothing at `p`; only its index and pointer operands are read.
+  | .addr p => p.readsStore
+  -- A load reads a location, which a write through a pointer can change
+  -- without naming it. Counted as a store read, conservatively.
+  | .load _ => true
+
+/-- Does evaluating this place's operands read the store or a location? -/
+def GoPlace.readsStore : GoPlace → Bool
+  | .var _ => false
+  | .idx p i => p.readsStore || i.readsStore
+  | .fld p _ => p.readsStore
+  | .deref e => e.readsStore
+
+end
 
 /-! ### Which variables a statement list can REBIND
 
@@ -121,6 +159,12 @@ def GoStmt.assigned : GoStmt → List String
   | .forCount _ _ body => GoStmt.assignedList body
   | .ret _ => []
   | .retVoid => []
+  -- A write to a place rooted at a local rebinds that local. A write under a
+  -- `*`, and a call, can reach any variable; `GoStmt.writesIndirect` below
+  -- carries those.
+  | .store p _ => p.root?.toList
+  | .tuple lhs _ _ => lhs.filterMap (fun t => t.bind GoPlace.root?)
+  | .call _ _ => []
 
 /-- `GoStmt.assigned` over a statement list. -/
 def GoStmt.assignedList : List GoStmt → List String
@@ -156,11 +200,55 @@ def GoStmt.writesStore : GoStmt → Bool
   | .forCount _ _ body => GoStmt.writesStoreList body
   | .ret _ => false
   | .retVoid => false
+  -- A write to a location, and a call, are counted as store writes,
+  -- conservatively: a `load` in a bound could read what they write.
+  | .store _ _ => true
+  | .tuple _ _ _ => true
+  | .call _ _ => true
 
 /-- `GoStmt.writesStore` over a statement list. -/
 def GoStmt.writesStoreList : List GoStmt → Bool
   | [] => false
   | s :: rest => s.writesStore || GoStmt.writesStoreList rest
+
+end
+
+/-! ### Which statements can write a variable they do not name
+
+  A write under a `*` lands in whatever variable, of whatever frame, the
+  pointer names, and a call can make such writes. Neither shows up in
+  `GoStmt.assigned`, which sees names only. The loop guard refuses a body
+  that contains one. No embedded loop has such a body. -/
+
+/-- Does this place go through a pointer? -/
+def GoPlace.indirect : GoPlace → Bool
+  | .var _ => false
+  | .idx p _ => p.indirect
+  | .fld p _ => p.indirect
+  | .deref _ => true
+
+mutual
+
+/-- Can this statement write a variable without naming it? -/
+def GoStmt.writesIndirect : GoStmt → Bool
+  | .varDecl _ _ => false
+  | .define _ _ => false
+  | .assign _ _ => false
+  | .assignIdx _ _ _ => false
+  | .compound _ _ _ => false
+  | .ifReturn _ _ => false
+  | .ifPanic _ _ => false
+  | .forCount _ _ body => GoStmt.writesIndirectList body
+  | .ret _ => false
+  | .retVoid => false
+  | .store p _ => p.indirect
+  | .tuple lhs _ _ => lhs.any (fun t => match t with | some p => p.indirect | none => false)
+  | .call _ _ => true
+
+/-- `GoStmt.writesIndirect` over a statement list. -/
+def GoStmt.writesIndirectList : List GoStmt → Bool
+  | [] => false
+  | s :: rest => s.writesIndirect || GoStmt.writesIndirectList rest
 
 end
 
@@ -189,10 +277,16 @@ end
     function has a store-reading bound, so route 2 costs nothing in practice
     and is deliberately strict.
 
-    Both routes are over-approximations: a `false` here is a refused program,
+    A third condition closes the routes the first two cannot see: the body
+    must not write through a pointer or make a call
+    (`GoStmt.writesIndirectList`), since either can change any variable
+    without naming it.
+
+    All three are over-approximations: a `false` here is a refused program,
     never a silently wrong answer. -/
 def loopBoundSafe (i : String) (bound : GoExpr) (body : List GoStmt) : Bool :=
   !(GoStmt.assignedList body).any (fun y => bound.vars.contains y || y == i)
   && !(bound.readsStore && GoStmt.writesStoreList body)
+  && !GoStmt.writesIndirectList body
 
 end Go

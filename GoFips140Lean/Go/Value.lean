@@ -17,7 +17,31 @@ structure SliceRef where
   len : Nat
   deriving DecidableEq, Repr
 
-/-- Runtime values. -/
+/-- One step of a path into a value: element `i` of an array, or field `f` of
+    a struct. -/
+inductive Step where
+  | idx (i : Nat)
+  | fld (f : String)
+  deriving DecidableEq, Repr
+
+/-- A pointer: variable `var` of call frame `frame`, then `path` into its
+    value. Frame `k` counts from the bottom of the call stack (see
+    `State.frames`), so a pointer to a caller's local stays valid while the
+    callee runs: the caller's frame keeps its number. -/
+structure Ptr where
+  frame : Nat
+  var : String
+  path : List Step
+  deriving DecidableEq, Repr
+
+/-- Runtime values.
+
+    `arr` and `strct` are VALUES, not references: assigning one copies it, as
+    Go's arrays and structs are copied. A struct is its fields in declaration
+    order. A `ptr` names a location (see `Ptr`); there is no `nil`.
+
+    `GoValue` is a nested inductive (`arr` holds a `List GoValue`), so
+    `DecidableEq` is written by hand below, as for `GoStmt`. -/
 inductive GoValue where
   | u8 (v : UInt8)
   | u32 (v : UInt32)
@@ -26,22 +50,138 @@ inductive GoValue where
   | i64 (v : Int64)
   | sl (s : SliceRef)
   | bool (b : Bool)
-  deriving DecidableEq, Repr
+  | arr (es : List GoValue)
+  | strct (fs : List (String × GoValue))
+  | ptr (p : Ptr)
+  deriving Repr
+
+/-! ### `DecidableEq GoValue`
+
+  Hand-written because of the nesting: three mutually recursive functions, for
+  a value, a list of values and a list of fields, each structurally recursive.
+  Off-diagonal constructor pairs are closed by `nofun`. -/
+
+mutual
+
+def GoValue.eqDec : (a b : GoValue) → Decidable (a = b)
+  | .u8 x, b => by
+      cases b
+      case u8 y =>
+        exact decidable_of_iff (x = y)
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .u32 x, b => by
+      cases b
+      case u32 y =>
+        exact decidable_of_iff (x = y)
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .u64 x, b => by
+      cases b
+      case u64 y =>
+        exact decidable_of_iff (x = y)
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .i32 x, b => by
+      cases b
+      case i32 y =>
+        exact decidable_of_iff (x = y)
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .i64 x, b => by
+      cases b
+      case i64 y =>
+        exact decidable_of_iff (x = y)
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .sl x, b => by
+      cases b
+      case sl y =>
+        exact decidable_of_iff (x = y)
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .bool x, b => by
+      cases b
+      case bool y =>
+        exact decidable_of_iff (x = y)
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .arr xs, b => by
+      cases b
+      case arr ys =>
+        exact match GoValue.eqDecList xs ys with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro e; injection e with e1; exact h e1)
+      all_goals exact isFalse nofun
+  | .strct xs, b => by
+      cases b
+      case strct ys =>
+        exact match GoValue.eqDecFields xs ys with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro e; injection e with e1; exact h e1)
+      all_goals exact isFalse nofun
+  | .ptr x, b => by
+      cases b
+      case ptr y =>
+        exact decidable_of_iff (x = y)
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+
+def GoValue.eqDecList : (as bs : List GoValue) → Decidable (as = bs)
+  | [], [] => isTrue rfl
+  | [], _ :: _ => isFalse nofun
+  | _ :: _, [] => isFalse nofun
+  | a :: as, b :: bs =>
+      match GoValue.eqDec a b, GoValue.eqDecList as bs with
+      | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+      | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
+      | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+
+def GoValue.eqDecFields : (as bs : List (String × GoValue)) → Decidable (as = bs)
+  | [], [] => isTrue rfl
+  | [], _ :: _ => isFalse nofun
+  | _ :: _, [] => isFalse nofun
+  | (x, a) :: as, (y, b) :: bs =>
+      match decEq x y, GoValue.eqDec a b, GoValue.eqDecFields as bs with
+      | isTrue h1, isTrue h2, isTrue h3 => isTrue (by subst h1 h2 h3; rfl)
+      | isFalse h, _, _ =>
+          isFalse (by intro e; injection e with e1 e2; injection e1 with e3; exact h e3)
+      | _, isFalse h, _ =>
+          isFalse (by intro e; injection e with e1 e2; injection e1 with e3 e4; exact h e4)
+      | _, _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+
+end
+
+instance : DecidableEq GoValue := GoValue.eqDec
 
 /-- Backing arrays, indexed by `SliceRef.base`. Function-valued, so `Store`
     has neither `DecidableEq` nor `Repr`. -/
 structure Store where
   arrays : Nat → Array UInt8
 
-/-- Evaluation state: variable environment and the store. -/
+/-- Evaluation state: variable environment, the store, and the call stack.
+
+    `env` is the CURRENT frame. `frames` holds the callers' environments,
+    bottom first: frame `k` is `frames[k]` for `k < frames.length`, and the
+    current frame's number is `frames.length`. A call pushes the caller's
+    `env` on the end and a return pops it, so frame numbers below the current
+    one never change while a callee runs. -/
 structure State where
   env : List (String × GoValue)
   store : Store
+  frames : List (List (String × GoValue)) := []
 
 /-- Why evaluation stopped abnormally. -/
 inductive GoPanic where
   | msg (s : String)
   | typeError
+  /-- The call depth exceeded the fuel given to the program runner.
+
+      NOT A GO PANIC. Go has no such outcome; it is an artefact of making the
+      evaluator a total Lean function. A result of `.outOfFuel` says nothing
+      about what the Go program does, only that more fuel is needed to find
+      out. -/
+  | outOfFuel
   deriving DecidableEq, Repr
 
 end Go
