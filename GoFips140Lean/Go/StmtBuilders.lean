@@ -167,6 +167,12 @@ instance (t : Option SType) (es : List (Option SExpr × SExpr)) :
     NotSelector (SExpr.composite t es) := ⟨⟩
 instance (e : SExpr) : NotSelector (SExpr.addrOf e) := ⟨⟩
 instance (t : SType) : NotSelector (SExpr.typeExpr t) := ⟨⟩
+/-- For completeness: every constructor but `sel` has an instance. The
+    grammar never produces `SExpr.deref` as a term here, though: the `*` rule
+    targets `star e`, which instance resolution does not unfold, so
+    `NotSelector (star (ident p))` finds no instance and `*p := e` is still
+    refused, as go/parser refuses it ("non-name on left side of :=").
+    `Tests/Rejection.lean` pins that. -/
 instance (e : SExpr) : NotSelector (SExpr.deref e) := ⟨⟩
 
 /-- `x op= e`, with `op` Go's spelling (`"|="`). Total: `lower` accepts only a

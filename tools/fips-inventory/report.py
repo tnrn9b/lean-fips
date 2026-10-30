@@ -65,12 +65,10 @@ def main():
     for c, n in freq.most_common():
         print(f"  {n:4} ({100*n/totf:4.1f}%)  {c}")
     print("\ncumulative coverage by phase:")
-    have = set(); done = set(i for i, (f, b) in enumerate(R) if not b)
-    for ph, cs in PHASES:
-        have |= cs
-        new = [i for i, (f, b) in enumerate(R)
-               if i not in done and (b <= have or (selftest(f) and ph >= "2"))]
-        done |= set(new)
+    prev = set(i for i, (f, b) in enumerate(R) if not b)
+    for ph, done in phase_sets():
+        new = done - prev
+        prev = done
         cl = sum(R[i][0]["Lines"] for i in done)
         print(f"  Phase {ph}: +{len(new):3}  {len(done):3} functions ({100*len(done)/totf:4.1f}%), "
               f"{cl:5} lines ({100*cl/totl:4.1f}%)")
