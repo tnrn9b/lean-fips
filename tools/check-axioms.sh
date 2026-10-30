@@ -357,6 +357,8 @@ THEOREMS=(
   "Go.Arith.add64_carry_le"
   "Go.Arith.sub64_spec"
   "Go.Arith.sub64_borrow_le"
+  "Go.Arith.sub64_zero_borrow"
+  "Go.Arith.mul64_hi_le"
   "Go.Arith.cmov_zero"
   "Go.Arith.cmov_one"
   # Phase 1 piece 4, Task 2: limb vectors and carry chains (Arith/Limbs.lean).
@@ -378,11 +380,28 @@ THEOREMS=(
   # Phase 1 piece 4: generic modular add, sub and select
   # (Arith/ModArith.lean).
   "Go.Arith.modSelect_correct"
-  "Go.Arith.u64_eq_zero_of_toNat"
-  "Go.Arith.u64_eq_one_of_toNat"
-  "Go.Arith.sub64_zero_borrow"
+  "Go.Arith.uint64_eq_zero_of_toNat_eq_zero"
+  "Go.Arith.uint64_eq_one_of_toNat_eq_one"
   "Go.Arith.modAdd_correct"
   "Go.Arith.modSub_correct"
+  # Phase 1 piece 4: word-by-word Montgomery multiplication and its row
+  # contract (Arith/Montgomery.lean).
+  "Go.Arith.vhead_vsnoc"
+  "Go.Arith.val_vsnoc"
+  "Go.Arith.val_zeroV"
+  "Go.Arith.vhead_addChain"
+  "Go.Arith.mul_pow64_left"
+  "Go.Arith.mul_pow64_right"
+  "Go.Arith.mulAcc_spec"
+  "Go.Arith.mulRow_spec"
+  "Go.Arith.vhead_mulRow"
+  "Go.Arith.rowAdd_spec"
+  "Go.Arith.mont_low_zero"
+  "Go.Arith.montRow_val"
+  "Go.Arith.montRow_contract"
+  "Go.Arith.montLoop_spec"
+  "Go.Arith.montMul_correct"
+  "Go.Arith.montSquare_correct"
 )
 
 # ---------------------------------------------------------------------------

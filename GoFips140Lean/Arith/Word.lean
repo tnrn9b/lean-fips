@@ -58,6 +58,17 @@ theorem mul64_spec (a b : UInt64) :
   have := Nat.div_add_mod (a.toNat * b.toNat) (2 ^ 64)
   omega
 
+/-- The high word of a 64-bit product is at most `2^64 - 2`, since
+`(2^64 - 1)^2 = (2^64 - 2) * 2^64 + 1`. So adding a carry of at most 1 to it
+cannot overflow. -/
+theorem mul64_hi_le (a b : UInt64) : (mul64 a b).1.toNat ≤ 2 ^ 64 - 2 := by
+  have ha := a.toNat_lt
+  have hb := b.toNat_lt
+  have hs := mul64_spec a b
+  have hle : a.toNat * b.toNat ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1) :=
+    Nat.mul_le_mul (by omega) (by omega)
+  omega
+
 theorem add64_carry_le {a b c : UInt64} (h : c.toNat ≤ 1) :
     (add64 a b c).2.toNat ≤ 1 := by
   have ha := a.toNat_lt
@@ -90,6 +101,11 @@ theorem sub64_spec {a b c : UInt64} (h : c.toNat ≤ 1) :
   split
   · simp only [UInt64.toNat_one]; omega
   · simp only [UInt64.toNat_zero]; omega
+
+/-- The borrow of `c - 0 - b`: 1 exactly when `c < b`. -/
+theorem sub64_zero_borrow (c b : UInt64) :
+    (sub64 c 0 b).2 = if c.toNat < b.toNat then 1 else 0 := by
+  simp [sub64]
 
 theorem cmov_zero (x y : UInt64) : cmov 0 x y = x := by simp [cmov]
 

@@ -50,15 +50,11 @@ theorem modSelect_correct {n : Nat} (x y : Vector UInt64 n) :
     modSelect 0 x y = x ∧ modSelect 1 x y = y :=
   ⟨selectV_zero x y, selectV_one x y⟩
 
-theorem u64_eq_zero_of_toNat {c : UInt64} (h : c.toNat = 0) : c = 0 :=
+theorem uint64_eq_zero_of_toNat_eq_zero {c : UInt64} (h : c.toNat = 0) : c = 0 :=
   UInt64.toNat_inj.mp (by simpa using h)
 
-theorem u64_eq_one_of_toNat {c : UInt64} (h : c.toNat = 1) : c = 1 :=
+theorem uint64_eq_one_of_toNat_eq_one {c : UInt64} (h : c.toNat = 1) : c = 1 :=
   UInt64.toNat_inj.mp (by simpa using h)
-
-theorem sub64_zero_borrow (c b : UInt64) :
-    (sub64 c 0 b).2 = if c.toNat < b.toNat then 1 else 0 := by
-  simp [sub64]
 
 theorem modAdd_correct {n : Nat} {p a b : Vector UInt64 n} (_hp : 0 < val p)
     (ha : val a < val p) (hb : val b < val p) :
@@ -115,7 +111,7 @@ theorem modSub_correct {n : Nat} {p a b : Vector UInt64 n}
   simp only [UInt64.toNat_zero, Nat.add_zero] at hca
   generalize 2 ^ (64 * n) = R at *
   rcases (by omega : b1.toNat = 0 ∨ b1.toNat = 1) with h2 | h2
-  · rw [u64_eq_zero_of_toNat h2] at hca
+  · rw [uint64_eq_zero_of_toNat_eq_zero h2] at hca
     simp only [cmov_zero, maskV_zero] at hca
     rw [h2] at hs
     have hc0 : c2.toNat = 0 := by
@@ -123,9 +119,9 @@ theorem modSub_correct {n : Nat} {p a b : Vector UInt64 n}
       · exact h3
       · rw [h3] at hca; omega
     rw [hc0] at hca
-    have e : val a + val p - val b = val e + val p := by omega
-    rw [e, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-  · rw [u64_eq_one_of_toNat h2] at hca
+    have hsum : val a + val p - val b = val e + val p := by omega
+    rw [hsum, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+  · rw [uint64_eq_one_of_toNat_eq_one h2] at hca
     simp only [cmov_one, maskV_ones] at hca
     rw [h2] at hs
     have hc1 : c2.toNat = 1 := by
