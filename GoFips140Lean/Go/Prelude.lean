@@ -7,11 +7,13 @@
   Lean's notation happening to agree with Go's.
 
   The rules are checked empirically by tools/goprobe-shift. Platforms
-  actually probed: the cases present in the probe at the time of this edit
-  (including every case behind (A5)) were run on go1.24.7 linux/amd64. They
-  were not re-run on darwin-arm64 at go1.24.7; the earlier darwin-arm64 run
-  was on a different Go release (see the probe's "Last run" line). The probe
-  does not cover every case of A1-A4; its header says which it does.
+  actually probed: every case in the probe (including every case behind (A5)
+  and the three conversions of round 4) has been run on go1.24.7
+  linux/amd64. Round 4 was also run on go1.24.13 darwin/arm64, with the same
+  values. Nothing has been re-run on darwin-arm64 at go1.24.7; the earlier
+  darwin-arm64 runs were on other Go releases (see the probe's "Last run"
+  line). The probe does not cover every case of A1-A4; its header says which
+  it does.
 
   TRUSTED ASSUMPTIONS
   (A1) Target is a 64-bit platform, so Go `int` and `uint` are 64 bits.
@@ -28,8 +30,9 @@
        SOURCE type's signedness, then reinterpret into the target. Eleven
        conversions are named below. The last three (`int_to_u64`,
        `u64_to_u8`, `u8_to_u64`) were added on 2026-10-30 for the nistec
-       fiat code (`Select`, `ToBytes`, `FromBytes`); tools/goprobe-shift
-       probes each at its boundary values on go1.24.13 darwin/arm64.
+       fiat code (`Select`, `ToBytes`, `FromBytes`); tools/goprobe-shift's
+       round 4 probes each at its boundary values, run on go1.24.7
+       linux/amd64 and on go1.24.13 darwin/arm64 with the same values.
   (A5) For a nonzero divisor, Go's `/` and `%` on each fragment integer type
        (uint8/byte, uint16, uint32, uint64, uint, int32, and int, which is
        the 64-bit `Int64`) agree with Lean's `/`

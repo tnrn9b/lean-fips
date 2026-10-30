@@ -36,13 +36,14 @@
 // "fix" the probe into a program that no longer tests anything.
 //
 // Run: cd tools/goprobe-shift && go run .
-// Last run: go1.24.13 darwin/arm64, 2026-10-30, with GOTOOLCHAIN=local, the
-// whole program; check4 (int_to_u64, u64_to_u8, u8_to_u64) was added for this
-// run, and its values are pinned by Tests/Prelude.lean. The run before it was
-// go1.24.7 linux/amd64 (x86_64), 2026-10-29, with GOTOOLCHAIN=local, covering
-// everything but check4, including check3 (A1 sizes and A5), whose values are
-// pinned by Tests/Prelude.lean. The earlier run, quoted in the comments of
-// Tests/SemanticsExpr.lean, was go1.27.3 darwin/arm64 on 2026-10-28.
+// Last run: go1.24.7 linux/amd64, 2026-10-30, the whole program, including
+// check3 (A1 sizes and A5) and check4 (int_to_u64, u64_to_u8, u8_to_u64),
+// whose values are pinned by Tests/Prelude.lean. check4 was also run on
+// go1.24.13 darwin/arm64 (2026-10-30, GOTOOLCHAIN=local), with the same
+// values. Before check4 was added, the whole program was run on go1.24.7
+// linux/amd64 (x86_64) on 2026-10-29 with GOTOOLCHAIN=local. The earlier run,
+// quoted in the comments of Tests/SemanticsExpr.lean, was go1.27.3
+// darwin/arm64 on 2026-10-28.
 package main
 
 import (

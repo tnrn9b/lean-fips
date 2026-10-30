@@ -759,10 +759,14 @@ check_declared() {
 # is recorded in the same reviewed commit. A docstring-only change still costs
 # one line here; that is the price of the file being unable to move silently.
 #
-#   Prelude.lean    7db9f8b9... 2026-10-30: three conversions added under
+#   Prelude.lean    ae65b8c8... 2026-10-30: the header's probe provenance
+#                   restated (every case now run on go1.24.7 linux/amd64).
+#                   It was 7db9f8b9... before that, when three conversions
+#                   were added under
 #                   (A4) for the nistec fiat code, `int_to_u64`, `u64_to_u8`
 #                   and `u8_to_u64`, each probed by tools/goprobe-shift's
-#                   check4 (go1.24.13 darwin/arm64). Before that:
+#                   check4 (go1.24.7 linux/amd64 and go1.24.13
+#                   darwin/arm64). Before that:
 #   Prelude.lean    1ee57def... Phase 0 Task 8, in two commits that are one
 #                   unfreeze: added the uint, uint16 and bool aliases and
 #                   assumption A5 (`/` and `%`), corrected the probe citation
@@ -784,7 +788,7 @@ check_declared() {
 #
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
-  "7db9f8b93c985a2c3f4016104127deb224930586f57d80a265ff55147aa4d85f  GoFips140Lean/Go/Prelude.lean"
+  "ae65b8c880c8b9bdbf67997e989554f289acda635532c0d5ff776dee945b0bd9  GoFips140Lean/Go/Prelude.lean"
   "c77b4e9968b0e68f6182c0b4539c2c3f75f234b0f0389a27f578b3b9fa735437  GoFips140Lean/Go/Semantics.lean"
 )
 

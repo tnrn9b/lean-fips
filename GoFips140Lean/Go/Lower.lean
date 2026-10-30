@@ -249,9 +249,12 @@ def lowered (s : List Surface.SStmt) (h : (lower s).isOk = true) : List GoStmt :
   local's address, a pointer or slice `var` (no `nil`), and a body that takes
   the address of a name it declares twice (`addrShadowFree`). It also
   refuses loops, a user call in expression position, `bits.F` outside a tuple
-  assignment, several results, a constant out of range for its type, and any
-  type the table does not hold. Other evaluator refusals (an operand of the
-  wrong type, an index out of bounds) are not checked here.
+  assignment, several results, and any type the table does not hold. It
+  refuses a constant out of range for its type where it gives the constant
+  that type: a store, `:=`, a call argument and a result. A constant operand
+  of an operator is left to the evaluator, which refuses it when out of
+  range, as it does an operand of the wrong type or an index out of
+  bounds.
 
   Like `lower`, it recurses structurally, so `decide` and `rfl` evaluate
   it in the kernel. -/

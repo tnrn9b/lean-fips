@@ -88,7 +88,7 @@ def byteEqBody : GoExpr :=
 
 -- The three conversions Prelude added for the nistec fiat code, through
 -- `convVal`, at the boundary values tools/goprobe-shift's check4 printed
--- (go1.24.13 darwin/arm64): `uint64(int)`, `uint8(uint64)` and
+-- (go1.24.7 linux/amd64 and go1.24.13 darwin/arm64): `uint64(int)`, `uint8(uint64)` and
 -- `byte(uint64)`, and `uint64(uint8)`.
 #guard evalExpr { st0 with env := [("v", .i64 (-1))] } (.conv .uint64 (.var "v"))
   = some (GoValue.u64 18446744073709551615)

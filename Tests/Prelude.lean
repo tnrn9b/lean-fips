@@ -58,8 +58,8 @@ remainder taking the dividend's sign, and `MinInt / -1 = MinInt`,
 
 /-! ## (A4): the three conversions added for the nistec fiat code
 
-Each value is what `tools/goprobe-shift`'s check4 printed on go1.24.13
-darwin/arm64 (see its "Last run" line). -/
+Each value is what `tools/goprobe-shift`'s check4 printed on go1.24.7
+linux/amd64, and on go1.24.13 darwin/arm64 (see its "Last run" line). -/
 
 -- Go `uint64(x)` for `x : int`: two's-complement reinterpretation.
 #guard Go.int_to_u64 (-1) = 18446744073709551615

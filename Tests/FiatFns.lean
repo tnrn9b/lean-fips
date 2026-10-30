@@ -6,9 +6,10 @@ import GoFips140Lean.Phase1.NistecFiatSrc
 `P256Element.Select`, `p256ToBytes` and `p256FromBytes` need the three
 conversions Prelude names `int_to_u64`, `u64_to_u8` and `u8_to_u64`. Each is
 run here once, from the translated `<prefix>Fn`, and must return `.ok` with the
-value Go gives. The full known-answer checks are elsewhere; this pins only that
-the translation and the evaluator agree to run these bodies at all. Each check
-is a `#guard`, evaluated by the interpreter. -/
+value Go gives. Go-generated known answers for these functions are added with
+the fiat programs; this pins only that the translation and the evaluator agree
+to run these bodies at all. Each check is a `#guard`, evaluated by the
+interpreter. -/
 
 open Go Go.Phase1.NistecFiat.Src
 

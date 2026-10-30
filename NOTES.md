@@ -4039,7 +4039,8 @@ eight, and `convVal` in Go/Semantics.lean uses them:
 
 tools/goprobe-shift gained check4, which prints each at its boundary values
 (int −1 → 2^64−1, MinInt → 2^63; uint64 0x1ff → 0xff, 0x100 → 0, max → 255;
-uint8 255 → 255, 128 → 128). It was run on go1.24.13 darwin/arm64; the
+uint8 255 → 255, 128 → 128). It was run on go1.24.7 linux/amd64 and on
+go1.24.13 darwin/arm64, with the same values; the
 values are pinned in Tests/Prelude.lean, and through `convVal` in
 Tests/SemanticsExpr.lean. Three guards there that pinned the old refusals
 (`uint8(uint64)`, `uint64(int64)`, `uint64(uint8)`) were re-pinned to the
