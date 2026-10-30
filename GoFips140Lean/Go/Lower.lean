@@ -131,6 +131,7 @@ def expr : SExpr → Except Refusal GoExpr
   | .composite _ _ => refuse "composite" "composite literal"
   | .addrOf _ => refuse "addrOf" "address-of"
   | .typeExpr _ => refuse "typeExpr" "type in expression position"
+  | .deref _ => refuse "deref" "dereference (the evaluated tree has no pointers)"
 
 /-- A list of expressions, each translated. -/
 def exprs : List SExpr → Except Refusal (List GoExpr)
@@ -153,6 +154,8 @@ def stmt : SStmt → Except Refusal GoStmt
   -- Go text spells (go/parser requires a name left of `:=`). Named apart
   -- from `define` so that a table of refusals does not count it as one. The
   -- tree does not record which builder refused, so the detail lists them.
+  | .varSpec _ _ _ => refuse "varSpec"
+      "a var declaration other than `var x T` (several names, or initial values)"
   | .define [] [] => refuse "rejectStmt"
       "a statement the grammar's builders refused: a `for` header that is not the counted loop, an expression statement that is not a call, a `:=` name that is not an identifier, or a `var` type that is not a basic type name"
   | .define _ _ => refuse "define" "one name and one value"

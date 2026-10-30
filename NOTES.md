@@ -1757,6 +1757,75 @@ covering the new forms and the header cases, all agreeing with go/parser.
   `[]byte{1, 2}` (now parses; `lower` refuses it) and the `SelName` message
   above. `&b` needed no re-pin here; Task 4 already moved it.
 
+### Dereference, generic types, `var` lists and `in` (Phase 1, Task 7)
+
+Parsing all 323 Phase 1 functions found 47 that did not parse, in six
+groups. Four were grammar gaps (every form below is accepted by go/parser,
+and `tools/oracle-fixtures/asts-fixtures.json` grew from 108 to 122
+fragments covering them); one is the normalizer's (empty bodies); one is
+Lean's code generator. No function was removed from the set.
+
+* **Dereference (26 functions).** `*e` is now one rule, `"*" e <==>
+  Go.Surface.star e` at `unaryLevel`, as go/parser reads it: one node,
+  `StarExpr`, whose meaning depends on where it stands. `star` keeps the
+  operand's reading (`StarOf`): an expression gives `SExpr.deref e`, and a
+  `TypeE` (`*[4]uint64`) gives a pointer `TypeE`. Where a type is wanted,
+  `TypeOf (star e)` reads the dereference of a type as the pointer type, so
+  `var p *T`, `[]*T{…}` and `Curve[*T]` keep or get the type trees. The
+  parenthesis rule takes a `TypeE` too (`ParenArg`), as `SExpr.typeExpr`,
+  which is what the conversion `(*[4]uint64)(&diff)` needs. The operand at
+  `unaryLevel` makes `*NewCMAC(b)` `*(NewCMAC(b))` and `*T{}` `*(T{})`, both
+  as Go reads them; to keep `[]*T{a}` unambiguous the `[N]T` and `[]T` type
+  rules now parse their element type with `{` forbidden (`header := true`;
+  an element type is never followed by its own `{`). A dereference is not a
+  name (`*p := e` fails: no `NotSelector` instance for `star e`).
+  `lower` refuses it as `deref`.
+* **Generic types (4, ecdh).** `&Curve[*nistec.P224Point]{…}`: an index
+  expression whose operand and subscript are types is the type
+  `SType.generic T A` (`TypeOf (SExpr.index x i)`). One type argument only;
+  go-oracle refuses several.
+* **`var` lists and values (8).** `var a, b, c T` is read by a LEADING comma
+  rule in the `var` type slot, `"," y t <==> Go.Surface.varRest y t`, so it
+  is `var a (, b (, c T))`. A name list in the `var` rule's own slot does
+  not work: a slot loose enough for the comma list reads `var x [4]uint64`'s
+  name as `x[4]`, and a second `"var"` rule with a list slot also matches
+  `var x T`, an ambiguous parse. `var x T = e` is its own rule at
+  `orOrLevel`, because a pattern that starts with an atom and holds another
+  gives every operand `60 + k`; the price, pinned in `Tests/Rejection.lean`,
+  is that `var x [4]uint64 = e` gives `rejectStmt`, and `var p *T = e` and
+  `var a, b T = x, y` fail to parse (all legal Go, none in the Phase 1 set).
+  Both forms are `SStmt.varSpec names type values`; `var x T` stays
+  `varDecl`, so no existing tree moved. `lower` refuses `varSpec`. The type
+  slot's class is `VarTail`, which passes `TypeOf`'s keyword index through
+  rather than fixing it to `false`: a subgoal with `false` fixed backtracks
+  to the low-priority identifier instance and would accept `var a, b select`.
+  The `*T` and `T[A]` `TypeOf` instances pass it through for the same reason;
+  `Tests/Rejection.lean` checks every keyword in all the new type positions.
+* **`in` (2, nistec `boothW5`/`boothW6`).** `in` is a Go identifier and a
+  Lean keyword, so Lean's tokenizer never hands it to `identCast`; a rule
+  `"in" <==> SExpr.ident "in"` makes it the identifier it is. Any other Lean
+  keyword used as a Go identifier still fails to parse, loudly, until it gets
+  the same rule; none occurs in the Phase 1 bodies.
+* **Empty bodies (5).** The grammar has no rule for empty input
+  (`fromExternal go ""` fails), so the normalizer emits `[]` for an empty
+  body, with a comment; go-oracle prints `()` for it, and the asts oracle
+  compares the two.
+* **Code generator depth (2, `p521Mul`, `p521Square`, 1,509 statements).**
+  Elaboration succeeds, but compiling the parsed term fails with "maximum
+  recursion depth reached in the code generator": the inliner recurses
+  through the builders about once per statement. Every Phase 1
+  `<prefix>Surface` is declared under `set_option maxRecDepth 100000`
+  (`SURFACE_MAX_REC_DEPTH` in tools/normalize-go.py). DSLean's own
+  elaboration cap (1000, `elabExternal`) is a separate constant and is not
+  affected; `Tests/GrammarScale.lean` still pins it.
+
+Re-pinned guards (`Tests/Rejection.lean`, old and new behaviour in a
+comment each): `*b` (now `deref b`), `*T{}` (now the dereference of the
+literal `T{}`; `(*T){}` still fails), `f((a, b))` (message only: a missing
+`ParenArg` instance), and `f(a,,)`, `f(a,, b)`, `f(,)` (message only: the
+leading comma rule gets further before failing, so all three are now parse
+errors). No other expectation changed.
+
 ## The statement grammar (Task 8)
 
 Same file, `GoFips140Lean/Go/Grammar.lean`; tests are `Tests/GrammarStmt.lean`

@@ -639,18 +639,17 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard exprRefusedAs (fromExternal go "&b") "addrOf"
 
 -- RE-PINNED in Phase 1, Task 6. Before: a parse failure, "some (expected
--- go)", since no rule began with `*`. Now: the pointer-type rule `"*" t`
--- reads `*b` as the TYPE `*b` (a `Go.Surface.TypeE`), which is not an
--- `SExpr`, so it fails at elaboration. Still no dereference: no rule yields
--- an expression from `*`, wherever it stands.
-/-- error: Type mismatch
-  Surface.ptrTo (Surface.SExpr.ident "b")
-has type
-  Surface.TypeE
-but is expected to have type
-  Surface.SExpr -/
-#guard_msgs(error) in
-#check (fromExternal go "*b" : Go.Surface.SExpr)
+-- go)", since no rule began with `*`. Then: the pointer-type rule `"*" t`
+-- read `*b` as the TYPE `*b` (a `Go.Surface.TypeE`), which is not an
+-- `SExpr`, so it failed at elaboration ("Type mismatch / Surface.ptrTo
+-- (Surface.SExpr.ident "b") / has type Surface.TypeE but is expected to have
+-- type Surface.SExpr").
+-- RE-PINNED in Phase 1, Task 7. Now: `*b` is the dereference `deref b`, as
+-- go/parser reads it (a `StarExpr` in expression position); the one `*` rule
+-- targets `Go.Surface.star`, which keeps a pointer-type reading for type
+-- positions. `lower` refuses it, since the evaluated tree has no pointers.
+#guard (fromExternal go "*b" : Go.Surface.SExpr) = .deref (.ident "b")
+#guard exprRefusedAs (fromExternal go "*b") "deref"
 
 /-! ### Slicing and a composite literal
 
@@ -950,8 +949,16 @@ Hint: Additional diagnostic information may be available using the `set_option d
   EXPRESSION through and nothing else, so `f((a, b))`, which go/parser
   refuses, cannot flatten to `f(a, b)`. -/
 
-/-- error: Type mismatch when filling in blank 'args': Type mismatch when filling in blank 'e': Type mismatch when filling in blank 'e': expected to unify with ?m.5, got Surface.argsAppend
-  (Surface.SExpr.ident "a") (Surface.SExpr.ident "b"). -/
+-- RE-PINNED in Phase 1, Task 7, message only. Before: "Type mismatch when
+-- filling in blank 'args': Type mismatch when filling in blank 'e': Type
+-- mismatch when filling in blank 'e': expected to unify with ?m.5, got
+-- Surface.argsAppend (Surface.SExpr.ident "a") (Surface.SExpr.ident "b").".
+-- Now the parenthesis rule takes an expression or a `TypeE` (`ParenArg`), so
+-- the list fails as a missing instance instead. Still refused.
+/-- error: Type mismatch when filling in blank 'args': failed to synthesize
+  Surface.ParenArg (List Surface.SExpr)
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
 #guard_msgs(error) in
 #check (fromExternal go "f((a, b))" : Go.Surface.SExpr)
 
@@ -1064,21 +1071,23 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard (fromExternal go "f(a, b,)" : Go.Surface.SExpr)
   = .call (.ident "f") [.ident "a", .ident "b"]
 
-/-- error: Type mismatch when filling in blank 'args': failed to synthesize
-  Surface.ToArgs Surface.TrailingArgs
-
-Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+-- RE-PINNED in Phase 1, Task 7, messages only. Before, `f(a,,)` and
+-- `f(a,, b)` parsed as postfix commas and failed at elaboration ("Type
+-- mismatch when filling in blank 'args': failed to synthesize
+-- Surface.ToArgs Surface.TrailingArgs"), and `f(,)` failed with "some
+-- (expected ')' or go)". Now `var a, b T`'s leading comma rule (`"," y t`)
+-- is tried at the second comma, gets further than the postfix comma before
+-- failing, and Lean's longest match reports its error: all three fail to
+-- parse. Still refused, as go/parser refuses them.
+/-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
 #check (fromExternal go "f(a,,)" : Go.Surface.SExpr)
 
-/-- error: Type mismatch when filling in blank 'args': failed to synthesize
-  Surface.ToArgs Surface.TrailingArgs
-
-Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+/-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
 #check (fromExternal go "f(a,, b)" : Go.Surface.SExpr)
 
-/-- error: Syntax error in input: some (expected ')' or go) -/
+/-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
 #check (fromExternal go "f(,)" : Go.Surface.SExpr)
 
@@ -1367,12 +1376,20 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go "var x [n]uint64" : List Go.Surface.SStmt)
 
--- `*T{}` is `*(T{})` to Go, a dereference, which no rule reads; it is not
--- the literal `(*T){}`.
-/-- error: Type mismatch when filling in blank 't': Type mismatch when filling in blank 't': expected to unify with ?m.1, got Surface.ptrTo
-  (Surface.SExpr.ident "T"). -/
+-- `*T{}` is `*(T{})` to Go, a dereference; it is not the literal `(*T){}`.
+-- RE-PINNED in Phase 1, Task 7. Before: no rule read a dereference, and it
+-- failed at elaboration ("Type mismatch when filling in blank 't': Type
+-- mismatch when filling in blank 't': expected to unify with ?m.1, got
+-- Surface.ptrTo (Surface.SExpr.ident "T")."). Now the `*` rule reads it as
+-- go/parser does, the dereference of the literal `T{}`, and never as the
+-- literal `(*T){}`.
+#guard (fromExternal go "*T{}" : Go.Surface.SExpr) = .deref (.composite (some (.named none "T")) [])
+/-- error: failed to synthesize
+  Surface.TypeOf (Surface.paren (Surface.star (Surface.SExpr.ident "T"))) false
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
 #guard_msgs(error) in
-#check (fromExternal go "*T{}" : Go.Surface.SExpr)
+#check (fromExternal go "(*T){}" : Go.Surface.SExpr)
 
 -- A keyed element is not a slice expression, and not an argument or value.
 /-- error: Syntax error in input: some (expected ']') -/
@@ -1391,3 +1408,76 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard exprRefusedAs (fromExternal go "[4]uint64{1}") "composite"
 #guard refusedAs (fromExternal go "var x [4]uint64") "varDecl"
 #guard refusedAs (fromExternal go "var p *T") "varDecl"
+
+/-! ## Dereference, generic types and `var` lists: what stays refused (Phase 1, Task 7)
+
+  The forms Task 7 added (`Tests/GrammarStmt.lean`, "Forms the Phase 1
+  functions need") leave these refused. -/
+
+-- A dereference is not a name: `*p := e` is refused by go/parser ("non-name
+-- on left side of :="). `star e` has no `NotSelector` instance, so it fails
+-- to elaborate.
+/-- error: failed to synthesize
+  Surface.NotSelector (Surface.star (Surface.SExpr.ident "p"))
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "*p := e" : List Go.Surface.SStmt)
+
+-- `var x T = e` reads its name and type at `orOrLevel`, not `typeLevel` (see
+-- the rule in Go/Grammar.lean), so two legal shapes are refused: an array
+-- type reads the name as `x[4]`, which the builder refuses (`rejectStmt`);
+-- with a pointer type the rule fails (`p * T` leaves no type), so the text
+-- reads as `var p *T` followed by `= q`, whose target is a statement list
+-- and fails to elaborate. A list of values is refused the same way, because
+-- the value slot does not take the comma.
+#guard refusedAs (fromExternal go "var x [4]uint64 = y") "rejectStmt"
+/-- error: failed to synthesize
+  Surface.ArgItems (List Surface.SStmt)
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "var p *T = q" : List Go.Surface.SStmt)
+/-- error: failed to synthesize
+  Surface.ToArgs (List Surface.SStmt)
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "var a, b uint64 = x, y" : List Go.Surface.SStmt)
+
+-- A name in a `var` list must be an identifier.
+#guard refusedAs (fromExternal go "var a, b.c T") "rejectStmt"
+
+namespace GoTest.Keywords
+
+open Lean Elab Term Meta in
+/-- `elaboratesAsSExpr` for a statement list. -/
+def elaboratesAsStmts (s : String) : TermElabM Bool := do
+  let saved ← Core.getMessageLog
+  Core.resetMessageLog
+  let ty := Lean.mkApp (Lean.mkConst ``List [Lean.Level.zero]) (Lean.mkConst ``Go.Surface.SStmt)
+  let ok ← try
+      let e ← fromExternal' `go s (some ty)
+      let e ← instantiateMVars e
+      pure (!e.hasExprMVar)
+    catch _ => pure false
+  let errs := (← Core.getMessageLog).hasErrors
+  Core.setMessageLog saved
+  return ok && !errs
+
+open Lean Elab Term in
+-- A keyword is refused as a type under `*`, as a generic type or its type
+-- argument, and as the type of a `var` list or of a `var` with a value; the
+-- same shapes with an ordinary name elaborate.
+#eval show TermElabM Unit from do
+  for ok in ["[]*T{}", "G[T]{}", "G[*pkg.T]{}"] do
+    unless ← elaboratesAsSExpr ok do throwError m!"{ok} should elaborate"
+  for ok in ["var p *T", "var a, b T", "var a, b *T", "var x T = 1"] do
+    unless ← elaboratesAsStmts ok do throwError m!"{ok} should elaborate"
+  for kw in goKeywords do
+    for s in ["[]*" ++ kw ++ "{}", kw ++ "[T]{}", "G[" ++ kw ++ "]{}", "G[*" ++ kw ++ "]{}"] do
+      if ← elaboratesAsSExpr s then throwError m!"{s} elaborates, but a type in it is a keyword"
+    for s in ["var p *" ++ kw, "var a, b " ++ kw, "var a, b *" ++ kw, "var x " ++ kw ++ " = 1"] do
+      if ← elaboratesAsStmts s then throwError m!"{s} elaborates, but its type is a keyword"
+
+end GoTest.Keywords

@@ -576,3 +576,92 @@ open Go.Surface
 #guard refusedAs (fromExternal go "_ = e") "assign"
 
 end Task5
+
+/-! ## Forms the Phase 1 functions need (Phase 1, Task 7)
+
+  Parsing every Phase 1 function (`tools/phase1-set.tsv`) found four forms
+  the grammar did not read, all accepted by go/parser:
+
+  * a dereference `*e`, in an expression and as an assignment target
+    (`*v = *u`, `ret := *d`, `*NewCMAC(b)`), and the conversion of a
+    parenthesized pointer type, `(*[4]uint64)(&diff)` and `(*T)(&x)`;
+  * a generic type instantiated in a composite literal,
+    `&Curve[*nistec.P224Point]{…}` (ecdh);
+  * `var` with several names, `var a, b, c field.Element` (edwards25519),
+    and with a value, `var mask uint32 = (1 << d) - 1` (mlkem);
+  * `in` as an identifier (nistec's `boothW5(in uint64)`), a keyword to
+    Lean's tokenizer.
+
+  Each tree below is the one go/parser gives: the same fragments are in
+  `tools/oracle-fixtures/asts-fixtures.json`, which `tools/oracle-check.sh
+  asts` checks against `go-oracle asts`. `lower` refuses every new form by
+  name. -/
+
+section Task7
+open Go.Surface
+
+-- Dereference.
+#guard (fromExternal go "*v = *u" : List SStmt)
+  = [.assign [.deref (.ident "v")] [.deref (.ident "u")]]
+#guard (fromExternal go "ret := *d" : List SStmt) = [.define ["ret"] [.deref (.ident "d")]]
+#guard (fromExternal go "*out1 = x2" : List SStmt) = [.assign [.deref (.ident "out1")] [.ident "x2"]]
+-- The operand is a unary operand, as for `-` and `^`: a call, a selector and
+-- an index bind tighter than `*`.
+#guard (fromExternal go "return &CounterKDF{mac: *NewCMAC(b)}" : List SStmt)
+  = [.ret [.addrOf (.composite (some (.named none "CounterKDF"))
+      [(some (.ident "mac"), .deref (.call (.ident "NewCMAC") [.ident "b"]))])]]
+#guard (fromExternal go "*dest = v.points[x/2]" : List SStmt)
+  = [.assign [.deref (.ident "dest")]
+      [.index (.sel (.ident "v") "points") (.binop "/" (.ident "x") (.lit 2))]]
+#guard (fromExternal go "x = *v.p" : List SStmt) = [.assign [.ident "x"] [.deref (.sel (.ident "v") "p")]]
+#guard (fromExternal go "x = *a[i]" : List SStmt)
+  = [.assign [.ident "x"] [.deref (.index (.ident "a") (.ident "i"))]]
+-- Binary `*` before a dereference.
+#guard (fromExternal go "x = a * *b" : List SStmt)
+  = [.assign [.ident "x"] [.binop "*" (.ident "a") (.deref (.ident "b"))]]
+-- A pointer type where a type is wanted keeps the tree it had.
+#guard (fromExternal go "var p *T" : List SStmt) = [.varDecl "p" (.ptr (.named none "T"))]
+#guard (fromExternal go "var p *nistec.P256Point" : List SStmt)
+  = [.varDecl "p" (.ptr (.named (some "nistec") "P256Point"))]
+#guard (fromExternal go "x := []*T{a}" : List SStmt)
+  = [.define ["x"] [.composite (some (.slice (.ptr (.named none "T")))) [(none, .ident "a")]]]
+-- Conversions to a pointer type: a call of a parenthesized type. A named type
+-- reads as a dereference, as go/parser reads `(*T)`; `*[4]uint64` has no
+-- expression reading, so in parentheses it is a type in expression position.
+#guard (fromExternal go "f((*T)(&x))" : List SStmt)
+  = [.exprStmt (.call (.ident "f") [.call (.deref (.ident "T")) [.addrOf (.ident "x")]])]
+#guard (fromExternal go "fiatScalarNonzero(&nonzero, (*[4]uint64)(&diff))" : List SStmt)
+  = [.exprStmt (.call (.ident "fiatScalarNonzero")
+      [.addrOf (.ident "nonzero"),
+       .call (.typeExpr (.ptr (.array 4 (.basic "uint64")))) [.addrOf (.ident "diff")]])]
+#guard refusedAs (fromExternal go "*v = *u") "assign"
+#guard refusedAs (fromExternal go "ret := *d") "deref"
+
+-- A generic type in a composite literal.
+#guard (fromExternal go "return &Curve[*nistec.P224Point]{curve: p224, N: p224Order,}" : List SStmt)
+  = [.ret [.addrOf (.composite
+      (some (.generic (.named none "Curve") (.ptr (.named (some "nistec") "P224Point"))))
+      [(some (.ident "curve"), .ident "p224"), (some (.ident "N"), .ident "p224Order")])]]
+
+-- `var` with several names, and with a value. `var x T` is still `varDecl`.
+#guard (fromExternal go "var YplusX, YminusX, PP field.Element" : List SStmt)
+  = [.varSpec ["YplusX", "YminusX", "PP"] (.named (some "field") "Element") []]
+#guard (fromExternal go "var t1, t2 [4]uint64" : List SStmt)
+  = [.varSpec ["t1", "t2"] (.array 4 (.basic "uint64")) []]
+#guard (fromExternal go "var mask uint32 = (1 << d) - 1" : List SStmt)
+  = [.varSpec ["mask"] (.basic "uint32")
+      [.binop "-" (.binop "<<" (.lit 1) (.ident "d")) (.lit 1)]]
+#guard (fromExternal go "var x [4]uint64; var a, b T; x = a" : List SStmt)
+  = [.varDecl "x" (.array 4 (.basic "uint64")), .varSpec ["a", "b"] (.named none "T") [],
+     .assign [.ident "x"] [.ident "a"]]
+#guard refusedAs (fromExternal go "var a, b T") "varSpec"
+#guard refusedAs (fromExternal go "var x uint32 = 1") "varSpec"
+
+-- `in` as an identifier.
+#guard (fromExternal go "s := ^((in >> 5) - 1)" : List SStmt)
+  = [.define ["s"] [.unop "^" (.binop "-" (.binop ">>" (.ident "in") (.lit 5)) (.lit 1))]]
+#guard (fromExternal go "return uint8(d), int(s & 1)" : List SStmt)
+  = [.ret [.call (.ident "uint8") [.ident "d"],
+           .call (.ident "int") [.binop "&" (.ident "s") (.lit 1)]]]
+
+end Task7

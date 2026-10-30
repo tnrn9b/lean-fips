@@ -18,12 +18,14 @@ import GoFips140Lean.Go.Surface
   `"&^"`, `"|="`). A conversion is a call, as go/parser reads it:
 
       type ::= (basic "n") | (named nil "n") | (named "pkg" "n")
-             | (array N type) | (ptr type) | (slice type)
+             | (array N type) | (ptr type) | (slice type) | (generic type type)
       expr ::= (lit N) | (ident "x") | (sel expr "f") | (call expr (expr ...))
              | (index expr expr) | (unop "op" expr) | (binop "op" expr expr)
              | (composite type-or-nil (elem ...)) | (addr expr) | (type type)
+             | (deref expr)
       elem ::= (nil expr) | (expr expr)
-      stmt ::= (vardecl "x" type) | (define ("x" ...) (expr ...))
+      stmt ::= (vardecl "x" type) | (varspec ("x" ...) type (expr ...))
+             | (define ("x" ...) (expr ...))
              | (assign (expr ...) (expr ...)) | (compound "op=" expr expr)
              | (incdec expr "++") | (incdec expr "--") | (expr expr)
              | (ifreturn expr (expr ...)) | (ifpanic expr "msg")
@@ -162,6 +164,7 @@ def SType.toSexp : SType → String
   | .array len t => "(array " ++ toString len ++ " " ++ t.toSexp ++ ")"
   | .ptr t => "(ptr " ++ t.toSexp ++ ")"
   | .slice t => "(slice " ++ t.toSexp ++ ")"
+  | .generic t a => "(generic " ++ t.toSexp ++ " " ++ a.toSexp ++ ")"
 
 mutual
 
@@ -179,6 +182,7 @@ def SExpr.toSexp : SExpr → String
         ++ " (" ++ SExpr.elemItems elems ++ "))"
   | .addrOf e => "(addr " ++ e.toSexp ++ ")"
   | .typeExpr t => "(type " ++ t.toSexp ++ ")"
+  | .deref e => "(deref " ++ e.toSexp ++ ")"
 
 /-- Expressions separated by single spaces, unparenthesised. -/
 def SExpr.listItems : List SExpr → String
@@ -207,6 +211,9 @@ mutual
 
 def SStmt.toSexp : SStmt → String
   | .varDecl x t => "(vardecl " ++ sexpQuote x ++ " " ++ t.toSexp ++ ")"
+  | .varSpec xs t vals =>
+      "(varspec " ++ sexpList (xs.map sexpQuote) ++ " " ++ t.toSexp ++ " ("
+        ++ SExpr.listItems vals ++ "))"
   | .define lhs rhs =>
       "(define " ++ sexpList (lhs.map sexpQuote) ++ " (" ++ SExpr.listItems rhs ++ "))"
   | .assign lhs rhs =>

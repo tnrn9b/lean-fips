@@ -12,11 +12,12 @@
   compound assignment `"|="`, `"&^="`, ...), so this tree, its printer in
   `Go/Sexp.lean` and `tools/go-oracle asts` share one vocabulary.
 
-  The tree is wider than what the grammar produces today: `composite` and
-  `typeExpr` have no rule yet. Calls of any callee, `sel`, `addrOf` and the
+  Calls of any callee, `sel`, `addrOf` and the
   operators `!`, `/`, `%`, `&&` and `||` have rules since Phase 1, Task 4;
   `incDec`, `exprStmt` (for a call), the multi-name forms of `define`,
-  `assign`, `ret` and `ifReturn`, and `_` as a target since Task 5. `lower`
+  `assign`, `ret` and `ifReturn`, and `_` as a target since Task 5;
+  `composite` since Task 6; `deref`, `varSpec`, `SType.generic` and
+  `typeExpr` (a parenthesized pointer-to-array type) since Task 7. `lower`
   refuses each form the evaluated tree cannot express, by name, so a rule
   that produces one cannot be silently evaluated.
 
@@ -35,6 +36,9 @@ inductive SType where
   | array (len : Nat) (t : SType)
   | ptr (t : SType)
   | slice (t : SType)
+  /-- A generic type instantiated with one type argument, `T[A]`, as
+      go/parser reads `Curve[*nistec.P224Point]` (Phase 1, Task 7). -/
+  | generic (t arg : SType)
   deriving DecidableEq, Repr
 
 /-- A Go expression as go/parser reads it. `composite` is `T{k: v, ...}`,
@@ -66,12 +70,20 @@ inductive SExpr where
   | composite (t : Option SType) (elems : List (Option SExpr × SExpr))
   | addrOf (e : SExpr)
   | typeExpr (t : SType)
+  /-- A dereference `*e` (Phase 1, Task 7). go/parser reads `*e` as one
+      node whether it is a dereference or a pointer type; in a type position
+      the grammar reads it as `SType.ptr` instead (`Go.Surface.star`). -/
+  | deref (e : SExpr)
   deriving Repr
 
 /-- A Go statement. `forCount` is `for i := 0; i < bound; i++ { body }`;
     `ifReturn` and `ifPanic` are the two guard forms the grammar admits. -/
 inductive SStmt where
   | varDecl (x : String) (t : SType)
+  /-- Any other `var` declaration (Phase 1, Task 7): several names, or
+      initial values, `var a, b T` and `var x T = e`. `var x T` stays
+      `varDecl`. -/
+  | varSpec (xs : List String) (t : SType) (vals : List SExpr)
   | define (lhs : List String) (rhs : List SExpr)
   | assign (lhs rhs : List SExpr)
   | compound (op : String) (lhs rhs : SExpr)
@@ -177,6 +189,14 @@ def SExpr.eqDec : (a b : SExpr) → Decidable (a = b)
         exact decidable_of_iff (t = t')
           ⟨fun h => by subst h; rfl, fun h => by injection h⟩
       all_goals exact isFalse nofun
+  | .deref e, b => by
+      cases b
+      case deref e' =>
+        exact
+          match SExpr.eqDec e e' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro e; injection e with e1; exact h e1)
+      all_goals exact isFalse nofun
 termination_by structural a => a
 
 def SExpr.eqDecList : (as bs : List SExpr) → Decidable (as = bs)
@@ -233,6 +253,13 @@ def SStmt.eqDec : (a b : SStmt) → Decidable (a = b)
         exact decidable_of_iff (x = x' ∧ t = t')
           ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
            fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
+      all_goals exact isFalse nofun
+  | .varSpec xs t vals, b => by
+      cases b
+      case varSpec xs' t' vals' =>
+        exact decidable_of_iff (xs = xs' ∧ t = t' ∧ vals = vals')
+          ⟨fun ⟨h1, h2, h3⟩ => by subst h1 h2 h3; rfl,
+           fun h => by injection h with h1 h2 h3; exact ⟨h1, h2, h3⟩⟩
       all_goals exact isFalse nofun
   | .define lhs rhs, b => by
       cases b

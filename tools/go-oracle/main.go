@@ -274,11 +274,14 @@ func (c *converter) exprs(list []ast.Expr) string {
 //   - an identifier in baseTypes is (basic "n"), any other is (named nil "n");
 //   - `pkg.T`, a selector of an identifier, is (named "pkg" "T");
 //   - `[N]T` with N an integer literal is (array N type), `[]T` is
-//     (slice type), and `*T` is (ptr type).
+//     (slice type), and `*T` is (ptr type);
+//   - `T[A]`, a generic type instantiated with one type argument, is
+//     (generic type type).
 //
 // Anything else is refused: `[...]T`, an array length that is not an integer
-// literal (Go.Surface.SType.array holds a number), a parenthesized type, and
-// map, struct, function, channel, interface and generic types.
+// literal (Go.Surface.SType.array holds a number), a parenthesized type, a
+// generic type with several type arguments, and map, struct, function,
+// channel and interface types.
 func (c *converter) typ(e ast.Expr) string {
 	switch t := e.(type) {
 	case *ast.Ident:
@@ -306,6 +309,8 @@ func (c *converter) typ(e ast.Expr) string {
 		return "(array " + c.intValue(lit).String() + " " + c.typ(t.Elt) + ")"
 	case *ast.StarExpr:
 		return "(ptr " + c.typ(t.X) + ")"
+	case *ast.IndexExpr:
+		return "(generic " + c.typ(t.X) + " " + c.typ(t.Index) + ")"
 	}
 	c.refuse(e, fmt.Sprintf("type %T", e))
 	return ""
@@ -369,10 +374,20 @@ func (c *converter) stmt(s ast.Stmt) string {
 			c.refuse(s, "declaration (want one `var x T`)")
 		}
 		vs := gd.Specs[0].(*ast.ValueSpec)
-		if len(vs.Names) != 1 || len(vs.Values) != 0 || vs.Type == nil {
-			c.refuse(vs, "var declaration (want `var x T`)")
+		if vs.Type == nil {
+			c.refuse(vs, "var declaration (want a type: `var x T`, `var a, b T` or `var x T = e`)")
 		}
-		return "(vardecl " + quote(c.name(vs.Names[0], "var name")) + " " + c.typ(vs.Type) + ")"
+		// `var x T` is (vardecl ...); several names or any value is
+		// (varspec ...), as Go.Surface.mkVarDecl and mkVarInit build them.
+		if len(vs.Names) == 1 && len(vs.Values) == 0 {
+			return "(vardecl " + quote(c.name(vs.Names[0], "var name")) + " " + c.typ(vs.Type) + ")"
+		}
+		names := make([]string, 0, len(vs.Names))
+		for _, n := range vs.Names {
+			names = append(names, quote(c.name(n, "var name")))
+		}
+		return "(varspec (" + strings.Join(names, " ") + ") " + c.typ(vs.Type) + " " +
+			c.exprs(vs.Values) + ")"
 	case *ast.AssignStmt:
 		// `=` and `:=` take any number of targets and values, as go/parser
 		// reads them (the counts are the type checker's business, and
@@ -475,6 +490,18 @@ func (c *converter) stmt(s ast.Stmt) string {
 	return ""
 }
 
+// isTypeE reports whether e is a type with no expression reading, as
+// Go.Surface.TypeE is: an array or slice type, or a pointer to one.
+func isTypeE(e ast.Expr) bool {
+	switch t := e.(type) {
+	case *ast.ArrayType:
+		return true
+	case *ast.StarExpr:
+		return isTypeE(t.X)
+	}
+	return false
+}
+
 func (c *converter) intValue(lit *ast.BasicLit) *big.Int {
 	n, ok := new(big.Int).SetString(lit.Value, 0)
 	if !ok {
@@ -486,7 +513,21 @@ func (c *converter) intValue(lit *ast.BasicLit) *big.Int {
 func (c *converter) expr(e ast.Expr) string {
 	switch e := e.(type) {
 	case *ast.ParenExpr:
+		// A parenthesized type with no expression reading, `(*[4]uint64)` in
+		// the conversion `(*[4]uint64)(&x)`, is a type in expression position,
+		// as Go.Surface.paren makes a TypeE.
+		if isTypeE(e.X) {
+			return "(type " + c.typ(e.X) + ")"
+		}
 		return c.expr(e.X)
+	case *ast.StarExpr:
+		// `*x` where an expression is wanted is a dereference; `*[4]T`, a
+		// pointer type that has no expression reading, is refused here as
+		// the grammar refuses it outside parentheses (Go.Surface.star).
+		if isTypeE(e.X) {
+			c.refuse(e, "pointer type in expression position")
+		}
+		return "(deref " + c.expr(e.X) + ")"
 	case *ast.Ident:
 		if e.Name == "_" {
 			c.refuse(e, "the blank identifier as a value")

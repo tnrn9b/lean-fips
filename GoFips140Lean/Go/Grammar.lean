@@ -498,18 +498,42 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- every other slot fails to elaborate. See `Go.Surface.Targets`.
   "_" <==> Go.Surface.blank
 
+  -- `in` as an identifier (Phase 1, Task 7). `in` is not a Go keyword, and
+  -- nistec's `boothW5(in uint64)` names a parameter `in`; but it is a keyword
+  -- to Lean's tokenizer, which never hands it to `identCast`. So it needs a
+  -- rule of its own, which makes it the identifier it is in Go. Any other
+  -- Lean keyword used as a Go identifier fails to parse (loudly) until it
+  -- gets the same rule; see NOTES.md.
+  "in" <==> Go.Surface.SExpr.ident "in"
+
   -- ## Types and composite literals (Phase 1, Task 6)
   --
   -- Types parse as go/parser parses them: a name `T` or `pkg.T` is an
-  -- ordinary expression, and `[N]T`, `[]T` and `*T` have rules whose result
-  -- is a `Go.Surface.TypeE`, which is not an expression. Each type operand
-  -- is at `typeLevel`, above `primaryLevel`, so it takes a primary and no
-  -- trailing rule (see `Precedence.typeLevel`). `*T` is a type only: no rule
-  -- reads a dereference, and `*p` where an expression is wanted fails to
-  -- elaborate (a `TypeE` is not an `SExpr`).
-  "[" n "]" t <==> Go.Surface.arrayOf n t ; (precedence := typeLevel)
-  "[" "]" t <==> Go.Surface.sliceOf t ; (precedence := typeLevel)
-  "*" t <==> Go.Surface.ptrTo t ; (precedence := typeLevel)
+  -- ordinary expression, and `[N]T` and `[]T` have rules whose result is a
+  -- `Go.Surface.TypeE`, which is not an expression. Each type operand is at
+  -- `typeLevel`, above `primaryLevel`, so it takes a primary and no trailing
+  -- rule (see `Precedence.typeLevel`). Since Phase 1, Task 7 the element
+  -- type is also parsed with `{` forbidden (`header := true`; these rules
+  -- have no `{` atom, so the option covers their one operand): the `*` rule's
+  -- operand is now at `unaryLevel`, where a composite literal's trailing
+  -- rule applies, and without the restriction `[]*T{a}` would also read as
+  -- the slice type of `*(T{a})`, which spans the same text as the literal
+  -- `[]*T{a}` and makes the parse ambiguous. An element type is never
+  -- followed by its own `{` in Go, so the restriction refuses nothing.
+  "[" n "]" t <==> Go.Surface.arrayOf n t ; (precedence := typeLevel) (header := true)
+  "[" "]" t <==> Go.Surface.sliceOf t ; (precedence := typeLevel) (header := true)
+
+  -- `*e`, a dereference or a pointer type (Phase 1, Task 7). go/parser reads
+  -- both as one node and lets the context decide; so does this rule, through
+  -- `Go.Surface.star`: an expression operand gives the dereference
+  -- `SExpr.deref`, which `TypeOf` reads as a pointer type where a type is
+  -- wanted (`var p *T`, `[]*T{…}`), and a `TypeE` operand (`*[4]uint64`)
+  -- gives a pointer `TypeE`. The operand is at `unaryLevel`, as for the
+  -- other unary operators, so `*f(x)` is `*(f(x))` and `*v.x` is `*(v.x)`.
+  -- Until Task 7 this was `"*" t <==> ptrTo t` at `typeLevel`, a type only,
+  -- and `*p` where an expression was wanted failed to elaborate. See
+  -- "`*e`" in `Go/StmtBuilders.lean`.
+  "*" e <==> Go.Surface.star e ; (precedence := unaryLevel)
 
   -- Composite literals. `T{…}` and `pkg.T{…}` are TRAILING rules at
   -- `primaryLevel`: the type is the left operand, parsed as a primary, and
@@ -594,6 +618,32 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- whatever `k` is, so where a statement may stand is unchanged. The type is
   -- any `Go.Surface.TypeOf`: a name, `pkg.T`, `[N]T`, `[]T` or `*T`.
   "var" x t <==> Go.Surface.mkVarDecl x t ; (precedence := typeLevel)
+
+  -- `var a, b, c T` (Phase 1, Task 7). The names after the first are read by
+  -- this LEADING comma rule in the type slot above: `var a, b, c T` is
+  -- `var a (, b (, c T))`, each step a `Go.Surface.VarRest`. Its operands
+  -- are at `typeLevel`, like the `var` rule's, so a name is a primary. Go
+  -- has no expression that starts with a comma, so the rule applies nowhere
+  -- else, and a `VarRest` is accepted only by a `var` type slot
+  -- (`Go.Surface.VarTail`). A name list in the `var` rule's own name slot
+  -- would not work: a slot loose enough for the comma list also reads
+  -- `var x [4]uint64` as the name `x[4]`, and a second `"var"` rule with a
+  -- list slot matches `var x T` too, an ambiguous parse. See "`var` with
+  -- several names" in `Go/StmtBuilders.lean`.
+  "," y t <==> Go.Surface.varRest y t ; (precedence := typeLevel)
+
+  -- `var x T = e` (Phase 1, Task 7). A pattern that starts with an atom and
+  -- holds another gives EVERY operand `60 + k`, so at `orOrLevel` the name,
+  -- the type and the value each take an expression at node 62 or above:
+  -- `x` stops at the type name, `T` at the `=` (the assignment rule's node is
+  -- 60), and the value may be any expression but a list. At `typeLevel` the
+  -- value would be a primary only. The price, pinned in Tests/Rejection.lean:
+  -- the name and type are not typeLevel slots here, so
+  -- `var x [4]uint64 = e` reads the name as `x[4]` and gives `rejectStmt`,
+  -- and `var p *T = e` reads `p * T` and fails to parse; both are legal Go.
+  -- `var x T` without a value is the rule above, which Lean's longest match
+  -- leaves alone.
+  "var" x t "=" e <==> Go.Surface.mkVarInit x t e ; (precedence := orOrLevel)
 
   -- `x := e` and `x = e`. Distinct statements: `:=` declares (and shadows),
   -- `=` updates in place and is refused on an undeclared name.

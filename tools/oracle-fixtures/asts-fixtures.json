@@ -106,5 +106,19 @@
   {"name": "hdrArrayBare", "signature": "()", "fragment": "if x == [2]uint64{1, 2} { return 1 }"},
   {"name": "hdrInnerBare", "signature": "()", "fragment": "if x == [1]T{T{}} { return 1 }"},
   {"name": "forBodyComp", "signature": "()", "fragment": "for i := 0; i < n; i++ { n = T{} }"},
-  {"name": "ifRetComp", "signature": "()", "fragment": "if x == y { return T{} }"}
+  {"name": "ifRetComp", "signature": "()", "fragment": "if x == y { return T{} }"},
+  {"name": "derefAssign", "signature": "()", "fragment": "*v = *u"},
+  {"name": "derefDefine", "signature": "()", "fragment": "ret := *d"},
+  {"name": "derefCall", "signature": "()", "fragment": "return &CounterKDF{mac: *NewCMAC(b)}"},
+  {"name": "derefSelIndex", "signature": "()", "fragment": "x = *v.p; y = *a[i]; *dest = v.points[x/2]"},
+  {"name": "derefMul", "signature": "()", "fragment": "x = a * *b"},
+  {"name": "ptrVar", "signature": "()", "fragment": "var p *T; var q *nistec.P256Point"},
+  {"name": "ptrSliceLit", "signature": "()", "fragment": "x := []*T{a}"},
+  {"name": "ptrConvNamed", "signature": "()", "fragment": "f((*T)(&x))"},
+  {"name": "ptrConvArray", "signature": "()", "fragment": "fiatScalarNonzero(&nonzero, (*[4]uint64)(&diff))"},
+  {"name": "derefLit", "signature": "()", "fragment": "x = *T{}"},
+  {"name": "genericLit", "signature": "()", "fragment": "return &Curve[*nistec.P224Point]{\n    curve: p224,\n    N:     p224Order,\n}"},
+  {"name": "varList", "signature": "()", "fragment": "var YplusX, YminusX, PP field.Element; var t1, t2 [4]uint64"},
+  {"name": "varInit", "signature": "()", "fragment": "var mask uint32 = (1 << d) - 1"},
+  {"name": "identIn", "signature": "()", "fragment": "s := ^((in >> 5) - 1); return uint8(d), int(s & 1)"}
 ]

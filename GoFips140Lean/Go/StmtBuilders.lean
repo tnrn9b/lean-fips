@@ -167,6 +167,7 @@ instance (t : Option SType) (es : List (Option SExpr × SExpr)) :
     NotSelector (SExpr.composite t es) := ⟨⟩
 instance (e : SExpr) : NotSelector (SExpr.addrOf e) := ⟨⟩
 instance (t : SType) : NotSelector (SExpr.typeExpr t) := ⟨⟩
+instance (e : SExpr) : NotSelector (SExpr.deref e) := ⟨⟩
 
 /-- `x op= e`, with `op` Go's spelling (`"|="`). Total: `lower` accepts only a
     name as the target. -/
@@ -185,20 +186,31 @@ def mkCompound (op : String) (x e : SExpr) : List SStmt := [.compound op x e]
   statement's `CoeDep`) each get an instance that looks through it, so
   everything they accepted or refused before, they accept or refuse now. -/
 
-/-- The parenthesis rule's target: `e`, marked. See the note above. -/
-def paren (e : SExpr) : SExpr := e
+/-- What the parenthesis rule accepts: an expression, passed through, and
+    since Phase 1, Task 7 a `TypeE`, which becomes the type in expression
+    position `SExpr.typeExpr`. go/parser reads `(*[4]uint64)(&x)`, a
+    conversion, as a call whose function is a parenthesized type; that is the
+    one place Go writes a type with no expression reading as an operand. -/
+class ParenArg (α : Type) where
+  wrap : α → SExpr
+
+instance : ParenArg SExpr := ⟨id⟩
+
+/-- The parenthesis rule's target: `e`, marked. See the note above. For an
+    expression it is `e` itself; a `TypeE` becomes `SExpr.typeExpr`. -/
+def paren {α : Type} [h : ParenArg α] (e : α) : SExpr := h.wrap e
 
 instance (e : SExpr) [NotSelector e] : NotSelector (paren e) := ⟨⟩
 
 /-! ## Types (Phase 1, Task 6)
 
   A type is parsed as go/parser parses one: a name (`T`, or `pkg.T`, which
-  reaches here as a selector) is an ordinary expression, and `[N]T`, `[]T`
-  and `*T` have rules of their own, whose result is a `TypeE`, a type with
-  no expression reading. So a type can stand where Go allows one (a `var`
-  type, a composite literal's type, an element type) and nowhere else: a
-  `TypeE` is not an `SExpr`, so `x = *p`, which would be a dereference, fails
-  to elaborate rather than being read as a pointer type.
+  reaches here as a selector) is an ordinary expression, and `[N]T` and
+  `[]T` have rules of their own, whose result is a `TypeE`, a type with no
+  expression reading. So such a type can stand where Go allows one (a `var`
+  type, a composite literal's type, an element type) and nowhere else. `*e`
+  is both a dereference and a pointer type since Phase 1, Task 7; see "`*e`"
+  below.
 
   A name is `SType.basic` if it is `bool` or one of the thirteen predeclared
   integer type names (`byte` and `rune` kept as written, as `Go/Syntax.lean`
@@ -207,7 +219,7 @@ instance (e : SExpr) [NotSelector e] : NotSelector (paren e) := ⟨⟩
   defined one either; `Go.lower` accepts the seven of today's `GoType` and
   refuses every other type by name. -/
 
-/-- A type with no expression reading: `[N]T`, `[]T` or `*T`. -/
+/-- A type with no expression reading: `[N]T`, `[]T`, or a pointer to one. -/
 structure TypeE where
   t : SType
 
@@ -281,8 +293,98 @@ def arrayOf (n : SExpr) [h : ArrayLen n] {α : Type} (t : α) [ht : TypeOf t fal
 /-- `[]T`. -/
 def sliceOf {α : Type} (t : α) [ht : TypeOf t false] : TypeE := ⟨.slice ht.toSType⟩
 
-/-- `*T`. -/
+/-- `*T`. Since Phase 1, Task 7 the grammar's `*` rule targets `star`
+    (below), which reads both a dereference and a pointer type; `ptrTo` is
+    kept for the tests that build a pointer type directly. -/
 def ptrTo {α : Type} (t : α) [ht : TypeOf t false] : TypeE := ⟨.ptr ht.toSType⟩
+
+instance : ParenArg TypeE := ⟨fun t => .typeExpr t.t⟩
+
+/-! ## `*e`: a dereference or a pointer type (Phase 1, Task 7)
+
+  go/parser reads `*e` as one node, a `StarExpr`, whether it is a
+  dereference (`*v = *u`, `return *d`) or a pointer type (`var p *T`,
+  `[]*T`, `Curve[*nistec.P224Point]`): only the context tells them apart.
+  The grammar does the same, with one rule whose target, `star`, keeps the
+  operand's own reading:
+
+  * an expression operand gives an expression, `SExpr.deref e`. Where a type
+    is wanted, `TypeOf` reads `star e` as the pointer type when `e` is a type
+    (`T`, `pkg.T`, or another such `*T`), so `var p *T` and `[]*T{…}` keep
+    the trees they had;
+  * a `TypeE` operand (`*[4]uint64`) gives a `TypeE`, the pointer type, which
+    has no expression reading. In parentheses it becomes `SExpr.typeExpr`
+    (`ParenArg`), so `(*[4]uint64)(&x)` is a call of a type, as in go/parser.
+
+  Until Task 7 the rule was `"*" t <==> ptrTo t`, a type only, at
+  `typeLevel`, and `*p` where an expression was wanted failed to elaborate.
+  The operand is now at `unaryLevel`, as for the other unary operators, so
+  `*NewCMAC(b)` is `*(NewCMAC(b))` and `*v.x` is `*(v.x)`, as Go reads them;
+  inside a header-forbidden slot (an element type before `{`) the operand
+  still stops before the `{`. -/
+
+/-- What `*` makes of its operand: a dereference of an expression, a pointer
+    to a `TypeE`. -/
+class StarOf (α : Type) (β : outParam Type) where
+  star : α → β
+
+instance : StarOf SExpr SExpr := ⟨SExpr.deref⟩
+instance : StarOf TypeE TypeE := ⟨fun t => ⟨.ptr t.t⟩⟩
+
+/-- The `*` rule's target. See the note above. -/
+def star {α β : Type} [h : StarOf α β] (e : α) : β := h.star e
+
+/-- `*T` where a type is wanted: the pointer to the type `e` denotes. The
+    keyword index is passed through, not fixed to `false`, so that the
+    keyword instances still win for `*select` (see `TypeOf`): a subgoal with
+    a fixed `false` would backtrack to the low-priority identifier instance. -/
+instance {k : Bool} (e : SExpr) [h : TypeOf e k] : TypeOf (star e : SExpr) k :=
+  ⟨.ptr h.toSType⟩
+
+/-- A generic type instantiated with one type argument, `T[A]`, as go/parser
+    reads `Curve[*nistec.P224Point]{…}`: an index expression whose operand and
+    subscript are both types. Keyword indices pass through, as above. -/
+instance {k₁ k₂ : Bool} (x i : SExpr) [hx : TypeOf x k₁] [hi : TypeOf i k₂] :
+    TypeOf (SExpr.index x i) (k₁ || k₂) :=
+  ⟨.generic hx.toSType hi.toSType⟩
+
+/-! ## `var` with several names (Phase 1, Task 7)
+
+  `var a, b, c T` cannot be read by giving the `var` rule a list slot: a name
+  slot loose enough to take the comma list also takes `x[4]` in
+  `var x [4]uint64`, and a second rule beside `"var" x t` would match
+  `var x T` too (an ambiguous parse). So the names after the first are read
+  by a LEADING comma rule in the type slot, `"," y t`, which builds a
+  `VarRest`: `var a, b, c T` is `var a (, b (, c T))`. Go has no expression
+  that starts with a comma, so the rule can apply nowhere else; a `VarRest`
+  has no `TypeOf` instance, so it is accepted by a `var` declaration's type
+  slot (`VarTail`) and nowhere else. -/
+
+/-- The names after the first in `var a, b, c T`, and the type. -/
+structure VarRest where
+  names : List SExpr
+  t : SType
+
+/-- What a `var` declaration's type slot holds: a type (`TypeOf`, with the
+    keyword index passed through, so that a keyword is still refused), or
+    the rest of a multi-name declaration (`VarRest`). `names` are the names
+    after the first. -/
+class VarTail {α : Type} (t : α) (keyword : outParam Bool) where
+  names : List SExpr
+  toSType : SType
+
+instance (priority := low) {k : Bool} {α : Type} (t : α) [h : TypeOf t k] : VarTail t k :=
+  ⟨[], h.toSType⟩
+instance (r : VarRest) : VarTail r false := ⟨r.names, r.t⟩
+
+/-- The leading comma rule's target. See the note above. -/
+def varRest (y : SExpr) {β : Type} (t : β) [h : VarTail t false] : VarRest :=
+  ⟨y :: h.names, h.toSType⟩
+
+/-- The name an identifier spells; `none` for any other expression. -/
+def identName? : SExpr → Option String
+  | .ident x => some x
+  | _ => none
 
 /-- `var x T`, when `x` really is an identifier and `T` a type (`TypeOf`).
     The type is parsed as an expression or a `TypeE`: since Ruling P2 the
@@ -291,11 +393,18 @@ def ptrTo {α : Type} (t : α) [ht : TypeOf t false] : TypeE := ⟨.ptr ht.toSTy
     nor does `_` (a `Blank`, not an `SExpr`), nor a type that is not one (a
     keyword, a call, a parenthesized name: `TypeOf`). Any other name shape
     gives `rejectStmt`. Until Phase 1, Task 6 only the fourteen basic names
-    were admitted and any other type gave `rejectStmt`. -/
-def mkVarDecl (x : SExpr) {β : Type} (t : β) [NotSelector x] [h : TypeOf t false] : List SStmt :=
-  match x with
-  | .ident x => [.varDecl x h.toSType]
-  | _ => [rejectStmt]
+    were admitted and any other type gave `rejectStmt`.
+
+    Since Phase 1, Task 7 the type slot may also hold the rest of a
+    multi-name declaration (`VarTail`): `var a, b T` gives `varSpec`, and a
+    later name that is not an identifier gives `rejectStmt`. -/
+def mkVarDecl (x : SExpr) {β : Type} (t : β) [NotSelector x] [h : VarTail t false] :
+    List SStmt :=
+  match x, h.names.mapM identName? with
+  | .ident x, some [] => [.varDecl x h.toSType]
+  | .ident x, some ys => [.varSpec (x :: ys) h.toSType []]
+  | _, _ => [rejectStmt]
+
 
 /-! # Expression builders (Phase 1, Task 4)
 
@@ -402,6 +511,15 @@ class ValueArgs (α : Type) where
 
 instance : ValueArgs SExpr := ⟨fun e => [e]⟩
 instance : ValueArgs (List SExpr) := ⟨id⟩
+
+/-- `var x T = e` (Phase 1, Task 7), and `var a, b T = e1, e2`: the names are
+    checked as for `mkVarDecl`, and the values are one expression or a list
+    (`ValueArgs`). -/
+def mkVarInit (x : SExpr) {β : Type} (t : β) {γ : Type} (e : γ) [NotSelector x]
+    [h : VarTail t false] [hv : ValueArgs γ] : List SStmt :=
+  match x, h.names.mapM identName? with
+  | .ident x, some ys => [.varSpec (x :: ys) h.toSType (hv.values e)]
+  | _, _ => [rejectStmt]
 
 /-- An argument list closed by a trailing comma, `f(a, b,)`, as gofmt writes a
     call whose `)` sits on its own line. Its own type, with no `ToArgs`
@@ -530,9 +648,9 @@ def elided {α : Type} [ElemItems α] (es : α) : Elided := ⟨ElemItems.elems e
 
 /-- `T{e1, …}` or `pkg.T{e1, …}`: the trailing literal rule's target. The
     type is a name (`TypeOf`, so neither a keyword nor a parenthesized
-    expression); a `TypeE` is not an `SExpr` and never reaches here, so
-    `*T{}`, which Go reads as `*(T{})`, fails rather than becoming the
-    literal `(*T){}`. -/
+    expression); a `TypeE` is not an `SExpr` and never reaches here. `*T{}`
+    is `*(T{})`, as Go reads it, since Phase 1, Task 7 (the `*` rule's
+    operand takes the literal), and never the literal `(*T){}`. -/
 def mkComposite (t : SExpr) [h : TypeOf t false] {α : Type} [ElemItems α] (es : α) : SExpr :=
   .composite (some h.toSType) (ElemItems.elems es)
 
