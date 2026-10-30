@@ -359,6 +359,22 @@ THEOREMS=(
   "Go.Arith.sub64_borrow_le"
   "Go.Arith.cmov_zero"
   "Go.Arith.cmov_one"
+  # Phase 1 piece 4, Task 2: limb vectors and carry chains (Arith/Limbs.lean).
+  "Go.Arith.vhead_vcons"
+  "Go.Arith.vtail_vcons"
+  "Go.Arith.vcons_vhead_vtail"
+  "Go.Arith.val_zero"
+  "Go.Arith.val_succ"
+  "Go.Arith.val_vcons"
+  "Go.Arith.val_lt"
+  "Go.Arith.addChain_carry_le"
+  "Go.Arith.addChain_spec"
+  "Go.Arith.subChain_borrow_le"
+  "Go.Arith.subChain_spec"
+  "Go.Arith.selectV_zero"
+  "Go.Arith.selectV_one"
+  "Go.Arith.maskV_zero"
+  "Go.Arith.maskV_ones"
 )
 
 # ---------------------------------------------------------------------------

@@ -16,18 +16,33 @@ def mul64 (a b : UInt64) : UInt64 × UInt64 :=
 
 /-- Go `bits.Add64(x, y, carry uint64) (sum, carryOut uint64)` (go1.24.7
 `math/bits`): `sum = x + y + carry` modulo `2^64`, and `carryOut` the bit
-carried out, for `carry` in `{0, 1}`. Returns `(sum, carryOut)`. -/
+carried out, for `carry` in `{0, 1}`. Returns `(sum, carryOut)`.
+
+For a carry-in above 1 the result is unspecified: it may differ from Go's
+`bits.Add64`, which Go documents as undefined there. Callers must supply a
+carry of at most 1; the specifications (`add64_spec`, `add64_carry_le`) assume
+it, and so do the equality proofs that rely on them. -/
 def add64 (a b c : UInt64) : UInt64 × UInt64 :=
   let s := a.toNat + b.toNat + c.toNat
   (UInt64.ofNat s, UInt64.ofNat (s / 2 ^ 64))
 
 /-- Go `bits.Sub64(x, y, borrow uint64) (diff, borrowOut uint64)` (go1.24.7
 `math/bits`): `diff = x - y - borrow` modulo `2^64`, and `borrowOut` the bit
-borrowed, for `borrow` in `{0, 1}`. Returns `(diff, borrowOut)`. -/
+borrowed, for `borrow` in `{0, 1}`. Returns `(diff, borrowOut)`.
+
+For a borrow-in above 1 the result is unspecified: it may differ from Go's
+`bits.Sub64`, which Go documents as undefined there. Callers must supply a
+borrow of at most 1; the specifications (`sub64_spec`, `sub64_borrow_le`)
+assume it, and so do the equality proofs that rely on them. -/
 def sub64 (a b c : UInt64) : UInt64 × UInt64 :=
   (a - b - c, if a.toNat < b.toNat + c.toNat then 1 else 0)
 
-/-- fiat-crypto `cmovznz(out, c, x, y)`: `x` when `c = 0`, otherwise `y`. -/
+/-- fiat-crypto `cmovznz(out, c, x, y)`: `x` when `c = 0`, `y` when `c = 1`.
+
+This models fiat's `cmovznz` only for a condition of 0 or 1. Fiat computes the
+mask `c * 0xffffffffffffffff`, which for a larger `c` mixes `x` and `y` bit by
+bit. Returning `y` for every nonzero `c` is a convention of this definition,
+not fiat's behaviour there. -/
 def cmov (c x y : UInt64) : UInt64 :=
   if c = 0 then x else y
 
