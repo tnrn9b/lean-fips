@@ -482,6 +482,13 @@ THEOREMS=(
   "Go.Gate.P256Rows.mulRow_p256"
   "Go.Gate.P256Rows.row0_eq"
   "Go.Gate.P256Rows.tail_eq"
+  "Go.Gate.P256Rows.row_eq"
+  "Go.Gate.P256Rows.allOnes_and"
+  "Go.Gate.P256Rows.p256CmovznzU64Ref_eq_cmov"
+  "Go.Gate.P256Rows.p256MulTail_congr"
+  "Go.Gate.P256Rows.p256MulRefWith_congr"
+  "Go.Gate.P256Rows.p256MulRefWith_cmov"
+  "Go.Gate.P256Rows.mul_eq"
 )
 
 # ---------------------------------------------------------------------------
@@ -524,15 +531,10 @@ TEST_THEOREMS=(
   "Tests.Loop.bound_lt_instance"
   # Phase 1: fiat's `p256Mul` through the evaluator. Concrete
   # agreement with `montMul`, the symbolic definitional equality with the
-  # generated reference (`kernel_rfl`, a kernel-only check), and the lemmas
-  # that carry it from fiat's masked move to `cmov`.
+  # generated reference (`kernel_rfl`, a kernel-only check), and its
+  # corollary with `cmov` (the lemmas for that are in Gate/P256Rows.lean).
   "Tests.MeasureP256Mul.p256Mul_concrete"
   "Tests.MeasureP256Mul.p256Mul_eval"
-  "Tests.MeasureP256Mul.allOnes_and"
-  "Tests.MeasureP256Mul.p256CmovznzU64Ref_eq_cmov"
-  "Tests.MeasureP256Mul.p256MulTail_congr"
-  "Tests.MeasureP256Mul.p256MulRefWith_congr"
-  "Tests.MeasureP256Mul.p256MulRefWith_cmov"
   "Tests.MeasureP256Mul.p256Mul_symbolic"
   # The positive case of `kernel_rfl`'s own test (Tests/KernelRfl.lean).
   "Tests.KernelRfl.two_eq"

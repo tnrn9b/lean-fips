@@ -3,6 +3,7 @@ import GoFips140Lean.Go.Program
 import GoFips140Lean.Phase1.NistecFiatProg
 import GoFips140Lean.Phase1.P256Ref
 import GoFips140Lean.Arith.Curves
+import GoFips140Lean.Gate.P256Rows
 
 /-! # Measuring evaluation of fiat's `p256Mul`
 
@@ -40,7 +41,7 @@ reach both; the known answers in Tests/FiatKAT.lean, computed by the Go code
 itself, do not share that dependence, and neither does `p256Mul_concrete`,
 against the independently written `montMul`. -/
 
-open Go Go.Arith Go.Phase1.NistecFiat Go.Phase1.P256Ref
+open Go Go.Arith Go.Phase1.NistecFiat Go.Phase1.P256Ref Go.Gate.P256Rows
 
 namespace Tests.MeasureP256Mul
 
@@ -116,57 +117,9 @@ set_option maxHeartbeats 2000000 in
 kernel_rfl p256Mul_eval : ∀ a b : Vector UInt64 4,
     outArray (runMul a b) = some (p256MulRefWith p256CmovznzU64Ref a b)
 
-/-- `0xffffffffffffffff &&& z = z`. -/
-theorem allOnes_and (z : UInt64) : (0xffffffffffffffff : UInt64) &&& z = z := by
-  apply UInt64.toBitVec_inj.mp
-  rw [UInt64.toBitVec_and]
-  rw [show (0xffffffffffffffff : UInt64).toBitVec = BitVec.allOnes 64 by decide]
-  exact BitVec.allOnes_and
-
-/-- fiat's masked conditional move is the generic `cmov` for a condition of 0
-    or 1. -/
-theorem p256CmovznzU64Ref_eq_cmov {c : UInt64} (hc : c.toNat ≤ 1) (x y : UInt64) :
-    p256CmovznzU64Ref c x y = cmov c x y := by
-  rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hc with h | h
-  · rw [uint64_eq_zero_of_toNat_eq_zero h]
-    simp [p256CmovznzU64Ref, cmov]
-  · rw [uint64_eq_one_of_toNat_eq_one h]
-    have h1 : ~~~(0xffffffffffffffff : UInt64) = 0 := by decide
-    simp [p256CmovznzU64Ref, cmov, h1, allOnes_and]
-
-/-- The tail of `p256Mul` gives the same result with any two conditional
-    moves that agree on a condition of 0 or 1: every move's condition is the
-    borrow of the final `Sub64`, which is 0 or 1 whatever its inputs. -/
-theorem p256MulTail_congr (f g : UInt64 → UInt64 → UInt64 → UInt64)
-    (hfg : ∀ c : UInt64, c.toNat ≤ 1 → ∀ x y, f c x y = g c x y)
-    (r : Acc 4) : p256MulTail f r = p256MulTail g r := by
-  unfold p256MulTail
-  dsimp only
-  rcases sub64 r.lo[0] 0xffffffffffffffff 0 with ⟨x174, x175⟩
-  rcases sub64 r.lo[1] 0xffffffff x175 with ⟨x176, x177⟩
-  rcases sub64 r.lo[2] 0 x177 with ⟨x178, x179⟩
-  rcases sub64 r.lo[3] 0xffffffff00000001 x179 with ⟨x180, x181⟩
-  have hc := sub64_borrow_le (a := r.hi) (b := 0) (c := x181)
-  revert hc
-  rcases sub64 r.hi 0 x181 with ⟨d, c⟩
-  intro hc
-  show #v[f c x174 r.lo[0], f c x176 r.lo[1], f c x178 r.lo[2], f c x180 r.lo[3]]
-    = #v[g c x174 r.lo[0], g c x176 r.lo[1], g c x178 r.lo[2], g c x180 r.lo[3]]
-  rw [hfg c hc, hfg c hc, hfg c hc, hfg c hc]
-
-/-- The whole reference, likewise. -/
-theorem p256MulRefWith_congr (f g : UInt64 → UInt64 → UInt64 → UInt64)
-    (hfg : ∀ c : UInt64, c.toNat ≤ 1 → ∀ x y, f c x y = g c x y)
-    (a b : Vector UInt64 4) :
-    p256MulRefWith f a b = p256MulRefWith g a b :=
-  p256MulTail_congr f g hfg _
-
-/-- The reference with fiat's masked move is `p256MulRef`. -/
-theorem p256MulRefWith_cmov (a b : Vector UInt64 4) :
-    p256MulRefWith p256CmovznzU64Ref a b = p256MulRef a b :=
-  p256MulRefWith_congr _ _ (fun _ hc x y => p256CmovznzU64Ref_eq_cmov hc x y) a b
-
-/-- **`p256Mul` through the evaluator, on any inputs, is `p256MulRef`.** -/
+/-- **`p256Mul` through the evaluator, on any inputs, is `p256MulRef`.**
+    fiat's masked move is carried to `cmov` by `p256MulRefWith_cmov`
+    (GoFips140Lean/Gate/P256Rows.lean). -/
 theorem p256Mul_symbolic (a b : Vector UInt64 4) :
     outArray (runMul a b) = some (p256MulRef a b) :=
   (p256Mul_eval a b).trans (congrArg some (p256MulRefWith_cmov a b))

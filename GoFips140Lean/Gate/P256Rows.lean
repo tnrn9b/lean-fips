@@ -6,10 +6,11 @@ import GoFips140Lean.Arith.Curves
 `p256Mul` (crypto/internal/fips140/nistec/fiat/p256_fiat64.go at go1.24.7)
 is generated as four unrolled Montgomery rows and a final subtraction, and
 GoFips140Lean/Phase1/P256Ref.lean keeps that split: `p256MulRow0`,
-`p256MulRow` (rows 1 to 3) and `p256MulTail`. This file proves each piece
+`p256MulRow` (rows 1 to 3) and `p256MulTail`. This file proves each part
 equal, limb for limb, to the generic definitions of
 GoFips140Lean/Arith/Montgomery.lean at `n = 4`, `p = Curves.p256.p` and
-`m' = 1`.
+`m' = 1`, and from that `p256MulRef a b = montMul Curves.p256.p 1 a b`
+(`mul_eq`), for every pair of limb vectors.
 
 ## What fiat leaves out
 
@@ -131,5 +132,101 @@ theorem tail_eq (r : Acc 4) :
     vtail_lit1, vtail_lit2, vtail_lit3, vtail_lit4,
     vcons_lit0, vcons_lit1, vcons_lit2, vcons_lit3]
   simp only [p256MulTail, getElem_lit4_0, getElem_lit4_1, getElem_lit4_2, getElem_lit4_3]
+
+/-! ## Rows 1 to 3 -/
+
+/-- Rows 1 to 3 of fiat's `p256Mul` are `montRow`, for every accumulator: the
+shortened chain needs no bound on `acc` (see `mulRow_p256`). -/
+theorem row_eq (acc : Acc 4) (ai : UInt64) (b : Vector UInt64 4) :
+    p256MulRow acc ai b = montRow Curves.p256.p 1 acc ai b := by
+  obtain ⟨lo, hi⟩ := acc
+  rw [vec4_eta lo, vec4_eta b]
+  generalize lo[0] = l0, lo[1] = l1, lo[2] = l2, lo[3] = l3
+  generalize b[0] = b0, b[1] = b1, b[2] = b2, b[3] = b3
+  simp only [montRow, mul64_one_snd, mulRow_p256]
+  simp only [rowAdd, mulRow, mulAcc, addChain, vsnoc, Curves.p256.limbs,
+    vhead_lit1, vhead_lit2, vhead_lit3, vhead_lit4, vhead_lit5,
+    vtail_lit2, vtail_lit3, vtail_lit4, vtail_lit5,
+    vcons_lit0, vcons_lit1, vcons_lit2, vcons_lit3, vcons_lit4]
+  rfl
+
+/-! ## fiat's masked move
+
+The references take the conditional move as a parameter. fiat's masked
+`p256CmovznzU64` agrees with the generic `cmov` for a condition of 0 or 1,
+and the condition is always the borrow of a `Sub64`, so the reference with
+fiat's move is `p256MulRef`. -/
+
+/-- `0xffffffffffffffff &&& z = z`. -/
+theorem allOnes_and (z : UInt64) : (0xffffffffffffffff : UInt64) &&& z = z := by
+  apply UInt64.toBitVec_inj.mp
+  rw [UInt64.toBitVec_and]
+  rw [show (0xffffffffffffffff : UInt64).toBitVec = BitVec.allOnes 64 by decide]
+  exact BitVec.allOnes_and
+
+/-- fiat's masked conditional move is the generic `cmov` for a condition of 0
+    or 1. -/
+theorem p256CmovznzU64Ref_eq_cmov {c : UInt64} (hc : c.toNat ≤ 1) (x y : UInt64) :
+    p256CmovznzU64Ref c x y = cmov c x y := by
+  rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hc with h | h
+  · rw [uint64_eq_zero_of_toNat_eq_zero h]
+    simp [p256CmovznzU64Ref, cmov]
+  · rw [uint64_eq_one_of_toNat_eq_one h]
+    have h1 : ~~~(0xffffffffffffffff : UInt64) = 0 := by decide
+    simp [p256CmovznzU64Ref, cmov, h1, allOnes_and]
+
+/-- The tail of `p256Mul` gives the same result with any two conditional
+    moves that agree on a condition of 0 or 1: every move's condition is the
+    borrow of the final `Sub64`, which is 0 or 1 whatever its inputs. -/
+theorem p256MulTail_congr (f g : UInt64 → UInt64 → UInt64 → UInt64)
+    (hfg : ∀ c : UInt64, c.toNat ≤ 1 → ∀ x y, f c x y = g c x y)
+    (r : Acc 4) : p256MulTail f r = p256MulTail g r := by
+  unfold p256MulTail
+  dsimp only
+  rcases sub64 r.lo[0] 0xffffffffffffffff 0 with ⟨x174, x175⟩
+  rcases sub64 r.lo[1] 0xffffffff x175 with ⟨x176, x177⟩
+  rcases sub64 r.lo[2] 0 x177 with ⟨x178, x179⟩
+  rcases sub64 r.lo[3] 0xffffffff00000001 x179 with ⟨x180, x181⟩
+  have hc := sub64_borrow_le (a := r.hi) (b := 0) (c := x181)
+  revert hc
+  rcases sub64 r.hi 0 x181 with ⟨d, c⟩
+  intro hc
+  show #v[f c x174 r.lo[0], f c x176 r.lo[1], f c x178 r.lo[2], f c x180 r.lo[3]]
+    = #v[g c x174 r.lo[0], g c x176 r.lo[1], g c x178 r.lo[2], g c x180 r.lo[3]]
+  rw [hfg c hc, hfg c hc, hfg c hc, hfg c hc]
+
+/-- The whole reference, likewise. -/
+theorem p256MulRefWith_congr (f g : UInt64 → UInt64 → UInt64 → UInt64)
+    (hfg : ∀ c : UInt64, c.toNat ≤ 1 → ∀ x y, f c x y = g c x y)
+    (a b : Vector UInt64 4) :
+    p256MulRefWith f a b = p256MulRefWith g a b :=
+  p256MulTail_congr f g hfg _
+
+/-- The reference with fiat's masked move is `p256MulRef`. -/
+theorem p256MulRefWith_cmov (a b : Vector UInt64 4) :
+    p256MulRefWith p256CmovznzU64Ref a b = p256MulRef a b :=
+  p256MulRefWith_congr _ _ (fun _ hc x y => p256CmovznzU64Ref_eq_cmov hc x y) a b
+
+/-! ## The whole multiplication -/
+
+/-- **fiat's `p256Mul` is the generic Montgomery multiplication** at P-256
+with `m' = 1`, for all limb vectors: there is no `< p` hypothesis. With
+`p256MulRefWith_cmov` it holds for fiat's masked move as well. -/
+theorem mul_eq (a b : Vector UInt64 4) : p256MulRef a b = montMul Curves.p256.p 1 a b := by
+  -- The statements above, with the limb count `Curves.p256.limbs` written
+  -- as 4, so that they rewrite inside `montMul` unfolded at `n = 4`.
+  have h0 : ∀ a b, p256MulRow0 a b = montRow (n := 4) Curves.p256.p 1 ⟨zeroV 4, 0⟩ a[0] b :=
+    row0_eq
+  have h1 : ∀ acc ai b, p256MulRow acc ai b = montRow (n := 4) Curves.p256.p 1 acc ai b :=
+    row_eq
+  have h2 : ∀ r, p256MulTail cmov r = (let t := subChain (n := 4) r.lo Curves.p256.p 0
+      selectV (n := 4) (sub64 r.hi 0 t.2).2 t.1 r.lo) := tail_eq
+  show _ = montMul (n := 4) Curves.p256.p 1 a b
+  rw [vec4_eta a]
+  generalize a[0] = a0, a[1] = a1, a[2] = a2, a[3] = a3
+  simp only [p256MulRef, p256MulRefWith, h0, h1, h2,
+    getElem_lit4_0, getElem_lit4_1, getElem_lit4_2, getElem_lit4_3]
+  simp only [montMul, montLoop, vhead_lit4, vtail_lit4, vhead_lit3, vtail_lit3,
+    vhead_lit2, vtail_lit2, vhead_lit1]
 
 end Go.Gate.P256Rows

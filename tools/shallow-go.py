@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Generate the shallow Lean references for fiat's P-256 field functions from
 their normalized Go bodies.
 

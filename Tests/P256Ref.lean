@@ -15,6 +15,8 @@ own results) and compare it with the generic arithmetic of
     P-256 instance (`m' = 1`);
   * `p256AddRef` and `p256SubRef` against `modAdd` and `modSub`;
   * `p256SelectznzRef c x y` against `modSelect c x y` for `c` in `{0, 1}`;
+  * each `...RefWith p256CmovznzU64Ref` (fiat's masked move) against the
+    same function with `cmov`;
   * each Montgomery row against `montRow`, from the zero accumulator and from
     arbitrary accumulators (in the second case the accumulator is not
     bounded, so this shows the row functions agree with `montRow` as
@@ -57,6 +59,15 @@ def p := Curves.p256.p
 #guard pairs.all fun (x, y) => p256SelectznzRef 1 x y == modSelect 1 x y
 #guard p256SelectznzRef 0 op5 op6 == op5
 #guard p256SelectznzRef 1 op5 op6 == op6
+
+-- fiat's masked move against `cmov`, in each function that uses it
+#guard [(op5, op6), (opMax, op4)].all fun (a, b) =>
+  p256AddRefWith p256CmovznzU64Ref a b == p256AddRef a b
+#guard [(op5, op6), (op4, opMax)].all fun (a, b) =>
+  p256SubRefWith p256CmovznzU64Ref a b == p256SubRef a b
+#guard [op6, opMax].all fun a => p256SquareRefWith p256CmovznzU64Ref a == p256SquareRef a
+#guard [(op5, op6), (op7, opMax)].all fun (x, y) => [0, 1].all fun c =>
+  p256SelectznzRefWith p256CmovznzU64Ref c x y == p256SelectznzRef c x y
 
 -- Rows
 def zeroAcc : Acc 4 := ⟨zeroV 4, 0⟩
