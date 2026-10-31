@@ -1020,12 +1020,16 @@ def retValue (tt : TypeTable) (sc : Scope) (e : SExpr) : Except Refusal GoExpr :
   arguments of a call before the call itself (innermost first), so the
   calls run in Go's lexical left-to-right order, which is the order Go
   specifies for the calls in an expression. Go leaves unspecified the order
-  of a call relative to the other operands' reads, and lifting reads those
-  after every lifted call. So each operand read after a lifted call in the
-  same statement is collected (`lateReads`), and `lowerFnCore` refuses the
-  function unless no call could have changed it (`stable`): a read of a
-  local whose address the function never takes, a temporary or a constant,
-  never a load through a location. -/
+  of a call relative to the other operands' reads. Lifting moves some reads
+  after a lifted call (an operand of an outer call, or of the statement) and
+  some before one (a field of `&T{…}`, which is built where it stands, ahead
+  of the calls lifted from later operands), while gc reads such a field
+  after them. So when one statement lifts any call, every operand it reads
+  other than the first call's own arguments is collected (`lateReads`), and
+  `lowerFnCore` refuses the function unless no call could have changed it
+  (`stable`): a read of a local whose address the function never takes, a
+  temporary or a constant, never a load through a location. Then the order
+  of those reads and the calls makes no difference. -/
 
 /-- The surface type a type name denotes, as written. -/
 def stypeName (n : String) : SType :=
@@ -1286,16 +1290,22 @@ termination_by structural e => e
 
 end
 
-/-- `lift`, skipped when there is nothing to lift (`needsLift`). -/
+/-- `lift`, skipped when there is nothing to lift (`needsLift`), and always
+    skipped by `lowerFn` (`prog` false), which knows no package: there a
+    call used as a value, a nested `new(T)` and `&T{…}` reach `fexpr`,
+    which refuses them, and the translation costs the kernel what it cost
+    before lifting existed. -/
 def liftIf (tt : TypeTable) (st : SigTable) (sc : Scope) (e : SExpr) :
     Except Refusal (List GoStmt × Scope × SExpr) :=
-  if needsLift tt sc e then lift tt st sc e else .ok ([], sc, e)
+  if sc.prog && needsLift tt sc e then lift tt st sc e else .ok ([], sc, e)
 
 /-- `liftArgs`, skipped when no argument needs lifting (a `new(T)` or a
-    package variable passed whole needs none). -/
+    package variable passed whole needs none), and by `lowerFn`, as
+    `liftIf` is. -/
 def liftArgsIf (tt : TypeTable) (st : SigTable) (sc : Scope) (args : List SExpr) :
     Except Refusal (List GoStmt × Scope × List SExpr) :=
-  if args.any (fun e => !keepWhole sc e && needsLift tt sc e) then liftArgs tt st sc args
+  if sc.prog && args.any (fun e => !keepWhole sc e && needsLift tt sc e) then
+    liftArgs tt st sc args
   else .ok ([], sc, args)
 
 /-- A user call at the top of an expression, its receiver and arguments
@@ -1354,10 +1364,10 @@ def rhs (tt : TypeTable) (st : SigTable) (sc : Scope) (c : String) (e : SExpr) :
 
 /-! ### Reads after a call
 
-  The operands a statement reads, and those read after the first call among
-  the statements one surface statement became. Together with `stable`,
-  these let `lowerFnCore` check that lifting did not move a read across a
-  call that could change it. -/
+  The operands a statement reads, and those the statements one surface
+  statement became read besides the first call's own operands. Together
+  with `stable`, these let `lowerFnCore` check that lifting did not move a
+  read across a call that could change it, in either direction. -/
 
 /-- The expressions a simple statement reads (a place by its address,
     which reads just its operands). -/
@@ -1378,10 +1388,20 @@ def isCallStmt : GoStmt → Bool
   | .call _ _ | .callTo _ _ _ => true
   | _ => false
 
-/-- What the statements read after the first call among them. -/
-def lateReads : List GoStmt → List GoExpr
-  | [] => []
-  | s :: ss => if isCallStmt s then ss.flatMap stmtReads else lateReads ss
+/-- The reads of the statements before the first call among them, and
+    after it all reads of the rest; `none` when there is no call. -/
+def lateReadsAux : List GoStmt → Option (List GoExpr)
+  | [] => none
+  | s :: ss =>
+      if isCallStmt s then some (ss.flatMap stmtReads)
+      else (lateReadsAux ss).map (stmtReads s ++ ·)
+
+/-- What the statements one surface statement became read, other than the
+    first call's own operands, when they hold a call at all: the reads
+    before that call (the fields of an `&T{…}` built ahead of it) and every
+    read after it. Empty when they hold no call. -/
+def lateReads (ss : List GoStmt) : List GoExpr :=
+  (lateReadsAux ss).getD []
 
 mutual
 
@@ -1954,8 +1974,8 @@ def resultNames (sig : Surface.SSig) : List String :=
     with fields `%r0`, `%r1`, … (`Lower.resField`), which a caller's
     `a, b := f(…)` reads back by position.
 
-    Last, every operand read after a lifted call in the same statement must
-    be one no call can change (`Lower.stable`), given the locals whose
+    Last, every operand read next to a lifted call in the same statement
+    (`Lower.lateReads`) must be one no call can change (`Lower.stable`), given the locals whose
     address the body takes; see "Lifting". -/
 def lowerFnCore (pk : Pkg) (prog : Bool) (tt : TypeTable) (st : SigTable) (sig : Surface.SSig)
     (body : List Surface.SStmt) : Except Refusal GoFunc := do
@@ -1982,7 +2002,7 @@ def lowerFnCore (pk : Pkg) (prog : Bool) (tt : TypeTable) (st : SigTable) (sig :
       if sc'.late.all (Lower.stable (GoStmt.addrRootsList b)) then
         return { params := ps, body := b }
       else
-        Lower.refuse "func" ("an operand read after a call in the same statement, which a call " ++
+        Lower.refuse "func" ("an operand read next to a call in the same statement, which a call " ++
           "could change (Go leaves the order of the two unspecified)")
     else
       Lower.refuse "func" ("a name whose address is taken is declared more than once, " ++

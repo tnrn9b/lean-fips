@@ -670,6 +670,7 @@ TEST_THEOREMS=(
   "Tests.Lower.Prog.liftOrder_lower_eq"
   "Tests.Lower.Prog.new_lower_eq"
   "Tests.Lower.Prog.addrLit_lower_eq"
+  "Tests.Lower.Prog.addrLitCall_lower_eq"
   "Tests.Lower.Prog.pkgNames_lower_eq"
   "Tests.Lower.Prog.structLit_lower_eq"
   "Tests.Lower.Prog.varForms_lower_eq"
@@ -1041,6 +1042,11 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      d56e593f... 2026-10-31: the order check also covers the
+#                   reads a statement makes before its first lifted call
+#                   (the fields of an `&T{…}` built ahead of a call in a
+#                   later operand, which gc reads after it), and `lowerFn`,
+#                   which knows no package, lifts nothing. Before that:
 #   Lower.lean      e025cbf9... 2026-10-31: `lowerProgFn`, with a package
 #                   (`Pkg`, from `pkgOf`), lifts calls used as values,
 #                   `new(T)`, `&T{…}` and package variables into fresh
@@ -1073,7 +1079,7 @@ TRUSTED_SHA256=(
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "94d24485f9486e0d95c8880a4b607cd46f5e3bced2447a6b6ff11f8e88eb014e  GoFips140Lean/Go/Analysis.lean"
   "469ecc0575a27ddef01029297050bdb0e2a5e0f8cfab85c6c5c7330f2f34bcac  GoFips140Lean/Go/Program.lean"
-  "e025cbf9b4799f4eb0d2d3557c9cd7ecaf4778feb723e4737a726f01cbee5cb7  GoFips140Lean/Go/Lower.lean"
+  "d56e593fe8e469d538da1b52db4df00453f2d416c4d0d6406d51d697976a3d96  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

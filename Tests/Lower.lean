@@ -248,13 +248,13 @@ elaborating them with `rfl` makes the elaborator's own reduction run out of
 heartbeats, which the kernel's does not. These instances decide the
 equalities. -/
 
-instance : DecidableEq GoFunc := fun a b =>
+local instance : DecidableEq GoFunc := fun a b =>
   match a, b with
   | ⟨p, s⟩, ⟨p', s'⟩ =>
     if h : p = p' ∧ s = s' then isTrue (by obtain ⟨rfl, rfl⟩ := h; rfl)
     else isFalse (by intro e; injection e with e1 e2; exact h ⟨e1, e2⟩)
 
-instance {ε α : Type} [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α) :=
+local instance {ε α : Type} [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α) :=
   fun a b =>
     match a, b with
     | .ok x, .ok y =>
@@ -413,10 +413,10 @@ def fnRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 
 /-! ### Refusals, one per reason -/
 
--- A user call in expression position, with no package to give its result
--- type (`lowerFn` has none; see `lowerProgFn` below).
+-- A user call in expression position: `lowerFn` knows no package and lifts
+-- nothing (see `lowerProgFn` below).
 #guard fnRefusal sigF [.define ["y"] [.call (.ident "g") [.ident "c"]]]
-  = some ("call", "call of g in expression position (its result type is not in the package's result table)")
+  = some ("call", "call of g in expression position (a call's result is not lowered; want it as a statement)")
 -- A named constant (`p256ElementLen`), or any other package-level name.
 #guard fnRefusal sigF [.define ["y"] [.ident "K"]]
   = some ("ident", "K is not a parameter or a local (a package-level name, such as a named constant, is not lowered)")
@@ -1032,6 +1032,24 @@ theorem loopCalls_lower_eq :
         "var t E; t.Sq(x); for i := 0; i < 4; i++ { t.Sq(&t) }; for i := 1; i < 5; i++ { t.Sq(&t) }; return v.Sq(&t)") = .ok loopCallsFn := by
   decide +kernel
 
+-- `&E{1, 2}` beside a call: constant fields read nothing a call can change,
+-- so building the cell ahead of `v.Sq(a)` is accepted.
+/-- What `addrLitCall_lower_eq` pins. -/
+def addrLitCallFn : GoFunc :=
+  { params := [("v", peT), ("a", peT), ("b", peT)],
+    body := [ .define "%t0" (.newObj eT)
+            , .store (.fld (.deref (.var "%t0")) "l0") (u64 1)
+            , .store (.fld (.deref (.var "%t0")) "l1") (u64 2)
+            , .callTo (some (.var "%t1")) "E.Sq" [.var "v", .var "a"]
+            , .callTo (some (.var "%t2")) "E.Sel"
+                [.var "v", .var "%t0", .var "%t1", .conv .int (.lit 0)]
+            , .ret (.var "%t2") ] }
+
+#guard decide (lp sigSub (fromExternal go "return v.Sel(&E{1, 2}, v.Sq(a), 0)") = .ok addrLitCallFn)
+theorem addrLitCall_lower_eq :
+    lp sigSub (fromExternal go "return v.Sel(&E{1, 2}, v.Sq(a), 0)") = .ok addrLitCallFn := by
+  decide +kernel
+
 /-! ### Left-to-right order, observed
 
   `cf` and `cg` each multiply the counter `cnt.n` by ten and add their own
@@ -1072,7 +1090,10 @@ def runCounter (mainBody : List SStmt) : Option (Option GoValue) :=
   `t.Self()` on a local `t : E` returns `&t`, a pointer into the caller's
   own frame. The lowered `q := t.Self()` binds it to a temporary and then
   copies it into `q`, a store the evaluator refuses. `new(E).Self()`
-  returns a heap pointer, which may be stored. -/
+  returns a heap pointer, which may be stored. The refusal is the
+  evaluator's, at run time, not a named refusal of the translation: which
+  kind of pointer a callee returns is not known from its signature (spec
+  Amendment 1). -/
 
 def selfBody : List SStmt := fromExternal go "return v"
 
@@ -1130,7 +1151,34 @@ def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 -- An operand read after a call that could change it: `a.l0` is read
 -- through a pointer, after `v.Sq(a)`, and Go does not fix their order.
 #guard lpRefusal sigNeg (fromExternal go "y := a.l0 + v.Sq(a).l0; return v")
-  = some ("func", "an operand read after a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+  = some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+-- A field of `&E{…}` read through a pointer, beside a call in a later
+-- argument. The cell is built where it stands, ahead of the lifted
+-- `v.Sq(a)`, while gc reads `a.l0` after the call: with `Sq` setting
+-- `a.l0 = 99`, Go passes 99 and building in place would pass 1. Refused.
+#guard lpRefusal sigSub (fromExternal go "return v.Sel(&E{a.l0, 0}, v.Sq(a), 0)")
+  = some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+-- Nested: two literals, the call inside the second.
+#guard lpRefusal sigSub (fromExternal go "return v.Sel(&E{a.l0, 0}, &E{v.Sq(a).l1, 0}, 0)")
+  = some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+-- The call inside the literal itself, a pointer read after it.
+#guard lpRefusal sigSub (fromExternal go "return v.Sel(&E{v.Sq(a).l0, a.l1}, b, 0)")
+  = some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+-- A plain struct literal as an argument beside a call.
+#guard lpRefusal sigMulW (fromExternal go "return W{lo: mulW(a, b).lo, hi: a}")
+  = none
+#guard lpRefusal sigSub (fromExternal go "y := W{a.l0, b.l0}; z := mulW(y.lo, mulW(y.hi, 1).lo); return v")
+  = none
+#guard lpRefusal sigSub (fromExternal go "z := mulW(a.l0, v.Sq(a).l0); return v")
+  = some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+-- A selector base and an index operand read beside a call.
+#guard lpRefusal sigSub (fromExternal go "z := mulW(v.Sq(a).l0, b.l1); return v")
+  = some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+-- A package variable read beside a call is stable: its pointer never
+-- changes, and a load through it is still refused.
+#guard lpRefusal sigSub (fromExternal go "return v.Sel(zero, v.Sq(a), 0)") = none
+#guard lpRefusal sigSub (fromExternal go "return v.Sel(&E{zero.l0, 0}, v.Sq(a), 0)")
+  = some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
 
 /-- `pkgOf ttE sigsE ds` refuses with exactly this construct and detail. -/
 def pkgRefusal (ds : List SStmt) : Option (String × String) :=
