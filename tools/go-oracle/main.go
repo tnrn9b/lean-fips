@@ -51,7 +51,10 @@
 // `sigLine` and `declLines`. A package entry may also carry the package-level
 // declarations a program package's whole functions use ("vars", with the
 // package's pinned files in "varfiles"); it prints `<name>#vars\t(...)` after
-// the package's `#package` line; see `varsLine`.
+// the package's `#package` line; see `varsLine`. With "varusers", the names
+// of the package's whole functions' entries, it also fails unless every
+// pinned package-level declaration those bodies name is in "vars"; see
+// `varsComplete`.
 package main
 
 import (
@@ -164,9 +167,10 @@ type fragmentEntry struct {
 	Decls     string   `json:"decls,omitempty"`
 	Package   string   `json:"package,omitempty"`
 	DeclFiles []string `json:"declfiles,omitempty"`
-	// Vars and VarFiles: see varsLine.
+	// Vars, VarFiles and VarUsers: see varsLine and varsComplete.
 	Vars     string   `json:"vars,omitempty"`
 	VarFiles []string `json:"varfiles,omitempty"`
+	VarUsers []string `json:"varusers,omitempty"`
 }
 
 // asts prints, in order: one body line per function entry (an entry without
@@ -201,6 +205,9 @@ func asts(path string) {
 		if e.Decls != "" {
 			types, pkg := declLines(e)
 			fmt.Printf("%s#types\t%s\n%s#package\t%s\n", e.Name, types, e.Name, pkg)
+			if len(e.VarUsers) > 0 {
+				varsComplete(e, entries)
+			}
 			if e.Vars != "" {
 				fmt.Printf("%s#vars\t%s\n", e.Name, varsLine(e))
 			}
@@ -549,6 +556,98 @@ func varsLine(e fragmentEntry) string {
 			e.Name, got, pinned)
 	}
 	return got
+}
+
+// varsComplete fails unless every package-level `const` or `var` of the
+// pinned files e.VarFiles that a body of the function entries named in
+// e.VarUsers names is declared in e.Vars. A name is an identifier of the
+// body that is not a selector's field or method. A local of the same name
+// makes this ask for a declaration the body does not read, which only
+// over-approximates, as the normalizer's choice does.
+func varsComplete(e fragmentEntry, entries []fragmentEntry) {
+	byName := map[string]fragmentEntry{}
+	for _, f := range entries {
+		if f.Decls == "" {
+			byName[f.Name] = f
+		}
+	}
+	used := map[string]bool{}
+	for _, u := range e.VarUsers {
+		f, ok := byName[u]
+		if !ok {
+			fail("asts: %s: varusers names %s, which is not a function entry", e.Name, u)
+		}
+		src := "package p\nfunc F" + f.Signature + " {\n" + f.Fragment + "\n}\n"
+		fset := token.NewFileSet()
+		pf, err := parser.ParseFile(fset, f.Name+".go", src, 0)
+		if err != nil {
+			fail("asts: %s: does not parse: %v", f.Name, err)
+		}
+		body := pf.Decls[0].(*ast.FuncDecl).Body
+		sels := map[*ast.Ident]bool{}
+		ast.Inspect(body, func(n ast.Node) bool {
+			if se, ok := n.(*ast.SelectorExpr); ok {
+				sels[se.Sel] = true
+			}
+			return true
+		})
+		ast.Inspect(body, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && !sels[id] {
+				used[id.Name] = true
+			}
+			return true
+		})
+	}
+	have := map[string]bool{}
+	if e.Vars != "" {
+		src := "package p\nfunc F() {\n" + e.Vars + "\n}\n"
+		fset := token.NewFileSet()
+		pf, err := parser.ParseFile(fset, e.Name+"-vars.go", src, 0)
+		if err != nil {
+			fail("asts: %s: the normalized declarations do not parse: %v", e.Name, err)
+		}
+		for _, st := range pf.Decls[0].(*ast.FuncDecl).Body.List {
+			switch st := st.(type) {
+			case *ast.DeclStmt:
+				if gd, ok := st.Decl.(*ast.GenDecl); ok {
+					for _, sp := range gd.Specs {
+						if vs, ok := sp.(*ast.ValueSpec); ok {
+							for _, n := range vs.Names {
+								have[n.Name] = true
+							}
+						}
+					}
+				}
+			case *ast.AssignStmt:
+				for _, l := range st.Lhs {
+					if id, ok := l.(*ast.Ident); ok {
+						have[id.Name] = true
+					}
+				}
+			}
+		}
+	}
+	if len(e.VarFiles) == 0 {
+		fail("asts: %s: whole functions with no pinned files to read declarations from", e.Name)
+	}
+	for _, path := range e.VarFiles {
+		_, pf := parsePinned(path)
+		for _, d := range pf.Decls {
+			gd, ok := d.(*ast.GenDecl)
+			if !ok || (gd.Tok != token.CONST && gd.Tok != token.VAR) {
+				continue
+			}
+			for _, sp := range gd.Specs {
+				for _, n := range sp.(*ast.ValueSpec).Names {
+					// The blank identifier declares nothing a body can name.
+					if n.Name != "_" && used[n.Name] && !have[n.Name] {
+						fail("asts: %s: the package declaration of %s in %s, which a whole function names, is missing from the normalized declarations",
+							e.Name, n.Name, path)
+					}
+				}
+			}
+		}
+	}
 }
 
 // astLine parses `package p; func F<signature> { <fragment> }` and renders the

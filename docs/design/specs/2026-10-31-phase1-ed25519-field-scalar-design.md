@@ -213,3 +213,8 @@ reason that lowering reports today. A later cluster that adds slices and
 calls into other packages brings them in, together with `Bytes`, `bytes` and
 `SetBytes`. The known answers for Equal, IsNegative, Absolute and SqrtRatio
 move with them.
+
+`Pow22523` stays whole, outside the Phase 1 set, although none of the 42
+calls it: it is the callee of the deferred `SqrtRatio`, its known answers
+exercise loops that make calls (from a nonzero start, up to 99 times), and
+the cluster that restores `SqrtRatio` needs it again.

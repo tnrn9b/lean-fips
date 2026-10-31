@@ -731,8 +731,8 @@ def emit_phase1(group):
             elif r.translate:
                 out.append("/-- `%s`'s body, parsed into the surface tree. -/" % key)
             elif r.whole:
-                out.append("/-- `%s`'s body, parsed into the surface tree. `Go.lowerFn`"
-                           % key)
+                out.append("/-- `%s`'s body, parsed into the surface tree. `Go.%s`"
+                           % (key, "lowerProgFn" if prog else "lowerFn"))
                 out.append("    translates it with the signature into `%sFn`, at the end. -/"
                            % prefix)
             else:
@@ -1313,28 +1313,40 @@ def emit_outs(built):
 SCOPE_EXEMPT = frozenset({"fips140/subtle/constant_time.go\t-\tConstantTimeCopy"})
 
 
-# The whole functions `--check-scope` accepts outside the Phase 1 set because
-# a whole function of the set calls them: a program's function table must be
-# closed under calls. Each is named, in the set file's format, and must be
-# whole and called by name from the body of a whole function of the set in
-# its package. Adding to this set must be a deliberate edit.
+# The whole functions `--check-scope` accepts outside the Phase 1 set as
+# callees of functions of the set. Each is named, in the set file's format,
+# and is accepted only when it is whole and its name is called, `Name(`, in
+# the body of a function of the set in its package that is either whole
+# itself or has a line in tools/refusals.tsv (a function whose translation
+# is deferred, with the construct lowering refuses recorded). So a callee is
+# never accepted on the word of a caller that is neither translated nor
+# recorded as refused. Adding to this set must be a deliberate edit.
 #
-# `Element.Pow22523` is called by `Element.SqrtRatio`, which is in the set.
-# SqrtRatio is not whole yet (it reaches `Bytes`, which uses slices), so the
-# call that justifies Pow22523 is checked against the set's functions of the
-# package whether or not they are whole.
+# `Element.Pow22523`'s one caller in the set is `Element.SqrtRatio`, which is
+# deferred (it reaches `Bytes`, which uses slices) and has a refusal line.
+# No whole function calls Pow22523 today. It is kept whole for its known
+# answers, and because it is SqrtRatio's callee when SqrtRatio is translated.
 SCOPE_CALLEES = frozenset({"fips140/edwards25519/field/fe.go\tElement\tPow22523"})
 
 
 def called_in_set(pf, fn, files, want_set):
     """Is `fn` (of `pf`) called by name, `fn.name(`, in the body of a
-    function of the set in the same package?"""
+    function of the set in the same package that is whole or has a line in
+    tools/refusals.tsv (see SCOPE_CALLEES)?"""
+    refused = set()
+    try:
+        with open(REFUSALS) as f:
+            refused = {tuple(l.split("\t")[:3]) for l in f.read().splitlines() if l}
+    except FileNotFoundError:
+        pass
     for q in files:
         if q.package != pf.package:
             continue
         text = read_pinned(q, ROOT)
         for g in q.functions:
             if "%s\t%s\t%s" % (q.set_path, g.receiver, g.name) not in want_set:
+                continue
+            if not is_whole(q, g) and (q.set_path, g.receiver, g.name) not in refused:
                 continue
             toks = goscan.tokens(extract_body(text, g.name, q.path, g.receiver).encode("utf-8"))
             for k in range(len(toks) - 1):
@@ -1351,7 +1363,8 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES):
     (`file\treceiver\tname`, as the set writes it) is named in `exempt`
     (`SCOPE_EXEMPT`: `ConstantTimeCopy` alone) and it is translated; it is
     printed as a note. So is a whole function named in `callees`
-    (`SCOPE_CALLEES`) that a function of the set calls. So is every
+    (`SCOPE_CALLEES`) that a function of the set calls, when that caller is
+    whole or has a refusal line. So is every
     function of a standard-library file
     outside fips140 (`std` in the manifest: math/bits), which the
     inventory's set cannot hold. The check fails closed for everything else: any other
@@ -1662,8 +1675,12 @@ def split_field_names(decl, source="the pinned source"):
             fields.append(field)
             continue
         ty = field.encode("utf-8")[toks[k].start:].decode("utf-8") if k < len(toks) else ""
-        if not ty or any(t.kind not in ("ident", "punct", "lit") for t in toks[k:]):
-            sys.exit("normalize-go: %s: the struct field %r is not `a, b T`" % (source, field))
+        # A string literal after the type is a tag (goscan calls it a `lit`
+        # too): refused, as the docstring says, not copied to each name.
+        if not ty or any(t.kind not in ("ident", "punct", "lit")
+                         or t.text[:1] in (b'"', b"`") for t in toks[k:]):
+            sys.exit("normalize-go: %s: the struct field %r is not `a, b T` (a tag is "
+                     "refused)" % (source, field))
         fields.extend("%s %s" % (n, ty) for n in names)
     return "%s struct { %s }" % (head, "; ".join(fields))
 
@@ -1827,7 +1844,27 @@ def swap_sig_params(sig):
     return out.decode("utf-8"), (a.text.decode("utf-8"), b.text.decode("utf-8"))
 
 
-FRAGMENT_MUTATIONS = ("drop-statement", "swap-sig-params")
+FRAGMENT_MUTATIONS = ("drop-statement", "swap-sig-params", "bump-vars", "drop-vars")
+
+
+def mutate_vars(vs, how):
+    """The standing mutations behind `oracle-check.sh mutation-asts`' checks
+    of a program package's declarations against the pinned files: on the
+    list of normalized declarations `vs`, `bump-vars` increases by one the
+    first integer literal of the last declaration (feOne's first limb in the
+    field package), and `drop-vars` removes the last declaration. Returns
+    (new list, description) or None."""
+    if not vs:
+        return None
+    if how == "drop-vars":
+        return vs[:-1], "dropped %r" % vs[-1]
+    toks = goscan.tokens(vs[-1].encode("utf-8"))
+    for t in toks:
+        if t.kind == "lit" and t.text[:1].isdigit() and t.text.isdigit():
+            b = vs[-1].encode("utf-8")
+            new = (b[: t.start] + str(int(t.text) + 1).encode() + b[t.end :]).decode("utf-8")
+            return vs[:-1] + [new], "%r -> %r" % (vs[-1], new)
+    return None
 
 
 def mutate_fragment(frag):
@@ -1853,10 +1890,13 @@ def fragments_json(built, root):
     DECL_PACKAGES or program package, {name, decls, package, declfiles}:
     the package path, its normalized type declarations (`<pkg>TypesSrc`),
     its package clause (`<pkg>PackageSrc`) and the absolute paths of the
-    pinned files they are read from; and for a program package with
-    package-level declarations, `vars` (`<pkg>DeclsSrc`) and `varfiles`
-    (the absolute paths of all its pinned files), which `go-oracle asts`
-    prints as a `#vars` line.
+    pinned files they are read from; and for a program package `varfiles`
+    (the absolute paths of all its pinned files), `varusers` (the names of
+    its whole functions' entries) and, when it has package-level
+    declarations, `vars` (`<pkg>DeclsSrc`), which `go-oracle asts` prints as
+    a `#vars` line. go-oracle checks `vars` against the pinned files both
+    ways: each declaration is the pinned one, and every pinned package-level
+    declaration a `varusers` body names is there.
     `go-oracle asts` prints a `#sig` line per `sigsrc` and a `#types` and a
     `#package` line per package entry, and checks each normalized text against
     its reading of the pinned files. `original` is the function's body BYTE-EXACT
@@ -1870,7 +1910,9 @@ def fragments_json(built, root):
     NORMALIZE_GO_MUTATE_FRAGMENTS=drop-statement plants `mutate_fragment` in the
     first fragment without a rewrite that it applies to (named on stderr), and
     NORMALIZE_GO_MUTATE_FRAGMENTS=swap-sig-params plants `swap_sig_params` in
-    the first `sigsrc` with two parameter names (named on stderr)."""
+    the first `sigsrc` with two parameter names (named on stderr).
+    NORMALIZE_GO_MUTATE_FRAGMENTS=bump-vars and drop-vars plant
+    `mutate_vars` in the first program package with declarations."""
     mutate = os.environ.get("NORMALIZE_GO_MUTATE_FRAGMENTS")
     if mutate and mutate not in FRAGMENT_MUTATIONS:
         sys.exit("normalize-go: unknown NORMALIZE_GO_MUTATE_FRAGMENTS=%r (known: %s)"
@@ -1921,9 +1963,17 @@ def fragments_json(built, root):
         }
         if is_prog_package(group):
             vs, vpaths = prog_decls(group, root)
+            if mutate in ("bump-vars", "drop-vars"):
+                m = mutate_vars(vs, mutate)
+                if m is not None:
+                    vs = m[0]
+                    sys.stderr.write("normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS: %s: %s\n"
+                                     % (pf.package, m[1]))
+                    mutate = None
             if vs:
                 entry["vars"] = "; ".join(vs)
-                entry["varfiles"] = [os.path.join(root, p) for p in vpaths]
+            entry["varfiles"] = [os.path.join(root, p) for p in vpaths]
+            entry["varusers"] = [r.table_name for _q, rs in group for r in rs if r.whole]
         out.append(entry)
     if mutate:
         sys.exit("normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS=%s: no fragment to change" % mutate)
@@ -2678,9 +2728,10 @@ def selftest_manifest(failures, expect):
     expect("selftest_fragments: one package entry per declaration package, after the functions; "
            "a program package's type declarations from its files with whole functions",
            [(e["name"], sorted(e), len(e["declfiles"]), e["package"]) for e in fr_pkgs],
-           [("edwards25519", ["declfiles", "decls", "name", "package"], 2, "package edwards25519"),
-            ("edwards25519/field", ["declfiles", "decls", "name", "package", "varfiles", "vars"],
-             4, "package field"),
+           [("edwards25519", ["declfiles", "decls", "name", "package", "varfiles", "varusers"],
+             2, "package edwards25519"),
+            ("edwards25519/field", ["declfiles", "decls", "name", "package", "varfiles", "vars",
+                                    "varusers"], 4, "package field"),
             ("nistec/fiat", ["declfiles", "decls", "name", "package"], 8, "package fiat")])
     expect("selftest_fragments: each package's type declarations",
            [e["decls"].count("type ") for e in fr_pkgs], [5, 2, 24])
@@ -2775,6 +2826,15 @@ def selftest_manifest(failures, expect):
     expect("split_field_names: mixed, with an array type",
            split_field_names("type T struct { a uint64; b, c, d [4]uint64 }"),
            "type T struct { a uint64; b [4]uint64; c [4]uint64; d [4]uint64 }")
+    expect("mutate_vars: bump-vars changes the last declaration's first literal",
+           mutate_vars(["const m uint64 = 7", "x := &E{1, 0}"], "bump-vars")[0],
+           ["const m uint64 = 7", "x := &E{2, 0}"])
+    expect("mutate_vars: drop-vars drops the last declaration",
+           mutate_vars(["const m uint64 = 7", "x := &E{1, 0}"], "drop-vars")[0],
+           ["const m uint64 = 7"])
+    expect("selftest_fragments: a program package names its whole functions",
+           (len(fr_pkgs[1]["varusers"]), "edwards25519/field.Element.Pow22523" in fr_pkgs[1]["varusers"],
+            "edwards25519/field.Element.Equal" in fr_pkgs[1]["varusers"]), (25, True, False))
     expect("split_field_names: not a struct",
            split_field_names("type fiatScalarMontgomeryDomainFieldElement [4]uint64"),
            "type fiatScalarMontgomeryDomainFieldElement [4]uint64")

@@ -851,8 +851,10 @@ lean_namespace = "Go.Phase1.Edwards25519Field.Src"
 translate = []
 # Element.Equal, Element.IsNegative, Element.Absolute and Element.SqrtRatio
 # are not whole: they reach Bytes, which uses slices (see tools/refusals.tsv).
-# Element.Pow22523 is outside the Phase 1 set; SqrtRatio and the program
-# tables need it (SCOPE_CALLEES in tools/normalize-go.py).
+# Element.Pow22523 is outside the Phase 1 set and no whole function calls
+# it: it is whole as the callee of the deferred SqrtRatio, for its known
+# answers and for when SqrtRatio is translated (SCOPE_CALLEES in
+# tools/normalize-go.py).
 whole = ["Element.Zero", "Element.One", "Element.reduce", "Element.Add", "Element.Subtract",
          "Element.Negate", "Element.Invert", "Element.Set", "mask64Bits", "Element.Select",
          "Element.Swap", "Element.Multiply", "Element.Square", "Element.Mult32", "mul51",

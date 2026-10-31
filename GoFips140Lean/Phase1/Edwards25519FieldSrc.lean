@@ -109,7 +109,7 @@ def elementZeroSrc : String :=
   "*v = *feZero;\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Zero`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.Zero`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementZeroFn`, at the end. -/
 def elementZeroSurface : List Go.Surface.SStmt :=
   fromExternal go "*v = *feZero;\nreturn v"
@@ -134,7 +134,7 @@ def elementOneSrc : String :=
   "*v = *feOne;\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.One`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.One`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementOneFn`, at the end. -/
 def elementOneSurface : List Go.Surface.SStmt :=
   fromExternal go "*v = *feOne;\nreturn v"
@@ -159,7 +159,7 @@ def elementReduceSrc : String :=
   "v.carryPropagate();\n\n\n\n\n\n\nc := (v.l0 + 19) >> 51;\nc = (v.l1 + c) >> 51;\nc = (v.l2 + c) >> 51;\nc = (v.l3 + c) >> 51;\nc = (v.l4 + c) >> 51;\n\n\n\nv.l0 += 19 * c;\n\nv.l1 += v.l0 >> 51;\nv.l0 = v.l0 & maskLow51Bits;\nv.l2 += v.l1 >> 51;\nv.l1 = v.l1 & maskLow51Bits;\nv.l3 += v.l2 >> 51;\nv.l2 = v.l2 & maskLow51Bits;\nv.l4 += v.l3 >> 51;\nv.l3 = v.l3 & maskLow51Bits;\n\nv.l4 = v.l4 & maskLow51Bits;\n\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.reduce`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.reduce`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementReduceFn`, at the end. -/
 def elementReduceSurface : List Go.Surface.SStmt :=
   fromExternal go "v.carryPropagate();\n\n\n\n\n\n\nc := (v.l0 + 19) >> 51;\nc = (v.l1 + c) >> 51;\nc = (v.l2 + c) >> 51;\nc = (v.l3 + c) >> 51;\nc = (v.l4 + c) >> 51;\n\n\n\nv.l0 += 19 * c;\n\nv.l1 += v.l0 >> 51;\nv.l0 = v.l0 & maskLow51Bits;\nv.l2 += v.l1 >> 51;\nv.l1 = v.l1 & maskLow51Bits;\nv.l3 += v.l2 >> 51;\nv.l2 = v.l2 & maskLow51Bits;\nv.l4 += v.l3 >> 51;\nv.l3 = v.l3 & maskLow51Bits;\n\nv.l4 = v.l4 & maskLow51Bits;\n\nreturn v"
@@ -184,7 +184,7 @@ def elementAddSrc : String :=
   "v.l0 = a.l0 + b.l0;\nv.l1 = a.l1 + b.l1;\nv.l2 = a.l2 + b.l2;\nv.l3 = a.l3 + b.l3;\nv.l4 = a.l4 + b.l4;\n\n\n\n\nreturn v.carryPropagateGeneric()"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Add`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.Add`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementAddFn`, at the end. -/
 def elementAddSurface : List Go.Surface.SStmt :=
   fromExternal go "v.l0 = a.l0 + b.l0;\nv.l1 = a.l1 + b.l1;\nv.l2 = a.l2 + b.l2;\nv.l3 = a.l3 + b.l3;\nv.l4 = a.l4 + b.l4;\n\n\n\n\nreturn v.carryPropagateGeneric()"
@@ -209,7 +209,7 @@ def elementSubtractSrc : String :=
   "v.l0 = (a.l0 + 0xFFFFFFFFFFFDA) - b.l0;\nv.l1 = (a.l1 + 0xFFFFFFFFFFFFE) - b.l1;\nv.l2 = (a.l2 + 0xFFFFFFFFFFFFE) - b.l2;\nv.l3 = (a.l3 + 0xFFFFFFFFFFFFE) - b.l3;\nv.l4 = (a.l4 + 0xFFFFFFFFFFFFE) - b.l4;\nreturn v.carryPropagate()"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Subtract`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.Subtract`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementSubtractFn`, at the end. -/
 def elementSubtractSurface : List Go.Surface.SStmt :=
   fromExternal go "v.l0 = (a.l0 + 0xFFFFFFFFFFFDA) - b.l0;\nv.l1 = (a.l1 + 0xFFFFFFFFFFFFE) - b.l1;\nv.l2 = (a.l2 + 0xFFFFFFFFFFFFE) - b.l2;\nv.l3 = (a.l3 + 0xFFFFFFFFFFFFE) - b.l3;\nv.l4 = (a.l4 + 0xFFFFFFFFFFFFE) - b.l4;\nreturn v.carryPropagate()"
@@ -234,7 +234,7 @@ def elementNegateSrc : String :=
   "return v.Subtract(feZero, a)"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Negate`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.Negate`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementNegateFn`, at the end. -/
 def elementNegateSurface : List Go.Surface.SStmt :=
   fromExternal go "return v.Subtract(feZero, a)"
@@ -259,7 +259,7 @@ def elementInvertSrc : String :=
   "var z2, z9, z11, z2_5_0, z2_10_0, z2_20_0, z2_50_0, z2_100_0, t Element;\n\nz2.Square(z);\nt.Square(&z2);\nt.Square(&t);\nz9.Multiply(&t, z);\nz11.Multiply(&z9, &z2);\nt.Square(&z11);\nz2_5_0.Multiply(&t, &z9);\n\nt.Square(&z2_5_0);\nfor i := 0; i < 4; i++ {\n    t.Square(&t)\n};\nz2_10_0.Multiply(&t, &z2_5_0);\n\nt.Square(&z2_10_0);\nfor i := 0; i < 9; i++ {\n    t.Square(&t)\n};\nz2_20_0.Multiply(&t, &z2_10_0);\n\nt.Square(&z2_20_0);\nfor i := 0; i < 19; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_20_0);\n\nt.Square(&t);\nfor i := 0; i < 9; i++ {\n    t.Square(&t)\n};\nz2_50_0.Multiply(&t, &z2_10_0);\n\nt.Square(&z2_50_0);\nfor i := 0; i < 49; i++ {\n    t.Square(&t)\n};\nz2_100_0.Multiply(&t, &z2_50_0);\n\nt.Square(&z2_100_0);\nfor i := 0; i < 99; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_100_0);\n\nt.Square(&t);\nfor i := 0; i < 49; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_50_0);\n\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\n\nreturn v.Multiply(&t, &z11)"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Invert`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.Invert`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementInvertFn`, at the end. -/
 def elementInvertSurface : List Go.Surface.SStmt :=
   fromExternal go "var z2, z9, z11, z2_5_0, z2_10_0, z2_20_0, z2_50_0, z2_100_0, t Element;\n\nz2.Square(z);\nt.Square(&z2);\nt.Square(&t);\nz9.Multiply(&t, z);\nz11.Multiply(&z9, &z2);\nt.Square(&z11);\nz2_5_0.Multiply(&t, &z9);\n\nt.Square(&z2_5_0);\nfor i := 0; i < 4; i++ {\n    t.Square(&t)\n};\nz2_10_0.Multiply(&t, &z2_5_0);\n\nt.Square(&z2_10_0);\nfor i := 0; i < 9; i++ {\n    t.Square(&t)\n};\nz2_20_0.Multiply(&t, &z2_10_0);\n\nt.Square(&z2_20_0);\nfor i := 0; i < 19; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_20_0);\n\nt.Square(&t);\nfor i := 0; i < 9; i++ {\n    t.Square(&t)\n};\nz2_50_0.Multiply(&t, &z2_10_0);\n\nt.Square(&z2_50_0);\nfor i := 0; i < 49; i++ {\n    t.Square(&t)\n};\nz2_100_0.Multiply(&t, &z2_50_0);\n\nt.Square(&z2_100_0);\nfor i := 0; i < 99; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_100_0);\n\nt.Square(&t);\nfor i := 0; i < 49; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_50_0);\n\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\n\nreturn v.Multiply(&t, &z11)"
@@ -284,7 +284,7 @@ def elementSetSrc : String :=
   "*v = *a;\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Set`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.Set`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementSetFn`, at the end. -/
 def elementSetSurface : List Go.Surface.SStmt :=
   fromExternal go "*v = *a;\nreturn v"
@@ -331,7 +331,7 @@ def mask64BitsSrc : String :=
   "return ^(uint64(cond) - 1)"
 
 set_option maxRecDepth 100000 in
-/-- `mask64Bits`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `mask64Bits`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `mask64BitsFn`, at the end. -/
 def mask64BitsSurface : List Go.Surface.SStmt :=
   fromExternal go "return ^(uint64(cond) - 1)"
@@ -356,7 +356,7 @@ def elementSelectSrc : String :=
   "m := mask64Bits(cond);\nv.l0 = (m & a.l0) | (^m & b.l0);\nv.l1 = (m & a.l1) | (^m & b.l1);\nv.l2 = (m & a.l2) | (^m & b.l2);\nv.l3 = (m & a.l3) | (^m & b.l3);\nv.l4 = (m & a.l4) | (^m & b.l4);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Select`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.Select`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementSelectFn`, at the end. -/
 def elementSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "m := mask64Bits(cond);\nv.l0 = (m & a.l0) | (^m & b.l0);\nv.l1 = (m & a.l1) | (^m & b.l1);\nv.l2 = (m & a.l2) | (^m & b.l2);\nv.l3 = (m & a.l3) | (^m & b.l3);\nv.l4 = (m & a.l4) | (^m & b.l4);\nreturn v"
@@ -381,7 +381,7 @@ def elementSwapSrc : String :=
   "m := mask64Bits(cond);\nt := m & (v.l0 ^ u.l0);\nv.l0 ^= t;\nu.l0 ^= t;\nt = m & (v.l1 ^ u.l1);\nv.l1 ^= t;\nu.l1 ^= t;\nt = m & (v.l2 ^ u.l2);\nv.l2 ^= t;\nu.l2 ^= t;\nt = m & (v.l3 ^ u.l3);\nv.l3 ^= t;\nu.l3 ^= t;\nt = m & (v.l4 ^ u.l4);\nv.l4 ^= t;\nu.l4 ^= t"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Swap`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.Swap`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementSwapFn`, at the end. -/
 def elementSwapSurface : List Go.Surface.SStmt :=
   fromExternal go "m := mask64Bits(cond);\nt := m & (v.l0 ^ u.l0);\nv.l0 ^= t;\nu.l0 ^= t;\nt = m & (v.l1 ^ u.l1);\nv.l1 ^= t;\nu.l1 ^= t;\nt = m & (v.l2 ^ u.l2);\nv.l2 ^= t;\nu.l2 ^= t;\nt = m & (v.l3 ^ u.l3);\nv.l3 ^= t;\nu.l3 ^= t;\nt = m & (v.l4 ^ u.l4);\nv.l4 ^= t;\nu.l4 ^= t"
@@ -450,7 +450,7 @@ def elementMultiplySrc : String :=
   "feMul(v, x, y);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Multiply`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.Multiply`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementMultiplyFn`, at the end. -/
 def elementMultiplySurface : List Go.Surface.SStmt :=
   fromExternal go "feMul(v, x, y);\nreturn v"
@@ -475,7 +475,7 @@ def elementSquareSrc : String :=
   "feSquare(v, x);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Square`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.Square`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementSquareFn`, at the end. -/
 def elementSquareSurface : List Go.Surface.SStmt :=
   fromExternal go "feSquare(v, x);\nreturn v"
@@ -500,7 +500,7 @@ def elementMult32Src : String :=
   "x0lo, x0hi := mul51(x.l0, y);\nx1lo, x1hi := mul51(x.l1, y);\nx2lo, x2hi := mul51(x.l2, y);\nx3lo, x3hi := mul51(x.l3, y);\nx4lo, x4hi := mul51(x.l4, y);\nv.l0 = x0lo + 19*x4hi;\nv.l1 = x1lo + x0hi;\nv.l2 = x2lo + x1hi;\nv.l3 = x3lo + x2hi;\nv.l4 = x4lo + x3hi;\n\n\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Mult32`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.Mult32`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementMult32Fn`, at the end. -/
 def elementMult32Surface : List Go.Surface.SStmt :=
   fromExternal go "x0lo, x0hi := mul51(x.l0, y);\nx1lo, x1hi := mul51(x.l1, y);\nx2lo, x2hi := mul51(x.l2, y);\nx3lo, x3hi := mul51(x.l3, y);\nx4lo, x4hi := mul51(x.l4, y);\nv.l0 = x0lo + 19*x4hi;\nv.l1 = x1lo + x0hi;\nv.l2 = x2lo + x1hi;\nv.l3 = x3lo + x2hi;\nv.l4 = x4lo + x3hi;\n\n\nreturn v"
@@ -525,7 +525,7 @@ def mul51Src : String :=
   "mh, ml := bits.Mul64(a, uint64(b));\nlo = ml & maskLow51Bits;\nhi = (mh << 13) | (ml >> 51);\nreturn"
 
 set_option maxRecDepth 100000 in
-/-- `mul51`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `mul51`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `mul51Fn`, at the end. -/
 def mul51Surface : List Go.Surface.SStmt :=
   fromExternal go "mh, ml := bits.Mul64(a, uint64(b));\nlo = ml & maskLow51Bits;\nhi = (mh << 13) | (ml >> 51);\nreturn"
@@ -572,7 +572,7 @@ def elementPow22523Src : String :=
   "var t0, t1, t2 Element;\n\nt0.Square(x);\nt1.Square(&t0);\nt1.Square(&t1);\nt1.Multiply(x, &t1);\nt0.Multiply(&t0, &t1);\nt0.Square(&t0);\nt0.Multiply(&t1, &t0);\nt1.Square(&t0);\nfor i := 1; i < 5; i++ {\n    t1.Square(&t1)\n};\nt0.Multiply(&t1, &t0);\nt1.Square(&t0);\nfor i := 1; i < 10; i++ {\n    t1.Square(&t1)\n};\nt1.Multiply(&t1, &t0);\nt2.Square(&t1);\nfor i := 1; i < 20; i++ {\n    t2.Square(&t2)\n};\nt1.Multiply(&t2, &t1);\nt1.Square(&t1);\nfor i := 1; i < 10; i++ {\n    t1.Square(&t1)\n};\nt0.Multiply(&t1, &t0);\nt1.Square(&t0);\nfor i := 1; i < 50; i++ {\n    t1.Square(&t1)\n};\nt1.Multiply(&t1, &t0);\nt2.Square(&t1);\nfor i := 1; i < 100; i++ {\n    t2.Square(&t2)\n};\nt1.Multiply(&t2, &t1);\nt1.Square(&t1);\nfor i := 1; i < 50; i++ {\n    t1.Square(&t1)\n};\nt0.Multiply(&t1, &t0);\nt0.Square(&t0);\nt0.Square(&t0);\nreturn v.Multiply(&t0, x)"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Pow22523`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.Pow22523`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementPow22523Fn`, at the end. -/
 def elementPow22523Surface : List Go.Surface.SStmt :=
   fromExternal go "var t0, t1, t2 Element;\n\nt0.Square(x);\nt1.Square(&t0);\nt1.Square(&t1);\nt1.Multiply(x, &t1);\nt0.Multiply(&t0, &t1);\nt0.Square(&t0);\nt0.Multiply(&t1, &t0);\nt1.Square(&t0);\nfor i := 1; i < 5; i++ {\n    t1.Square(&t1)\n};\nt0.Multiply(&t1, &t0);\nt1.Square(&t0);\nfor i := 1; i < 10; i++ {\n    t1.Square(&t1)\n};\nt1.Multiply(&t1, &t0);\nt2.Square(&t1);\nfor i := 1; i < 20; i++ {\n    t2.Square(&t2)\n};\nt1.Multiply(&t2, &t1);\nt1.Square(&t1);\nfor i := 1; i < 10; i++ {\n    t1.Square(&t1)\n};\nt0.Multiply(&t1, &t0);\nt1.Square(&t0);\nfor i := 1; i < 50; i++ {\n    t1.Square(&t1)\n};\nt1.Multiply(&t1, &t0);\nt2.Square(&t1);\nfor i := 1; i < 100; i++ {\n    t2.Square(&t2)\n};\nt1.Multiply(&t2, &t1);\nt1.Square(&t1);\nfor i := 1; i < 50; i++ {\n    t1.Square(&t1)\n};\nt0.Multiply(&t1, &t0);\nt0.Square(&t0);\nt0.Square(&t0);\nreturn v.Multiply(&t0, x)"
@@ -597,7 +597,7 @@ def feMulSrc : String :=
   "feMulGeneric(v, x, y)"
 
 set_option maxRecDepth 100000 in
-/-- `feMul`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `feMul`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `feMulFn`, at the end. -/
 def feMulSurface : List Go.Surface.SStmt :=
   fromExternal go "feMulGeneric(v, x, y)"
@@ -622,7 +622,7 @@ def feSquareSrc : String :=
   "feSquareGeneric(v, x)"
 
 set_option maxRecDepth 100000 in
-/-- `feSquare`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `feSquare`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `feSquareFn`, at the end. -/
 def feSquareSurface : List Go.Surface.SStmt :=
   fromExternal go "feSquareGeneric(v, x)"
@@ -647,7 +647,7 @@ def elementCarryPropagateSrc : String :=
   "return v.carryPropagateGeneric()"
 
 set_option maxRecDepth 100000 in
-/-- `Element.carryPropagate`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.carryPropagate`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementCarryPropagateFn`, at the end. -/
 def elementCarryPropagateSurface : List Go.Surface.SStmt :=
   fromExternal go "return v.carryPropagateGeneric()"
@@ -672,7 +672,7 @@ def mul64Src : String :=
   "hi, lo := bits.Mul64(a, b);\nreturn uint128{lo, hi}"
 
 set_option maxRecDepth 100000 in
-/-- `mul64`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `mul64`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `mul64Fn`, at the end. -/
 def mul64Surface : List Go.Surface.SStmt :=
   fromExternal go "hi, lo := bits.Mul64(a, b);\nreturn uint128{lo, hi}"
@@ -697,7 +697,7 @@ def addMul64Src : String :=
   "hi, lo := bits.Mul64(a, b);\nlo, c := bits.Add64(lo, v.lo, 0);\nhi, _ = bits.Add64(hi, v.hi, c);\nreturn uint128{lo, hi}"
 
 set_option maxRecDepth 100000 in
-/-- `addMul64`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `addMul64`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `addMul64Fn`, at the end. -/
 def addMul64Surface : List Go.Surface.SStmt :=
   fromExternal go "hi, lo := bits.Mul64(a, b);\nlo, c := bits.Add64(lo, v.lo, 0);\nhi, _ = bits.Add64(hi, v.hi, c);\nreturn uint128{lo, hi}"
@@ -722,7 +722,7 @@ def shiftRightBy51Src : String :=
   "return (a.hi << (64 - 51)) | (a.lo >> 51)"
 
 set_option maxRecDepth 100000 in
-/-- `shiftRightBy51`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `shiftRightBy51`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `shiftRightBy51Fn`, at the end. -/
 def shiftRightBy51Surface : List Go.Surface.SStmt :=
   fromExternal go "return (a.hi << (64 - 51)) | (a.lo >> 51)"
@@ -747,7 +747,7 @@ def feMulGenericSrc : String :=
   "a0 := a.l0;\na1 := a.l1;\na2 := a.l2;\na3 := a.l3;\na4 := a.l4;\n\nb0 := b.l0;\nb1 := b.l1;\nb2 := b.l2;\nb3 := b.l3;\nb4 := b.l4;\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\na1_19 := a1 * 19;\na2_19 := a2 * 19;\na3_19 := a3 * 19;\na4_19 := a4 * 19;\n\n\nr0 := mul64(a0, b0);\nr0 = addMul64(r0, a1_19, b4);\nr0 = addMul64(r0, a2_19, b3);\nr0 = addMul64(r0, a3_19, b2);\nr0 = addMul64(r0, a4_19, b1);\n\n\nr1 := mul64(a0, b1);\nr1 = addMul64(r1, a1, b0);\nr1 = addMul64(r1, a2_19, b4);\nr1 = addMul64(r1, a3_19, b3);\nr1 = addMul64(r1, a4_19, b2);\n\n\nr2 := mul64(a0, b2);\nr2 = addMul64(r2, a1, b1);\nr2 = addMul64(r2, a2, b0);\nr2 = addMul64(r2, a3_19, b4);\nr2 = addMul64(r2, a4_19, b3);\n\n\nr3 := mul64(a0, b3);\nr3 = addMul64(r3, a1, b2);\nr3 = addMul64(r3, a2, b1);\nr3 = addMul64(r3, a3, b0);\nr3 = addMul64(r3, a4_19, b4);\n\n\nr4 := mul64(a0, b4);\nr4 = addMul64(r4, a1, b3);\nr4 = addMul64(r4, a2, b2);\nr4 = addMul64(r4, a3, b1);\nr4 = addMul64(r4, a4, b0);\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nc0 := shiftRightBy51(r0);\nc1 := shiftRightBy51(r1);\nc2 := shiftRightBy51(r2);\nc3 := shiftRightBy51(r3);\nc4 := shiftRightBy51(r4);\n\nrr0 := r0.lo&maskLow51Bits + c4*19;\nrr1 := r1.lo&maskLow51Bits + c0;\nrr2 := r2.lo&maskLow51Bits + c1;\nrr3 := r3.lo&maskLow51Bits + c2;\nrr4 := r4.lo&maskLow51Bits + c3;\n\n\n\n\n*v = Element{rr0, rr1, rr2, rr3, rr4};\nv.carryPropagate()"
 
 set_option maxRecDepth 100000 in
-/-- `feMulGeneric`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `feMulGeneric`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `feMulGenericFn`, at the end. -/
 def feMulGenericSurface : List Go.Surface.SStmt :=
   fromExternal go "a0 := a.l0;\na1 := a.l1;\na2 := a.l2;\na3 := a.l3;\na4 := a.l4;\n\nb0 := b.l0;\nb1 := b.l1;\nb2 := b.l2;\nb3 := b.l3;\nb4 := b.l4;\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\na1_19 := a1 * 19;\na2_19 := a2 * 19;\na3_19 := a3 * 19;\na4_19 := a4 * 19;\n\n\nr0 := mul64(a0, b0);\nr0 = addMul64(r0, a1_19, b4);\nr0 = addMul64(r0, a2_19, b3);\nr0 = addMul64(r0, a3_19, b2);\nr0 = addMul64(r0, a4_19, b1);\n\n\nr1 := mul64(a0, b1);\nr1 = addMul64(r1, a1, b0);\nr1 = addMul64(r1, a2_19, b4);\nr1 = addMul64(r1, a3_19, b3);\nr1 = addMul64(r1, a4_19, b2);\n\n\nr2 := mul64(a0, b2);\nr2 = addMul64(r2, a1, b1);\nr2 = addMul64(r2, a2, b0);\nr2 = addMul64(r2, a3_19, b4);\nr2 = addMul64(r2, a4_19, b3);\n\n\nr3 := mul64(a0, b3);\nr3 = addMul64(r3, a1, b2);\nr3 = addMul64(r3, a2, b1);\nr3 = addMul64(r3, a3, b0);\nr3 = addMul64(r3, a4_19, b4);\n\n\nr4 := mul64(a0, b4);\nr4 = addMul64(r4, a1, b3);\nr4 = addMul64(r4, a2, b2);\nr4 = addMul64(r4, a3, b1);\nr4 = addMul64(r4, a4, b0);\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nc0 := shiftRightBy51(r0);\nc1 := shiftRightBy51(r1);\nc2 := shiftRightBy51(r2);\nc3 := shiftRightBy51(r3);\nc4 := shiftRightBy51(r4);\n\nrr0 := r0.lo&maskLow51Bits + c4*19;\nrr1 := r1.lo&maskLow51Bits + c0;\nrr2 := r2.lo&maskLow51Bits + c1;\nrr3 := r3.lo&maskLow51Bits + c2;\nrr4 := r4.lo&maskLow51Bits + c3;\n\n\n\n\n*v = Element{rr0, rr1, rr2, rr3, rr4};\nv.carryPropagate()"
@@ -772,7 +772,7 @@ def feSquareGenericSrc : String :=
   "l0 := a.l0;\nl1 := a.l1;\nl2 := a.l2;\nl3 := a.l3;\nl4 := a.l4;\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nl0_2 := l0 * 2;\nl1_2 := l1 * 2;\n\nl1_38 := l1 * 38;\nl2_38 := l2 * 38;\nl3_38 := l3 * 38;\n\nl3_19 := l3 * 19;\nl4_19 := l4 * 19;\n\n\nr0 := mul64(l0, l0);\nr0 = addMul64(r0, l1_38, l4);\nr0 = addMul64(r0, l2_38, l3);\n\n\nr1 := mul64(l0_2, l1);\nr1 = addMul64(r1, l2_38, l4);\nr1 = addMul64(r1, l3_19, l3);\n\n\nr2 := mul64(l0_2, l2);\nr2 = addMul64(r2, l1, l1);\nr2 = addMul64(r2, l3_38, l4);\n\n\nr3 := mul64(l0_2, l3);\nr3 = addMul64(r3, l1_2, l2);\nr3 = addMul64(r3, l4_19, l4);\n\n\nr4 := mul64(l0_2, l4);\nr4 = addMul64(r4, l1_2, l3);\nr4 = addMul64(r4, l2, l2);\n\nc0 := shiftRightBy51(r0);\nc1 := shiftRightBy51(r1);\nc2 := shiftRightBy51(r2);\nc3 := shiftRightBy51(r3);\nc4 := shiftRightBy51(r4);\n\nrr0 := r0.lo&maskLow51Bits + c4*19;\nrr1 := r1.lo&maskLow51Bits + c0;\nrr2 := r2.lo&maskLow51Bits + c1;\nrr3 := r3.lo&maskLow51Bits + c2;\nrr4 := r4.lo&maskLow51Bits + c3;\n\n*v = Element{rr0, rr1, rr2, rr3, rr4};\nv.carryPropagate()"
 
 set_option maxRecDepth 100000 in
-/-- `feSquareGeneric`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `feSquareGeneric`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `feSquareGenericFn`, at the end. -/
 def feSquareGenericSurface : List Go.Surface.SStmt :=
   fromExternal go "l0 := a.l0;\nl1 := a.l1;\nl2 := a.l2;\nl3 := a.l3;\nl4 := a.l4;\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nl0_2 := l0 * 2;\nl1_2 := l1 * 2;\n\nl1_38 := l1 * 38;\nl2_38 := l2 * 38;\nl3_38 := l3 * 38;\n\nl3_19 := l3 * 19;\nl4_19 := l4 * 19;\n\n\nr0 := mul64(l0, l0);\nr0 = addMul64(r0, l1_38, l4);\nr0 = addMul64(r0, l2_38, l3);\n\n\nr1 := mul64(l0_2, l1);\nr1 = addMul64(r1, l2_38, l4);\nr1 = addMul64(r1, l3_19, l3);\n\n\nr2 := mul64(l0_2, l2);\nr2 = addMul64(r2, l1, l1);\nr2 = addMul64(r2, l3_38, l4);\n\n\nr3 := mul64(l0_2, l3);\nr3 = addMul64(r3, l1_2, l2);\nr3 = addMul64(r3, l4_19, l4);\n\n\nr4 := mul64(l0_2, l4);\nr4 = addMul64(r4, l1_2, l3);\nr4 = addMul64(r4, l2, l2);\n\nc0 := shiftRightBy51(r0);\nc1 := shiftRightBy51(r1);\nc2 := shiftRightBy51(r2);\nc3 := shiftRightBy51(r3);\nc4 := shiftRightBy51(r4);\n\nrr0 := r0.lo&maskLow51Bits + c4*19;\nrr1 := r1.lo&maskLow51Bits + c0;\nrr2 := r2.lo&maskLow51Bits + c1;\nrr3 := r3.lo&maskLow51Bits + c2;\nrr4 := r4.lo&maskLow51Bits + c3;\n\n*v = Element{rr0, rr1, rr2, rr3, rr4};\nv.carryPropagate()"
@@ -797,7 +797,7 @@ def elementCarryPropagateGenericSrc : String :=
   "c0 := v.l0 >> 51;\nc1 := v.l1 >> 51;\nc2 := v.l2 >> 51;\nc3 := v.l3 >> 51;\nc4 := v.l4 >> 51;\n\n\n\nv.l0 = v.l0&maskLow51Bits + c4*19;\nv.l1 = v.l1&maskLow51Bits + c0;\nv.l2 = v.l2&maskLow51Bits + c1;\nv.l3 = v.l3&maskLow51Bits + c2;\nv.l4 = v.l4&maskLow51Bits + c3;\n\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.carryPropagateGeneric`'s body, parsed into the surface tree. `Go.lowerFn`
+/-- `Element.carryPropagateGeneric`'s body, parsed into the surface tree. `Go.lowerProgFn`
     translates it with the signature into `elementCarryPropagateGenericFn`, at the end. -/
 def elementCarryPropagateGenericSurface : List Go.Surface.SStmt :=
   fromExternal go "c0 := v.l0 >> 51;\nc1 := v.l1 >> 51;\nc2 := v.l2 >> 51;\nc3 := v.l3 >> 51;\nc4 := v.l4 >> 51;\n\n\n\nv.l0 = v.l0&maskLow51Bits + c4*19;\nv.l1 = v.l1&maskLow51Bits + c0;\nv.l2 = v.l2&maskLow51Bits + c1;\nv.l3 = v.l3&maskLow51Bits + c2;\nv.l4 = v.l4&maskLow51Bits + c3;\n\nreturn v"

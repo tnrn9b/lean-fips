@@ -53,10 +53,10 @@
 #                    and a line on stderr names it and the rewrite tags. A
 #                    mismatch exits 1 and names the function.
 #   mutation-asts    prove the asts comparison can fail, on all of its paths.
-#                    The unmutated run must pass. Then six mutated runs must
-#                    each fail for the reason planted (1 to 4 and 6 AS A
-#                    DISAGREEMENT, 5 as go-oracle's refusal of that one
-#                    text), not as a crash:
+#                    The unmutated run must pass. Then eight mutated runs
+#                    must each fail for the reason planted (1 to 4 and 6 AS A
+#                    DISAGREEMENT, 5, 7 and 8 as go-oracle's refusal of that
+#                    one text), not as a crash:
 #                    1. the derived functions: PRINT_ASTS_MUTATE=1 makes
 #                       print-asts change the first `(lit 1)` it prints to
 #                       `(lit 2)`. If PRINT_ASTS_MUTATE_FN names a function
@@ -99,7 +99,17 @@
 #                       `<GoName>#sig`), as a grammar that misgrouped or
 #                       reordered named results would; the diff must name
 #                       that `#sig` line.
-#                    Exits 0 only if all six mutations are caught.
+#                    7. the package declarations: NORMALIZE_GO_MUTATE_FRAGMENTS=
+#                       bump-vars increases a literal of the last package-level
+#                       declaration of the first program package that has some
+#                       (feOne's first limb); both sides would agree on it, so
+#                       go-oracle's check against the pinned files must refuse
+#                       it as rendering differently.
+#                    8. a dropped package declaration: NORMALIZE_GO_MUTATE_FRAGMENTS=
+#                       drop-vars removes that declaration; go-oracle must
+#                       refuse the list as missing a declaration that a whole
+#                       function names.
+#                    Exits 0 only if all eight mutations are caught.
 #
 # Exit codes: 0 ok. 1 the producers disagree, either producer refuses a file or
 # construct (go-oracle or the normalizer, in both modes), a pinned file differs
@@ -388,7 +398,37 @@ PY
         head -n 4 "$tmp/diff.txt" >&2
         exit 1
       fi
-      echo "oracle-check: mutation-asts PASS ($what caught: $nderived differing lines; fixture $fxwhat caught: $(grep -c '^[<>]' "$tmp/fx-diff.txt") differing lines; a statement dropped from $mutfn caught by the originals comparison; swap-params ($sigwhat) caught: $nsig differing lines; parameter names swapped in $swapfn's signature text caught against the pinned file; swap-results ($reswhat) caught: $(grep -c '^[<>]' "$tmp/diff.txt") differing lines)"
+      local nres
+      nres="$(grep -c '^[<>]' "$tmp/diff.txt")"
+      # 7 and 8. The package declarations against the pinned files: a changed
+      # literal must render differently, and a dropped declaration must be
+      # reported missing. Both sides of the comparison would agree on either,
+      # so only go-oracle's checks against the pinned files can see them.
+      local vmut vwhat=() vwant
+      for vmut in bump-vars drop-vars; do
+        NORMALIZE_GO_MUTATE_FRAGMENTS=$vmut python3 "$ROOT/tools/normalize-go.py" --fragments \
+          > "$tmp/frags-$vmut.json" 2> "$tmp/frags-$vmut.err" \
+          || { echo "oracle-check: mutation-asts FAIL: the $vmut mutation could not be planted:" >&2; head -n 20 "$tmp/frags-$vmut.err" >&2; exit 1; }
+        local vdesc
+        vdesc="$(sed -n 's/^normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS: //p' "$tmp/frags-$vmut.err")"
+        [[ -n "$vdesc" ]] || { echo "oracle-check: mutation-asts FAIL: the $vmut mutation named no package" >&2; exit 1; }
+        if "$tmp/go-oracle" asts "$tmp/frags-$vmut.json" > /dev/null 2> "$tmp/mut-$vmut.err"; then
+          echo "oracle-check: mutation-asts FAIL: the $vmut mutation ($vdesc) went unnoticed" >&2
+          exit 1
+        fi
+        if [[ "$vmut" == bump-vars ]]; then
+          vwant="the normalized package declarations and the pinned files render differently"
+        else
+          vwant="is missing from the normalized declarations"
+        fi
+        if ! grep -q "$vwant" "$tmp/mut-$vmut.err"; then
+          echo "oracle-check: mutation-asts FAIL: the $vmut mutation failed for another reason:" >&2
+          head -n 20 "$tmp/mut-$vmut.err" >&2
+          exit 1
+        fi
+        vwhat+=("$vmut ($vdesc)")
+      done
+      echo "oracle-check: mutation-asts PASS ($what caught: $nderived differing lines; fixture $fxwhat caught: $(grep -c '^[<>]' "$tmp/fx-diff.txt") differing lines; a statement dropped from $mutfn caught by the originals comparison; swap-params ($sigwhat) caught: $nsig differing lines; parameter names swapped in $swapfn's signature text caught against the pinned file; swap-results ($reswhat) caught: $nres differing lines; ${vwhat[0]} and ${vwhat[1]} caught against the pinned files)"
       exit 0
       ;;
   esac
