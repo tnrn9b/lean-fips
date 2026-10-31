@@ -364,6 +364,7 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("tls13.EarlySecret.EarlyExporterMasterSecret", Go.Phase1.Tls13.Src.earlySecretEarlyExporterMasterSecretSurface)
   , ("math/bits.Add64", Go.Phase1.Bits.bitsAdd64Surface)
   , ("math/bits.Sub64", Go.Phase1.Bits.bitsSub64Surface)
+  , ("math/bits.Mul64", Go.Phase1.Bits.bitsMul64Surface)
   ]
 
 def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
@@ -449,6 +450,7 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   , ("nistec/fiat.p521FromBytes", Go.Phase1.NistecFiat.Src.p521FromBytesSig)
   , ("math/bits.Add64", Go.Phase1.Bits.bitsAdd64Sig)
   , ("math/bits.Sub64", Go.Phase1.Bits.bitsSub64Sig)
+  , ("math/bits.Mul64", Go.Phase1.Bits.bitsMul64Sig)
   ]
 
 def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=

@@ -770,7 +770,7 @@ def emit_phase1(group):
                 out.append("  fromExternal go_sig " + lean_str(r.sig_src))
     if pf0.package in DECL_PACKAGES:
         out.extend(emit_package_decls(group))
-        out.extend(emit_whole_fns(group))
+    out.extend(emit_whole_fns(group))
     out.append("")
     out.append(FOOTER % pf0.lean_namespace)
     return "\n".join(out)
@@ -831,15 +831,20 @@ def emit_package_decls(group):
 # The WHOLE functions: those translated with their signature by `Go.lowerFn`
 # into a `Go.GoFunc` (`<prefix>Fn`), instead of a `<prefix>Ast` or a refusal.
 # They are the functions the evaluator gives a meaning to for the gate curve:
-# every function of a `*_fiat64.go` file of nistec/fiat, and these five methods
-# of its Element types. Widening the set is a deliberate edit.
+# every function of a `*_fiat64.go` file of nistec/fiat, these five methods
+# of its Element types, and the three math/bits functions the fiat code calls
+# (`WHOLE_BITS`), whose named results and local constant only `Go.lowerFn`
+# translates. Widening the set is a deliberate edit.
 WHOLE_FILE_SUFFIX = "_fiat64.go"
 WHOLE_METHODS = frozenset({"Add", "Sub", "Mul", "Square", "Select"})
 WHOLE_RECEIVERS = frozenset({"P224Element", "P256Element", "P384Element", "P521Element"})
+WHOLE_BITS = frozenset({"Add64", "Sub64", "Mul64"})
 
 
 def is_whole(pf, fn):
     """Is `fn` of `pf` a whole function (see WHOLE_METHODS)?"""
+    if pf.package == "math/bits":
+        return fn.receiver == "-" and fn.name in WHOLE_BITS
     if pf.package != "nistec/fiat":
         return False
     if os.path.basename(pf.path).endswith(WHOLE_FILE_SUFFIX):
@@ -893,20 +898,46 @@ WHOLE_SECTION = '''
 -/'''
 
 
+WHOLE_SECTION_NO_DECLS = '''
+/-! ## Whole functions
+
+  Each whole function (`is_whole` in tools/normalize-go.py), translated with
+  its signature by `Go.lowerFn` into a `Go.GoFunc`, `<prefix>Fn`. The package
+  declares no types, so the type table is empty (`%sTypeTable`), and the
+  signature table `%sSigTable` is built by `Go.sigTable` from the whole
+  functions' parsed signatures. Each `<prefix>Fn` here has at most %d
+  statements, so it is `Go.loweredFn …`, with the proof that `lowerFn`
+  succeeds checked `by decide +kernel`: the kernel evaluates the
+  translation, and nothing is evaluated outside it. A named result is a
+  local of the body, read by `Go.resultNames` when the body ends.
+-/'''
+
+
 def emit_whole_fns(group):
-    """The `## Whole functions` section of a DECL_PACKAGES module: the type
-    table and a `<prefix>Fn` per whole function, in manifest order."""
+    """The `## Whole functions` section of a module: the type table, the
+    signature table and a `<prefix>Fn` per whole function, in manifest order.
+    A DECL_PACKAGES module's type table is built from its type declarations;
+    any other package's is empty."""
     pf0 = group[0][0]
     pre = decl_prefix(pf0.package)
     wholes = [(pf, r) for pf, records in group for r in records if r.whole]
     if not wholes:
         return []
-    out = [WHOLE_SECTION % (pre, pre, FN_DECIDE_MAX_STMTS), ""]
-    out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
-    out.append("/-- The package's type table: each declared type name with the type it"
-               " denotes. -/")
-    out.append("def %sTypeTable : Go.TypeTable :=" % pre)
-    out.append("  Go.typeTabled %sTypes (by decide)" % pre)
+    decls = pf0.package in DECL_PACKAGES
+    if decls:
+        out = [WHOLE_SECTION % (pre, pre, FN_DECIDE_MAX_STMTS), ""]
+        out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+        out.append("/-- The package's type table: each declared type name with the type it"
+                   " denotes. -/")
+        out.append("def %sTypeTable : Go.TypeTable :=" % pre)
+        out.append("  Go.typeTabled %sTypes (by decide)" % pre)
+    else:
+        if any(stmt_count(r.src) > FN_DECIDE_MAX_STMTS for _pf, r in wholes):
+            sys.exit("normalize-go: %s: a whole function outside DECL_PACKAGES is longer than "
+                     "FN_DECIDE_MAX_STMTS" % pf0.package)
+        out = [WHOLE_SECTION_NO_DECLS % (pre, pre, FN_DECIDE_MAX_STMTS), ""]
+        out.append("/-- The package's type table: empty, as the package declares no types. -/")
+        out.append("def %sTypeTable : Go.TypeTable := []" % pre)
     out.append("")
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The whole functions' signature table: each keyed as `Go.Program` keys it,"
@@ -2154,7 +2185,7 @@ def selftest_manifest(failures, expect):
     expect("selftest_manifest_roundtrip: a standard-library file's path below GOROOT/src",
            [pf.set_path for pf in files if pf.std], ["math/bits/bits.go"])
     expect("selftest_manifest_roundtrip: function count",
-           sum(len(pf.functions) for pf in files), 326)
+           sum(len(pf.functions) for pf in files), 327)
     expect("selftest_manifest_roundtrip: functions",
            [f.name for f in files[0].functions],
            ["ConstantTimeCompare", "ConstantTimeSelect", "ConstantTimeByteEq",
@@ -2163,6 +2194,11 @@ def selftest_manifest(failures, expect):
            len(files[0].functions[0].rewrites), 2)
     expect("selftest_manifest_roundtrip: xor.go is pinned only",
            (files[1].out, files[1].functions), (None, []))
+    bits_pf = [pf for pf in files if pf.std][0]
+    expect("selftest_is_whole: math/bits Add64, Sub64 and Mul64 are whole, not translated",
+           [(fn.name, is_whole(bits_pf, fn), bits_pf.translates(fn))
+            for fn in bits_pf.functions],
+           [("Add64", True, False), ("Sub64", True, False), ("Mul64", True, False)])
 
     # --fragments: the signature is the text from the name's end to the body's `{`.
     sig_src = ("package p\nfunc F(x, y []byte) int {\n\treturn 0\n}\n"
@@ -2195,7 +2231,7 @@ def selftest_manifest(failures, expect):
                                     [p for p in files if p.out is not None]], ROOT))
     fr_pkgs = [e for e in fr if "fragment" not in e]
     fr = [e for e in fr if "fragment" in e]
-    expect("selftest_fragments: one entry per function", len(fr), 326)
+    expect("selftest_fragments: one entry per function", len(fr), 327)
     expect("selftest_fragments: keys", sorted(fr[0]),
            ["fragment", "name", "original", "rewrites", "signature"])
     fiat_add = [e for e in fr if e["name"] == "nistec/fiat.P256Element.Add"]
@@ -2206,7 +2242,7 @@ def selftest_manifest(failures, expect):
     expect("selftest_fragments: one head per nistec/fiat and math/bits function, none elsewhere",
            (len([e for e in fr if "sigsrc" in e]),
             all(e["name"].startswith(("nistec/fiat.", "math/bits.")) for e in fr if "sigsrc" in e)),
-           (82, True))
+           (83, True))
     expect("selftest_fragments: a head with named results",
            [e["sigsrc"] for e in fr if e["name"] == "math/bits.Add64"],
            ["func Add64(x, y, carry uint64) (sum, carryOut uint64)"])
@@ -2273,14 +2309,14 @@ def selftest_manifest(failures, expect):
             [("ConstantTimeCompare", "compare"), ("ConstantTimeSelect", "select"),
              ("ConstantTimeByteEq", "byteEq"), ("ConstantTimeEq", "eq"),
              ("ConstantTimeCopy", "copy"), ("ConstantTimeLessOrEq", "lessOrEq")]])
-    expect("selftest_ast_table: one entry per manifest function", len(entries), 326)
+    expect("selftest_ast_table: one entry per manifest function", len(entries), 327)
     expect("selftest_ast_table: a method, package-qualified",
            '("nistec/fiat.P256Element.Add", Go.Phase1.NistecFiat.Src.p256ElementAddSurface)'
            in entries, True)
     expect("selftest_ast_table: a shared module is imported once",
            table.count("import GoFips140Lean.Phase1.NistecFiatSrc\n"), 1)
     expect("selftest_ast_table: one signature per nistec/fiat and math/bits function",
-           len([l for l in table.splitlines() if l.endswith("Sig)")]), 82)
+           len([l for l in table.splitlines() if l.endswith("Sig)")]), 83)
     expect("selftest_ast_table: the package's declarations and name",
            ('("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)' in table,
             '("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)' in table), (True, True))

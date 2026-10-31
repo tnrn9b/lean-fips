@@ -757,6 +757,24 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- leaves alone.
   "var" x t "=" e <==> Go.Surface.mkVarInit x t e ; (precedence := orOrLevel)
 
+  -- `const x = e`, a local constant with one name, no type and one value,
+  -- as `bits.Mul64` declares `const mask32 = 1<<32 - 1`. The operand is the
+  -- statement `x = e`, parsed by the assignment rule below, and
+  -- `Go.Surface.mkConst` reads the name and the value out of it. The obvious
+  -- `"const" x "=" e` does not work: its name slot has an atom on each side,
+  -- so it takes the delimited floor of 60, which the assignment node (60)
+  -- satisfies, and the slot swallows `mask32 = 1<<32 - 1` whole (measured:
+  -- "expected '='" at the end of the input). The operand here is not
+  -- delimited, so it demands `61 + k`; at `stmtLevel` (k = 0) that is 61,
+  -- which the assignment node does not meet, and `const mask32 = 1` read as
+  -- the assignment `(const mask32) = 1` (measured). At `seqLevel` (k = -1)
+  -- it demands 60, so it takes one assignment and never the sequencing node
+  -- (59): `const k = 1; x := k` is the constant, then the `:=`. The rule's
+  -- own node is 1024 whatever `k` is, as for every leading rule. A typed
+  -- constant (`const k T = e`) fails to parse; any other statement, several
+  -- names or several values give `rejectStmt`. `Go.lowerFn` folds the value.
+  "const" s <==> Go.Surface.mkConst s ; (precedence := seqLevel)
+
   -- `x := e` and `x = e`. Distinct statements: `:=` declares (and shadows),
   -- `=` updates in place and is refused on an undeclared name.
   --

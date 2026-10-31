@@ -171,6 +171,10 @@ inductive SStmt where
       initial values, `var a, b T` and `var x T = e`. `var x T` stays
       `varDecl`. -/
   | varSpec (xs : List String) (t : SType) (vals : List SExpr)
+  /-- A local constant declaration with one name, no type and one value,
+      `const x = e`, as in `bits.Mul64`'s `const mask32 = 1<<32 - 1`.
+      go/parser reads it as a `DeclStmt` holding a `const` `GenDecl`. -/
+  | constDecl (x : String) (e : SExpr)
   | define (lhs : List String) (rhs : List SExpr)
   | assign (lhs rhs : List SExpr)
   | compound (op : String) (lhs rhs : SExpr)
@@ -347,6 +351,13 @@ def SStmt.eqDec : (a b : SStmt) → Decidable (a = b)
         exact decidable_of_iff (xs = xs' ∧ t = t' ∧ vals = vals')
           ⟨fun ⟨h1, h2, h3⟩ => by subst h1 h2 h3; rfl,
            fun h => by injection h with h1 h2 h3; exact ⟨h1, h2, h3⟩⟩
+      all_goals exact isFalse nofun
+  | .constDecl x e, b => by
+      cases b
+      case constDecl x' e' =>
+        exact decidable_of_iff (x = x' ∧ e = e')
+          ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
+           fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
       all_goals exact isFalse nofun
   | .define lhs rhs, b => by
       cases b

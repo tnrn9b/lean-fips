@@ -527,6 +527,15 @@ def mkVarInit (x : SExpr) {β : Type} (t : β) {γ : Type} (e : γ) [NotSelector
   | .ident x, some ys => [.varSpec (x :: ys) h.toSType (hv.values e)]
   | _, _ => [rejectStmt]
 
+/-- `const x = e`, from the statement after `const`, which the assignment
+    rule parsed (see the `const` rule in `Go/Grammar.lean`): one name and one
+    value give `constDecl`; anything else (several names or values, a
+    target that is not a name, another statement) gives `rejectStmt`. -/
+def mkConst (s : List SStmt) : List SStmt :=
+  match s with
+  | [.assign [.ident x] [e]] => [.constDecl x e]
+  | _ => [rejectStmt]
+
 /-- An argument list closed by a trailing comma, `f(a, b,)`, as gofmt writes a
     call whose `)` sits on its own line. Its own type, with no `ToArgs`
     instance, so that nothing but the call rule accepts it: neither comma rule

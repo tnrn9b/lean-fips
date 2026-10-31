@@ -128,5 +128,7 @@
   {"name": "forBodyBetween", "signature": "()", "fragment": "a = b; for i := 0; i < n; i++ { x = y; z = w }; c = d"},
   {"name": "forBodyCallComp", "signature": "()", "fragment": "for i := 0; i < n; i++ { f(i); x = T{a, b} }"},
   {"name": "forBodyHdrComp", "signature": "()", "fragment": "for i := 0; i < len([2]T{a, b}); i++ { v = q; w = r }"},
-  {"name": "forBodyLines", "signature": "()", "fragment": "for i := 0; i < 16; i++ {\n    j := i * 4;\n    w[i] = uint32(p[j])<<24 | uint32(p[j+1])<<16 | uint32(p[j+2])<<8 | uint32(p[j+3])\n}"}
+  {"name": "forBodyLines", "signature": "()", "fragment": "for i := 0; i < 16; i++ {\n    j := i * 4;\n    w[i] = uint32(p[j])<<24 | uint32(p[j+1])<<16 | uint32(p[j+2])<<8 | uint32(p[j+3])\n}"},
+  {"name": "constDecl", "signature": "()", "fragment": "const mask32 = 1<<32 - 1;\nx0 := x & mask32"},
+  {"name": "constParen", "signature": "()", "fragment": "x := 1;\nconst k = (1 + 2) * 3;\ny := k"}
 ]

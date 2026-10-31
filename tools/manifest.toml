@@ -2036,10 +2036,10 @@ prefix = "earlySecretEarlyExporterMasterSecret"
 
 # math/bits is outside fips140 (`std = true`): `package` is its import path,
 # and the file sits at that path below reference/go1.24.7. The whole file is
-# pinned; only Add64 and Sub64 are derived so far. Mul64 is pinned but not
-# yet derived, since its body declares a local `const`, which the statement
-# grammar does not yet parse. The prefixes carry the package name
-# (`bitsAdd64`), so they do not read as the Lean helpers `add64` and `sub64`.
+# pinned; Add64, Sub64 and Mul64 are derived, each translated whole with its
+# signature (`is_whole` in tools/normalize-go.py), so none is listed under
+# `translate`. The prefixes carry the package name (`bitsAdd64`), so they do
+# not read as the Lean helpers `add64` and `sub64`.
 [[file]]
 path = "reference/go1.24.7/math/bits/bits.go"
 sha256 = "0956e3586b4cf3f4605382523e55c018d58924bc688982431d6b7cda99d10ecd"
@@ -2048,7 +2048,7 @@ std = true
 out = "GoFips140Lean/Phase1/BitsSrc.lean"
 lean_module = "GoFips140Lean.Phase1.BitsSrc"
 lean_namespace = "Go.Phase1.Bits"
-translate = ["Add64", "Sub64"]
+translate = []
 
 [[file.function]]
 name = "Add64"
@@ -2057,3 +2057,7 @@ prefix = "bitsAdd64"
 [[file.function]]
 name = "Sub64"
 prefix = "bitsSub64"
+
+[[file.function]]
+name = "Mul64"
+prefix = "bitsMul64"

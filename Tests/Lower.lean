@@ -1,6 +1,7 @@
 import GoFips140Lean.Go.Lower
 import GoFips140Lean.Go.Sexp
 import GoFips140Lean.Fips140.SubtleSrc
+import GoFips140Lean.Phase1.BitsSrc
 
 /-! # The translation from the surface tree (Phase 1)
 
@@ -586,5 +587,135 @@ theorem compound_lower_eq :
 theorem sigTable_lower_eq : Go.sigTable tt [sigF, sigM]
     = .ok [("f", paramsF.map Prod.snd), ("S.M", paramsM.map Prod.snd)] := by
   rfl
+
+/-! ### Named results and local constants
+
+`func g(x, y uint64) (hi, lo uint64)`, the shape of `bits.Mul64`'s head. -/
+
+/-- `func g(x, y uint64) (hi, lo uint64)`. -/
+def sigG : SSig :=
+  { recv := none, name := "g"
+    params := [{ names := ["x", "y"], ty := .basic "uint64" }]
+    results := []
+    namedResults := [{ names := ["hi", "lo"], ty := .basic "uint64" }] }
+
+/-- `sigG`'s parameters, resolved. -/
+def paramsG : List (String × GoType) := [("x", .uint64), ("y", .uint64)]
+
+#guard Go.resultNames sigG = ["hi", "lo"]
+#guard Go.resultNames sigF = []
+
+-- Each named result is a local declared at the start of the body, in order,
+-- so it starts at its zero value; a bare `return` is a plain return.
+theorem namedResults_lower_eq :
+    Go.lowerFn tt [] sigG
+        [.assign [.ident "lo"] [.binop "*" (.ident "x") (.ident "y")], .ret []]
+      = .ok { params := paramsG,
+              body := [ .varDecl "hi" .uint64, .varDecl "lo" .uint64
+                      , .assign "lo" (.bin .mul (.var "x") (.var "y")), .retVoid ] } := by
+  rfl
+
+-- A local constant is folded to an untyped literal, which replaces each use:
+-- beside a `uint64` operand it is typed by the operand, and assigned to a
+-- `uint64` result it is converted. A constant may use an earlier one.
+theorem constFold_lower_eq :
+    Go.lowerFn tt [] sigG
+        [ .constDecl "mask32" (.binop "-" (.binop "<<" (.lit 1) (.lit 32)) (.lit 1))
+        , .constDecl "top" (.binop ">>" (.ident "mask32") (.lit 31))
+        , .define ["x0"] [.binop "&" (.ident "x") (.ident "mask32")]
+        , .assign [.ident "hi"] [.ident "top"]
+        , .ret [] ]
+      = .ok { params := paramsG,
+              body := [ .varDecl "hi" .uint64, .varDecl "lo" .uint64
+                      , .define "x0" (.bin .and (.var "x") (.lit 4294967295))
+                      , .assign "hi" (.conv .uint64 (.lit 1))
+                      , .retVoid ] } := by
+  rfl
+
+/-- A local constant's folded value, or `none` when the fold refuses. -/
+def folded (e : SExpr) : Option Int :=
+  match Go.Lower.foldConst "k" [] e with
+  | .ok k => some k
+  | .error _ => none
+
+-- `const mask32 = 1<<32 - 1`, as the grammar parses it, folds to 2^32 - 1:
+-- `<<` binds tighter than `-`.
+#guard (match (fromExternal go "const mask32 = 1<<32 - 1" : List SStmt) with
+  | [.constDecl "mask32" e] => folded e == some 4294967295
+  | _ => false)
+-- Untyped arithmetic is over the integers: a negative intermediate is fine.
+#guard folded (.binop "+" (.binop "-" (.lit 1) (.lit 2)) (.lit 3)) == some 2
+#guard folded (.binop "&^" (.lit 0xff) (.lit 0x0f)) == some 0xf0
+-- go/types' limits: a shift count above 1074, and a value of more than 512
+-- bits. A bitwise operator on a negative operand, and a unary operator, are
+-- refused rather than encoded.
+#guard folded (.binop "<<" (.lit 1) (.lit 511)) == some (2 ^ 511)
+#guard folded (.binop "<<" (.lit 1) (.lit 512)) == none
+#guard folded (.lit (2 ^ 512)) == none
+#guard folded (.binop ">>" (.lit 1) (.lit 1075)) == none
+#guard folded (.binop "&" (.binop "-" (.lit 1) (.lit 2)) (.lit 1)) == none
+#guard folded (.unop "-" (.lit 1)) == none
+#guard folded (.binop "/" (.lit 4) (.lit 2)) == none
+-- Several names or values parse to the builders' refusal.
+#guard Go.Surface.stmtsToSexp (fromExternal go "const a, b = 1, 2" : List SStmt)
+  = Go.Surface.stmtsToSexp [Go.Surface.rejectStmt]
+-- A constant, then a statement: the constant takes one assignment only.
+#guard Go.Surface.stmtsToSexp (fromExternal go "const k = 1; y := k" : List SStmt)
+  = "((const \"k\" (lit 1)) (define (\"y\") ((ident \"k\"))))"
+
+-- Refusals: a non-constant operand, a negative constant, and a return with
+-- values in a function with named results.
+#guard fnRefusal sigG [.constDecl "k" (.ident "x"), .ret []]
+  = some ("constDecl", "x in the value of the constant k (want literals and earlier local constants)")
+#guard fnRefusal sigG [.constDecl "k" (.binop "-" (.lit 1) (.lit 2)), .ret []]
+  = some ("constDecl", "the constant k is negative (-1)")
+#guard fnRefusal sigG [.ret [.ident "x", .ident "y"]]
+  = some ("ret", "a return with values in a function with named results (want a bare return)")
+-- A constant is not assignable, and is declared once.
+#guard fnRefusal sigG [.constDecl "k" (.lit 1), .assign [.ident "k"] [.ident "x"]]
+  = some ("assign", "k is not a parameter or a local")
+#guard fnRefusal sigG [.constDecl "k" (.lit 1), .constDecl "k" (.lit 2)]
+  = some ("constDecl", "a name, k, already declared as a constant")
+-- Two named results with one name.
+#guard fnRefusal { sigG with namedResults := [{ names := ["r", "r"], ty := .basic "uint64" }] } []
+  = some ("results", "two named results share a name")
+
+/-- Run a translated function on `args` and read the variables `rs` from its
+    frame when the body ends. -/
+def runResults (f : GoFunc) (args : List GoValue) (rs : List String) : Option (List GoValue) :=
+  match bindParams (f.params.map Prod.fst) args with
+  | none => none
+  | some env =>
+      match evalStmts { env := env, store := { arrays := fun _ => #[] } } f.body with
+      | .ok (st', none) => rs.mapM fun r => st'.env.lookup r
+      | _ => none
+
+-- A body that assigns only one of two named results: the other reads 0, its
+-- zero value, after the bare `return`.
+#guard (match Go.lowerFn tt [] sigG
+          [.assign [.ident "lo"] [.binop "*" (.ident "x") (.ident "y")], .ret []] with
+  | .ok f => runResults f [.u64 3, .u64 5] ["hi", "lo"] == some [.u64 0, .u64 15]
+  | .error _ => false)
+
+/-! ### `math/bits` translated whole
+
+`Add64`, `Sub64` and `Mul64`, derived from the pinned source, on values where
+their results are known: Go's carry-in 3 and borrow-in 3, and the largest
+product. -/
+
+open Go.Phase1.Bits in
+#guard runResults bitsAdd64Fn [.u64 0xffffffffffffffff, .u64 0xffffffffffffffff, .u64 3]
+    (Go.resultNames bitsAdd64Sig) == some [.u64 1, .u64 1]
+open Go.Phase1.Bits in
+#guard runResults bitsSub64Fn [.u64 0x8000000000000000, .u64 0x7fffffffffffffff, .u64 3]
+    (Go.resultNames bitsSub64Sig) == some [.u64 0xfffffffffffffffe, .u64 0]
+open Go.Phase1.Bits in
+#guard runResults bitsMul64Fn [.u64 0xffffffffffffffff, .u64 0xffffffffffffffff]
+    (Go.resultNames bitsMul64Sig) == some [.u64 0xfffffffffffffffe, .u64 1]
+open Go.Phase1.Bits in
+#guard runResults bitsMul64Fn [.u64 0x123456789abcdef0, .u64 0xfedcba9876543210]
+    (Go.resultNames bitsMul64Sig)
+  == some [.u64 ((0x123456789abcdef0 * 0xfedcba9876543210) / 2 ^ 64).toUInt64,
+           .u64 ((0x123456789abcdef0 * 0xfedcba9876543210) % 2 ^ 64).toUInt64]
 
 end Tests.Lower

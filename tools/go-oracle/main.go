@@ -651,8 +651,20 @@ func (c *converter) stmt(s ast.Stmt) string {
 	switch s := s.(type) {
 	case *ast.DeclStmt:
 		gd, ok := s.Decl.(*ast.GenDecl)
+		// `const x = e`: one name, no type, one value, not grouped, as
+		// Go.Surface.mkConst builds it (`(const "x" expr)`).
+		if ok && gd.Tok == token.CONST {
+			if len(gd.Specs) != 1 || gd.Lparen.IsValid() {
+				c.refuse(s, "const declaration (want one ungrouped `const x = e`)")
+			}
+			cs := gd.Specs[0].(*ast.ValueSpec)
+			if len(cs.Names) != 1 || cs.Type != nil || len(cs.Values) != 1 {
+				c.refuse(cs, "const declaration (want one name, no type and one value: `const x = e`)")
+			}
+			return "(const " + quote(c.name(cs.Names[0], "const name")) + " " + c.expr(cs.Values[0]) + ")"
+		}
 		if !ok || gd.Tok != token.VAR || len(gd.Specs) != 1 {
-			c.refuse(s, "declaration (want one `var x T`)")
+			c.refuse(s, "declaration (want one `var x T` or `const x = e`)")
 		}
 		vs := gd.Specs[0].(*ast.ValueSpec)
 		if vs.Type == nil {

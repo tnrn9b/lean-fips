@@ -26,7 +26,7 @@ import GoFips140Lean.Go.Surface
              | (deref expr)
       elem ::= (nil expr) | (expr expr)
       stmt ::= (vardecl "x" type) | (varspec ("x" ...) type (expr ...))
-             | (define ("x" ...) (expr ...))
+             | (const "x" expr) | (define ("x" ...) (expr ...))
              | (assign (expr ...) (expr ...)) | (compound "op=" expr expr)
              | (incdec expr "++") | (incdec expr "--") | (expr expr)
              | (ifreturn expr (expr ...)) | (ifpanic expr "msg")
@@ -36,6 +36,7 @@ import GoFips140Lean.Go.Surface
   the `#sig` and `#types` lines of the oracle:
 
       sig   ::= (sig recv "name" (param ...) (type ...))
+              | (sig recv "name" (param ...) () (param ...))
       recv  ::= nil | ("name" type)
       param ::= (("name" ...) type)
       decl  ::= (defn "name" type) | (alias "name" type)
@@ -279,6 +280,7 @@ def SStmt.toSexp : SStmt → String
   | .varSpec xs t vals =>
       "(varspec " ++ sexpList (xs.map sexpQuote) ++ " " ++ t.toSexp ++ " ("
         ++ SExpr.listItems vals ++ "))"
+  | .constDecl x e => "(const " ++ sexpQuote x ++ " " ++ e.toSexp ++ ")"
   | .define lhs rhs =>
       "(define " ++ sexpList (lhs.map sexpQuote) ++ " (" ++ SExpr.listItems rhs ++ "))"
   | .assign lhs rhs =>

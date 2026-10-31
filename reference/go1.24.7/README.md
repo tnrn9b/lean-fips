@@ -65,8 +65,8 @@ flat paths. Each file's sha256, over the original bytes, is recorded in
 The one file here from outside `crypto/internal/fips140`. It sits at its
 path below `GOROOT/src` and is marked `std = true` in the manifest. It is
 pinned whole, so that `Add64`, `Sub64` and `Mul64`, the three `math/bits`
-functions the fiat code calls, are derived from a fixed text. `Add64` and
-`Sub64` are derived. `Mul64` is pinned but not yet derived. The copy was
+functions the fiat code calls, are derived from a fixed text. All three are
+derived, each translated whole with its signature. The copy was
 taken from a go1.24.13 GOROOT after checking that its sha256 is the
 go1.24.7 one above: the file is byte-identical across the two releases.
 

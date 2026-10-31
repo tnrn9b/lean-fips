@@ -53,10 +53,11 @@
   `translated` for a function with a `<prefix>Ast` and `lowerFn` for a whole
   function.
 
-  | function | prefix    | lower      |
-  |----------|-----------|------------|
-  | Add64    | bitsAdd64 | translated |
-  | Sub64    | bitsSub64 | translated |
+  | function | prefix    | lower   |
+  |----------|-----------|---------|
+  | Add64    | bitsAdd64 | lowerFn |
+  | Sub64    | bitsSub64 | lowerFn |
+  | Mul64    | bitsMul64 | lowerFn |
 -/
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Lower
@@ -75,16 +76,10 @@ def bitsAdd64Src : String :=
   "sum = x + y + carry;\n\n\n\ncarryOut = ((x & y) | ((x | y) &^ sum)) >> 63;\nreturn"
 
 set_option maxRecDepth 100000 in
-/-- `Add64`'s body, parsed into the surface tree. -/
+/-- `Add64`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `bitsAdd64Fn`, at the end. -/
 def bitsAdd64Surface : List Go.Surface.SStmt :=
   fromExternal go "sum = x + y + carry;\n\n\n\ncarryOut = ((x & y) | ((x | y) &^ sum)) >> 63;\nreturn"
-
-set_option maxRecDepth 100000 in
-/-- `Add64`'s body, translated onto the evaluated forms: a translation
-    of the syntax only (pointers, package-level names, receivers and
-    types are not modelled; see the module header). -/
-def bitsAdd64Ast : List Go.GoStmt :=
-  Go.lowered bitsAdd64Surface (by decide)
 
 /-- `Add64`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py). -/
@@ -106,16 +101,10 @@ def bitsSub64Src : String :=
   "diff = x - y - borrow;\n\nborrowOut = ((^x & y) | (^(x ^ y) & diff)) >> 63;\nreturn"
 
 set_option maxRecDepth 100000 in
-/-- `Sub64`'s body, parsed into the surface tree. -/
+/-- `Sub64`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `bitsSub64Fn`, at the end. -/
 def bitsSub64Surface : List Go.Surface.SStmt :=
   fromExternal go "diff = x - y - borrow;\n\nborrowOut = ((^x & y) | (^(x ^ y) & diff)) >> 63;\nreturn"
-
-set_option maxRecDepth 100000 in
-/-- `Sub64`'s body, translated onto the evaluated forms: a translation
-    of the syntax only (pointers, package-level names, receivers and
-    types are not modelled; see the module header). -/
-def bitsSub64Ast : List Go.GoStmt :=
-  Go.lowered bitsSub64Surface (by decide)
 
 /-- `Sub64`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py). -/
@@ -125,5 +114,74 @@ def bitsSub64SigSrc : String :=
 /-- `Sub64`'s signature, parsed by the `go_sig` grammar. -/
 def bitsSub64Sig : Go.Surface.SSig :=
   fromExternal go_sig "func Sub64(x, y, borrow uint64) (diff, borrowOut uint64)"
+
+/-! ### `Mul64` (bits.go) -/
+
+/-- `Mul64`'s body, byte-exact from the pinned file. -/
+def bitsMul64GoSrc : String :=
+  "\n\tconst mask32 = 1<<32 - 1\n\tx0 := x & mask32\n\tx1 := x >> 32\n\ty0 := y & mask32\n\ty1 := y >> 32\n\tw0 := x0 * y0\n\tt := x1*y0 + w0>>32\n\tw1 := t & mask32\n\tw2 := t >> 32\n\tw1 += x0 * y1\n\thi = x1*y1 + w2 + w1>>32\n\tlo = x * y\n\treturn\n"
+
+/-- `Mul64`'s body after mechanical normalization. -/
+def bitsMul64Src : String :=
+  "const mask32 = 1<<32 - 1;\nx0 := x & mask32;\nx1 := x >> 32;\ny0 := y & mask32;\ny1 := y >> 32;\nw0 := x0 * y0;\nt := x1*y0 + w0>>32;\nw1 := t & mask32;\nw2 := t >> 32;\nw1 += x0 * y1;\nhi = x1*y1 + w2 + w1>>32;\nlo = x * y;\nreturn"
+
+set_option maxRecDepth 100000 in
+/-- `Mul64`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `bitsMul64Fn`, at the end. -/
+def bitsMul64Surface : List Go.Surface.SStmt :=
+  fromExternal go "const mask32 = 1<<32 - 1;\nx0 := x & mask32;\nx1 := x >> 32;\ny0 := y & mask32;\ny1 := y >> 32;\nw0 := x0 * y0;\nt := x1*y0 + w0>>32;\nw1 := t & mask32;\nw2 := t >> 32;\nw1 += x0 * y1;\nhi = x1*y1 + w2 + w1>>32;\nlo = x * y;\nreturn"
+
+/-- `Mul64`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py). -/
+def bitsMul64SigSrc : String :=
+  "func Mul64(x, y uint64) (hi, lo uint64)"
+
+/-- `Mul64`'s signature, parsed by the `go_sig` grammar. -/
+def bitsMul64Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func Mul64(x, y uint64) (hi, lo uint64)"
+
+/-! ## Whole functions
+
+  Each whole function (`is_whole` in tools/normalize-go.py), translated with
+  its signature by `Go.lowerFn` into a `Go.GoFunc`, `<prefix>Fn`. The package
+  declares no types, so the type table is empty (`mathBitsTypeTable`), and the
+  signature table `mathBitsSigTable` is built by `Go.sigTable` from the whole
+  functions' parsed signatures. Each `<prefix>Fn` here has at most 700
+  statements, so it is `Go.loweredFn …`, with the proof that `lowerFn`
+  succeeds checked `by decide +kernel`: the kernel evaluates the
+  translation, and nothing is evaluated outside it. A named result is a
+  local of the body, read by `Go.resultNames` when the body ends.
+-/
+
+/-- The package's type table: empty, as the package declares no types. -/
+def mathBitsTypeTable : Go.TypeTable := []
+
+set_option maxRecDepth 100000 in
+/-- The whole functions' signature table: each keyed as `Go.Program` keys it, with its
+    parameter types, the receiver first. -/
+def mathBitsSigTable : Go.SigTable :=
+  Go.sigTabled mathBitsTypeTable
+    [ bitsAdd64Sig
+    , bitsSub64Sig
+    , bitsMul64Sig ]
+    (by decide)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Add64` (bits.go), translated whole: 3 statements. -/
+def bitsAdd64Fn : Go.GoFunc :=
+  Go.loweredFn mathBitsTypeTable mathBitsSigTable bitsAdd64Sig bitsAdd64Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Sub64` (bits.go), translated whole: 3 statements. -/
+def bitsSub64Fn : Go.GoFunc :=
+  Go.loweredFn mathBitsTypeTable mathBitsSigTable bitsSub64Sig bitsSub64Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Mul64` (bits.go), translated whole: 13 statements. -/
+def bitsMul64Fn : Go.GoFunc :=
+  Go.loweredFn mathBitsTypeTable mathBitsSigTable bitsMul64Sig bitsMul64Surface (by decide +kernel)
 
 end Go.Phase1.Bits

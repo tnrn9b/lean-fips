@@ -94,9 +94,11 @@
 #                       pinned file must refuse it, naming the function.
 #                    6. the named results: PRINT_ASTS_MUTATE=swap-results
 #                       makes print-asts swap the first two named-result
-#                       names of the first signature that has two, as a
-#                       grammar that misgrouped or reordered named results
-#                       would; the diff must name that `#sig` line.
+#                       names of the first signature that has two (or of the
+#                       signature PRINT_ASTS_MUTATE_RES_FN names, as
+#                       `<GoName>#sig`), as a grammar that misgrouped or
+#                       reordered named results would; the diff must name
+#                       that `#sig` line.
 #                    Exits 0 only if all six mutations are caught.
 #
 # Exit codes: 0 ok. 1 the producers disagree, either producer refuses a file or
@@ -340,6 +342,9 @@ PY
         head -n 4 "$tmp/diff.txt" >&2
         exit 1
       fi
+      # Counted now, before a later step's comparison overwrites diff.txt.
+      local nsig
+      nsig="$(grep -c '^[<>]' "$tmp/diff.txt")"
       # 5. The normalizer's signature text against the pinned file:
       # NORMALIZE_GO_MUTATE_FRAGMENTS=swap-sig-params swaps two parameter
       # names in one `sigsrc` that go-oracle reads. Both sides of the
@@ -361,12 +366,11 @@ PY
         head -n 20 "$tmp/mutsigsrc.err" >&2
         exit 1
       fi
-      local nsig
-      nsig="$(grep -c '^[<>]' "$tmp/diff.txt")"
       # 6. The named results' path: PRINT_ASTS_MUTATE=swap-results makes
       # print-asts swap the first two named-result names of a signature. The
       # comparison must fail as a disagreement on that signature's `#sig` line.
-      if PRINT_ASTS_MUTATE=swap-results PRINT_ASTS_MUTATE_FN="" compare 2> "$tmp/mutres.err"; then
+      local resfn="${PRINT_ASTS_MUTATE_RES_FN:-}"
+      if PRINT_ASTS_MUTATE=swap-results PRINT_ASTS_MUTATE_FN="$resfn" compare 2> "$tmp/mutres.err"; then
         echo "oracle-check: mutation-asts FAIL: the swapped named results went unnoticed" >&2
         exit 1
       fi

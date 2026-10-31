@@ -158,8 +158,10 @@ def stmt : SStmt → Except Refusal GoStmt
   -- tree does not record which builder refused, so the detail lists them.
   | .varSpec _ _ _ => refuse "varSpec"
       "a var declaration other than `var x T` (several names, or initial values)"
+  | .constDecl _ _ => refuse "constDecl"
+      "a local constant (only `lowerFn`, which knows the names in scope, folds one)"
   | .define [] [] => refuse "rejectStmt"
-      "a statement the grammar's builders refused: a `for` header that is not the counted loop, an expression statement that is not a call, a `:=` name that is not an identifier, or a `var` type that is not a basic type name"
+      "a statement the grammar's builders refused: a `for` header that is not the counted loop, an expression statement that is not a call, a `:=` name that is not an identifier, a `var` type that is not a basic type name, or a `const` that is not `const x = e`"
   | .define _ _ => refuse "define" "one name and one value"
   | .assign [.ident x] [e] =>
       if x == "_" then
@@ -239,10 +241,14 @@ def lowered (s : List Surface.SStmt) (h : (lower s).isOk = true) : List GoStmt :
     result to the result type, and `x := 5` gets Go's default type `int`.
     The evaluator gives a bare constant no value of its own; only a sibling
     operand or a conversion types it.
+  * Named results are locals declared at the start of the body, and a bare
+    `return` is a plain return; see `lowerFn`.
+  * A local `const x = e` is folded to an integer at translation, and each
+    use of `x` becomes that untyped constant; see "Local constants".
 
-  Names are checked too: an identifier that is neither a parameter nor a
-  local declared before it is a package-level name (a named constant, a
-  table), which is refused.
+  Names are checked too: an identifier that is neither a parameter, a local
+  nor a local constant declared before it is a package-level name (a named
+  constant, a table), which is refused.
 
   For pointers and addresses it refuses what the evaluator would refuse,
   rather than emit it: a pointer stored in a variable or returned from a
@@ -250,7 +256,8 @@ def lowered (s : List Surface.SStmt) (h : (lower s).isOk = true) : List GoStmt :
   the address of a name it declares twice (`addrShadowFree`, a defensive
   check the evaluator makes too; see Go/Analysis.lean). It also
   refuses loops, a user call in expression position, `bits.F` outside a tuple
-  assignment, several results, and any type the table does not hold. It
+  assignment, several unnamed results, a `return e` with named results,
+  and any type the table does not hold. It
   refuses a constant out of range for its type where it gives the constant
   that type: a store, `:=`, a call argument and a result. A constant operand
   of an operator is left to the evaluator, which refuses it when out of
@@ -386,10 +393,16 @@ def typeTableFrom (all : List STypeDecl) : List STypeDecl → Except Refusal Typ
     parameters first, and no lookup depends on the order of the two lists.
     Every lookup costs a scan when `decide` evaluates the translation in the
     kernel, which is why the parameters, read throughout a fiat body, are
-    kept apart from its thousand-odd locals. -/
+    kept apart from its thousand-odd locals.
+
+    `consts` holds the local constants declared so far, each with its folded
+    value (`foldConst`), the most recent first. A constant is not a variable:
+    `find` and `has` do not see it, so it is never assigned or addressed,
+    and `fexpr` replaces each use with its value. -/
 structure Scope where
   params : List (String × SType)
   locals : List (String × Option SType)
+  consts : List (String × Nat) := []
 
 /-- The declared type of `x` (`some none` for a `:=` local), or `none` when
     `x` is not in scope. -/
@@ -423,13 +436,16 @@ def isTypeName (tt : TypeTable) (n : String) : Bool :=
     not `bits`, and for a local not a parameter's name. A local named like a
     type or like the `bits` package would shadow it, which Go allows; it is
     refused instead, so that a conversion `T(e)` and a call `bits.F(…)` are
-    recognised without a scan of the scope. -/
+    recognised without a scan of the scope. Nor may any name be a local
+    constant's: the body is one block, where Go refuses a redeclaration. -/
 def nameOk (tt : TypeTable) (sc : Scope) (construct x : String) : Except Refusal Unit :=
   if x == "_" then refuse construct "the blank identifier as a declared name"
   else if isTypeName tt x || x == "bits" then
     refuse construct s!"a name, {x}, that shadows a type or the bits package"
   else if (sc.params.lookup x).isSome then
     refuse construct s!"a local, {x}, that redeclares a parameter"
+  else if (sc.consts.lookup x).isSome then
+    refuse construct s!"a name, {x}, already declared as a constant"
   else .ok ()
 
 /-- The type a pointer-valued surface expression points to, for the forms
@@ -469,8 +485,13 @@ def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
   | .lit n => .ok (.lit n)
   | .ident x =>
       if x == "_" then refuse "ident" "the blank identifier as a value"
-      else if sc.has x then .ok (.var x)
-      else refuse "ident" s!"{x} is not a parameter or a local (a package-level name, such as a named constant, is not lowered)"
+      else match sc.consts.lookup x with
+        -- A local constant is its folded value, an untyped constant that
+        -- the place it is used in types, as Go types it.
+        | some k => .ok (.lit k)
+        | none =>
+          if sc.has x then .ok (.var x)
+          else refuse "ident" s!"{x} is not a parameter or a local (a package-level name, such as a named constant, is not lowered)"
   | .unop op e =>
       match op with
       | "^" => return .bnot (← fexpr tt sc e)
@@ -697,8 +718,12 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
         else refuse "varDecl" "a type whose zero value is nil (a pointer or a slice)"
   | .varSpec _ _ _ => refuse "varSpec"
       "a var declaration other than `var x T` (several names, or initial values)"
+  -- A local constant yields no statement, so `fstmts` folds it before a
+  -- statement reaches here; see `constStep`.
+  | .constDecl _ _ => refuse "constDecl"
+      "a local constant outside a statement list (`fstmts` folds one)"
   | .define [] [] => refuse "rejectStmt"
-      "a statement the grammar's builders refused: a `for` header that is not the counted loop, an expression statement that is not a call, a `:=` name that is not an identifier, or a `var` type that is not a basic type name"
+      "a statement the grammar's builders refused: a `for` header that is not the counted loop, an expression statement that is not a call, a `:=` name that is not an identifier, a `var` type that is not a basic type name, or a `const` that is not `const x = e`"
   | .define [x] [e] => do
       if x == "_" then refuse "define" "the blank identifier as the only name (no new variable)"
       else
@@ -777,11 +802,101 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
   | .ret [e] => return (.ret (← typedLitOpt "ret" rt (← retValue tt sc e)), sc)
   | .ret _ => refuse "ret" "at most one result"
 
+/-! ### Local constants
+
+  `const x = e` declares no variable: Go evaluates `e` at compile time, in
+  its untyped integer arithmetic, and each use of `x` is that value, an
+  untyped constant which the place it is used in types (`x & mask32` with
+  `x : uint64` types `mask32` as `uint64`). So the translation folds `e` to
+  an integer, binds `x` to it in the scope, and `fexpr` replaces each use
+  with `lit k`, which the existing rules type where it is used.
+
+  The fold admits what Go's untyped integer constants admit and nothing
+  else it would have to approximate: literals, earlier local constants,
+  parentheses (which the surface tree does not keep) and the operators
+  `+ - * << >> & | ^ &^`, computed over `Int`. Any other form is refused by
+  name. Go allows a negative constant and the bitwise operators on negative
+  operands, but `lit` holds a `Nat`, so a negative result, or a bitwise or
+  shift operator on a negative operand, is refused rather than encoded.
+  go/types' own limits are kept: a shift count above `constShiftBound` and
+  an intermediate value of more than `constPrec` bits are refused, as Go
+  refuses them. -/
+
+/-- go/types' bound on a constant shift count (`shiftBound` in
+    go/types/expr.go, 1023 - 1 + 52). -/
+def constShiftBound : Nat := 1074
+
+/-- go/types' precision for an untyped integer constant, in bits (`prec` in
+    the overflow check of go/types/const.go): a larger value is a
+    compile-time error. -/
+def constPrec : Nat := 512
+
+/-- A bitwise operator on non-negative constants, by Go's spelling. For
+    `m, n ≥ 0`, `m &^ n` is `m - (m & n)`: it clears in `m` the bits set in
+    both. -/
+def constBitOp? : String → Option (Nat → Nat → Nat)
+  | "&" => some (· &&& ·)
+  | "|" => some (· ||| ·)
+  | "^" => some (· ^^^ ·)
+  | "&^" => some fun m n => m - (m &&& n)
+  | _ => none
+
+/-- `r` when it fits go/types' precision (`|r| < 2 ^ constPrec`, written as a
+    shift so that no power is computed), in the value of the constant `x`. -/
+def constFits (x : String) (r : Int) : Except Refusal Int :=
+  if r.natAbs >>> constPrec == 0 then .ok r
+  else refuse "constDecl" s!"the value of the constant {x} overflows {constPrec} bits (as go/types refuses it)"
+
+/-- `a op b` in Go's untyped integer arithmetic, in the value of the
+    constant `x`, or a refusal. -/
+def constOp (x op : String) (a b : Int) : Except Refusal Int := do
+  let r ← match op with
+    | "+" => pure (a + b)
+    | "-" => pure (a - b)
+    | "*" => pure (a * b)
+    | _ =>
+        match a, b with
+        | .ofNat m, .ofNat n =>
+            if op == "<<" || op == ">>" then
+              if n ≤ constShiftBound then
+                pure (Int.ofNat (if op == "<<" then m <<< n else m >>> n))
+              else refuse "constDecl" s!"the shift count {n} in the value of the constant {x} (go/types allows at most {constShiftBound})"
+            else match constBitOp? op with
+              | some f => pure (Int.ofNat (f m n))
+              | none => refuse "constDecl" s!"the operator {op} in the value of the constant {x} (want + - * << >> & | ^ &^)"
+        | _, _ => refuse "constDecl" s!"the operator {op} on a negative operand in the value of the constant {x}"
+  constFits x r
+
+/-- The value of the constant `x`'s expression, in Go's untyped integer
+    arithmetic, given the earlier local constants `cs`. -/
+def foldConst (x : String) (cs : List (String × Nat)) : SExpr → Except Refusal Int
+  | .lit n => constFits x n
+  | .ident y =>
+      match cs.lookup y with
+      | some k => .ok k
+      | none => refuse "constDecl" s!"{y} in the value of the constant {x} (want literals and earlier local constants)"
+  | .binop op l r => do constOp x op (← foldConst x cs l) (← foldConst x cs r)
+  | _ => refuse "constDecl" s!"a form in the value of the constant {x} other than a literal, an earlier local constant or a binary operator"
+termination_by structural e => e
+
+/-- The scope after `const x = e`: `x` bound to `e`'s folded value. The
+    name is checked as a local's is (`nameOk`), and may not redeclare a
+    local. -/
+def constStep (tt : TypeTable) (sc : Scope) (x : String) (e : SExpr) : Except Refusal Scope := do
+  nameOk tt sc "constDecl" x
+  if sc.has x then refuse "constDecl" s!"a constant, {x}, that redeclares a local"
+  else match ← foldConst x sc.consts e with
+    | .ofNat k => return { sc with consts := (x, k) :: sc.consts }
+    | k => refuse "constDecl" s!"the constant {x} is negative ({k})"
+
 /-- A function body, statement by statement, each in the scope the ones
-    before it leave. -/
+    before it leave. A local constant yields no statement: it only extends
+    the scope (`constStep`). -/
 def fstmts (tt : TypeTable) (st : SigTable) (rt : Option GoType) :
     Scope → List SStmt → Except Refusal (List GoStmt)
   | _, [] => .ok []
+  | sc, .constDecl x e :: ss => do
+      fstmts tt st rt (← constStep tt sc x e) ss
   | sc, s :: ss => do
       let (g, sc') ← fstmt tt st rt sc s
       return g :: (← fstmts tt st rt sc' ss)
@@ -790,7 +905,7 @@ def fstmts (tt : TypeTable) (st : SigTable) (rt : Option GoType) :
 def paramNamesOk (tt : TypeTable) : List String → Except Refusal Unit
   | [] => .ok ()
   | x :: xs => do
-      nameOk tt ⟨[], []⟩ "param" x
+      nameOk tt { params := [], locals := [] } "param" x
       paramNamesOk tt xs
 
 /-- A signature's parameter groups, flattened in order: each name with its
@@ -830,6 +945,19 @@ def sigTableOf (tt : TypeTable) : List SSig → Except Refusal SigTable
       let (ps, _) ← params tt (sigParams sig)
       return (← sigKey sig, ps.map Prod.snd) :: (← sigTableOf tt sigs)
 
+/-- The declarations named results start as: `var r T` for each name, in
+    order, `T` its group's type. Go's named results are locals initialised to
+    their zero values, which is what `var r T` declares. -/
+def resultDecls : List SParam → List SStmt
+  | [] => []
+  | p :: ps => p.names.map (fun r => SStmt.varDecl r p.ty) ++ resultDecls ps
+
+/-- Does the statement return a value (`return e…` or `if c { return e… }`)?
+    With named results only a bare `return` is lowered. -/
+def returnsValue : SStmt → Bool
+  | .ret (_ :: _) | .ifReturn _ (_ :: _) => true
+  | _ => false
+
 end Lower
 
 /-- The package's type table: every declared name with the type it denotes,
@@ -856,21 +984,39 @@ def sigTabled (tt : TypeTable) (sigs : List Surface.SSig) (h : (sigTable tt sigs
   | .ok v => v
   | .error _ => absurd h (by rw [hl]; simp [Except.isOk, Except.toBool])
 
+/-- The names of a signature's named results, in order; empty when the
+    results are unnamed. When the body ends, the results are the values of
+    these locals. -/
+def resultNames (sig : Surface.SSig) : List String :=
+  sig.namedResults.flatMap (·.names)
+
 /-- Translate a function, its signature and its body, onto a `GoFunc`, or
     refuse. The receiver, when there is one, is the first parameter. `st`
     gives the parameter types of the functions it calls, for an untyped
-    constant argument. -/
+    constant argument.
+
+    Named results (`func Add64(x, y, carry uint64) (sum, carryOut uint64)`)
+    are locals: each becomes `varDecl r T` at the start of the body, in
+    order (`Lower.resultDecls`), so it holds its zero value until assigned,
+    and a bare `return` is `retVoid`. The results are then read from those
+    locals (`resultNames`). A `return e` in such a function, which assigns
+    the results and returns, is refused. -/
 def lowerFn (tt : TypeTable) (st : SigTable) (sig : Surface.SSig) (body : List Surface.SStmt) :
     Except Refusal GoFunc := do
   let (ps, pts) ← Lower.params tt (Lower.sigParams sig)
   let sc : Lower.Scope := { params := pts, locals := [] }
-  match sig.results with
-  | _ :: _ :: _ => Lower.refuse "results" "at most one result"
-  | rs => do
+  match sig.results, sig.namedResults with
+  | _ :: _ :: _, _ => Lower.refuse "results" "at most one result"
+  | _ :: _, _ :: _ => Lower.refuse "results" "unnamed and named results together"
+  | rs, nrs => do
+    if !Lower.distinct (resultNames sig) then
+      Lower.refuse "results" "two named results share a name"
+    if !nrs.isEmpty && body.any Lower.returnsValue then
+      Lower.refuse "ret" "a return with values in a function with named results (want a bare return)"
     let rt : Option GoType ← match rs with
       | [r] => some <$> Lower.resolve tt r
       | _ => pure none
-    let b ← Lower.fstmts tt st rt sc body
+    let b ← Lower.fstmts tt st rt sc (Lower.resultDecls nrs ++ body)
     let names := ps.map Prod.fst
     if Lower.distinct names && addrShadowFree names b then
       return { params := ps, body := b }
