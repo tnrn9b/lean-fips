@@ -65,4 +65,30 @@ theorem eval_mul_alias (e : Vector UInt64 4) :
   have h := eval_mul_alias_lit e[0] e[1] e[2] e[3]
   rwa [← vec4_eta e] at h
 
+/-! ## `Square` -/
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 2000000 in
+kernel_rfl eval_square_lit : ∀ e0 e1 e2 e3 a0 a1 a2 a3 : UInt64,
+    runElement p256Prog "P256Element.Square" #v[e0, e1, e2, e3] [#v[a0, a1, a2, a3]]
+      = some (p256SquareRefWith p256CmovznzU64Ref #v[a0, a1, a2, a3])
+
+theorem eval_square (e a : Vector UInt64 4) :
+    runElement p256Prog "P256Element.Square" e [a]
+      = some (p256SquareRefWith p256CmovznzU64Ref a) := by
+  have h := eval_square_lit e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3]
+  rwa [← vec4_eta e, ← vec4_eta a] at h
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 2000000 in
+kernel_rfl eval_square_alias_lit : ∀ e0 e1 e2 e3 : UInt64,
+    runElementAt p256Prog "P256Element.Square" [#v[e0, e1, e2, e3]] [0, 0]
+      = some (p256SquareRefWith p256CmovznzU64Ref #v[e0, e1, e2, e3])
+
+theorem eval_square_alias (e : Vector UInt64 4) :
+    runElementAt p256Prog "P256Element.Square" [e] [0, 0]
+      = some (p256SquareRefWith p256CmovznzU64Ref e) := by
+  have h := eval_square_alias_lit e[0] e[1] e[2] e[3]
+  rwa [← vec4_eta e] at h
+
 end Go.Gate.P256Eval
