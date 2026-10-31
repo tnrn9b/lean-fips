@@ -53,8 +53,8 @@
 #                    and a line on stderr names it and the rewrite tags. A
 #                    mismatch exits 1 and names the function.
 #   mutation-asts    prove the asts comparison can fail, on all of its paths.
-#                    The unmutated run must pass. Then five mutated runs must
-#                    each fail for the reason planted (1 to 4 AS A
+#                    The unmutated run must pass. Then six mutated runs must
+#                    each fail for the reason planted (1 to 4 and 6 AS A
 #                    DISAGREEMENT, 5 as go-oracle's refusal of that one
 #                    text), not as a crash:
 #                    1. the derived functions: PRINT_ASTS_MUTATE=1 makes
@@ -92,7 +92,12 @@
 #                       normalized signature that go-oracle reads; both sides
 #                       would agree on it, so go-oracle's check against the
 #                       pinned file must refuse it, naming the function.
-#                    Exits 0 only if all five mutations are caught.
+#                    6. the named results: PRINT_ASTS_MUTATE=swap-results
+#                       makes print-asts swap the first two named-result
+#                       names of the first signature that has two, as a
+#                       grammar that misgrouped or reordered named results
+#                       would; the diff must name that `#sig` line.
+#                    Exits 0 only if all six mutations are caught.
 #
 # Exit codes: 0 ok. 1 the producers disagree, either producer refuses a file or
 # construct (go-oracle or the normalizer, in both modes), a pinned file differs
@@ -356,7 +361,29 @@ PY
         head -n 20 "$tmp/mutsigsrc.err" >&2
         exit 1
       fi
-      echo "oracle-check: mutation-asts PASS ($what caught: $nderived differing lines; fixture $fxwhat caught: $(grep -c '^[<>]' "$tmp/fx-diff.txt") differing lines; a statement dropped from $mutfn caught by the originals comparison; swap-params ($sigwhat) caught: $(grep -c '^[<>]' "$tmp/diff.txt") differing lines; parameter names swapped in $swapfn's signature text caught against the pinned file)"
+      local nsig
+      nsig="$(grep -c '^[<>]' "$tmp/diff.txt")"
+      # 6. The named results' path: PRINT_ASTS_MUTATE=swap-results makes
+      # print-asts swap the first two named-result names of a signature. The
+      # comparison must fail as a disagreement on that signature's `#sig` line.
+      if PRINT_ASTS_MUTATE=swap-results PRINT_ASTS_MUTATE_FN="" compare 2> "$tmp/mutres.err"; then
+        echo "oracle-check: mutation-asts FAIL: the swapped named results went unnoticed" >&2
+        exit 1
+      fi
+      if ! grep -q 'asts FAIL: go-oracle' "$tmp/mutres.err"; then
+        echo "oracle-check: mutation-asts FAIL: the swapped-results run failed for another reason:" >&2
+        head -n 20 "$tmp/mutres.err" >&2
+        exit 1
+      fi
+      local reswhat resline
+      reswhat="$(sed -n 's/^print-asts: PRINT_ASTS_MUTATE=swap-results: //p' "$tmp/lean.err")"
+      resline="${reswhat%%: *}"
+      if [[ -z "$resline" ]] || ! awk -F'\t' -v want="> $resline" '$1 == want { found = 1 } END { exit !found }' "$tmp/diff.txt"; then
+        echo "oracle-check: mutation-asts FAIL: the diff does not name the signature with swapped results ${resline:-?}:" >&2
+        head -n 4 "$tmp/diff.txt" >&2
+        exit 1
+      fi
+      echo "oracle-check: mutation-asts PASS ($what caught: $nderived differing lines; fixture $fxwhat caught: $(grep -c '^[<>]' "$tmp/fx-diff.txt") differing lines; a statement dropped from $mutfn caught by the originals comparison; swap-params ($sigwhat) caught: $nsig differing lines; parameter names swapped in $swapfn's signature text caught against the pinned file; swap-results ($reswhat) caught: $(grep -c '^[<>]' "$tmp/diff.txt") differing lines)"
       exit 0
       ;;
   esac

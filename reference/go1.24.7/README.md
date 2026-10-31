@@ -56,10 +56,25 @@ Every other `.go` file here holds at least one Phase 1 function
 flat paths. Each file's sha256, over the original bytes, is recorded in
 `tools/manifest.toml`, and `tools/manifest.py` refuses a file that differs.
 
+## math/bits/bits.go — outside fips140
+
+    file     math/bits/bits.go
+    go       go1.24.7
+    sha256   0956e3586b4cf3f4605382523e55c018d58924bc688982431d6b7cda99d10ecd
+
+The one file here from outside `crypto/internal/fips140`. It sits at its
+path below `GOROOT/src` and is marked `std = true` in the manifest. It is
+pinned whole, so that `Add64`, `Sub64` and `Mul64`, the three `math/bits`
+functions the fiat code calls, are derived from a fixed text. `Add64` and
+`Sub64` are derived. `Mul64` is pinned but not yet derived. The copy was
+taken from a go1.24.13 GOROOT after checking that its sha256 is the
+go1.24.7 one above: the file is byte-identical across the two releases.
+
 ## Licence
 
 The files in this directory are copied unmodified from the Go source tree,
-go1.24.7, `src/crypto/internal/fips140`. They are distributed under the Go
+go1.24.7, `src/crypto/internal/fips140` (and `src/math/bits` for
+`math/bits/bits.go`). They are distributed under the Go
 licence (the `LICENSE` file at the root of the Go tree), reproduced here:
 
     Copyright 2009 The Go Authors.

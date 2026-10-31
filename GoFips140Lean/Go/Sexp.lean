@@ -313,13 +313,18 @@ def SParam.toSexp (p : SParam) : String :=
   "(" ++ sexpList (p.names.map sexpQuote) ++ " " ++ p.ty.toSexp ++ ")"
 
 /-- A signature, `(sig recv "name" (param ...) (type ...))`, the receiver
-    `("name" type)` or `nil`: the `line` payload of a `#sig` line. -/
+    `("name" type)` or `nil`: the `line` payload of a `#sig` line. A head
+    with named results carries them as a sixth item, in the parameters'
+    format: `(sig recv "name" (param ...) () (param ...))`. -/
 def SSig.toSexp (s : SSig) : String :=
   let recv := match s.recv with
     | none => "nil"
     | some (n, t) => "(" ++ sexpQuote n ++ " " ++ t.toSexp ++ ")"
+  let named := match s.namedResults with
+    | [] => ""
+    | ps => " " ++ sexpList (ps.map SParam.toSexp)
   "(sig " ++ recv ++ " " ++ sexpQuote s.name ++ " " ++ sexpList (s.params.map SParam.toSexp)
-    ++ " " ++ sexpList (s.results.map SType.toSexp) ++ ")"
+    ++ " " ++ sexpList (s.results.map SType.toSexp) ++ named ++ ")"
 
 /-- A type declaration, `(defn "name" type)` or `(alias "name" type)`. -/
 def STypeDecl.toSexp : STypeDecl → String

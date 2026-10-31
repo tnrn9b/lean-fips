@@ -35,6 +35,7 @@ import GoFips140Lean.Phase1.Sha256Src
 import GoFips140Lean.Phase1.Sha3Src
 import GoFips140Lean.Phase1.Sha512Src
 import GoFips140Lean.Phase1.Tls13Src
+import GoFips140Lean.Phase1.BitsSrc
 
 def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   [ ("subtle.ConstantTimeCompare", Go.Fips140.Subtle.Src.compareSurface)
@@ -361,6 +362,8 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("sha512.block", Go.Phase1.Sha512.Src.blockSurface)
   , ("tls13.MasterSecret.ExporterMasterSecret", Go.Phase1.Tls13.Src.masterSecretExporterMasterSecretSurface)
   , ("tls13.EarlySecret.EarlyExporterMasterSecret", Go.Phase1.Tls13.Src.earlySecretEarlyExporterMasterSecretSurface)
+  , ("math/bits.Add64", Go.Phase1.Bits.bitsAdd64Surface)
+  , ("math/bits.Sub64", Go.Phase1.Bits.bitsSub64Surface)
   ]
 
 def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
@@ -444,6 +447,8 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   , ("nistec/fiat.p521Selectznz", Go.Phase1.NistecFiat.Src.p521SelectznzSig)
   , ("nistec/fiat.p521ToBytes", Go.Phase1.NistecFiat.Src.p521ToBytesSig)
   , ("nistec/fiat.p521FromBytes", Go.Phase1.NistecFiat.Src.p521FromBytesSig)
+  , ("math/bits.Add64", Go.Phase1.Bits.bitsAdd64Sig)
+  , ("math/bits.Sub64", Go.Phase1.Bits.bitsSub64Sig)
   ]
 
 def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=

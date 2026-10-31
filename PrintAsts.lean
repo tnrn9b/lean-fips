@@ -36,6 +36,11 @@ comparison fails when the two sides differ:
   print them. With `PRINT_ASTS_MUTATE_FN=<GoName>#sig`, in that signature. The
   signature is named on stderr; one with fewer than two names, or no such
   line, is refused.
+* `PRINT_ASTS_MUTATE=swap-results`: the same, for the names of NAMED
+  results: in the first signature with at least two (or the one
+  `PRINT_ASTS_MUTATE_FN=<GoName>#sig` names), the first two result names are
+  swapped, as a grammar that misgrouped or reordered named results would
+  print them.
 
 Any other `PRINT_ASTS_MUTATE` value is refused. -/
 
@@ -75,16 +80,26 @@ def swapFirstTwo (s : Go.Surface.SSig) : Option (Go.Surface.SSig × String × St
   | a :: b :: rest => some ({ s with params := regroup s.params (b :: a :: rest) }, a, b)
   | _ => none
 
-/-- The `swap-params` hook over the signature table: the first signature
-    with two parameter names (that of `fn`, as `<GoName>#sig`, if given) has
-    its first two swapped. Returns the table, the name and the two names. -/
-def mutateSigs (fn : Option String) : List (String × Go.Surface.SSig) →
+/-- `s` with its first two named-result names swapped, and the two names;
+    `none` if it has fewer than two. -/
+def swapFirstTwoResults (s : Go.Surface.SSig) : Option (Go.Surface.SSig × String × String) :=
+  match s.namedResults.flatMap (·.names) with
+  | a :: b :: rest =>
+      some ({ s with namedResults := regroup s.namedResults (b :: a :: rest) }, a, b)
+  | _ => none
+
+/-- The `swap-params` (or, with `swapFirstTwoResults`, `swap-results`) hook
+    over the signature table: the first signature with two such names (that
+    of `fn`, as `<GoName>#sig`, if given) has its first two swapped. Returns
+    the table, the name and the two names. -/
+def mutateSigs (swap : Go.Surface.SSig → Option (Go.Surface.SSig × String × String))
+    (fn : Option String) : List (String × Go.Surface.SSig) →
     Option (List (String × Go.Surface.SSig) × String × String × String)
   | [] => none
   | (n, s) :: rest =>
-      match (if fn.all (· == n ++ "#sig") then swapFirstTwo s else none) with
+      match (if fn.all (· == n ++ "#sig") then swap s else none) with
       | some (s', a, b) => some ((n, s') :: rest, n, a, b)
-      | none => (mutateSigs fn rest).map fun (r, x) => ((n, s) :: r, x)
+      | none => (mutateSigs swap fn rest).map fun (r, x) => ((n, s) :: r, x)
 
 /-- The body lines, one per function. -/
 def bodyLines : List String :=
@@ -130,7 +145,7 @@ def main : IO UInt32 := do
               IO.eprintln s!"print-asts: PRINT_ASTS_MUTATE_FN={fn}: no such line, or no `(lit` in it"
               return 1
   | some "swap-params" =>
-      match mutateSigs fn Go.Generated.sigTable with
+      match mutateSigs swapFirstTwo fn Go.Generated.sigTable with
       | some (sigs, n, a, b) =>
           IO.eprintln s!"print-asts: PRINT_ASTS_MUTATE=swap-params: {n}#sig: swapped {a} and {b}"
           IO.print (body ++ declOut sigs)
@@ -138,6 +153,15 @@ def main : IO UInt32 := do
       | none =>
           IO.eprintln "print-asts: PRINT_ASTS_MUTATE=swap-params: no signature with two parameter names (or none named by PRINT_ASTS_MUTATE_FN)"
           return 1
+  | some "swap-results" =>
+      match mutateSigs swapFirstTwoResults fn Go.Generated.sigTable with
+      | some (sigs, n, a, b) =>
+          IO.eprintln s!"print-asts: PRINT_ASTS_MUTATE=swap-results: {n}#sig: swapped {a} and {b}"
+          IO.print (body ++ declOut sigs)
+          return 0
+      | none =>
+          IO.eprintln "print-asts: PRINT_ASTS_MUTATE=swap-results: no signature with two named results (or none named by PRINT_ASTS_MUTATE_FN)"
+          return 1
   | some v =>
-      IO.eprintln s!"print-asts: unknown PRINT_ASTS_MUTATE={v} (only 1 and swap-params are defined)"
+      IO.eprintln s!"print-asts: unknown PRINT_ASTS_MUTATE={v} (only 1, swap-params and swap-results are defined)"
       return 1

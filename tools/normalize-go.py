@@ -674,6 +674,15 @@ def emit_phase1(group):
     for k, p, c in rows:
         table.append("  | %s | %s | %s |" % (k.ljust(w1), p.ljust(w2), c.ljust(w3)))
     out = [PHASE1_HEADER % (pkg, prov, "\n".join(table), pf0.lean_namespace)]
+    if pf0.std:
+        # A standard-library package outside fips140: name it by its import
+        # path, and say where its function list comes from.
+        fips = ("Package crypto/internal/fips140%s at go1.24.7: the bodies of its Phase 1\n"
+                "  functions (tools/phase1-set.tsv) and" % pkg)
+        if fips not in out[0]:
+            sys.exit("normalize-go: the Phase 1 header no longer opens as expected")
+        out[0] = out[0].replace(fips, "Package %s at go1.24.7, outside fips140: the bodies of the\n"
+                                "  functions the manifest lists for it and" % pf0.package)
     for pf, records in group:
         for r in records:
             key, prefix = r.fn.key, r.fn.prefix
@@ -750,7 +759,9 @@ def emit_phase1(group):
                 out.append("")
                 out.append("/-- `%s`'s head, from `func` to the body's `{`, after the mechanical"
                            % key)
-                out.append("    normalization of a declaration (see the section at the end). -/")
+                out.append("    normalization of a declaration (see the section at the end). -/"
+                           if pf0.package in DECL_PACKAGES else
+                           "    normalization of a declaration (`decl_text` in tools/normalize-go.py). -/")
                 out.append("def %sSigSrc : String :=" % prefix)
                 out.append("  " + lean_str(r.sig_src))
                 out.append("")
@@ -1011,7 +1022,7 @@ def build(pf, root, refusals=None):
         refusal, detail = (None, None) if tr or whole or refusals is None else \
             refusals[(pf.set_path, fn.receiver, fn.name)]
         sig_src = extract_sig_src(text, fn.name, pf.path, fn.receiver) \
-            if pf.package in DECL_PACKAGES else None
+            if pf.package in SIG_PACKAGES else None
         records.append(Record(pf, fn, go_src, src, frag, applied, tr, refusal, detail, sig_src,
                               whole))
     return records
@@ -1047,7 +1058,9 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT):
     A manifest function outside the set is accepted only when its key
     (`file\treceiver\tname`, as the set writes it) is named in `exempt`
     (`SCOPE_EXEMPT`: `ConstantTimeCopy` alone) and it is translated; it is
-    printed as a note. The check fails closed for everything else: any other
+    printed as a note. So is every function of a standard-library file
+    outside fips140 (`std` in the manifest: math/bits), which the
+    inventory's set cannot hold. The check fails closed for everything else: any other
     manifest function outside the set, whatever its file and whether or not
     it is translated, is a difference and exits 1, as is any set function
     missing from the manifest."""
@@ -1070,6 +1083,12 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT):
         status = 1
     for line in extra:
         pf, fn = have[line]
+        if pf.std:
+            # A standard-library file outside fips140 (math/bits) holds no
+            # function of the set, which the inventory takes from fips140.
+            print("normalize-go: --check-scope: note: %s is outside fips140 (a pinned "
+                  "standard-library function)" % line.replace("\t", " "))
+            continue
         if line in exempt and pf.out is not None and pf.translates(fn):
             print("normalize-go: --check-scope: note: %s is outside the set but "
                   "translated (a Phase 0 derivation)" % line.replace("\t", " "))
@@ -1215,6 +1234,12 @@ def extract_signature(text, name, source="the pinned source", recv="-"):
 # The packages whose declarations are emitted. Others keep their modules
 # exactly as before; adding one is a deliberate edit.
 DECL_PACKAGES = frozenset({"nistec/fiat"})
+
+# The packages whose functions' heads (`<prefix>SigSrc` and `<prefix>Sig`) are
+# emitted: the DECL_PACKAGES, and math/bits, whose heads have named results
+# and whose file has no type declaration (so it has no `## Declarations`
+# section and no package entry in `--fragments`).
+SIG_PACKAGES = DECL_PACKAGES | frozenset({"math/bits"})
 
 
 def decl_prefix(package):
@@ -2125,9 +2150,11 @@ def selftest_manifest(failures, expect):
 
     # selftest_manifest_roundtrip
     files = mf.load_manifest(os.path.join(ROOT, "tools", "manifest.toml"))
-    expect("selftest_manifest_roundtrip: file count", len(files), 57)
+    expect("selftest_manifest_roundtrip: file count", len(files), 58)
+    expect("selftest_manifest_roundtrip: a standard-library file's path below GOROOT/src",
+           [pf.set_path for pf in files if pf.std], ["math/bits/bits.go"])
     expect("selftest_manifest_roundtrip: function count",
-           sum(len(pf.functions) for pf in files), 324)
+           sum(len(pf.functions) for pf in files), 326)
     expect("selftest_manifest_roundtrip: functions",
            [f.name for f in files[0].functions],
            ["ConstantTimeCompare", "ConstantTimeSelect", "ConstantTimeByteEq",
@@ -2168,7 +2195,7 @@ def selftest_manifest(failures, expect):
                                     [p for p in files if p.out is not None]], ROOT))
     fr_pkgs = [e for e in fr if "fragment" not in e]
     fr = [e for e in fr if "fragment" in e]
-    expect("selftest_fragments: one entry per function", len(fr), 324)
+    expect("selftest_fragments: one entry per function", len(fr), 326)
     expect("selftest_fragments: keys", sorted(fr[0]),
            ["fragment", "name", "original", "rewrites", "signature"])
     fiat_add = [e for e in fr if e["name"] == "nistec/fiat.P256Element.Add"]
@@ -2176,9 +2203,13 @@ def selftest_manifest(failures, expect):
            [(e["sigsrc"], os.path.relpath(e["sigfile"], ROOT)) for e in fiat_add],
            [("func (e *P256Element) Add(t1, t2 *P256Element) *P256Element",
              "reference/go1.24.7/nistec/fiat/p256.go")])
-    expect("selftest_fragments: one head per nistec/fiat function, none elsewhere",
+    expect("selftest_fragments: one head per nistec/fiat and math/bits function, none elsewhere",
            (len([e for e in fr if "sigsrc" in e]),
-            all(e["name"].startswith("nistec/fiat.") for e in fr if "sigsrc" in e)), (80, True))
+            all(e["name"].startswith(("nistec/fiat.", "math/bits.")) for e in fr if "sigsrc" in e)),
+           (82, True))
+    expect("selftest_fragments: a head with named results",
+           [e["sigsrc"] for e in fr if e["name"] == "math/bits.Add64"],
+           ["func Add64(x, y, carry uint64) (sum, carryOut uint64)"])
     expect("selftest_fragments: one package entry, after the functions",
            [(e["name"], sorted(e), len(e["declfiles"]), e["package"]) for e in fr_pkgs],
            [("nistec/fiat", ["declfiles", "decls", "name", "package"], 8, "package fiat")])
@@ -2242,14 +2273,14 @@ def selftest_manifest(failures, expect):
             [("ConstantTimeCompare", "compare"), ("ConstantTimeSelect", "select"),
              ("ConstantTimeByteEq", "byteEq"), ("ConstantTimeEq", "eq"),
              ("ConstantTimeCopy", "copy"), ("ConstantTimeLessOrEq", "lessOrEq")]])
-    expect("selftest_ast_table: one entry per manifest function", len(entries), 324)
+    expect("selftest_ast_table: one entry per manifest function", len(entries), 326)
     expect("selftest_ast_table: a method, package-qualified",
            '("nistec/fiat.P256Element.Add", Go.Phase1.NistecFiat.Src.p256ElementAddSurface)'
            in entries, True)
     expect("selftest_ast_table: a shared module is imported once",
            table.count("import GoFips140Lean.Phase1.NistecFiatSrc\n"), 1)
-    expect("selftest_ast_table: one signature per nistec/fiat function",
-           len([l for l in table.splitlines() if l.endswith("Sig)")]), 80)
+    expect("selftest_ast_table: one signature per nistec/fiat and math/bits function",
+           len([l for l in table.splitlines() if l.endswith("Sig)")]), 82)
     expect("selftest_ast_table: the package's declarations and name",
            ('("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)' in table,
             '("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)' in table), (True, True))

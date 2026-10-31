@@ -205,6 +205,7 @@ func asts(path string) {
 // (GoFips140Lean/Go/Sexp.lean):
 //
 //	sig   ::= (sig recv "name" (param ...) (type ...))
+//	        | (sig recv "name" (param ...) () (param ...))   named results
 //	recv  ::= nil | ("name" type)
 //	param ::= (("name" ...) type)
 //	decl  ::= (defn "name" type) | (alias "name" type)
@@ -298,8 +299,8 @@ func recvBase(fn *ast.FuncDecl) string {
 }
 
 // sig renders a function's head. The grammar admits one named receiver,
-// named parameters, and at most one unnamed result; anything else is
-// refused.
+// named parameters, and either at most one unnamed result or named results;
+// anything else is refused.
 func (c *converter) sig(fn *ast.FuncDecl) string {
 	if fn.Type.TypeParams != nil {
 		c.refuse(fn, "type parameters")
@@ -327,14 +328,34 @@ func (c *converter) sig(fn *ast.FuncDecl) string {
 		params = append(params, "(("+strings.Join(names, " ")+") "+c.typ(p.Type)+")")
 	}
 	results := []string{}
+	named := ""
 	if fn.Type.Results != nil {
-		if len(fn.Type.Results.List) != 1 || len(fn.Type.Results.List[0].Names) != 0 {
-			c.refuse(fn.Type.Results, "results (want at most one unnamed result)")
+		rl := fn.Type.Results.List
+		if len(rl) > 0 && len(rl[0].Names) > 0 {
+			// Named results: Go names every result or none, so each group
+			// has names. They print as a sixth item, in the parameters'
+			// format (Go.Surface.SSig.toSexp).
+			groups := make([]string, 0, len(rl))
+			for _, r := range rl {
+				if len(r.Names) == 0 {
+					c.refuse(r, "result with no name among named results")
+				}
+				names := make([]string, 0, len(r.Names))
+				for _, n := range r.Names {
+					names = append(names, quote(c.name(n, "result name")))
+				}
+				groups = append(groups, "(("+strings.Join(names, " ")+") "+c.typ(r.Type)+")")
+			}
+			named = " (" + strings.Join(groups, " ") + ")"
+		} else {
+			if len(rl) != 1 {
+				c.refuse(fn.Type.Results, "results (want at most one unnamed result, or named results)")
+			}
+			results = append(results, c.typ(rl[0].Type))
 		}
-		results = append(results, c.typ(fn.Type.Results.List[0].Type))
 	}
 	return "(sig " + recv + " " + quote(fn.Name.Name) + " (" + strings.Join(params, " ") + ") (" +
-		strings.Join(results, " ") + "))"
+		strings.Join(results, " ") + ")" + named + ")"
 }
 
 // typeDecls renders every top-level type declaration of f, in source order.

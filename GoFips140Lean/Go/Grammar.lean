@@ -982,30 +982,47 @@ external go_sig (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SE
 
   -- `func name(params) result` and `func (r T) name(params) result`, with
   -- the parameter list and the one unnamed result each optional: eight
-  -- rules, since a slot cannot be empty. A parenthesized result list,
-  -- `(*P256Element, error)`, and named results have no rule; no in-scope
-  -- function has either, and `go-oracle asts` refuses both.
-  "func" n "(" ")" <==> Go.Surface.SSig.mk none (Go.Surface.identName n) [] []
+  -- rules, since a slot cannot be empty. A parenthesized list of unnamed
+  -- results, `(*P256Element, error)`, has no rule; no in-scope function has
+  -- one, and `go-oracle asts` refuses it.
+  "func" n "(" ")" <==> Go.Surface.SSig.mk none (Go.Surface.identName n) [] [] []
     ; (precedence := typeDeclLevel)
-  "func" n "(" ps ")" <==> Go.Surface.SSig.mk none (Go.Surface.identName n) (Go.Surface.paramList ps) []
+  "func" n "(" ps ")" <==> Go.Surface.SSig.mk none (Go.Surface.identName n) (Go.Surface.paramList ps) [] []
     ; (precedence := typeDeclLevel)
-  "func" n "(" ")" r <==> Go.Surface.SSig.mk none (Go.Surface.identName n) [] [Go.Surface.typeOf r]
+  "func" n "(" ")" r <==> Go.Surface.SSig.mk none (Go.Surface.identName n) [] [Go.Surface.typeOf r] []
     ; (precedence := typeDeclLevel)
   "func" n "(" ps ")" r <==>
-    Go.Surface.SSig.mk none (Go.Surface.identName n) (Go.Surface.paramList ps) [Go.Surface.typeOf r]
+    Go.Surface.SSig.mk none (Go.Surface.identName n) (Go.Surface.paramList ps) [Go.Surface.typeOf r] []
     ; (precedence := typeDeclLevel)
   "func" "(" rv ")" n "(" ")" <==>
-    Go.Surface.SSig.mk (Go.Surface.recvOf rv) (Go.Surface.identName n) [] []
+    Go.Surface.SSig.mk (Go.Surface.recvOf rv) (Go.Surface.identName n) [] [] []
     ; (precedence := typeDeclLevel)
   "func" "(" rv ")" n "(" ps ")" <==>
-    Go.Surface.SSig.mk (Go.Surface.recvOf rv) (Go.Surface.identName n) (Go.Surface.paramList ps) []
+    Go.Surface.SSig.mk (Go.Surface.recvOf rv) (Go.Surface.identName n) (Go.Surface.paramList ps) [] []
     ; (precedence := typeDeclLevel)
   "func" "(" rv ")" n "(" ")" r <==>
-    Go.Surface.SSig.mk (Go.Surface.recvOf rv) (Go.Surface.identName n) [] [Go.Surface.typeOf r]
+    Go.Surface.SSig.mk (Go.Surface.recvOf rv) (Go.Surface.identName n) [] [Go.Surface.typeOf r] []
     ; (precedence := typeDeclLevel)
   "func" "(" rv ")" n "(" ps ")" r <==>
     Go.Surface.SSig.mk (Go.Surface.recvOf rv) (Go.Surface.identName n) (Go.Surface.paramList ps)
-      [Go.Surface.typeOf r]
+      [Go.Surface.typeOf r] []
+    ; (precedence := typeDeclLevel)
+
+  -- Named results, `func Add64(x, y, carry uint64) (sum, carryOut uint64)`:
+  -- the result list is a parameter list in parentheses, grouped by the same
+  -- comma rule, and goes in `namedResults`. Two rules, for a function and a
+  -- method, each with a parameter list (every in-scope head with named
+  -- results has one). A result slot cannot begin with `(` otherwise, since
+  -- no type rule here opens with one, so these do not compete with the
+  -- unnamed-result rules above. A list of bare types, `(int, int)`, has no
+  -- `ParamList` instance and is refused here, as it is by go-oracle.
+  "func" n "(" ps ")" "(" rs ")" <==>
+    Go.Surface.SSig.mk none (Go.Surface.identName n) (Go.Surface.paramList ps) []
+      (Go.Surface.paramList rs)
+    ; (precedence := typeDeclLevel)
+  "func" "(" rv ")" n "(" ps ")" "(" rs ")" <==>
+    Go.Surface.SSig.mk (Go.Surface.recvOf rv) (Go.Surface.identName n) (Go.Surface.paramList ps) []
+      (Go.Surface.paramList rs)
     ; (precedence := typeDeclLevel)
 
 external go_typedecl (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.ident) (numberSyntax := "go") (lexicalSyntax := "go") where

@@ -21,13 +21,17 @@ open Go.Arith
 
 -- A carry or borrow in of 2 or 3. Go documents these as undefined, but its
 -- formulas still give a result, and `add64` and `sub64` are those formulas.
+-- These four agree with the earlier definitions too (the carry out
+-- `(x + y + carry) / 2^64` and the borrow out `x < y + borrow`), so they pin
+-- the values but do not tell the two apart.
 #guard add64 0 0 2 = (2, 0)
 #guard add64 0xffffffffffffffff 0 2 = (1, 1)
 #guard sub64 0 0 2 = (0xfffffffffffffffe, 1)
 #guard sub64 5 0 3 = (2, 0)
--- Two cases where the formulas differ from the 128-bit carry and the
--- comparison borrow: the carry out stays a single bit, and the borrow out
--- can be 0 even though `x < y + borrow`.
+-- The two guards that do tell them apart. `add64 (2^64-1) (2^64-1) 3`
+-- gives a carry out of 1 where `(x + y + carry) / 2^64` is 2: Go's carry
+-- out is a single bit. `sub64 2^63 (2^63-1) 3` gives a borrow out of 0
+-- where `x < y + borrow` gives 1.
 #guard add64 0xffffffffffffffff 0xffffffffffffffff 3 = (1, 1)
 #guard sub64 0x8000000000000000 0x7fffffffffffffff 3 = (0xfffffffffffffffe, 0)
 

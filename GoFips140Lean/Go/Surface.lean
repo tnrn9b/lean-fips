@@ -445,12 +445,17 @@ structure SParam where
 
 /-- A function or method head, `func (r T) name(params) result`. `recv` is the
     receiver's name and type, absent for a plain function; `params` are the
-    groups in source order; `results` are the result types (unnamed). -/
+    groups in source order; `results` are the result types when the results
+    are unnamed; `namedResults` are the result groups when they are named,
+    as in `func Add64(x, y, carry uint64) (sum, carryOut uint64)`, grouped
+    as `params` are. Go names either every result or none, so at most one of
+    `results` and `namedResults` is non-empty. -/
 structure SSig where
   recv : Option (String × SType)
   name : String
   params : List SParam
   results : List SType
+  namedResults : List SParam := []
   deriving DecidableEq, Repr
 
 /-- A `type` declaration: a definition `type T U`, which makes a new defined

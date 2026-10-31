@@ -73,6 +73,41 @@ private def ptrN (n : String) : SType := .ptr (.named none n)
   { recv := none, name := "f", params := [{ names := ["x"], ty := .named (some "pkg") "T" }],
     results := [.named (some "bits") "U"] }
 
+/-! ### Named results
+
+  A parenthesized list of named results, as math/bits writes them. The
+  groups go in `namedResults`, grouped as go/parser groups them, and
+  `results` stays empty: it holds unnamed result types only. -/
+
+#guard (fromExternal go_sig "func Add64(x, y, carry uint64) (sum, carryOut uint64)" : SSig) =
+  { recv := none, name := "Add64",
+    params := [{ names := ["x", "y", "carry"], ty := .basic "uint64" }],
+    results := [],
+    namedResults := [{ names := ["sum", "carryOut"], ty := .basic "uint64" }] }
+
+#guard (fromExternal go_sig "func Sub64(x, y, borrow uint64) (diff, borrowOut uint64)" : SSig) =
+  { recv := none, name := "Sub64",
+    params := [{ names := ["x", "y", "borrow"], ty := .basic "uint64" }],
+    results := [],
+    namedResults := [{ names := ["diff", "borrowOut"], ty := .basic "uint64" }] }
+
+#guard (fromExternal go_sig "func Mul64(x, y uint64) (hi, lo uint64)" : SSig) =
+  { recv := none, name := "Mul64",
+    params := [{ names := ["x", "y"], ty := .basic "uint64" }],
+    results := [],
+    namedResults := [{ names := ["hi", "lo"], ty := .basic "uint64" }] }
+
+-- Several result groups, and a method.
+#guard (fromExternal go_sig "func (e *P256Element) f(a int) (q uint64, s, t []byte)" : SSig) =
+  { recv := some ("e", ptrN "P256Element"), name := "f",
+    params := [{ names := ["a"], ty := .basic "int" }],
+    results := [],
+    namedResults := [{ names := ["q"], ty := .basic "uint64" },
+                     { names := ["s", "t"], ty := .slice (.basic "byte") }] }
+
+-- A head with one unnamed result has no named results.
+#guard (fromExternal go_sig "func (e *P256Element) One() *P256Element" : SSig).namedResults = []
+
 /-! ### Refused heads
 
   Each is outside what the fiat files need, and each fails loudly. -/

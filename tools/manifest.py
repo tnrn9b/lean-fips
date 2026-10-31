@@ -63,6 +63,7 @@ class PinnedFile:
     lean_namespace: str | None
     functions: list[Function]
     translate: list[str] | None = None
+    std: bool = False
 
     def translates(self, fn: Function) -> bool:
         """Is `fn` one whose `<prefix>Ast` is emitted? With no `translate`
@@ -73,8 +74,12 @@ class PinnedFile:
     def set_path(self) -> str:
         """The file's path below crypto/internal/, as tools/phase1-set.tsv
         writes it: `package` is the package path below fips140, and
-        `fips140` names the root package itself."""
+        `fips140` names the root package itself. For a standard-library file
+        outside fips140 (`std`), `package` is its import path and this is the
+        path below GOROOT/src, e.g. `math/bits/bits.go`."""
         base = os.path.basename(self.path)
+        if self.std:
+            return "%s/%s" % (self.package, base)
         if self.package == "fips140":
             return "fips140/%s" % base
         return "fips140/%s/%s" % (self.package, base)
@@ -160,7 +165,7 @@ def _file(table, index):
     _no_unknown_keys(
         table,
         {"path", "sha256", "package", "out", "lean_module", "lean_namespace", "function",
-         "translate"},
+         "translate", "std"},
         where, "[[file]]",
     )
     functions = [
@@ -196,6 +201,7 @@ def _file(table, index):
         lean_namespace=_get(table, "lean_namespace", str, where, required=False),
         functions=functions,
         translate=translate,
+        std=_get(table, "std", bool, where, required=False, default=False),
     )
 
 

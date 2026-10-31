@@ -16,6 +16,9 @@
 # for the root package). With the file's base name it gives the path that
 # tools/phase1-set.tsv uses, and `normalize-go.py --check-scope` holds the
 # manifest's functions to that set.
+# A standard-library file outside fips140 says `std = true`: its `package`
+# is its import path (`math/bits`), and `--check-scope` notes its functions
+# rather than looking for them in the set, which holds fips140's only.
 #
 # Per function: `name`; `receiver`, the receiver's base type name for a
 # method (absent for a plain function); `prefix`, the Lean name prefix, unique
@@ -2030,3 +2033,27 @@ name = "EarlyExporterMasterSecret"
 receiver = "EarlySecret"
 prefix = "earlySecretEarlyExporterMasterSecret"
 
+
+# math/bits is outside fips140 (`std = true`): `package` is its import path,
+# and the file sits at that path below reference/go1.24.7. The whole file is
+# pinned; only Add64 and Sub64 are derived so far. Mul64 is pinned but not
+# yet derived, since its body declares a local `const`, which the statement
+# grammar does not yet parse. The prefixes carry the package name
+# (`bitsAdd64`), so they do not read as the Lean helpers `add64` and `sub64`.
+[[file]]
+path = "reference/go1.24.7/math/bits/bits.go"
+sha256 = "0956e3586b4cf3f4605382523e55c018d58924bc688982431d6b7cda99d10ecd"
+package = "math/bits"
+std = true
+out = "GoFips140Lean/Phase1/BitsSrc.lean"
+lean_module = "GoFips140Lean.Phase1.BitsSrc"
+lean_namespace = "Go.Phase1.Bits"
+translate = ["Add64", "Sub64"]
+
+[[file.function]]
+name = "Add64"
+prefix = "bitsAdd64"
+
+[[file.function]]
+name = "Sub64"
+prefix = "bitsSub64"
