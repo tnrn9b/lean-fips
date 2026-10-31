@@ -126,3 +126,13 @@ anything is built on top.
 - The rest of `math/bits`.
 - All of `byteorder`.
 - Calls that return several values in the evaluator.
+
+## Amendment 1 (2026-10-31): one helper lemma gains a hypothesis
+
+`sub64_zero_borrow` states the borrow of `sub64 c 0 b` with no bound on the
+borrow-in `b`. Under Go's formula it is false for `b` above 1: with `c = 0`
+and `b = 2^64 - 1`, Go's borrow is 0. The lemma gains `b.toNat ≤ 1`, which is
+the domain the old statement was ever used on. Its two callers, in
+`montMul_correct` and `modAdd_correct`, pass a borrow that is already known
+to be at most 1. No other theorem statement changes, and none of the
+correctness theorems or gate theorems change.
