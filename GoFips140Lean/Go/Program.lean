@@ -44,13 +44,12 @@ def unsnoc? {α : Type} : List α → Option (List α × α)
 
     An unknown function, a wrong arity and duplicate parameter names are
     refusals, as in `runFn`. So is a body that takes the address of a local
-    it declares more than once (`addrShadowFree`): a pointer names a variable
-    by name, so the name must mean one variable throughout.
-
-    `runFn` does not need that check. It runs with `Calls.none`, so no call
-    can receive a pointer, and a pointer value cannot be stored (`reqNoPtr`),
-    so a pointer there never outlives the expression that takes the
-    address. -/
+    it declares more than once (`addrShadowFree`). That check is defensive:
+    a pointer names a variable by name, but since a pointer cannot be stored
+    (`reqNoPtr`) or returned into its own frame (`reqRet`), it never outlives
+    the call it is passed to, so no later declaration could meet it. The
+    check keeps "a name means one variable" true syntactically as well.
+    `runFn`, which runs with `Calls.none`, does not make it. -/
 def invoke (prog : Program) (calls : Calls) (f : String) (args : List GoValue)
     (st : State) : Except GoPanic (Option GoValue × State) := do
   let fn ← reqVal (prog.lookup f)

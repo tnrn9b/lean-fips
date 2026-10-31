@@ -30,8 +30,8 @@
        SOURCE type's signedness, then reinterpret into the target. Eleven
        conversions are named below. The last three (`int_to_u64`,
        `u64_to_u8`, `u8_to_u64`) were added on 2026-10-30 for the nistec
-       fiat code (`Select`, `ToBytes`, `FromBytes`); tools/goprobe-shift's
-       the later probes test each at its boundary values, run on go1.24.7
+       fiat code (`Select`, `ToBytes`, `FromBytes`); tools/goprobe-shift
+       tests each at its boundary values, and was run on go1.24.7
        linux/amd64 and on go1.24.13 darwin/arm64 with the same values.
   (A5) For a nonzero divisor, Go's `/` and `%` on each fragment integer type
        (uint8/byte, uint16, uint32, uint64, uint, int32, and int, which is

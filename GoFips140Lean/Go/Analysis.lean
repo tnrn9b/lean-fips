@@ -255,9 +255,12 @@ end
 /-! ### Addressed names and declarations
 
   A pointer to a local names it by frame and name (Go/Semantics.lean,
-  "Locations"), so a function that takes `&x` must not declare a second `x`
-  that the name could come to mean. `addrShadowFree` checks that statically,
-  for the whole body, when the function is entered. -/
+  "Locations"). `addrShadowFree` checks statically, for the whole body, that
+  a function that takes `&x` declares no second `x` the name could come to
+  mean. The check is defensive: the other two pointer restrictions (no
+  stored pointers, no pointer returned into the returning frame or above)
+  already ensure that a pointer never outlives the call it is passed to, so
+  no later declaration can meet a live pointer. -/
 
 mutual
 
@@ -329,9 +332,10 @@ def GoStmt.declaredList : List GoStmt → List String
 
 end
 
-/-- May a function with these parameters and this body take addresses of its
-    locals? Every name whose address the body takes is declared at most once,
-    parameters included, so the name means one variable throughout. A
+/-- Every name whose address the body takes is declared at most once,
+    parameters included, so the name means one variable throughout. This is
+    a defensive check, redundant given the other two pointer restrictions
+    (see the section comment above); it is not what makes pointers sound. A
     declaration inside a loop body counts once: each iteration's binding is
     discarded before the next, and a pointer cannot outlive the call it is
     passed to. -/

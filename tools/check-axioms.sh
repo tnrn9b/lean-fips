@@ -748,8 +748,13 @@ check_declared() {
 # THE TRUSTED SURFACE IS PINNED. `Go/Prelude.lean` (the types, the conversions
 # and assumptions A1-A5) and `Go/Semantics.lean` (the operator records, the
 # shift rules, `andNot`, `min2Val` and `convVal`'s identities; see its header)
-# are where the Go-to-Lean correspondence is TRUSTED rather than proved. A
-# change to either can change what every theorem in the project means without
+# are where the Go-to-Lean correspondence is TRUSTED rather than proved, and
+# the meaning of a program also rests on `Go/Value.lean` (values, the store
+# and frames), `Go/Bits.lean` (the declared `math/bits` stand-ins),
+# `Go/Analysis.lean` (the static checks the evaluator applies),
+# `Go/Program.lean` (calls and fuel) and `Go/Lower.lean` (the translation
+# from the parsed surface tree, which every derived body goes through). A
+# change to any of them can change what every theorem in the project means without
 # touching a single proof, and a freeze that is only a convention was broken
 # once already on this branch: `349babf` was a SOUNDNESS fix to `forCount`'s
 # bound guard, made to `Semantics.lean` after it was described as frozen.
@@ -759,6 +764,9 @@ check_declared() {
 # is recorded in the same commit. A docstring-only change still costs
 # one line here; that is the price of the file being unable to move silently.
 #
+#   Prelude.lean    0e0228dd... 2026-10-30: comment-only change (a garbled
+#                   sentence about tools/goprobe-shift in (A4) reworded).
+#                   Before that:
 #   Prelude.lean    79ca4f45... 2026-10-30: comment-only change (wording in the
 #                   header and docstrings; no code or statement touched).
 #                   Before that:
@@ -777,6 +785,9 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  d2a2d8bf... 2026-10-30: comment-only change (the header
+#                   names the whole trusted surface; `addrShadowFree` is
+#                   described as a defensive check). Before that:
 #   Semantics.lean  0d3b6618... 2026-10-30: comment-only change (wording in
 #                   comments and docstrings; no code or statement touched).
 #                   Before that:
@@ -791,11 +802,26 @@ check_declared() {
 #                   (no stored pointer, no dangling return). It was
 #                   360ad512... before that, behaviourally identical to 349babf
 #                   (5172b56f...) apart from header/docstring text.
+#   Value.lean      27d2028e... 2026-10-30: first pinned; values, the store,
+#                   frames and frame-relative pointers, as they stand.
+#   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
+#                   `math/bits` stand-ins, as they stand.
+#   Analysis.lean   fe5976cb... 2026-10-30: first pinned, after a comment-only
+#                   change (`addrShadowFree` described as defensive).
+#   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
+#                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      379dc654... 2026-10-30: first pinned, after a comment-only
+#                   change (one clause on `addrShadowFree`).
 #
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
-  "79ca4f4524be8a20e413cad98742f61447601bdcca4982bde74dd8cecf294732  GoFips140Lean/Go/Prelude.lean"
-  "0d3b661805383a6a16cb1c6ef9331a9bc329c3f01b4246b1b09db6a7aef282e7  GoFips140Lean/Go/Semantics.lean"
+  "0e0228dd14562095548f4ed87832da1c762c1f646e17eefea2754dbdf0f60429  GoFips140Lean/Go/Prelude.lean"
+  "d2a2d8bfba18506621e7175c47a450126f09256c5fc7e4bacc25fcee39ec79a5  GoFips140Lean/Go/Semantics.lean"
+  "27d2028ef5b7a8c72add6a02dd6e9f61ed709e7621d0a318b1701bce4743c254  GoFips140Lean/Go/Value.lean"
+  "be487415678f143fddac1f21ecc0a917ab72bfa7e600fa2fcf01304d6374f8de  GoFips140Lean/Go/Bits.lean"
+  "fe5976cbb19bb97c3c7cd7b8066d8e1e87b5cea618bbe07e257356de2c878f92  GoFips140Lean/Go/Analysis.lean"
+  "5badda7362c15af4f5f5ba8f456f0d76e2fec438e8a0c872b47da275337a5eb5  GoFips140Lean/Go/Program.lean"
+  "379dc6540a3bcf763cbb380c1e2d3d80f9369bcc9e908fb11c756066744be3a7  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

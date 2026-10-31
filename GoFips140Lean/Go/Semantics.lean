@@ -8,13 +8,17 @@
   below, and every one of them has at least one `none` case that is a decision
   rather than an omission.
 
-  TRUSTED SURFACE: THIS FILE AND Go/Prelude.lean, NOT PRELUDE ALONE. Prelude
-  holds the types, the eleven conversions and assumptions (A1)-(A4); it declares
-  no operator. (A2) is about overflow of `+ - * / <<` and (A3) about `>>`, so
-  the following Go-to-Lean correspondences are made HERE, are not covered by
-  any Prelude assumption, and are trusted exactly as Prelude is (validated
-  empirically -- the KAT, and tools/goprobe-shift for the shifts -- and not
-  proved):
+  TRUSTED SURFACE: THIS FILE, Go/Prelude.lean, Go/Value.lean (values, the
+  store and frames), Go/Bits.lean (the declared `math/bits` stand-ins),
+  Go/Analysis.lean (the static checks the evaluator applies), Go/Program.lean
+  (calls and fuel) and Go/Lower.lean (the translation from the surface tree
+  to the evaluated tree), NOT PRELUDE ALONE. Each is pinned by sha256 in
+  tools/check-axioms.sh. Prelude holds the types, the eleven conversions and
+  assumptions (A1)-(A5); it declares no operator. (A2) is about overflow of
+  `+ - * / <<` and (A3) about `>>`, so the following Go-to-Lean
+  correspondences are made HERE, are not covered by any Prelude assumption,
+  and are trusted exactly as Prelude is (validated empirically -- the KAT,
+  and tools/goprobe-shift for the shifts -- and not proved):
     1. the bitwise operators `& | ^` and unary `^`, mapped to Lean's
        `&&& ||| ^^^ ~~~` in the five `IntOps` records;
     2. the comparison primitives `lt` and `eq` in the same records, including
@@ -474,13 +478,18 @@ def min2Val : GoValue → GoValue → Option GoValue
   * NO DANGLING RETURN. A function may return a pointer only into a frame
     below its own (`reqRet`): its receiver, for instance, which points into
     the caller. A pointer to its own locals is refused.
-  * NO SHADOWING OF AN ADDRESSED NAME. A function whose body takes the
-    address of a variable `x` (`&x`, `&x[i]`, `&x.f`) may declare `x` at most
-    once, counting its parameters (`addrShadowFree`, checked when the
-    function is entered by `invoke`). The general rule, refusing every
-    `define` that shadows a name of the current frame, would refuse Phase 0
-    bodies that the tests pin as shadowing on purpose, so the narrower rule
-    is the one taken.
+  * NO SHADOWING OF AN ADDRESSED NAME, a defensive check. A function whose
+    body takes the address of a variable `x` (`&x`, `&x[i]`, `&x.f`) may
+    declare `x` at most once, counting its parameters (`addrShadowFree`,
+    checked when the function is entered by `invoke`). Given the two rules
+    above it is redundant: a pointer to `x` lives only while the call it was
+    passed to runs, and the caller declares nothing during that call, so a
+    later declaration of `x` can never meet a live pointer to the earlier
+    one. It is kept because it is cheap and makes "a name means one
+    variable" hold syntactically, not because any evaluation depends on it.
+    (The general rule, refusing every `define` that shadows a name of the
+    current frame, would refuse Phase 0 bodies that the tests pin as
+    shadowing on purpose.)
 
   Within the restrictions, an index past the end of an array is a refusal
   (`.typeError`), not a Go run-time panic, as for slices above.

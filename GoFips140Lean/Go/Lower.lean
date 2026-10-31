@@ -247,7 +247,8 @@ def lowered (s : List Surface.SStmt) (h : (lower s).isOk = true) : List GoStmt :
   For pointers and addresses it refuses what the evaluator would refuse,
   rather than emit it: a pointer stored in a variable or returned from a
   local's address, a pointer or slice `var` (no `nil`), and a body that takes
-  the address of a name it declares twice (`addrShadowFree`). It also
+  the address of a name it declares twice (`addrShadowFree`, a defensive
+  check the evaluator makes too; see Go/Analysis.lean). It also
   refuses loops, a user call in expression position, `bits.F` outside a tuple
   assignment, several results, and any type the table does not hold. It
   refuses a constant out of range for its type where it gives the constant
