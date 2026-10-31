@@ -3600,6 +3600,8 @@ been broken once, by `349babf`, a soundness fix to `Semantics.lean`.
 A declared definition is a constant from a `GoFips140Lean` module whose
 docstring contains `GOFIPS: declared`: a body written by hand from documented
 behaviour, not derived from Go source. Today there is one, `XORBytes.result`.
+(The `math/bits` built-ins used to be declared too; see "The `math/bits`
+built-ins are justified by source".)
 The library check file reads them from the elaborated environment (generated
 equation lemmas such as `f.eq_1` are skipped, as in the completeness
 enumeration), and the gate fails in two cases. If their number differs from `DECLARED_COUNT` (1), it names
@@ -3876,8 +3878,9 @@ Phase 0 theorem statement changed.
 `GoStmt.tuple` assigns the two results of `bits.Mul64`, `Add64` or `Sub64`.
 Every argument is evaluated and every target resolved before either result
 is written, as Go's two-phase assignment requires. The three functions are
-declared stand-ins (Go/Bits.lean), bound to `Go.Arith.mul64`, `add64` and
-`sub64`; `DECLARED_COUNT` is 4. `GoStmt.call` hands its arguments to a
+built-ins (Go/Bits.lean), bound to `Go.Arith.mul64`, `add64` and
+`sub64` and proved equal to the lowered Go source (Gate/Bits.lean);
+`DECLARED_COUNT` is 1. `GoStmt.call` hands its arguments to a
 `Calls` parameter of the statement evaluator; Go/Program.lean builds one from
 a program table and fuel, and running out of fuel is `GoPanic.outOfFuel`,
 which is not a Go panic. `loopBoundSafe` refuses a loop whose body writes
@@ -4168,29 +4171,75 @@ curve's 11 fiat functions and 5 methods.
 * The integer conversions are the Prelude's named rules, including the
   three added for the fiat code: `int_to_u64`, `u64_to_u8` and `u8_to_u64`.
 
-### The three declared stand-ins
+### The `math/bits` built-ins are justified by source
 
 `bits.Mul64`, `bits.Add64` and `bits.Sub64` are bound to `Go.Arith.mul64`,
-`add64` and `sub64` (Go/Bits.lean). They are taken from Go's documented
-behaviour, not derived from Go source, so each is marked `-- GOFIPS` and
-counted by the axiom gate: `DECLARED_COUNT` is 4 (with `XORBytes.result`).
-They are assigned with `GoStmt.tuple`, which evaluates every argument and
-resolves every target before writing either result, as Go's two-phase
-assignment does.
+`add64` and `sub64` (Go/Bits.lean). They are assigned with `GoStmt.tuple`,
+which evaluates every argument and resolves every target before writing
+either result, as Go's two-phase assignment does. They are no longer
+declared: the pinned `reference/go1.24.7/math/bits/bits.go` is lowered into
+`bitsAdd64Fn`, `bitsSub64Fn` and `bitsMul64Fn` (Phase1/BitsSrc.lean), and
+Gate/Bits.lean proves, with the evaluator and kernel-only,
 
-Until `math/bits` is derived from source, every evaluator theorem over a
-body containing a tuple assignment rests on these three stand-ins: such a
-theorem is true of `mul64`, `add64` and `sub64` as written, and says
-something about Go only as far as they match Go's documented `math/bits`.
-The gate's `[declared]` check fails only if a theorem's statement names a
-declared definition; it also reports, as information, every theorem whose
-statement or proof reaches one through the constants it uses
-(`GATE-DECLARED-VIA`, a cached transitive closure over
-`getUsedConstants`). That closure is over constants, not evaluation, so it
-over-approximates: any theorem that mentions the statement evaluator
-reaches the stand-ins through its `tuple` case, including the `subtle`
-theorems, whose bodies have no tuple. It lists 65 theorems today, among
-them `p256_kat_kernel` and the `p256Mul` measurement theorems.
+* `add64_source` and `sub64_source`: the lowered body's named results end
+  equal to `add64 x y c` and `sub64 x y c`, for every `x`, `y` and every
+  carry-in or borrow-in (including those above 1);
+* `mul64_source`: the lowered body's results are `mul64 x y`, in two steps
+  (`mul64_run` by `kernel_rfl`, then `mul64Hi_toNat` showing that no step of
+  Go's 32-bit-halves computation wraps);
+* `bitsAdd64_source`, `bitsSub64_source` and `bitsMul64_source`: the same
+  statements with the built-ins' own names.
+
+So an evaluator theorem over a body with a tuple assignment is about what
+Go's `math/bits` source computes, not about a hand-written model of its
+documentation. The trust base of those theorems is the evaluator, its pinned
+files under GoFips140Lean/Go/ and the Prelude; Phase 0's `XORBytes.result`
+is the one declared definition left, and only Phase 0 rests on it.
+
+**`add64` and `sub64` were redefined as Go's formulas.** Before, they were
+written from the documentation (`carry ≤ 1` assumed); they are now Go's
+expressions (`sum = x + y + carry`, `carryOut = ((x & y) | ((x | y) & ^sum))
+>> 63`, and `diff = x - y - borrow`, `borrowOut = ((^x & y) | (^(x ^ y) &
+diff)) >> 63`), so they agree with the source for every carry. This was
+checked by comparing every theorem statement before and after (the THEOREMS
+list and each statement's text were identical), and by re-proving every
+dependent theorem. One approved change to a helper: `sub64_zero_borrow`
+carries the hypothesis that the borrow-in is at most 1 (`hb`), because the
+borrow of `c - 0 - b` is only `c < b` in that range; it is a helper, not a
+published result. Guards (`#guard`) distinguish
+old from new: for carry 2 and 3 the old definition and the new one give
+different pairs, and the guards pin the new.
+
+**Compiled Go differs for carry-in 2 or 3.** On amd64 and arm64 the Go
+compiler replaces `Add64` and `Sub64` with a hardware add-with-carry that
+treats any nonzero carry-in or borrow-in as 1. Measured with the default
+build: `Add64(0, 0, 2) = (1, 0)` and `Sub64(5, 0, 3) = (4, 0)`; the source
+gives `(2, 0)` and `(2, 0)`. Go documents a carry above 1 as undefined, so
+neither is wrong, but the theorems are about the source semantics. The model
+agrees with compiled Go whenever the carry is 0 or 1, which covers
+everything fiat passes.
+
+**How the known answers were generated.** The `Add64`, `Sub64` and `Mul64`
+vectors were produced by Go with the intrinsics switched off (so the
+source's own code ran), and cross-checked against the default build
+wherever the carry is at most 1, where the two agree.
+
+**Mutation result.** On a scratch copy of BitsSrc.lean, the three `mask32`
+strings were changed (not by regenerating from mutated pinned text). The
+known-answer guards failed (`hi` came out `0xfffffffffffffffc` against the
+expected `0xfffffffffffffffe`), and the kernel refused `mul64_run`.
+
+**The gate.** `[declared]` now reports one declared definition, and
+`GATE-DECLARED-VIA` is empty: no theorem, `Go.Gate.P256*`, `Go.Gate.P256Eval*`,
+`Tests.MeasureP256Mul*`, `Go.Phase1*` and `Go.Gate.Bits*` included, reaches
+a declared definition through the constants it uses. The gate's `[declared]`
+check still fails only if a theorem's statement names a declared definition.
+`GATE-DECLARED-VIA` is a cached transitive closure over `getUsedConstants`,
+reported as information.
+
+**Build note.** After a change to a core file (anything under
+GoFips140Lean/Go/), a fully parallel `lake build` can exceed 16 GB. On a
+smaller machine build with fewer jobs (`lake build -j2`).
 
 ### The measurement decision
 
@@ -4382,11 +4431,17 @@ although only `b < p` is used; the generic theorem needs one operand below
 * The evaluator (Go/Semantics.lean) and the seven pinned files under
   GoFips140Lean/Go/, whose sha256 the gate checks.
 * The Prelude's conversion rules (Go/Prelude.lean).
-* The three `bits` stand-ins, `bits.Mul64`, `bits.Add64` and `bits.Sub64`,
-  bound to `Go.Arith.mul64`, `add64` and `sub64`. Every theorem here reaches
-  them: the gate's `GATE-DECLARED-VIA` output lists each of the 20
-  `Go.Gate.P256` theorems, among 106 in all, and `[declared]` stays at 4
-  declared definitions with no theorem statement naming one.
+
+Nothing declared is under these theorems. `bits.Mul64`, `bits.Add64` and
+`bits.Sub64` are the evaluator's built-ins (Go/Bits.lean), and
+Gate/Bits.lean proves them equal to the lowered Go source
+(`add64_source`, `sub64_source`, `mul64_source`, and the `bits*_source`
+forms), so the P-256 results are about what Go's `math/bits` source
+computes. The gate's `GATE-DECLARED-VIA` lists no `Go.Gate.P256` theorem, and
+`[declared]` is at 1 declared definition (Phase 0's `XORBytes.result`) with
+no theorem statement naming one. Those theorems are about Go's source
+semantics; see "The `math/bits` built-ins are justified by source" for the
+carry-in 2 or 3 difference in compiled Go.
 
 Proofs are kernel-only: the equalities with the evaluator are `kernel_rfl`
 (Go/KernelRfl.lean), and the footprint of every theorem is `propext`,
@@ -4400,8 +4455,6 @@ Proofs are kernel-only: the equalities with the evaluator are `kernel_rfl`
 * The other methods of `P256Element`, and the other fiat functions
   (`SetOne`, `FromMontgomery`, `ToMontgomery`, `ToBytes`, `FromBytes`) beyond
   their known-answer vectors.
-* `math/bits` from source: the three stand-ins above are taken from Go's
-  documented behaviour.
 * Constant time. Nothing here says anything about timing.
 
 ### How the rows were matched

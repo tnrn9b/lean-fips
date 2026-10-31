@@ -21,10 +21,17 @@ computes: `Go.Arith.add64`, `Go.Arith.sub64` and `Go.Arith.mul64`, which
   `mul64Hi_toNat` then shows by arithmetic that no step of that computation
   wraps, so the high word is `(x * y) / 2^64` over `Nat`.
 
-The statements name `Go.Arith.*`. The `Go.bits*` stand-ins are marked as
-declared in Go/Bits.lean, and the axiom gate refuses a theorem whose
-statement names a declared definition; `Go.bitsAdd64 x y c` unfolds to
-`Go.Arith.add64 x y c`, and likewise for the other two. -/
+The main statements name `Go.Arith.*`; `bitsAdd64_source`, `bitsSub64_source`
+and `bitsMul64_source` state the same thing with the evaluator's built-in
+names `Go.bitsAdd64`, `Go.bitsSub64` and `Go.bitsMul64`, which unfold to
+`Go.Arith.add64`, `sub64` and `mul64`.
+
+The claims are about Go's source semantics. Compiled Go on amd64 and arm64
+replaces `Add64` and `Sub64` with a hardware add-with-carry that treats any
+nonzero carry-in or borrow-in as 1, so for a carry-in or borrow-in of 2 or 3,
+which Go documents as undefined, a compiled program can differ from the
+source. The model agrees with compiled Go whenever the carry is 0 or 1, which
+covers everything fiat passes. -/
 
 namespace Go.Gate.Bits
 
@@ -254,5 +261,25 @@ theorem mul64_source (x y : UInt64) :
     runBits bitsMul64Fn ["hi", "lo"] [("x", .u64 x), ("y", .u64 y)]
       = some [.u64 (Go.Arith.mul64 x y).1, .u64 (Go.Arith.mul64 x y).2] := by
   rw [mul64_run, mul64Hi_eq_mul64_hi, mul_eq_mul64_lo]
+
+/-! ## The same, in the built-ins' names -/
+
+theorem bitsAdd64_source (x y c : UInt64) :
+    runBits bitsAdd64Fn ["sum", "carryOut"] [("x", .u64 x), ("y", .u64 y), ("carry", .u64 c)]
+      = some [.u64 (Go.bitsAdd64 x y c).1, .u64 (Go.bitsAdd64 x y c).2] := by
+  unfold Go.bitsAdd64
+  exact add64_source x y c
+
+theorem bitsSub64_source (x y c : UInt64) :
+    runBits bitsSub64Fn ["diff", "borrowOut"] [("x", .u64 x), ("y", .u64 y), ("borrow", .u64 c)]
+      = some [.u64 (Go.bitsSub64 x y c).1, .u64 (Go.bitsSub64 x y c).2] := by
+  unfold Go.bitsSub64
+  exact sub64_source x y c
+
+theorem bitsMul64_source (x y : UInt64) :
+    runBits bitsMul64Fn ["hi", "lo"] [("x", .u64 x), ("y", .u64 y)]
+      = some [.u64 (Go.bitsMul64 x y).1, .u64 (Go.bitsMul64 x y).2] := by
+  unfold Go.bitsMul64
+  exact mul64_source x y
 
 end Go.Gate.Bits

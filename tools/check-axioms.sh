@@ -82,10 +82,11 @@ ALLOW_NATIVE=(
 )
 
 # The number of definitions whose docstring contains `GOFIPS: declared`. Today
-# that is `XORBytes.result` and the three `math/bits` stand-ins in
-# Go/Bits.lean (`bitsMul64`, `bitsAdd64`, `bitsSub64`, bound to
-# `Go.Arith.mul64`, `add64` and `sub64`). Changing the number is a deliberate act.
-DECLARED_COUNT=4
+# that is `XORBytes.result` alone. The three `math/bits` built-ins in
+# Go/Bits.lean (`bitsMul64`, `bitsAdd64`, `bitsSub64`) are no longer declared:
+# Gate/Bits.lean proves the lowered Go source equal to them. Changing the
+# number is a deliberate act.
+DECLARED_COUNT=1
 
 # The ONLY axioms any theorem footprint may contain. This is an ALLOWLIST, and
 # it is enforced positively in `scan_axioms`: every name in every
@@ -565,8 +566,8 @@ THEOREMS=(
   "Go.Gate.P256.select_correct_alias"
   # math/bits from source (Gate/Bits.lean): Add64, Sub64 and Mul64, lowered
   # from the pinned bits.go and run by the evaluator, give the built-ins'
-  # results for every input. The statements name Go.Arith.add64, sub64 and
-  # mul64, which the declared stand-ins in Go/Bits.lean are bound to.
+  # results for every input. The first statements name Go.Arith.add64, sub64
+  # and mul64; the bits*_source forms name the built-ins in Go/Bits.lean.
   "Go.Gate.Bits.add64_resultNames"
   "Go.Gate.Bits.sub64_resultNames"
   "Go.Gate.Bits.mul64_resultNames"
@@ -583,6 +584,9 @@ THEOREMS=(
   "Go.Gate.Bits.mul_eq_mul64_lo"
   "Go.Gate.Bits.mul64Hi_eq_mul64_hi"
   "Go.Gate.Bits.mul64_source"
+  "Go.Gate.Bits.bitsAdd64_source"
+  "Go.Gate.Bits.bitsSub64_source"
+  "Go.Gate.Bits.bitsMul64_source"
 )
 
 # ---------------------------------------------------------------------------
@@ -930,7 +934,7 @@ check_declared() {
 # shift rules, `andNot`, `min2Val` and `convVal`'s identities; see its header)
 # are where the Go-to-Lean correspondence is TRUSTED rather than proved, and
 # the meaning of a program also rests on `Go/Value.lean` (values, the store
-# and frames), `Go/Bits.lean` (the declared `math/bits` stand-ins),
+# and frames), `Go/Bits.lean` (the `math/bits` built-ins),
 # `Go/Analysis.lean` (the static checks the evaluator applies),
 # `Go/Program.lean` (calls and fuel) and `Go/Lower.lean` (the translation
 # from the parsed surface tree, which every derived body goes through). A
@@ -984,6 +988,10 @@ check_declared() {
 #                   (5172b56f...) apart from header/docstring text.
 #   Value.lean      27d2028e... 2026-10-30: first pinned; values, the store,
 #                   frames and frame-relative pointers, as they stand.
+#   Bits.lean       e771142a... 2026-10-31: the three `math/bits` built-ins are
+#                   no longer marked declared; the docstrings point at the
+#                   theorems that equate them with the lowered Go source.
+#                   Before that:
 #   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
 #                   `math/bits` stand-ins, as they stand.
 #   Analysis.lean   fe5976cb... 2026-10-30: first pinned, after a comment-only
@@ -1005,7 +1013,7 @@ TRUSTED_SHA256=(
   "0e0228dd14562095548f4ed87832da1c762c1f646e17eefea2754dbdf0f60429  GoFips140Lean/Go/Prelude.lean"
   "d2a2d8bfba18506621e7175c47a450126f09256c5fc7e4bacc25fcee39ec79a5  GoFips140Lean/Go/Semantics.lean"
   "27d2028ef5b7a8c72add6a02dd6e9f61ed709e7621d0a318b1701bce4743c254  GoFips140Lean/Go/Value.lean"
-  "be487415678f143fddac1f21ecc0a917ab72bfa7e600fa2fcf01304d6374f8de  GoFips140Lean/Go/Bits.lean"
+  "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "fe5976cbb19bb97c3c7cd7b8066d8e1e87b5cea618bbe07e257356de2c878f92  GoFips140Lean/Go/Analysis.lean"
   "5badda7362c15af4f5f5ba8f456f0d76e2fec438e8a0c872b47da275337a5eb5  GoFips140Lean/Go/Program.lean"
   "37d8b2904ebec4c7504cab81ffcc377577bcdf2005bde963a51fe0f07ad6c2ae  GoFips140Lean/Go/Lower.lean"
