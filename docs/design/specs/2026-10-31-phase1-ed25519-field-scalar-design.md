@@ -169,3 +169,25 @@ work stops and the issue is reported before anything is built on top.
 - `SetBytes`, `Bytes` and other functions that use slices.
 - Panics.
 - Every other package.
+
+## Amendment 1 (2026-10-31): a call result may bind a frame pointer to a fresh local
+
+`callTo` into a name that is not yet bound declares it. That binding may hold
+a frame pointer returned by the callee. This is what lets
+`return v.Multiply(…)` lower to a lifted call followed by a return of the
+temporary. The rule that frame pointers are never stored has this one
+exception, and it stays sound for four reasons:
+
+- **Frame order.** The caller's return check refuses a pointer into its own
+  frame, and the callee's return check already bounds the pointer to a frame
+  at or below the caller. So the temporary always points strictly below its
+  own frame, and its frame dies first.
+- **No escape.** Every route to the heap or a global goes through the
+  stored-pointer check.
+- **No upward return.** Returning the temporary meets the return check
+  again.
+- **No shadowing.** The binding happens only when the name is unbound, and
+  the address-shadowing check counts it as a declaration.
+
+Allowing an `hptr` to overwrite another pointer location compares pointer
+kinds, not pointee types. That is sound for well-typed Go input.
