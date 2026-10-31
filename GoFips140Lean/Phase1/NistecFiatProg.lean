@@ -170,4 +170,70 @@ def runElement {n : Nat} (prog : Program) (method : String) (recv : Vector UInt6
     (args : List (Vector UInt64 n)) (extra : List GoValue := []) : Option (Vector UInt64 n) :=
   runElementAt prog method (recv :: args) (List.range (args.length + 1)) extra
 
+/-! ## Plain fiat functions
+
+  A fiat function such as `p256FromMontgomery(out1, arg1)` or
+  `p256ToBytes(out1 *[32]uint8, arg1 *[4]uint64)` takes pointers to arrays:
+  the output first, then the inputs. `runFiat` holds each in its own array
+  variable of the caller's frame and passes pointers to them, in order. -/
+
+/-- A `[n]uint64` array value (a field element's limbs, either domain). -/
+def limbsArg (v : List UInt64) : GoValue := .arr (v.map .u64)
+
+/-- A `[n]uint8` array value (a field element's bytes). -/
+def bytesArg (v : List UInt8) : GoValue := .arr (v.map .u8)
+
+/-- The name of the caller's variable holding pointer argument `i`: the
+    output is `i = 0`. -/
+def fiatVar : Nat → String
+  | 0 => "o"
+  | 1 => "a1"
+  | 2 => "a2"
+  | _ => "a3"
+
+/-- The caller's frame, from position `i` on: the `k`-th value in
+    `fiatVar (i + k)`. -/
+def fiatEnv : Nat → List GoValue → List (String × GoValue)
+  | _, [] => []
+  | i, v :: vs => (fiatVar i, v) :: fiatEnv (i + 1) vs
+
+/-- Run `f(&o, &a1, …)` from `prog` with fuel `fiatFuel`, the output `out`
+    and the inputs `args` held in the caller's frame (frame 0). The value of
+    the output variable after the call, or `none` unless the call returns
+    normally. -/
+def runFiat (prog : Program) (f : String) (out : GoValue) (args : List GoValue) :
+    Option GoValue :=
+  if args.length > 3 then none
+  else
+    let vals := out :: args
+    let st : State := { env := fiatEnv 0 vals, store := { arrays := fun _ => #[] } }
+    let ptrs := (List.range vals.length).map fun i => GoValue.ptr ⟨0, fiatVar i, []⟩
+    match runProg prog fiatFuel f ptrs st with
+    | .ok (_, st') => st'.env.lookup "o"
+    | .error _ => none
+
+/-- The elements of a `[n]uint64` array value. -/
+def u64s? : GoValue → Option (List UInt64)
+  | .arr es => es.mapM fun
+      | .u64 w => some w
+      | _ => none
+  | _ => none
+
+/-- The elements of a `[n]uint8` array value. -/
+def u8s? : GoValue → Option (List UInt8)
+  | .arr es => es.mapM fun
+      | .u8 w => some w
+      | _ => none
+  | _ => none
+
+/-- `runFiat` for a function whose output is limbs. -/
+def runFiatLimbs (prog : Program) (f : String) (out : GoValue) (args : List GoValue) :
+    Option (List UInt64) :=
+  (runFiat prog f out args).bind u64s?
+
+/-- `runFiat` for a function whose output is bytes. -/
+def runFiatBytes (prog : Program) (f : String) (out : GoValue) (args : List GoValue) :
+    Option (List UInt8) :=
+  (runFiat prog f out args).bind u8s?
+
 end Go.Phase1.NistecFiat

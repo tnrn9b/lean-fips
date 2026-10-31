@@ -43,6 +43,213 @@ type curveGen[T any, P fieldElement[T]] struct {
 	byteLen int
 	p       *big.Int
 	x       func(P) []uint64 // the receiver's Montgomery limbs
+	raw     rawFns
+}
+
+// rawFns calls the curve's unexported fiat functions on plain slices: each
+// copies `init` into the output array, so the output starts at a chosen
+// value, makes the call, and returns the output.
+type rawFns struct {
+	setOne    func(init []uint64) []uint64
+	fromMont  func(init, x []uint64) []uint64
+	toMont    func(init, x []uint64) []uint64
+	toBytes   func(init []byte, x []uint64) []byte
+	fromBytes func(init []uint64, x []byte) []uint64
+}
+
+// Built by a constructor, not as a composite literal of funcs, which the
+// linker refuses in a FIPS module package (a static table with relocations).
+//
+//go:noinline
+func newRawFns(setOne func([]uint64) []uint64, fromMont, toMont func([]uint64, []uint64) []uint64,
+	toBytes func([]byte, []uint64) []byte, fromBytes func([]uint64, []byte) []uint64) rawFns {
+	return rawFns{setOne: setOne, fromMont: fromMont, toMont: toMont, toBytes: toBytes, fromBytes: fromBytes}
+}
+
+func p224Raw() rawFns {
+	return newRawFns(
+		func(init []uint64) []uint64 {
+			var o p224MontgomeryDomainFieldElement
+			copy(o[:], init)
+			p224SetOne(&o)
+			return o[:]
+		},
+		func(init, x []uint64) []uint64 {
+			var o p224NonMontgomeryDomainFieldElement
+			var a p224MontgomeryDomainFieldElement
+			copy(o[:], init)
+			copy(a[:], x)
+			p224FromMontgomery(&o, &a)
+			return o[:]
+		},
+		func(init, x []uint64) []uint64 {
+			var o p224MontgomeryDomainFieldElement
+			var a p224NonMontgomeryDomainFieldElement
+			copy(o[:], init)
+			copy(a[:], x)
+			p224ToMontgomery(&o, &a)
+			return o[:]
+		},
+		func(init []byte, x []uint64) []byte {
+			var o [28]uint8
+			var a [4]uint64
+			copy(o[:], init)
+			copy(a[:], x)
+			p224ToBytes(&o, &a)
+			return o[:]
+		},
+		func(init []uint64, x []byte) []uint64 {
+			var o [4]uint64
+			var a [28]uint8
+			copy(o[:], init)
+			copy(a[:], x)
+			p224FromBytes(&o, &a)
+			return o[:]
+		})
+}
+
+func p256Raw() rawFns {
+	return newRawFns(
+		func(init []uint64) []uint64 {
+			var o p256MontgomeryDomainFieldElement
+			copy(o[:], init)
+			p256SetOne(&o)
+			return o[:]
+		},
+		func(init, x []uint64) []uint64 {
+			var o p256NonMontgomeryDomainFieldElement
+			var a p256MontgomeryDomainFieldElement
+			copy(o[:], init)
+			copy(a[:], x)
+			p256FromMontgomery(&o, &a)
+			return o[:]
+		},
+		func(init, x []uint64) []uint64 {
+			var o p256MontgomeryDomainFieldElement
+			var a p256NonMontgomeryDomainFieldElement
+			copy(o[:], init)
+			copy(a[:], x)
+			p256ToMontgomery(&o, &a)
+			return o[:]
+		},
+		func(init []byte, x []uint64) []byte {
+			var o [32]uint8
+			var a [4]uint64
+			copy(o[:], init)
+			copy(a[:], x)
+			p256ToBytes(&o, &a)
+			return o[:]
+		},
+		func(init []uint64, x []byte) []uint64 {
+			var o [4]uint64
+			var a [32]uint8
+			copy(o[:], init)
+			copy(a[:], x)
+			p256FromBytes(&o, &a)
+			return o[:]
+		})
+}
+
+func p384Raw() rawFns {
+	return newRawFns(
+		func(init []uint64) []uint64 {
+			var o p384MontgomeryDomainFieldElement
+			copy(o[:], init)
+			p384SetOne(&o)
+			return o[:]
+		},
+		func(init, x []uint64) []uint64 {
+			var o p384NonMontgomeryDomainFieldElement
+			var a p384MontgomeryDomainFieldElement
+			copy(o[:], init)
+			copy(a[:], x)
+			p384FromMontgomery(&o, &a)
+			return o[:]
+		},
+		func(init, x []uint64) []uint64 {
+			var o p384MontgomeryDomainFieldElement
+			var a p384NonMontgomeryDomainFieldElement
+			copy(o[:], init)
+			copy(a[:], x)
+			p384ToMontgomery(&o, &a)
+			return o[:]
+		},
+		func(init []byte, x []uint64) []byte {
+			var o [48]uint8
+			var a [6]uint64
+			copy(o[:], init)
+			copy(a[:], x)
+			p384ToBytes(&o, &a)
+			return o[:]
+		},
+		func(init []uint64, x []byte) []uint64 {
+			var o [6]uint64
+			var a [48]uint8
+			copy(o[:], init)
+			copy(a[:], x)
+			p384FromBytes(&o, &a)
+			return o[:]
+		})
+}
+
+func p521Raw() rawFns {
+	return newRawFns(
+		func(init []uint64) []uint64 {
+			var o p521MontgomeryDomainFieldElement
+			copy(o[:], init)
+			p521SetOne(&o)
+			return o[:]
+		},
+		func(init, x []uint64) []uint64 {
+			var o p521NonMontgomeryDomainFieldElement
+			var a p521MontgomeryDomainFieldElement
+			copy(o[:], init)
+			copy(a[:], x)
+			p521FromMontgomery(&o, &a)
+			return o[:]
+		},
+		func(init, x []uint64) []uint64 {
+			var o p521MontgomeryDomainFieldElement
+			var a p521NonMontgomeryDomainFieldElement
+			copy(o[:], init)
+			copy(a[:], x)
+			p521ToMontgomery(&o, &a)
+			return o[:]
+		},
+		func(init []byte, x []uint64) []byte {
+			var o [66]uint8
+			var a [9]uint64
+			copy(o[:], init)
+			copy(a[:], x)
+			p521ToBytes(&o, &a)
+			return o[:]
+		},
+		func(init []uint64, x []byte) []uint64 {
+			var o [9]uint64
+			var a [66]uint8
+			copy(o[:], init)
+			copy(a[:], x)
+			p521FromBytes(&o, &a)
+			return o[:]
+		})
+}
+
+// listLimbs renders limbs as a Lean `List UInt64` literal.
+func listLimbs(v []uint64) string {
+	p := make([]string, len(v))
+	for i, w := range v {
+		p[i] = fmt.Sprintf("0x%x", w)
+	}
+	return "[" + strings.Join(p, ", ") + "]"
+}
+
+// listBytes renders bytes as a Lean `List UInt8` literal.
+func listBytes(v []byte) string {
+	p := make([]string, len(v))
+	for i, w := range v {
+		p[i] = fmt.Sprint(w)
+	}
+	return "[" + strings.Join(p, ", ") + "]"
 }
 
 //go:noinline
@@ -100,10 +307,10 @@ func (c curveGen[T, P]) gen(t *testing.T, b *strings.Builder, kernel bool) int {
 	rng := rand.New(rand.NewSource(1))
 	pm1 := new(big.Int).Sub(c.p, big.NewInt(1))
 	ops := []P{
-		c.fromValue(t, big.NewInt(0)),                       // 0
-		c.fromLimbs(t, big.NewInt(1)),                       // limbs 1
-		c.fromValue(t, pm1),                                 // p - 1
-		P(new(T)).One(),                                     // R mod p
+		c.fromValue(t, big.NewInt(0)), // 0
+		c.fromLimbs(t, big.NewInt(1)), // limbs 1
+		c.fromValue(t, pm1),           // p - 1
+		P(new(T)).One(),               // R mod p
 		c.fromLimbs(t, new(big.Int).Sub(c.p, big.NewInt(0x1234))), // top limb set
 	}
 	for i := 0; i < 3; i++ {
@@ -246,6 +453,96 @@ func (c curveGen[T, P]) gen(t *testing.T, b *strings.Builder, kernel bool) int {
 	}
 	b.WriteString("\n")
 
+	// Plain fiat functions, called directly (they are unexported; the
+	// generator is inside the package). Each output starts at a value that
+	// differs from the expected one; `differs` refuses to emit a vector
+	// where they coincide.
+	differs := func(desc, init, want string) {
+		if init == want {
+			t.Fatalf("%s: %s: the output starts equal to its expected value", c.name, desc)
+		}
+	}
+	zeroL := make([]uint64, c.limbs)
+	zeroB := make([]byte, c.byteLen)
+	mont := func(i int) []uint64 { return append([]uint64(nil), c.x(ops[i])...) }
+	canon := func(i int) []uint64 { return c.raw.fromMont(zeroL, mont(i)) }
+	enc := func(i int) []byte { return c.raw.toBytes(zeroB, canon(i)) }
+	fn := func(f string) string { return c.name + f }
+
+	fmt.Fprintf(b, "/-! ### Plain fiat functions: `%s`, `%s`, `%s`, `%s`, `%s` -/\n\n",
+		fn("SetOne"), fn("FromMontgomery"), fn("ToMontgomery"), fn("ToBytes"), fn("FromBytes"))
+	for _, i := range []int{0, 2, 4, 5} {
+		init := mont(i)
+		want := c.raw.setOne(init)
+		desc := fmt.Sprintf("%s(&o) with o = operand %d", fn("SetOne"), i)
+		differs(desc, listLimbs(init), listLimbs(want))
+		emit(desc, fmt.Sprintf("runFiatLimbs %s \"%s\" (limbsArg %s) [] = some %s",
+			prog, fn("SetOne"), listLimbs(init), listLimbs(want)))
+	}
+	for _, j := range []int{1, 2, 4, 5} {
+		init, x := mont((j+2)%8), mont(j)
+		want := c.raw.fromMont(init, x)
+		desc := fmt.Sprintf("%s(&o, &x) with x = operand %d, o = operand %d", fn("FromMontgomery"), j, (j+2)%8)
+		differs(desc, listLimbs(init), listLimbs(want))
+		emit(desc, fmt.Sprintf("runFiatLimbs %s \"%s\" (limbsArg %s) [limbsArg %s] = some %s",
+			prog, fn("FromMontgomery"), listLimbs(init), listLimbs(x), listLimbs(want)))
+	}
+	for _, j := range []int{1, 2, 4, 6} {
+		init, x := mont((j+2)%8), canon(j)
+		want := c.raw.toMont(init, x)
+		desc := fmt.Sprintf("%s(&o, &x) with x the value of operand %d, o = operand %d", fn("ToMontgomery"), j, (j+2)%8)
+		differs(desc, listLimbs(init), listLimbs(want))
+		emit(desc, fmt.Sprintf("runFiatLimbs %s \"%s\" (limbsArg %s) [limbsArg %s] = some %s",
+			prog, fn("ToMontgomery"), listLimbs(init), listLimbs(x), listLimbs(want)))
+	}
+	for _, j := range []int{2, 4, 5, 7} {
+		init, x := enc((j+1)%8), canon(j)
+		want := c.raw.toBytes(init, x)
+		desc := fmt.Sprintf("%s(&o, &x) with x the value of operand %d, o the bytes of operand %d", fn("ToBytes"), j, (j+1)%8)
+		differs(desc, listBytes(init), listBytes(want))
+		emit(desc, fmt.Sprintf("runFiatBytes %s \"%s\" (bytesArg %s) [limbsArg %s] = some %s",
+			prog, fn("ToBytes"), listBytes(init), listLimbs(x), listBytes(want)))
+	}
+	for _, j := range []int{1, 2, 4, 6} {
+		init, x := canon((j+1)%8), enc(j)
+		want := c.raw.fromBytes(init, x)
+		desc := fmt.Sprintf("%s(&o, &x) with x the bytes of operand %d, o the value of operand %d", fn("FromBytes"), j, (j+1)%8)
+		differs(desc, listLimbs(init), listLimbs(want))
+		emit(desc, fmt.Sprintf("runFiatLimbs %s \"%s\" (limbsArg %s) [bytesArg %s] = some %s",
+			prog, fn("FromBytes"), listLimbs(init), listBytes(x), listLimbs(want)))
+	}
+	// Round trips: the intermediate output starts at another operand, and the
+	// final output starts at operand 0's limbs or value, never at x.
+	for _, j := range []int{2, 5} {
+		x := mont(j)
+		i1, i2 := mont((j+3)%8), mont(0)
+		mid := c.raw.fromMont(i1, x)
+		back := c.raw.toMont(i2, mid)
+		if listLimbs(back) != listLimbs(x) {
+			t.Fatalf("%s: ToMontgomery(FromMontgomery(x)) != x for operand %d", c.name, j)
+		}
+		desc := fmt.Sprintf("%s(%s(operand %d)) is operand %d", fn("ToMontgomery"), fn("FromMontgomery"), j, j)
+		differs(desc, listLimbs(i1), listLimbs(mid))
+		differs(desc, listLimbs(i2), listLimbs(back))
+		emit(desc, fmt.Sprintf("((runFiatLimbs %s \"%s\" (limbsArg %s) [limbsArg %s]).bind fun y => runFiatLimbs %s \"%s\" (limbsArg %s) [limbsArg y]) = some %s",
+			prog, fn("FromMontgomery"), listLimbs(i1), listLimbs(x), prog, fn("ToMontgomery"), listLimbs(i2), listLimbs(x)))
+	}
+	for _, j := range []int{4, 7} {
+		x := canon(j)
+		i1, i2 := enc((j+3)%8), canon(0)
+		mid := c.raw.toBytes(i1, x)
+		back := c.raw.fromBytes(i2, mid)
+		if listLimbs(back) != listLimbs(x) {
+			t.Fatalf("%s: FromBytes(ToBytes(x)) != x for operand %d", c.name, j)
+		}
+		desc := fmt.Sprintf("%s(%s(the value of operand %d)) is that value", fn("FromBytes"), fn("ToBytes"), j)
+		differs(desc, listBytes(i1), listBytes(mid))
+		differs(desc, listLimbs(i2), listLimbs(back))
+		emit(desc, fmt.Sprintf("((runFiatBytes %s \"%s\" (bytesArg %s) [limbsArg %s]).bind fun y => runFiatLimbs %s \"%s\" (limbsArg %s) [bytesArg y]) = some %s",
+			prog, fn("ToBytes"), listBytes(i1), listLimbs(x), prog, fn("FromBytes"), listLimbs(i2), listLimbs(x)))
+	}
+	b.WriteString("\n")
+
 	if kernel {
 		fmt.Fprintf(b, "set_option maxRecDepth 100000 in\n")
 		fmt.Fprintf(b, "/-- Every P-%s vector above, checked again by the kernel: `decide +kernel`\n    reduces each run of the evaluator in the kernel itself. -/\n", c.name[1:])
@@ -286,29 +583,38 @@ func TestGenFiatKAT(t *testing.T) {
 	p224 := newCurveGen[P224Element]("p224", "P224Element", 4, 28,
 		hex("ffffffffffffffffffffffffffffffff000000000000000000000001"),
 		func(e *P224Element) []uint64 { return e.x[:] })
+	p224.raw = p224Raw()
 	p256 := newCurveGen[P256Element]("p256", "P256Element", 4, 32,
 		hex("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"),
 		func(e *P256Element) []uint64 { return e.x[:] })
+	p256.raw = p256Raw()
 	p384 := newCurveGen[P384Element]("p384", "P384Element", 6, 48,
 		hex("fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff"),
 		func(e *P384Element) []uint64 { return e.x[:] })
+	p384.raw = p384Raw()
 	p521 := newCurveGen[P521Element]("p521", "P521Element", 9, 66,
 		new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 521), big.NewInt(1)),
 		func(e *P521Element) []uint64 { return e.x[:] })
+	p521.raw = p521Raw()
 
 	var b strings.Builder
 	fmt.Fprintf(&b, `/-
   AUTO-GENERATED by tools/gen-fiat-kat.sh — do not edit by hand.
 
-  Known-answer vectors for the Element methods of
-  crypto/internal/fips140/nistec/fiat, run through the evaluator from the
-  translated Go functions in GoFips140Lean/Phase1/NistecFiatProg.lean.
+  Known-answer vectors for crypto/internal/fips140/nistec/fiat, run through
+  the evaluator from the translated Go functions in
+  GoFips140Lean/Phase1/NistecFiatProg.lean: the Element methods (Add, Sub,
+  Mul, Square, Select, with `+"`runElement`"+`) and the plain fiat functions
+  SetOne, FromMontgomery, ToMontgomery, ToBytes and FromBytes (with
+  `+"`runFiatLimbs`"+` and `+"`runFiatBytes`"+`), including the round trips
+  ToMontgomery(FromMontgomery(x)) and FromBytes(ToBytes(x)).
 
-  Every expected value below was produced by CALLING the exported Element
-  methods (Add, Sub, Mul, Square, Select) of the real package, from a
-  generator compiled inside it (tools/kat/zz_fiat_kat_gen_test.go). An
-  operand is given as the Montgomery limbs Go holds in the Element's `+"`x`"+`
-  field after it is set up through SetBytes (or One, for R mod p).
+  Every expected value below was produced by CALLING the real package's code
+  from a generator compiled inside it (tools/kat/zz_fiat_kat_gen_test.go):
+  the exported Element methods, and the unexported fiat functions directly.
+  An operand is given as the Montgomery limbs Go holds in the Element's `+"`x`"+`
+  field after it is set up through SetBytes (or One, for R mod p); the
+  inputs of the plain functions are derived from the same operands.
 
   Provenance
     go version   %s
@@ -329,7 +635,9 @@ func TestGenFiatKAT(t *testing.T) {
     roughly quadratic to reduce in the kernel, and P-224 and P-384 are left to
     the same check as P-521 to keep the build short.
 
-  In every vector, aliased ones included, the receiver starts with limbs
+  In every vector the output starts at a value that differs from the
+  expected one (the generator refuses to emit a vector where they coincide).
+  For the methods: in every vector, aliased ones included, the receiver starts with limbs
   that differ from the expected result (the generator refuses to emit a
   vector where they coincide), so a call that does not write its receiver
   fails every vector. The receiver of non-aliased vector i is operand
