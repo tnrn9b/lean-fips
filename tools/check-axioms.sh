@@ -563,6 +563,26 @@ THEOREMS=(
   "Go.Gate.P256.sub_correct_alias"
   "Go.Gate.P256.select_correct"
   "Go.Gate.P256.select_correct_alias"
+  # math/bits from source (Gate/Bits.lean): Add64, Sub64 and Mul64, lowered
+  # from the pinned bits.go and run by the evaluator, give the built-ins'
+  # results for every input. The statements name Go.Arith.add64, sub64 and
+  # mul64, which the declared stand-ins in Go/Bits.lean are bound to.
+  "Go.Gate.Bits.add64_resultNames"
+  "Go.Gate.Bits.sub64_resultNames"
+  "Go.Gate.Bits.mul64_resultNames"
+  "Go.Gate.Bits.add64_source"
+  "Go.Gate.Bits.sub64_source"
+  "Go.Gate.Bits.mul64_run"
+  "Go.Gate.Bits.toNat_and_mask32"
+  "Go.Gate.Bits.toNat_shiftRight_32"
+  "Go.Gate.Bits.toNat_mul_of_lt"
+  "Go.Gate.Bits.toNat_add_of_lt"
+  "Go.Gate.Bits.mul_split_32"
+  "Go.Gate.Bits.mul_halves_le"
+  "Go.Gate.Bits.mul64Hi_toNat"
+  "Go.Gate.Bits.mul_eq_mul64_lo"
+  "Go.Gate.Bits.mul64Hi_eq_mul64_hi"
+  "Go.Gate.Bits.mul64_source"
 )
 
 # ---------------------------------------------------------------------------

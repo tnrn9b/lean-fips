@@ -168,19 +168,23 @@ def mathBitsSigTable : Go.SigTable :=
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
-/-- `Add64` (bits.go), translated whole: 3 statements. -/
+/-- `Add64` (bits.go), translated whole: 3 statements in the source body and
+    5 in the lowered body, which declares the 2 named results first. -/
 def bitsAdd64Fn : Go.GoFunc :=
   Go.loweredFn mathBitsTypeTable mathBitsSigTable bitsAdd64Sig bitsAdd64Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
-/-- `Sub64` (bits.go), translated whole: 3 statements. -/
+/-- `Sub64` (bits.go), translated whole: 3 statements in the source body and
+    5 in the lowered body, which declares the 2 named results first. -/
 def bitsSub64Fn : Go.GoFunc :=
   Go.loweredFn mathBitsTypeTable mathBitsSigTable bitsSub64Sig bitsSub64Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
-/-- `Mul64` (bits.go), translated whole: 13 statements. -/
+/-- `Mul64` (bits.go), translated whole: 13 statements in the source body and
+    14 in the lowered body, which declares the 2 named results first
+    and folds the 1 local constant away. -/
 def bitsMul64Fn : Go.GoFunc :=
   Go.loweredFn mathBitsTypeTable mathBitsSigTable bitsMul64Sig bitsMul64Surface (by decide +kernel)
 

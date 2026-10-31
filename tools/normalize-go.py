@@ -875,6 +875,53 @@ def stmt_count(src):
     return 0 if src == "" else len(src.split(";\n"))
 
 
+def const_stmt_count(src):
+    """The number of top-level local `const` declarations of a normalized body.
+    `lowerFn` folds each into the statements after it and emits nothing for
+    it, so the lowered body has this many statements fewer."""
+    return 0 if src == "" else sum(1 for s in src.split(";\n") if s.lstrip().startswith("const "))
+
+
+def named_result_count(sig_src):
+    """The number of named results in a normalized head (`decl_text`), 0 when
+    the results are unnamed or absent or the head is not known: in
+    `func Add64(x, y, carry uint64) (sum, carryOut uint64)` it is 2. `lowerFn`
+    declares each at the start of the body, so the lowered body has this many
+    statements more than the source body."""
+    if sig_src is None:
+        return 0
+    groups, depth, start = [], 0, None
+    for i, ch in enumerate(sig_src):
+        if ch == "(":
+            if depth == 0:
+                start = i + 1
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                groups.append(sig_src[start:i])
+    if sig_src.startswith("func ("):
+        groups = groups[1:]  # the receiver
+    if len(groups) < 2:
+        return 0
+    items, depth, cur = [], 0, ""
+    for ch in groups[1]:
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(ch, 0)
+        if ch == "," and depth == 0:
+            items.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    items.append(cur.strip())
+    # Named exactly when the last item is `name Type`: an identifier that is
+    # not a keyword opening a type (`chan int`, `func() int`), then the type.
+    last = items[-1].split(None, 1)
+    if len(last) < 2 or not last[0].isidentifier() \
+            or last[0] in ("chan", "func", "map", "struct", "interface"):
+        return 0
+    return len(items)
+
+
 WHOLE_SECTION = '''
 /-! ## Whole functions
 
@@ -950,13 +997,28 @@ def emit_whole_fns(group):
     for pf, r in wholes:
         key, prefix = r.fn.key, r.fn.prefix
         n = stmt_count(r.src)
+        k = named_result_count(r.sig_src)
+        c = const_stmt_count(r.src)
         args = "%sTypeTable %sSigTable %sSig %sSurface" % (pre, pre, prefix, prefix)
         out.append("")
         if n <= FN_DECIDE_MAX_STMTS:
             out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
             out.append("set_option maxHeartbeats %d in" % FN_MAX_HEARTBEATS)
-            out.append("/-- `%s` (%s), translated whole: %d statements. -/"
-                       % (key, os.path.basename(pf.path), n))
+            if k == 0 and c == 0:
+                out.append("/-- `%s` (%s), translated whole: %d statements. -/"
+                           % (key, os.path.basename(pf.path), n))
+            else:
+                how = []
+                if k:
+                    how.append("declares the %d named result%s first" % (k, "" if k == 1 else "s"))
+                if c:
+                    how.append("folds the %d local constant%s away" % (c, "" if c == 1 else "s"))
+                out.append("/-- `%s` (%s), translated whole: %d statements in the source body"
+                           " and" % (key, os.path.basename(pf.path), n))
+                lines = ["    %d in the lowered body, which %s" % (n + k - c, how[0])]
+                lines += ["    and %s" % h for h in how[1:]]
+                lines[-1] += ". -/"
+                out.extend(lines)
             out.append("def %sFn : Go.GoFunc :=" % prefix)
             out.append("  Go.loweredFn %s (by decide +kernel)" % args)
         else:
@@ -969,7 +1031,7 @@ def emit_whole_fns(group):
             out.append("-- `Go.lowerFn` accepts `%s`; `%sFn` is its result, one evaluated" % (key, prefix))
             out.append("-- statement per statement of the body.")
             out.append("#guard (Go.lowerFn %s).isOk" % args)
-            out.append("#guard %sFn.body.length = %d" % (prefix, n))
+            out.append("#guard %sFn.body.length = %d" % (prefix, n + k - c))
     return out
 
 
@@ -2204,6 +2266,22 @@ def selftest_manifest(failures, expect):
     sig_src = ("package p\nfunc F(x, y []byte) int {\n\treturn 0\n}\n"
                "func G(h func() hash.Hash, x interface{}) struct{ a int } {\n"
                "\treturn struct{ a int }{}\n}\nfunc H() {}\n")
+    for head, want in [
+            ("func Add64(x, y, carry uint64) (sum, carryOut uint64)", 2),
+            ("func Mul64(x, y uint64) (hi, lo uint64)", 2),
+            ("func F(x int) (n int, err error)", 2),
+            ("func F(x int) (uint64, error)", 0),
+            ("func F(x int) (func() int)", 0),
+            ("func F(x int) (chan int)", 0),
+            ("func F(x int) (f func(a, b int) int)", 1),
+            ("func F(x int) int", 0),
+            ("func F(x int)", 0),
+            ("func (e *T) M(a, b *T) *T", 0),
+            ("func (e *T) M(a *T) (r *T)", 1)]:
+        expect("selftest_named_results: %s" % head, named_result_count(head), want)
+    expect("selftest_const_stmts", const_stmt_count("const m = 1<<32 - 1;\nx0 := x & m;\n\nconst k = 2;\nreturn"), 2)
+    expect("selftest_const_stmts: none", const_stmt_count("sum = x + y;\nreturn"), 0)
+    expect("selftest_const_stmts: empty body", const_stmt_count(""), 0)
     expect("selftest_signature", extract_signature(sig_src, "F"), "(x, y []byte) int")
     expect("selftest_signature: braces in the signature",
            extract_signature(sig_src, "G"),
