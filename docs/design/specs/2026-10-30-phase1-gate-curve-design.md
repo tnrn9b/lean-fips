@@ -70,7 +70,8 @@ later work can import them.
    - an aliased form, in which the receiver is also the first operand
      (`e.Mul(e, e)`, `e.Add(e, t)`). Callers write this, and fiat writes its
      output only after reading every input limb, so the reference is
-     unchanged.
+     unchanged. That property is checked for each function before
+     the aliased theorem is stated.
 
    These replace the measurement theorems in the test library.
 3. **Rows.** `GoFips140Lean/Gate/P256Rows.lean` proves each fiat row
