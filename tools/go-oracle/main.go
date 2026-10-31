@@ -48,7 +48,10 @@
 // the mode prints `<name>#sig\t(sig ...)` per head, then
 // `<name>#types\t(...)` and `<name>#package\t"name"` per package, and checks
 // each normalized text against go/parser's reading of the pinned files; see
-// `sigLine` and `declLines`.
+// `sigLine` and `declLines`. A package entry may also carry the package-level
+// declarations a program package's whole functions use ("vars", with the
+// package's pinned files in "varfiles"); it prints `<name>#vars\t(...)` after
+// the package's `#package` line; see `varsLine`.
 package main
 
 import (
@@ -161,6 +164,9 @@ type fragmentEntry struct {
 	Decls     string   `json:"decls,omitempty"`
 	Package   string   `json:"package,omitempty"`
 	DeclFiles []string `json:"declfiles,omitempty"`
+	// Vars and VarFiles: see varsLine.
+	Vars     string   `json:"vars,omitempty"`
+	VarFiles []string `json:"varfiles,omitempty"`
 }
 
 // asts prints, in order: one body line per function entry (an entry without
@@ -195,6 +201,9 @@ func asts(path string) {
 		if e.Decls != "" {
 			types, pkg := declLines(e)
 			fmt.Printf("%s#types\t%s\n%s#package\t%s\n", e.Name, types, e.Name, pkg)
+			if e.Vars != "" {
+				fmt.Printf("%s#vars\t%s\n", e.Name, varsLine(e))
+			}
 		}
 	}
 }
@@ -384,7 +393,11 @@ func (c *converter) typeDecls(f *ast.File) []string {
 	return out
 }
 
-// declType is typ, and a struct type: named fields, one name each, no tags.
+// declType is typ, and a struct type: named fields, no tags. A field that
+// declares several names (`lo, hi uint64`) renders as one field per name,
+// the same type by the Go specification; the normalizer writes it that way
+// (`split_field_names` in tools/normalize-go.py), and the pinned file's
+// form renders the same here.
 func (c *converter) declType(e ast.Expr) string {
 	st, ok := e.(*ast.StructType)
 	if !ok {
@@ -392,13 +405,15 @@ func (c *converter) declType(e ast.Expr) string {
 	}
 	fields := []string{}
 	for _, fl := range st.Fields.List {
-		if len(fl.Names) != 1 {
-			c.refuse(fl, "struct field (want one name and a type)")
+		if len(fl.Names) == 0 {
+			c.refuse(fl, "struct field (want a name and a type)")
 		}
 		if fl.Tag != nil {
 			c.refuse(fl, "struct field tag")
 		}
-		fields = append(fields, "("+quote(c.name(fl.Names[0], "field name"))+" "+c.typ(fl.Type)+")")
+		for _, n := range fl.Names {
+			fields = append(fields, "("+quote(c.name(n, "field name"))+" "+c.typ(fl.Type)+")")
+		}
 	}
 	return "(struct (" + strings.Join(fields, " ") + "))"
 }
@@ -438,6 +453,102 @@ func declLines(e fragmentEntry) (string, string) {
 			e.Name, gs, ws)
 	}
 	return gs, quote(f.Name.Name)
+}
+
+// varsLine renders e.Vars, the package-level declarations a program
+// package's whole functions use, as the statements of a function body (the
+// `go` grammar reads them as statements: `const x T = e`, and `x := e` for
+// the package variable `var x = e`, which has no rule of its own). It fails
+// unless the pinned files e.VarFiles, in order, declare the same names in
+// the same order with the same renderings, each `var x = e` (one name, no
+// type, one value) read as `x := e` and each `const` as it is.
+func varsLine(e fragmentEntry) string {
+	render := func(what, body string) (string, []string) {
+		src := "package p\nfunc F() {\n" + body + "\n}\n"
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, e.Name+"-vars.go", src, 0)
+		if err != nil {
+			fail("asts: %s: the %s declarations do not parse: %v", e.Name, what, err)
+		}
+		fn := f.Decls[0].(*ast.FuncDecl)
+		var names []string
+		for _, st := range fn.Body.List {
+			switch st := st.(type) {
+			case *ast.DeclStmt:
+				gd, ok := st.Decl.(*ast.GenDecl)
+				if !ok || gd.Tok != token.CONST || len(gd.Specs) != 1 {
+					fail("asts: %s: a %s declaration other than one `const`", e.Name, what)
+				}
+				names = append(names, gd.Specs[0].(*ast.ValueSpec).Names[0].Name)
+			case *ast.AssignStmt:
+				if st.Tok != token.DEFINE || len(st.Lhs) != 1 {
+					fail("asts: %s: a %s declaration other than `x := e`", e.Name, what)
+				}
+				id, ok := st.Lhs[0].(*ast.Ident)
+				if !ok {
+					fail("asts: %s: a %s declaration other than `x := e`", e.Name, what)
+				}
+				names = append(names, id.Name)
+			default:
+				fail("asts: %s: a %s declaration of form %T", e.Name, what, st)
+			}
+		}
+		c := &converter{fset: fset, fn: e.Name + "#vars (" + what + ")"}
+		return c.stmts(fn.Body.List), names
+	}
+	got, names := render("normalized", e.Vars)
+	want := map[string]bool{}
+	for _, n := range names {
+		want[n] = true
+	}
+	if len(e.VarFiles) == 0 {
+		fail("asts: %s: package declarations with no pinned files", e.Name)
+	}
+	var parts []string
+	for _, path := range e.VarFiles {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			fail("asts: %v", err)
+		}
+		pfset, pf := parsePinned(path)
+		text := func(n ast.Node) string {
+			return string(src[pfset.Position(n.Pos()).Offset:pfset.Position(n.End()).Offset])
+		}
+		for _, d := range pf.Decls {
+			gd, ok := d.(*ast.GenDecl)
+			if !ok || (gd.Tok != token.CONST && gd.Tok != token.VAR) {
+				continue
+			}
+			for _, sp := range gd.Specs {
+				vs := sp.(*ast.ValueSpec)
+				hit := false
+				for _, n := range vs.Names {
+					hit = hit || want[n.Name]
+				}
+				if !hit {
+					continue
+				}
+				if gd.Lparen.IsValid() || len(vs.Names) != 1 || len(vs.Values) != 1 {
+					fail("asts: %s: %s: the declaration of %s is not one ungrouped name and value",
+						e.Name, path, vs.Names[0].Name)
+				}
+				if gd.Tok == token.CONST {
+					parts = append(parts, text(gd))
+				} else {
+					if vs.Type != nil {
+						fail("asts: %s: %s: var %s has a type (want `var x = e`)", e.Name, path, vs.Names[0].Name)
+					}
+					parts = append(parts, vs.Names[0].Name+" := "+text(vs.Values[0]))
+				}
+			}
+		}
+	}
+	pinned, _ := render("pinned", strings.Join(parts, "\n"))
+	if pinned != got {
+		fail("asts: %s: the normalized package declarations and the pinned files render differently:\n  normalized %s\n  pinned     %s",
+			e.Name, got, pinned)
+	}
+	return got
 }
 
 // astLine parses `package p; func F<signature> { <fragment> }` and renders the

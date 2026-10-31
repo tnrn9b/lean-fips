@@ -38,8 +38,11 @@
 # function: one that tools/normalize-go.py translates with its signature by
 # `Go.lowerFn` into `<prefix>Fn` (`is_whole`: every function of a
 # `*_fiat64.go` file of nistec/fiat, and the `Add`, `Sub`, `Mul`, `Square` and
-# `Select` methods of its four Element types). A whole function is never
-# listed in `translate` and has no refusal line.
+# `Select` methods of its four Element types). A file's `whole` key lists
+# more whole functions: each is translated with its signature, and against
+# its package's declarations, by `Go.lowerProgFn` (the edwards25519 field and
+# scalar). A whole function is never listed in `translate` and has no
+# refusal line.
 #
 # Per function, `rewrite` entries are the FRAGMENT REWRITES: deliberate,
 # non-mechanical substitutions forced by holes in the `GoExpr` fragment. They
@@ -705,6 +708,8 @@ out = "GoFips140Lean/Phase1/Edwards25519Src.lean"
 lean_module = "GoFips140Lean.Phase1.Edwards25519Src"
 lean_namespace = "Go.Phase1.Edwards25519.Src"
 translate = []
+whole = ["NewScalar", "Scalar.MultiplyAdd", "Scalar.Add", "Scalar.Subtract", "Scalar.Negate",
+         "Scalar.Multiply", "Scalar.Set", "Scalar.Equal"]
 
 [[file.function]]
 name = "NewScalar"
@@ -752,7 +757,10 @@ package = "edwards25519"
 out = "GoFips140Lean/Phase1/Edwards25519Src.lean"
 lean_module = "GoFips140Lean.Phase1.Edwards25519Src"
 lean_namespace = "Go.Phase1.Edwards25519.Src"
-translate = ["fiatScalarToBytes", "fiatScalarFromBytes"]
+translate = []
+whole = ["fiatScalarCmovznzU64", "fiatScalarMul", "fiatScalarAdd", "fiatScalarSub", "fiatScalarOpp",
+         "fiatScalarNonzero", "fiatScalarFromMontgomery", "fiatScalarToMontgomery",
+         "fiatScalarToBytes", "fiatScalarFromBytes"]
 
 [[file.function]]
 name = "fiatScalarCmovznzU64"
@@ -840,7 +848,15 @@ package = "edwards25519/field"
 out = "GoFips140Lean/Phase1/Edwards25519FieldSrc.lean"
 lean_module = "GoFips140Lean.Phase1.Edwards25519FieldSrc"
 lean_namespace = "Go.Phase1.Edwards25519Field.Src"
-translate = ["mask64Bits"]
+translate = []
+# Element.Equal, Element.IsNegative, Element.Absolute and Element.SqrtRatio
+# are not whole: they reach Bytes, which uses slices (see tools/refusals.tsv).
+# Element.Pow22523 is outside the Phase 1 set; SqrtRatio and the program
+# tables need it (SCOPE_CALLEES in tools/normalize-go.py).
+whole = ["Element.Zero", "Element.One", "Element.reduce", "Element.Add", "Element.Subtract",
+         "Element.Negate", "Element.Invert", "Element.Set", "mask64Bits", "Element.Select",
+         "Element.Swap", "Element.Multiply", "Element.Square", "Element.Mult32", "mul51",
+         "Element.Pow22523"]
 
 [[file.function]]
 name = "Zero"
@@ -935,6 +951,11 @@ name = "SqrtRatio"
 receiver = "Element"
 prefix = "elementSqrtRatio"
 
+[[file.function]]
+name = "Pow22523"
+receiver = "Element"
+prefix = "elementPow22523"
+
 [[file]]
 path = "reference/go1.24.7/edwards25519/field/fe_amd64_noasm.go"
 sha256 = "3f3d670d4da11ac2e68a8dfd69d869f955ea9a85264cf88ee55184e61f74ba2e"
@@ -943,6 +964,7 @@ out = "GoFips140Lean/Phase1/Edwards25519FieldSrc.lean"
 lean_module = "GoFips140Lean.Phase1.Edwards25519FieldSrc"
 lean_namespace = "Go.Phase1.Edwards25519Field.Src"
 translate = []
+whole = ["feMul", "feSquare"]
 
 [[file.function]]
 name = "feMul"
@@ -960,6 +982,7 @@ out = "GoFips140Lean/Phase1/Edwards25519FieldSrc.lean"
 lean_module = "GoFips140Lean.Phase1.Edwards25519FieldSrc"
 lean_namespace = "Go.Phase1.Edwards25519Field.Src"
 translate = []
+whole = ["Element.carryPropagate"]
 
 [[file.function]]
 name = "carryPropagate"
@@ -974,6 +997,8 @@ out = "GoFips140Lean/Phase1/Edwards25519FieldSrc.lean"
 lean_module = "GoFips140Lean.Phase1.Edwards25519FieldSrc"
 lean_namespace = "Go.Phase1.Edwards25519Field.Src"
 translate = []
+whole = ["mul64", "addMul64", "shiftRightBy51", "feMulGeneric", "feSquareGeneric",
+         "Element.carryPropagateGeneric"]
 
 [[file.function]]
 name = "mul64"

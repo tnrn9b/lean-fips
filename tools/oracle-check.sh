@@ -149,10 +149,11 @@ asts_main() {
       head -n 20 "$tmp/diff.txt" >&2
       return 1
     fi
-    # "<functions> <signatures> <packages>": body lines, `#sig` lines, and
-    # `#types` lines (each package also has a `#package` line).
-    awk -F'\t' '{ if ($1 ~ /#sig$/) s++; else if ($1 ~ /#types$/) t++; else if ($1 !~ /#package$/) f++ }
-      END { printf "%d %d %d\n", f, s, t }' "$tmp/oracle.txt" > "$tmp/count.txt"
+    # "<functions> <signatures> <packages> <declaration lists>": body lines,
+    # `#sig` lines, `#types` lines (each package also has a `#package` line)
+    # and `#vars` lines (a program package's package-level declarations).
+    awk -F'\t' '{ if ($1 ~ /#sig$/) s++; else if ($1 ~ /#types$/) t++; else if ($1 ~ /#vars$/) v++; else if ($1 !~ /#package$/) f++ }
+      END { printf "%d %d %d %d\n", f, s, t, v }' "$tmp/oracle.txt" > "$tmp/count.txt"
     compare_originals "$tmp/frags.json" || return 1
     compare_fixtures || return 1
     return 0
@@ -255,8 +256,8 @@ PY
   case "$mode" in
     asts)
       if compare; then
-        read -r nf ns np < "$tmp/count.txt"
-        echo "oracle-check: asts PASS ($nf functions, $ns signatures, the type declarations and package clause of $np package(s); originals: $(cut -d' ' -f1 "$tmp/orig-counts.txt") compared, $(cut -d' ' -f2 "$tmp/orig-counts.txt") skipped)"
+        read -r nf ns np nv < "$tmp/count.txt"
+        echo "oracle-check: asts PASS ($nf functions, $ns signatures, the type declarations and package clause of $np package(s), the package declarations of $nv; originals: $(cut -d' ' -f1 "$tmp/orig-counts.txt") compared, $(cut -d' ' -f2 "$tmp/orig-counts.txt") skipped)"
         exit 0
       fi
       exit 1

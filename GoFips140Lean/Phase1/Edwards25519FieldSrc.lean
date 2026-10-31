@@ -38,8 +38,9 @@
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
   * `<prefix>Fn` — only for a WHOLE function (`is_whole` in
     tools/normalize-go.py): `<prefix>Sig` and `<prefix>Surface` translated
-    together by `Go.lowerFn` into a `Go.GoFunc`, against the package's type
-    table. These are at the end of the module; see the section there.
+    together by `Go.lowerProgFn` into a `Go.GoFunc`, against the package's
+    type table and declarations. These are at the end of the module; see
+    the section there.
 
   **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
   ignores types and scope: a pointer parameter written through (`*out1 = x`,
@@ -56,39 +57,40 @@
   tools/refusals.tsv; the construct is repeated in the table below, both
   are given next to each function, and both are checked by a `#guard`, so a
   change in what `lower` does fails the build here. The table says
-  `translated` for a function with a `<prefix>Ast` and `lowerFn` for a whole
-  function.
+  `translated` for a function with a `<prefix>Ast` and `lowerProgFn` for a
+  whole function.
 
-  | function                      | prefix                       | lower      |
-  |-------------------------------|------------------------------|------------|
-  | Element.Zero                  | elementZero                  | assign     |
-  | Element.One                   | elementOne                   | assign     |
-  | Element.reduce                | elementReduce                | exprStmt   |
-  | Element.Add                   | elementAdd                   | assign     |
-  | Element.Subtract              | elementSubtract              | assign     |
-  | Element.Negate                | elementNegate                | call       |
-  | Element.Invert                | elementInvert                | varSpec    |
-  | Element.Set                   | elementSet                   | assign     |
-  | Element.Equal                 | elementEqual                 | define     |
-  | mask64Bits                    | mask64Bits                   | translated |
-  | Element.Select                | elementSelect                | call       |
-  | Element.Swap                  | elementSwap                  | call       |
-  | Element.IsNegative            | elementIsNegative            | call       |
-  | Element.Absolute              | elementAbsolute              | call       |
-  | Element.Multiply              | elementMultiply              | exprStmt   |
-  | Element.Square                | elementSquare                | exprStmt   |
-  | Element.Mult32                | elementMult32                | define     |
-  | mul51                         | mul51                        | define     |
-  | Element.SqrtRatio             | elementSqrtRatio             | call       |
-  | feMul                         | feMul                        | exprStmt   |
-  | feSquare                      | feSquare                     | exprStmt   |
-  | Element.carryPropagate        | elementCarryPropagate        | call       |
-  | mul64                         | mul64                        | define     |
-  | addMul64                      | addMul64                     | define     |
-  | shiftRightBy51                | shiftRightBy51               | sel        |
-  | feMulGeneric                  | feMulGeneric                 | sel        |
-  | feSquareGeneric               | feSquareGeneric              | sel        |
-  | Element.carryPropagateGeneric | elementCarryPropagateGeneric | sel        |
+  | function                      | prefix                       | lower       |
+  |-------------------------------|------------------------------|-------------|
+  | Element.Zero                  | elementZero                  | lowerProgFn |
+  | Element.One                   | elementOne                   | lowerProgFn |
+  | Element.reduce                | elementReduce                | lowerProgFn |
+  | Element.Add                   | elementAdd                   | lowerProgFn |
+  | Element.Subtract              | elementSubtract              | lowerProgFn |
+  | Element.Negate                | elementNegate                | lowerProgFn |
+  | Element.Invert                | elementInvert                | lowerProgFn |
+  | Element.Set                   | elementSet                   | lowerProgFn |
+  | Element.Equal                 | elementEqual                 | define      |
+  | mask64Bits                    | mask64Bits                   | lowerProgFn |
+  | Element.Select                | elementSelect                | lowerProgFn |
+  | Element.Swap                  | elementSwap                  | lowerProgFn |
+  | Element.IsNegative            | elementIsNegative            | call        |
+  | Element.Absolute              | elementAbsolute              | call        |
+  | Element.Multiply              | elementMultiply              | lowerProgFn |
+  | Element.Square                | elementSquare                | lowerProgFn |
+  | Element.Mult32                | elementMult32                | lowerProgFn |
+  | mul51                         | mul51                        | lowerProgFn |
+  | Element.SqrtRatio             | elementSqrtRatio             | call        |
+  | Element.Pow22523              | elementPow22523              | lowerProgFn |
+  | feMul                         | feMul                        | lowerProgFn |
+  | feSquare                      | feSquare                     | lowerProgFn |
+  | Element.carryPropagate        | elementCarryPropagate        | lowerProgFn |
+  | mul64                         | mul64                        | lowerProgFn |
+  | addMul64                      | addMul64                     | lowerProgFn |
+  | shiftRightBy51                | shiftRightBy51               | lowerProgFn |
+  | feMulGeneric                  | feMulGeneric                 | lowerProgFn |
+  | feSquareGeneric               | feSquareGeneric              | lowerProgFn |
+  | Element.carryPropagateGeneric | elementCarryPropagateGeneric | lowerProgFn |
 -/
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Lower
@@ -107,16 +109,19 @@ def elementZeroSrc : String :=
   "*v = *feZero;\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Zero`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
+/-- `Element.Zero`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementZeroFn`, at the end. -/
 def elementZeroSurface : List Go.Surface.SStmt :=
   fromExternal go "*v = *feZero;\nreturn v"
 
--- `Go.lower` refuses `Element.Zero` at `assign`, as tools/refusals.tsv records:
--- one target (a name or x[i]) and one value.
-#guard (match Go.lower elementZeroSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+/-- `Element.Zero`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementZeroSigSrc : String :=
+  "func (v *Element) Zero() *Element"
+
+/-- `Element.Zero`'s signature, parsed by the `go_sig` grammar. -/
+def elementZeroSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Zero() *Element"
 
 /-! ### `Element.One` (fe.go) -/
 
@@ -129,16 +134,19 @@ def elementOneSrc : String :=
   "*v = *feOne;\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.One`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
+/-- `Element.One`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementOneFn`, at the end. -/
 def elementOneSurface : List Go.Surface.SStmt :=
   fromExternal go "*v = *feOne;\nreturn v"
 
--- `Go.lower` refuses `Element.One` at `assign`, as tools/refusals.tsv records:
--- one target (a name or x[i]) and one value.
-#guard (match Go.lower elementOneSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+/-- `Element.One`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementOneSigSrc : String :=
+  "func (v *Element) One() *Element"
+
+/-- `Element.One`'s signature, parsed by the `go_sig` grammar. -/
+def elementOneSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) One() *Element"
 
 /-! ### `Element.reduce` (fe.go) -/
 
@@ -151,16 +159,19 @@ def elementReduceSrc : String :=
   "v.carryPropagate();\n\n\n\n\n\n\nc := (v.l0 + 19) >> 51;\nc = (v.l1 + c) >> 51;\nc = (v.l2 + c) >> 51;\nc = (v.l3 + c) >> 51;\nc = (v.l4 + c) >> 51;\n\n\n\nv.l0 += 19 * c;\n\nv.l1 += v.l0 >> 51;\nv.l0 = v.l0 & maskLow51Bits;\nv.l2 += v.l1 >> 51;\nv.l1 = v.l1 & maskLow51Bits;\nv.l3 += v.l2 >> 51;\nv.l2 = v.l2 & maskLow51Bits;\nv.l4 += v.l3 >> 51;\nv.l3 = v.l3 & maskLow51Bits;\n\nv.l4 = v.l4 & maskLow51Bits;\n\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.reduce`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `Element.reduce`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementReduceFn`, at the end. -/
 def elementReduceSurface : List Go.Surface.SStmt :=
   fromExternal go "v.carryPropagate();\n\n\n\n\n\n\nc := (v.l0 + 19) >> 51;\nc = (v.l1 + c) >> 51;\nc = (v.l2 + c) >> 51;\nc = (v.l3 + c) >> 51;\nc = (v.l4 + c) >> 51;\n\n\n\nv.l0 += 19 * c;\n\nv.l1 += v.l0 >> 51;\nv.l0 = v.l0 & maskLow51Bits;\nv.l2 += v.l1 >> 51;\nv.l1 = v.l1 & maskLow51Bits;\nv.l3 += v.l2 >> 51;\nv.l2 = v.l2 & maskLow51Bits;\nv.l4 += v.l3 >> 51;\nv.l3 = v.l3 & maskLow51Bits;\n\nv.l4 = v.l4 & maskLow51Bits;\n\nreturn v"
 
--- `Go.lower` refuses `Element.reduce` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower elementReduceSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
+/-- `Element.reduce`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementReduceSigSrc : String :=
+  "func (v *Element) reduce() *Element"
+
+/-- `Element.reduce`'s signature, parsed by the `go_sig` grammar. -/
+def elementReduceSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) reduce() *Element"
 
 /-! ### `Element.Add` (fe.go) -/
 
@@ -173,16 +184,19 @@ def elementAddSrc : String :=
   "v.l0 = a.l0 + b.l0;\nv.l1 = a.l1 + b.l1;\nv.l2 = a.l2 + b.l2;\nv.l3 = a.l3 + b.l3;\nv.l4 = a.l4 + b.l4;\n\n\n\n\nreturn v.carryPropagateGeneric()"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Add`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
+/-- `Element.Add`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementAddFn`, at the end. -/
 def elementAddSurface : List Go.Surface.SStmt :=
   fromExternal go "v.l0 = a.l0 + b.l0;\nv.l1 = a.l1 + b.l1;\nv.l2 = a.l2 + b.l2;\nv.l3 = a.l3 + b.l3;\nv.l4 = a.l4 + b.l4;\n\n\n\n\nreturn v.carryPropagateGeneric()"
 
--- `Go.lower` refuses `Element.Add` at `assign`, as tools/refusals.tsv records:
--- one target (a name or x[i]) and one value.
-#guard (match Go.lower elementAddSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+/-- `Element.Add`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementAddSigSrc : String :=
+  "func (v *Element) Add(a, b *Element) *Element"
+
+/-- `Element.Add`'s signature, parsed by the `go_sig` grammar. -/
+def elementAddSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Add(a, b *Element) *Element"
 
 /-! ### `Element.Subtract` (fe.go) -/
 
@@ -195,16 +209,19 @@ def elementSubtractSrc : String :=
   "v.l0 = (a.l0 + 0xFFFFFFFFFFFDA) - b.l0;\nv.l1 = (a.l1 + 0xFFFFFFFFFFFFE) - b.l1;\nv.l2 = (a.l2 + 0xFFFFFFFFFFFFE) - b.l2;\nv.l3 = (a.l3 + 0xFFFFFFFFFFFFE) - b.l3;\nv.l4 = (a.l4 + 0xFFFFFFFFFFFFE) - b.l4;\nreturn v.carryPropagate()"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Subtract`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
+/-- `Element.Subtract`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementSubtractFn`, at the end. -/
 def elementSubtractSurface : List Go.Surface.SStmt :=
   fromExternal go "v.l0 = (a.l0 + 0xFFFFFFFFFFFDA) - b.l0;\nv.l1 = (a.l1 + 0xFFFFFFFFFFFFE) - b.l1;\nv.l2 = (a.l2 + 0xFFFFFFFFFFFFE) - b.l2;\nv.l3 = (a.l3 + 0xFFFFFFFFFFFFE) - b.l3;\nv.l4 = (a.l4 + 0xFFFFFFFFFFFFE) - b.l4;\nreturn v.carryPropagate()"
 
--- `Go.lower` refuses `Element.Subtract` at `assign`, as tools/refusals.tsv records:
--- one target (a name or x[i]) and one value.
-#guard (match Go.lower elementSubtractSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+/-- `Element.Subtract`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementSubtractSigSrc : String :=
+  "func (v *Element) Subtract(a, b *Element) *Element"
+
+/-- `Element.Subtract`'s signature, parsed by the `go_sig` grammar. -/
+def elementSubtractSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Subtract(a, b *Element) *Element"
 
 /-! ### `Element.Negate` (fe.go) -/
 
@@ -217,16 +234,19 @@ def elementNegateSrc : String :=
   "return v.Subtract(feZero, a)"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Negate`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
+/-- `Element.Negate`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementNegateFn`, at the end. -/
 def elementNegateSurface : List Go.Surface.SStmt :=
   fromExternal go "return v.Subtract(feZero, a)"
 
--- `Go.lower` refuses `Element.Negate` at `call`, as tools/refusals.tsv records:
--- callee or arity (want len(e), min(a, b) or T(e)).
-#guard (match Go.lower elementNegateSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
+/-- `Element.Negate`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementNegateSigSrc : String :=
+  "func (v *Element) Negate(a *Element) *Element"
+
+/-- `Element.Negate`'s signature, parsed by the `go_sig` grammar. -/
+def elementNegateSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Negate(a *Element) *Element"
 
 /-! ### `Element.Invert` (fe.go) -/
 
@@ -239,16 +259,19 @@ def elementInvertSrc : String :=
   "var z2, z9, z11, z2_5_0, z2_10_0, z2_20_0, z2_50_0, z2_100_0, t Element;\n\nz2.Square(z);\nt.Square(&z2);\nt.Square(&t);\nz9.Multiply(&t, z);\nz11.Multiply(&z9, &z2);\nt.Square(&z11);\nz2_5_0.Multiply(&t, &z9);\n\nt.Square(&z2_5_0);\nfor i := 0; i < 4; i++ {\n    t.Square(&t)\n};\nz2_10_0.Multiply(&t, &z2_5_0);\n\nt.Square(&z2_10_0);\nfor i := 0; i < 9; i++ {\n    t.Square(&t)\n};\nz2_20_0.Multiply(&t, &z2_10_0);\n\nt.Square(&z2_20_0);\nfor i := 0; i < 19; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_20_0);\n\nt.Square(&t);\nfor i := 0; i < 9; i++ {\n    t.Square(&t)\n};\nz2_50_0.Multiply(&t, &z2_10_0);\n\nt.Square(&z2_50_0);\nfor i := 0; i < 49; i++ {\n    t.Square(&t)\n};\nz2_100_0.Multiply(&t, &z2_50_0);\n\nt.Square(&z2_100_0);\nfor i := 0; i < 99; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_100_0);\n\nt.Square(&t);\nfor i := 0; i < 49; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_50_0);\n\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\n\nreturn v.Multiply(&t, &z11)"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Invert`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `varSpec` (tools/refusals.tsv): a var declaration other than `var x T` (several names, or initial values). -/
+/-- `Element.Invert`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementInvertFn`, at the end. -/
 def elementInvertSurface : List Go.Surface.SStmt :=
   fromExternal go "var z2, z9, z11, z2_5_0, z2_10_0, z2_20_0, z2_50_0, z2_100_0, t Element;\n\nz2.Square(z);\nt.Square(&z2);\nt.Square(&t);\nz9.Multiply(&t, z);\nz11.Multiply(&z9, &z2);\nt.Square(&z11);\nz2_5_0.Multiply(&t, &z9);\n\nt.Square(&z2_5_0);\nfor i := 0; i < 4; i++ {\n    t.Square(&t)\n};\nz2_10_0.Multiply(&t, &z2_5_0);\n\nt.Square(&z2_10_0);\nfor i := 0; i < 9; i++ {\n    t.Square(&t)\n};\nz2_20_0.Multiply(&t, &z2_10_0);\n\nt.Square(&z2_20_0);\nfor i := 0; i < 19; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_20_0);\n\nt.Square(&t);\nfor i := 0; i < 9; i++ {\n    t.Square(&t)\n};\nz2_50_0.Multiply(&t, &z2_10_0);\n\nt.Square(&z2_50_0);\nfor i := 0; i < 49; i++ {\n    t.Square(&t)\n};\nz2_100_0.Multiply(&t, &z2_50_0);\n\nt.Square(&z2_100_0);\nfor i := 0; i < 99; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_100_0);\n\nt.Square(&t);\nfor i := 0; i < 49; i++ {\n    t.Square(&t)\n};\nt.Multiply(&t, &z2_50_0);\n\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\nt.Square(&t);\n\nreturn v.Multiply(&t, &z11)"
 
--- `Go.lower` refuses `Element.Invert` at `varSpec`, as tools/refusals.tsv records:
--- a var declaration other than `var x T` (several names, or initial values).
-#guard (match Go.lower elementInvertSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("varSpec", "a var declaration other than `var x T` (several names, or initial values)")
+/-- `Element.Invert`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementInvertSigSrc : String :=
+  "func (v *Element) Invert(z *Element) *Element"
+
+/-- `Element.Invert`'s signature, parsed by the `go_sig` grammar. -/
+def elementInvertSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Invert(z *Element) *Element"
 
 /-! ### `Element.Set` (fe.go) -/
 
@@ -261,16 +284,19 @@ def elementSetSrc : String :=
   "*v = *a;\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
+/-- `Element.Set`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementSetFn`, at the end. -/
 def elementSetSurface : List Go.Surface.SStmt :=
   fromExternal go "*v = *a;\nreturn v"
 
--- `Go.lower` refuses `Element.Set` at `assign`, as tools/refusals.tsv records:
--- one target (a name or x[i]) and one value.
-#guard (match Go.lower elementSetSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+/-- `Element.Set`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementSetSigSrc : String :=
+  "func (v *Element) Set(a *Element) *Element"
+
+/-- `Element.Set`'s signature, parsed by the `go_sig` grammar. -/
+def elementSetSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Set(a *Element) *Element"
 
 /-! ### `Element.Equal` (fe.go) -/
 
@@ -305,16 +331,19 @@ def mask64BitsSrc : String :=
   "return ^(uint64(cond) - 1)"
 
 set_option maxRecDepth 100000 in
-/-- `mask64Bits`'s body, parsed into the surface tree. -/
+/-- `mask64Bits`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `mask64BitsFn`, at the end. -/
 def mask64BitsSurface : List Go.Surface.SStmt :=
   fromExternal go "return ^(uint64(cond) - 1)"
 
-set_option maxRecDepth 100000 in
-/-- `mask64Bits`'s body, translated onto the evaluated forms: a translation
-    of the syntax only (pointers, package-level names, receivers and
-    types are not modelled; see the module header). -/
-def mask64BitsAst : List Go.GoStmt :=
-  Go.lowered mask64BitsSurface (by decide)
+/-- `mask64Bits`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def mask64BitsSigSrc : String :=
+  "func mask64Bits(cond int) uint64"
+
+/-- `mask64Bits`'s signature, parsed by the `go_sig` grammar. -/
+def mask64BitsSig : Go.Surface.SSig :=
+  fromExternal go_sig "func mask64Bits(cond int) uint64"
 
 /-! ### `Element.Select` (fe.go) -/
 
@@ -327,16 +356,19 @@ def elementSelectSrc : String :=
   "m := mask64Bits(cond);\nv.l0 = (m & a.l0) | (^m & b.l0);\nv.l1 = (m & a.l1) | (^m & b.l1);\nv.l2 = (m & a.l2) | (^m & b.l2);\nv.l3 = (m & a.l3) | (^m & b.l3);\nv.l4 = (m & a.l4) | (^m & b.l4);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Select`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): call of mask64Bits (want len, min or a conversion). -/
+/-- `Element.Select`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementSelectFn`, at the end. -/
 def elementSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "m := mask64Bits(cond);\nv.l0 = (m & a.l0) | (^m & b.l0);\nv.l1 = (m & a.l1) | (^m & b.l1);\nv.l2 = (m & a.l2) | (^m & b.l2);\nv.l3 = (m & a.l3) | (^m & b.l3);\nv.l4 = (m & a.l4) | (^m & b.l4);\nreturn v"
 
--- `Go.lower` refuses `Element.Select` at `call`, as tools/refusals.tsv records:
--- call of mask64Bits (want len, min or a conversion).
-#guard (match Go.lower elementSelectSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "call of mask64Bits (want len, min or a conversion)")
+/-- `Element.Select`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementSelectSigSrc : String :=
+  "func (v *Element) Select(a, b *Element, cond int) *Element"
+
+/-- `Element.Select`'s signature, parsed by the `go_sig` grammar. -/
+def elementSelectSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Select(a, b *Element, cond int) *Element"
 
 /-! ### `Element.Swap` (fe.go) -/
 
@@ -349,16 +381,19 @@ def elementSwapSrc : String :=
   "m := mask64Bits(cond);\nt := m & (v.l0 ^ u.l0);\nv.l0 ^= t;\nu.l0 ^= t;\nt = m & (v.l1 ^ u.l1);\nv.l1 ^= t;\nu.l1 ^= t;\nt = m & (v.l2 ^ u.l2);\nv.l2 ^= t;\nu.l2 ^= t;\nt = m & (v.l3 ^ u.l3);\nv.l3 ^= t;\nu.l3 ^= t;\nt = m & (v.l4 ^ u.l4);\nv.l4 ^= t;\nu.l4 ^= t"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Swap`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): call of mask64Bits (want len, min or a conversion). -/
+/-- `Element.Swap`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementSwapFn`, at the end. -/
 def elementSwapSurface : List Go.Surface.SStmt :=
   fromExternal go "m := mask64Bits(cond);\nt := m & (v.l0 ^ u.l0);\nv.l0 ^= t;\nu.l0 ^= t;\nt = m & (v.l1 ^ u.l1);\nv.l1 ^= t;\nu.l1 ^= t;\nt = m & (v.l2 ^ u.l2);\nv.l2 ^= t;\nu.l2 ^= t;\nt = m & (v.l3 ^ u.l3);\nv.l3 ^= t;\nu.l3 ^= t;\nt = m & (v.l4 ^ u.l4);\nv.l4 ^= t;\nu.l4 ^= t"
 
--- `Go.lower` refuses `Element.Swap` at `call`, as tools/refusals.tsv records:
--- call of mask64Bits (want len, min or a conversion).
-#guard (match Go.lower elementSwapSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "call of mask64Bits (want len, min or a conversion)")
+/-- `Element.Swap`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementSwapSigSrc : String :=
+  "func (v *Element) Swap(u *Element, cond int)"
+
+/-- `Element.Swap`'s signature, parsed by the `go_sig` grammar. -/
+def elementSwapSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Swap(u *Element, cond int)"
 
 /-! ### `Element.IsNegative` (fe.go) -/
 
@@ -415,16 +450,19 @@ def elementMultiplySrc : String :=
   "feMul(v, x, y);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Multiply`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `Element.Multiply`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementMultiplyFn`, at the end. -/
 def elementMultiplySurface : List Go.Surface.SStmt :=
   fromExternal go "feMul(v, x, y);\nreturn v"
 
--- `Go.lower` refuses `Element.Multiply` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower elementMultiplySurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
+/-- `Element.Multiply`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementMultiplySigSrc : String :=
+  "func (v *Element) Multiply(x, y *Element) *Element"
+
+/-- `Element.Multiply`'s signature, parsed by the `go_sig` grammar. -/
+def elementMultiplySig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Multiply(x, y *Element) *Element"
 
 /-! ### `Element.Square` (fe.go) -/
 
@@ -437,16 +475,19 @@ def elementSquareSrc : String :=
   "feSquare(v, x);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Square`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `Element.Square`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementSquareFn`, at the end. -/
 def elementSquareSurface : List Go.Surface.SStmt :=
   fromExternal go "feSquare(v, x);\nreturn v"
 
--- `Go.lower` refuses `Element.Square` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower elementSquareSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
+/-- `Element.Square`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementSquareSigSrc : String :=
+  "func (v *Element) Square(x *Element) *Element"
+
+/-- `Element.Square`'s signature, parsed by the `go_sig` grammar. -/
+def elementSquareSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Square(x *Element) *Element"
 
 /-! ### `Element.Mult32` (fe.go) -/
 
@@ -459,16 +500,19 @@ def elementMult32Src : String :=
   "x0lo, x0hi := mul51(x.l0, y);\nx1lo, x1hi := mul51(x.l1, y);\nx2lo, x2hi := mul51(x.l2, y);\nx3lo, x3hi := mul51(x.l3, y);\nx4lo, x4hi := mul51(x.l4, y);\nv.l0 = x0lo + 19*x4hi;\nv.l1 = x1lo + x0hi;\nv.l2 = x2lo + x1hi;\nv.l3 = x3lo + x2hi;\nv.l4 = x4lo + x3hi;\n\n\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Mult32`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv): one name and one value. -/
+/-- `Element.Mult32`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementMult32Fn`, at the end. -/
 def elementMult32Surface : List Go.Surface.SStmt :=
   fromExternal go "x0lo, x0hi := mul51(x.l0, y);\nx1lo, x1hi := mul51(x.l1, y);\nx2lo, x2hi := mul51(x.l2, y);\nx3lo, x3hi := mul51(x.l3, y);\nx4lo, x4hi := mul51(x.l4, y);\nv.l0 = x0lo + 19*x4hi;\nv.l1 = x1lo + x0hi;\nv.l2 = x2lo + x1hi;\nv.l3 = x3lo + x2hi;\nv.l4 = x4lo + x3hi;\n\n\nreturn v"
 
--- `Go.lower` refuses `Element.Mult32` at `define`, as tools/refusals.tsv records:
--- one name and one value.
-#guard (match Go.lower elementMult32Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("define", "one name and one value")
+/-- `Element.Mult32`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementMult32SigSrc : String :=
+  "func (v *Element) Mult32(x *Element, y uint32) *Element"
+
+/-- `Element.Mult32`'s signature, parsed by the `go_sig` grammar. -/
+def elementMult32Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Mult32(x *Element, y uint32) *Element"
 
 /-! ### `mul51` (fe.go) -/
 
@@ -481,16 +525,19 @@ def mul51Src : String :=
   "mh, ml := bits.Mul64(a, uint64(b));\nlo = ml & maskLow51Bits;\nhi = (mh << 13) | (ml >> 51);\nreturn"
 
 set_option maxRecDepth 100000 in
-/-- `mul51`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv): one name and one value. -/
+/-- `mul51`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `mul51Fn`, at the end. -/
 def mul51Surface : List Go.Surface.SStmt :=
   fromExternal go "mh, ml := bits.Mul64(a, uint64(b));\nlo = ml & maskLow51Bits;\nhi = (mh << 13) | (ml >> 51);\nreturn"
 
--- `Go.lower` refuses `mul51` at `define`, as tools/refusals.tsv records:
--- one name and one value.
-#guard (match Go.lower mul51Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("define", "one name and one value")
+/-- `mul51`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def mul51SigSrc : String :=
+  "func mul51(a uint64, b uint32) (lo uint64, hi uint64)"
+
+/-- `mul51`'s signature, parsed by the `go_sig` grammar. -/
+def mul51Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func mul51(a uint64, b uint32) (lo uint64, hi uint64)"
 
 /-! ### `Element.SqrtRatio` (fe.go) -/
 
@@ -514,6 +561,31 @@ def elementSqrtRatioSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("call", "call of new (want len, min or a conversion)")
 
+/-! ### `Element.Pow22523` (fe.go) -/
+
+/-- `Element.Pow22523`'s body, byte-exact from the pinned file. -/
+def elementPow22523GoSrc : String :=
+  "\n\tvar t0, t1, t2 Element\n\n\tt0.Square(x)             // x^2\n\tt1.Square(&t0)           // x^4\n\tt1.Square(&t1)           // x^8\n\tt1.Multiply(x, &t1)      // x^9\n\tt0.Multiply(&t0, &t1)    // x^11\n\tt0.Square(&t0)           // x^22\n\tt0.Multiply(&t1, &t0)    // x^31\n\tt1.Square(&t0)           // x^62\n\tfor i := 1; i < 5; i++ { // x^992\n\t\tt1.Square(&t1)\n\t}\n\tt0.Multiply(&t1, &t0)     // x^1023 -> 1023 = 2^10 - 1\n\tt1.Square(&t0)            // 2^11 - 2\n\tfor i := 1; i < 10; i++ { // 2^20 - 2^10\n\t\tt1.Square(&t1)\n\t}\n\tt1.Multiply(&t1, &t0)     // 2^20 - 1\n\tt2.Square(&t1)            // 2^21 - 2\n\tfor i := 1; i < 20; i++ { // 2^40 - 2^20\n\t\tt2.Square(&t2)\n\t}\n\tt1.Multiply(&t2, &t1)     // 2^40 - 1\n\tt1.Square(&t1)            // 2^41 - 2\n\tfor i := 1; i < 10; i++ { // 2^50 - 2^10\n\t\tt1.Square(&t1)\n\t}\n\tt0.Multiply(&t1, &t0)     // 2^50 - 1\n\tt1.Square(&t0)            // 2^51 - 2\n\tfor i := 1; i < 50; i++ { // 2^100 - 2^50\n\t\tt1.Square(&t1)\n\t}\n\tt1.Multiply(&t1, &t0)      // 2^100 - 1\n\tt2.Square(&t1)             // 2^101 - 2\n\tfor i := 1; i < 100; i++ { // 2^200 - 2^100\n\t\tt2.Square(&t2)\n\t}\n\tt1.Multiply(&t2, &t1)     // 2^200 - 1\n\tt1.Square(&t1)            // 2^201 - 2\n\tfor i := 1; i < 50; i++ { // 2^250 - 2^50\n\t\tt1.Square(&t1)\n\t}\n\tt0.Multiply(&t1, &t0)     // 2^250 - 1\n\tt0.Square(&t0)            // 2^251 - 2\n\tt0.Square(&t0)            // 2^252 - 4\n\treturn v.Multiply(&t0, x) // 2^252 - 3 -> x^(2^252-3)\n"
+
+/-- `Element.Pow22523`'s body after mechanical normalization. -/
+def elementPow22523Src : String :=
+  "var t0, t1, t2 Element;\n\nt0.Square(x);\nt1.Square(&t0);\nt1.Square(&t1);\nt1.Multiply(x, &t1);\nt0.Multiply(&t0, &t1);\nt0.Square(&t0);\nt0.Multiply(&t1, &t0);\nt1.Square(&t0);\nfor i := 1; i < 5; i++ {\n    t1.Square(&t1)\n};\nt0.Multiply(&t1, &t0);\nt1.Square(&t0);\nfor i := 1; i < 10; i++ {\n    t1.Square(&t1)\n};\nt1.Multiply(&t1, &t0);\nt2.Square(&t1);\nfor i := 1; i < 20; i++ {\n    t2.Square(&t2)\n};\nt1.Multiply(&t2, &t1);\nt1.Square(&t1);\nfor i := 1; i < 10; i++ {\n    t1.Square(&t1)\n};\nt0.Multiply(&t1, &t0);\nt1.Square(&t0);\nfor i := 1; i < 50; i++ {\n    t1.Square(&t1)\n};\nt1.Multiply(&t1, &t0);\nt2.Square(&t1);\nfor i := 1; i < 100; i++ {\n    t2.Square(&t2)\n};\nt1.Multiply(&t2, &t1);\nt1.Square(&t1);\nfor i := 1; i < 50; i++ {\n    t1.Square(&t1)\n};\nt0.Multiply(&t1, &t0);\nt0.Square(&t0);\nt0.Square(&t0);\nreturn v.Multiply(&t0, x)"
+
+set_option maxRecDepth 100000 in
+/-- `Element.Pow22523`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementPow22523Fn`, at the end. -/
+def elementPow22523Surface : List Go.Surface.SStmt :=
+  fromExternal go "var t0, t1, t2 Element;\n\nt0.Square(x);\nt1.Square(&t0);\nt1.Square(&t1);\nt1.Multiply(x, &t1);\nt0.Multiply(&t0, &t1);\nt0.Square(&t0);\nt0.Multiply(&t1, &t0);\nt1.Square(&t0);\nfor i := 1; i < 5; i++ {\n    t1.Square(&t1)\n};\nt0.Multiply(&t1, &t0);\nt1.Square(&t0);\nfor i := 1; i < 10; i++ {\n    t1.Square(&t1)\n};\nt1.Multiply(&t1, &t0);\nt2.Square(&t1);\nfor i := 1; i < 20; i++ {\n    t2.Square(&t2)\n};\nt1.Multiply(&t2, &t1);\nt1.Square(&t1);\nfor i := 1; i < 10; i++ {\n    t1.Square(&t1)\n};\nt0.Multiply(&t1, &t0);\nt1.Square(&t0);\nfor i := 1; i < 50; i++ {\n    t1.Square(&t1)\n};\nt1.Multiply(&t1, &t0);\nt2.Square(&t1);\nfor i := 1; i < 100; i++ {\n    t2.Square(&t2)\n};\nt1.Multiply(&t2, &t1);\nt1.Square(&t1);\nfor i := 1; i < 50; i++ {\n    t1.Square(&t1)\n};\nt0.Multiply(&t1, &t0);\nt0.Square(&t0);\nt0.Square(&t0);\nreturn v.Multiply(&t0, x)"
+
+/-- `Element.Pow22523`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementPow22523SigSrc : String :=
+  "func (v *Element) Pow22523(x *Element) *Element"
+
+/-- `Element.Pow22523`'s signature, parsed by the `go_sig` grammar. -/
+def elementPow22523Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Pow22523(x *Element) *Element"
+
 /-! ### `feMul` (fe_amd64_noasm.go) -/
 
 /-- `feMul`'s body, byte-exact from the pinned file. -/
@@ -525,16 +597,19 @@ def feMulSrc : String :=
   "feMulGeneric(v, x, y)"
 
 set_option maxRecDepth 100000 in
-/-- `feMul`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `feMul`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `feMulFn`, at the end. -/
 def feMulSurface : List Go.Surface.SStmt :=
   fromExternal go "feMulGeneric(v, x, y)"
 
--- `Go.lower` refuses `feMul` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower feMulSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
+/-- `feMul`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def feMulSigSrc : String :=
+  "func feMul(v, x, y *Element)"
+
+/-- `feMul`'s signature, parsed by the `go_sig` grammar. -/
+def feMulSig : Go.Surface.SSig :=
+  fromExternal go_sig "func feMul(v, x, y *Element)"
 
 /-! ### `feSquare` (fe_amd64_noasm.go) -/
 
@@ -547,16 +622,19 @@ def feSquareSrc : String :=
   "feSquareGeneric(v, x)"
 
 set_option maxRecDepth 100000 in
-/-- `feSquare`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `feSquare`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `feSquareFn`, at the end. -/
 def feSquareSurface : List Go.Surface.SStmt :=
   fromExternal go "feSquareGeneric(v, x)"
 
--- `Go.lower` refuses `feSquare` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower feSquareSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
+/-- `feSquare`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def feSquareSigSrc : String :=
+  "func feSquare(v, x *Element)"
+
+/-- `feSquare`'s signature, parsed by the `go_sig` grammar. -/
+def feSquareSig : Go.Surface.SSig :=
+  fromExternal go_sig "func feSquare(v, x *Element)"
 
 /-! ### `Element.carryPropagate` (fe_arm64_noasm.go) -/
 
@@ -569,16 +647,19 @@ def elementCarryPropagateSrc : String :=
   "return v.carryPropagateGeneric()"
 
 set_option maxRecDepth 100000 in
-/-- `Element.carryPropagate`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
+/-- `Element.carryPropagate`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementCarryPropagateFn`, at the end. -/
 def elementCarryPropagateSurface : List Go.Surface.SStmt :=
   fromExternal go "return v.carryPropagateGeneric()"
 
--- `Go.lower` refuses `Element.carryPropagate` at `call`, as tools/refusals.tsv records:
--- callee or arity (want len(e), min(a, b) or T(e)).
-#guard (match Go.lower elementCarryPropagateSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
+/-- `Element.carryPropagate`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementCarryPropagateSigSrc : String :=
+  "func (v *Element) carryPropagate() *Element"
+
+/-- `Element.carryPropagate`'s signature, parsed by the `go_sig` grammar. -/
+def elementCarryPropagateSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) carryPropagate() *Element"
 
 /-! ### `mul64` (fe_generic.go) -/
 
@@ -591,16 +672,19 @@ def mul64Src : String :=
   "hi, lo := bits.Mul64(a, b);\nreturn uint128{lo, hi}"
 
 set_option maxRecDepth 100000 in
-/-- `mul64`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv): one name and one value. -/
+/-- `mul64`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `mul64Fn`, at the end. -/
 def mul64Surface : List Go.Surface.SStmt :=
   fromExternal go "hi, lo := bits.Mul64(a, b);\nreturn uint128{lo, hi}"
 
--- `Go.lower` refuses `mul64` at `define`, as tools/refusals.tsv records:
--- one name and one value.
-#guard (match Go.lower mul64Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("define", "one name and one value")
+/-- `mul64`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def mul64SigSrc : String :=
+  "func mul64(a, b uint64) uint128"
+
+/-- `mul64`'s signature, parsed by the `go_sig` grammar. -/
+def mul64Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func mul64(a, b uint64) uint128"
 
 /-! ### `addMul64` (fe_generic.go) -/
 
@@ -613,16 +697,19 @@ def addMul64Src : String :=
   "hi, lo := bits.Mul64(a, b);\nlo, c := bits.Add64(lo, v.lo, 0);\nhi, _ = bits.Add64(hi, v.hi, c);\nreturn uint128{lo, hi}"
 
 set_option maxRecDepth 100000 in
-/-- `addMul64`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv): one name and one value. -/
+/-- `addMul64`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `addMul64Fn`, at the end. -/
 def addMul64Surface : List Go.Surface.SStmt :=
   fromExternal go "hi, lo := bits.Mul64(a, b);\nlo, c := bits.Add64(lo, v.lo, 0);\nhi, _ = bits.Add64(hi, v.hi, c);\nreturn uint128{lo, hi}"
 
--- `Go.lower` refuses `addMul64` at `define`, as tools/refusals.tsv records:
--- one name and one value.
-#guard (match Go.lower addMul64Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("define", "one name and one value")
+/-- `addMul64`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def addMul64SigSrc : String :=
+  "func addMul64(v uint128, a, b uint64) uint128"
+
+/-- `addMul64`'s signature, parsed by the `go_sig` grammar. -/
+def addMul64Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func addMul64(v uint128, a, b uint64) uint128"
 
 /-! ### `shiftRightBy51` (fe_generic.go) -/
 
@@ -635,16 +722,19 @@ def shiftRightBy51Src : String :=
   "return (a.hi << (64 - 51)) | (a.lo >> 51)"
 
 set_option maxRecDepth 100000 in
-/-- `shiftRightBy51`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv): selector .hi. -/
+/-- `shiftRightBy51`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `shiftRightBy51Fn`, at the end. -/
 def shiftRightBy51Surface : List Go.Surface.SStmt :=
   fromExternal go "return (a.hi << (64 - 51)) | (a.lo >> 51)"
 
--- `Go.lower` refuses `shiftRightBy51` at `sel`, as tools/refusals.tsv records:
--- selector .hi.
-#guard (match Go.lower shiftRightBy51Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("sel", "selector .hi")
+/-- `shiftRightBy51`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def shiftRightBy51SigSrc : String :=
+  "func shiftRightBy51(a uint128) uint64"
+
+/-- `shiftRightBy51`'s signature, parsed by the `go_sig` grammar. -/
+def shiftRightBy51Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func shiftRightBy51(a uint128) uint64"
 
 /-! ### `feMulGeneric` (fe_generic.go) -/
 
@@ -657,16 +747,19 @@ def feMulGenericSrc : String :=
   "a0 := a.l0;\na1 := a.l1;\na2 := a.l2;\na3 := a.l3;\na4 := a.l4;\n\nb0 := b.l0;\nb1 := b.l1;\nb2 := b.l2;\nb3 := b.l3;\nb4 := b.l4;\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\na1_19 := a1 * 19;\na2_19 := a2 * 19;\na3_19 := a3 * 19;\na4_19 := a4 * 19;\n\n\nr0 := mul64(a0, b0);\nr0 = addMul64(r0, a1_19, b4);\nr0 = addMul64(r0, a2_19, b3);\nr0 = addMul64(r0, a3_19, b2);\nr0 = addMul64(r0, a4_19, b1);\n\n\nr1 := mul64(a0, b1);\nr1 = addMul64(r1, a1, b0);\nr1 = addMul64(r1, a2_19, b4);\nr1 = addMul64(r1, a3_19, b3);\nr1 = addMul64(r1, a4_19, b2);\n\n\nr2 := mul64(a0, b2);\nr2 = addMul64(r2, a1, b1);\nr2 = addMul64(r2, a2, b0);\nr2 = addMul64(r2, a3_19, b4);\nr2 = addMul64(r2, a4_19, b3);\n\n\nr3 := mul64(a0, b3);\nr3 = addMul64(r3, a1, b2);\nr3 = addMul64(r3, a2, b1);\nr3 = addMul64(r3, a3, b0);\nr3 = addMul64(r3, a4_19, b4);\n\n\nr4 := mul64(a0, b4);\nr4 = addMul64(r4, a1, b3);\nr4 = addMul64(r4, a2, b2);\nr4 = addMul64(r4, a3, b1);\nr4 = addMul64(r4, a4, b0);\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nc0 := shiftRightBy51(r0);\nc1 := shiftRightBy51(r1);\nc2 := shiftRightBy51(r2);\nc3 := shiftRightBy51(r3);\nc4 := shiftRightBy51(r4);\n\nrr0 := r0.lo&maskLow51Bits + c4*19;\nrr1 := r1.lo&maskLow51Bits + c0;\nrr2 := r2.lo&maskLow51Bits + c1;\nrr3 := r3.lo&maskLow51Bits + c2;\nrr4 := r4.lo&maskLow51Bits + c3;\n\n\n\n\n*v = Element{rr0, rr1, rr2, rr3, rr4};\nv.carryPropagate()"
 
 set_option maxRecDepth 100000 in
-/-- `feMulGeneric`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv): selector .l0. -/
+/-- `feMulGeneric`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `feMulGenericFn`, at the end. -/
 def feMulGenericSurface : List Go.Surface.SStmt :=
   fromExternal go "a0 := a.l0;\na1 := a.l1;\na2 := a.l2;\na3 := a.l3;\na4 := a.l4;\n\nb0 := b.l0;\nb1 := b.l1;\nb2 := b.l2;\nb3 := b.l3;\nb4 := b.l4;\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\na1_19 := a1 * 19;\na2_19 := a2 * 19;\na3_19 := a3 * 19;\na4_19 := a4 * 19;\n\n\nr0 := mul64(a0, b0);\nr0 = addMul64(r0, a1_19, b4);\nr0 = addMul64(r0, a2_19, b3);\nr0 = addMul64(r0, a3_19, b2);\nr0 = addMul64(r0, a4_19, b1);\n\n\nr1 := mul64(a0, b1);\nr1 = addMul64(r1, a1, b0);\nr1 = addMul64(r1, a2_19, b4);\nr1 = addMul64(r1, a3_19, b3);\nr1 = addMul64(r1, a4_19, b2);\n\n\nr2 := mul64(a0, b2);\nr2 = addMul64(r2, a1, b1);\nr2 = addMul64(r2, a2, b0);\nr2 = addMul64(r2, a3_19, b4);\nr2 = addMul64(r2, a4_19, b3);\n\n\nr3 := mul64(a0, b3);\nr3 = addMul64(r3, a1, b2);\nr3 = addMul64(r3, a2, b1);\nr3 = addMul64(r3, a3, b0);\nr3 = addMul64(r3, a4_19, b4);\n\n\nr4 := mul64(a0, b4);\nr4 = addMul64(r4, a1, b3);\nr4 = addMul64(r4, a2, b2);\nr4 = addMul64(r4, a3, b1);\nr4 = addMul64(r4, a4, b0);\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nc0 := shiftRightBy51(r0);\nc1 := shiftRightBy51(r1);\nc2 := shiftRightBy51(r2);\nc3 := shiftRightBy51(r3);\nc4 := shiftRightBy51(r4);\n\nrr0 := r0.lo&maskLow51Bits + c4*19;\nrr1 := r1.lo&maskLow51Bits + c0;\nrr2 := r2.lo&maskLow51Bits + c1;\nrr3 := r3.lo&maskLow51Bits + c2;\nrr4 := r4.lo&maskLow51Bits + c3;\n\n\n\n\n*v = Element{rr0, rr1, rr2, rr3, rr4};\nv.carryPropagate()"
 
--- `Go.lower` refuses `feMulGeneric` at `sel`, as tools/refusals.tsv records:
--- selector .l0.
-#guard (match Go.lower feMulGenericSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("sel", "selector .l0")
+/-- `feMulGeneric`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def feMulGenericSigSrc : String :=
+  "func feMulGeneric(v, a, b *Element)"
+
+/-- `feMulGeneric`'s signature, parsed by the `go_sig` grammar. -/
+def feMulGenericSig : Go.Surface.SSig :=
+  fromExternal go_sig "func feMulGeneric(v, a, b *Element)"
 
 /-! ### `feSquareGeneric` (fe_generic.go) -/
 
@@ -679,16 +772,19 @@ def feSquareGenericSrc : String :=
   "l0 := a.l0;\nl1 := a.l1;\nl2 := a.l2;\nl3 := a.l3;\nl4 := a.l4;\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nl0_2 := l0 * 2;\nl1_2 := l1 * 2;\n\nl1_38 := l1 * 38;\nl2_38 := l2 * 38;\nl3_38 := l3 * 38;\n\nl3_19 := l3 * 19;\nl4_19 := l4 * 19;\n\n\nr0 := mul64(l0, l0);\nr0 = addMul64(r0, l1_38, l4);\nr0 = addMul64(r0, l2_38, l3);\n\n\nr1 := mul64(l0_2, l1);\nr1 = addMul64(r1, l2_38, l4);\nr1 = addMul64(r1, l3_19, l3);\n\n\nr2 := mul64(l0_2, l2);\nr2 = addMul64(r2, l1, l1);\nr2 = addMul64(r2, l3_38, l4);\n\n\nr3 := mul64(l0_2, l3);\nr3 = addMul64(r3, l1_2, l2);\nr3 = addMul64(r3, l4_19, l4);\n\n\nr4 := mul64(l0_2, l4);\nr4 = addMul64(r4, l1_2, l3);\nr4 = addMul64(r4, l2, l2);\n\nc0 := shiftRightBy51(r0);\nc1 := shiftRightBy51(r1);\nc2 := shiftRightBy51(r2);\nc3 := shiftRightBy51(r3);\nc4 := shiftRightBy51(r4);\n\nrr0 := r0.lo&maskLow51Bits + c4*19;\nrr1 := r1.lo&maskLow51Bits + c0;\nrr2 := r2.lo&maskLow51Bits + c1;\nrr3 := r3.lo&maskLow51Bits + c2;\nrr4 := r4.lo&maskLow51Bits + c3;\n\n*v = Element{rr0, rr1, rr2, rr3, rr4};\nv.carryPropagate()"
 
 set_option maxRecDepth 100000 in
-/-- `feSquareGeneric`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv): selector .l0. -/
+/-- `feSquareGeneric`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `feSquareGenericFn`, at the end. -/
 def feSquareGenericSurface : List Go.Surface.SStmt :=
   fromExternal go "l0 := a.l0;\nl1 := a.l1;\nl2 := a.l2;\nl3 := a.l3;\nl4 := a.l4;\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nl0_2 := l0 * 2;\nl1_2 := l1 * 2;\n\nl1_38 := l1 * 38;\nl2_38 := l2 * 38;\nl3_38 := l3 * 38;\n\nl3_19 := l3 * 19;\nl4_19 := l4 * 19;\n\n\nr0 := mul64(l0, l0);\nr0 = addMul64(r0, l1_38, l4);\nr0 = addMul64(r0, l2_38, l3);\n\n\nr1 := mul64(l0_2, l1);\nr1 = addMul64(r1, l2_38, l4);\nr1 = addMul64(r1, l3_19, l3);\n\n\nr2 := mul64(l0_2, l2);\nr2 = addMul64(r2, l1, l1);\nr2 = addMul64(r2, l3_38, l4);\n\n\nr3 := mul64(l0_2, l3);\nr3 = addMul64(r3, l1_2, l2);\nr3 = addMul64(r3, l4_19, l4);\n\n\nr4 := mul64(l0_2, l4);\nr4 = addMul64(r4, l1_2, l3);\nr4 = addMul64(r4, l2, l2);\n\nc0 := shiftRightBy51(r0);\nc1 := shiftRightBy51(r1);\nc2 := shiftRightBy51(r2);\nc3 := shiftRightBy51(r3);\nc4 := shiftRightBy51(r4);\n\nrr0 := r0.lo&maskLow51Bits + c4*19;\nrr1 := r1.lo&maskLow51Bits + c0;\nrr2 := r2.lo&maskLow51Bits + c1;\nrr3 := r3.lo&maskLow51Bits + c2;\nrr4 := r4.lo&maskLow51Bits + c3;\n\n*v = Element{rr0, rr1, rr2, rr3, rr4};\nv.carryPropagate()"
 
--- `Go.lower` refuses `feSquareGeneric` at `sel`, as tools/refusals.tsv records:
--- selector .l0.
-#guard (match Go.lower feSquareGenericSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("sel", "selector .l0")
+/-- `feSquareGeneric`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def feSquareGenericSigSrc : String :=
+  "func feSquareGeneric(v, a *Element)"
+
+/-- `feSquareGeneric`'s signature, parsed by the `go_sig` grammar. -/
+def feSquareGenericSig : Go.Surface.SSig :=
+  fromExternal go_sig "func feSquareGeneric(v, a *Element)"
 
 /-! ### `Element.carryPropagateGeneric` (fe_generic.go) -/
 
@@ -701,15 +797,351 @@ def elementCarryPropagateGenericSrc : String :=
   "c0 := v.l0 >> 51;\nc1 := v.l1 >> 51;\nc2 := v.l2 >> 51;\nc3 := v.l3 >> 51;\nc4 := v.l4 >> 51;\n\n\n\nv.l0 = v.l0&maskLow51Bits + c4*19;\nv.l1 = v.l1&maskLow51Bits + c0;\nv.l2 = v.l2&maskLow51Bits + c1;\nv.l3 = v.l3&maskLow51Bits + c2;\nv.l4 = v.l4&maskLow51Bits + c3;\n\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Element.carryPropagateGeneric`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv): selector .l0. -/
+/-- `Element.carryPropagateGeneric`'s body, parsed into the surface tree. `Go.lowerFn`
+    translates it with the signature into `elementCarryPropagateGenericFn`, at the end. -/
 def elementCarryPropagateGenericSurface : List Go.Surface.SStmt :=
   fromExternal go "c0 := v.l0 >> 51;\nc1 := v.l1 >> 51;\nc2 := v.l2 >> 51;\nc3 := v.l3 >> 51;\nc4 := v.l4 >> 51;\n\n\n\nv.l0 = v.l0&maskLow51Bits + c4*19;\nv.l1 = v.l1&maskLow51Bits + c0;\nv.l2 = v.l2&maskLow51Bits + c1;\nv.l3 = v.l3&maskLow51Bits + c2;\nv.l4 = v.l4&maskLow51Bits + c3;\n\nreturn v"
 
--- `Go.lower` refuses `Element.carryPropagateGeneric` at `sel`, as tools/refusals.tsv records:
--- selector .l0.
-#guard (match Go.lower elementCarryPropagateGenericSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("sel", "selector .l0")
+/-- `Element.carryPropagateGeneric`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementCarryPropagateGenericSigSrc : String :=
+  "func (v *Element) carryPropagateGeneric() *Element"
+
+/-- `Element.carryPropagateGeneric`'s signature, parsed by the `go_sig` grammar. -/
+def elementCarryPropagateGenericSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) carryPropagateGeneric() *Element"
+
+/-! ## Declarations
+
+  The package's type declarations, package clause and package-level
+  constants and variables, and (above, beside each whole function) each
+  whole function's head, for the declaration grammar of `Go/Grammar.lean`
+  (`go_typedecl`, `go_package`, `go_sig`) and the `go` grammar.
+
+  Each text is the pinned source after the mechanical normalization of a
+  declaration in tools/normalize-go.py (`decl_text`): comments removed, and
+  each gap between two tokens made empty if it was empty, `; ` if it holds a
+  line break where Go's semicolon rule puts a `;`, and one space otherwise.
+  No token changes but one: a struct field that declares several names
+  (`lo, hi uint64`) is written as one field per name (`lo uint64; hi
+  uint64`), the same type by the Go specification (`split_field_names`).
+  `<pkg>TypesSrc` holds every top-level `type` declaration
+  of the pinned files that have whole functions, in file order (the
+  provenance list above) and source order, joined with `; `; the package's
+  other files declare types no whole function uses. Every file has the
+  package clause in `<pkg>PackageSrc`.
+
+  `<pkg>DeclsSrc` holds the package-level `const` and `var` declarations
+  that the whole functions use (`prog_decls` in tools/normalize-go.py),
+  joined with `; `. The grammar has no rule for `var x = e`, so each such
+  variable is written `x := e`: the one rewrite of a declaration, which
+  `Go.pkgOf` reads as the same package variable. `tools/oracle-check.sh
+  asts` compares each parse with go/parser's reading of the same text, and
+  that text with go/parser's reading of the pinned files, with the
+  declaration rewritten the same way.
+-/
+
+/-- The package clause of every pinned file of the package. -/
+def edwards25519FieldPackageSrc : String :=
+  "package field"
+
+/-- The package name, parsed from the clause by the `go_package` grammar. -/
+def edwards25519FieldPackage : String :=
+  fromExternal go_package "package field"
+
+-- The parse names the identifier the clause's second token spells.
+#guard edwards25519FieldPackage = "field"
+
+/-- The package's 2 type declarations, normalized and joined with `; `. -/
+def edwards25519FieldTypesSrc : String :=
+  "type Element struct { l0 uint64; l1 uint64; l2 uint64; l3 uint64; l4 uint64 }; type uint128 struct { lo uint64; hi uint64 }"
+
+set_option maxRecDepth 100000 in
+/-- The package's type declarations, parsed by the `go_typedecl` grammar. -/
+def edwards25519FieldTypes : List Go.Surface.STypeDecl :=
+  fromExternal go_typedecl "type Element struct { l0 uint64; l1 uint64; l2 uint64; l3 uint64; l4 uint64 }; type uint128 struct { lo uint64; hi uint64 }"
+
+/-- The 3 package-level declarations the whole functions use, normalized,
+    each `var x = e` written `x := e`, and joined with `; `. -/
+def edwards25519FieldDeclsSrc : String :=
+  "const maskLow51Bits uint64 = (1 << 51) - 1; feZero := &Element{0, 0, 0, 0, 0}; feOne := &Element{1, 0, 0, 0, 0}"
+
+/-- The package-level declarations, parsed by the `go` grammar. -/
+def edwards25519FieldDecls : List Go.Surface.SStmt :=
+  fromExternal go "const maskLow51Bits uint64 = (1 << 51) - 1; feZero := &Element{0, 0, 0, 0, 0}; feOne := &Element{1, 0, 0, 0, 0}"
+
+/-! ## Whole functions
+
+  Each whole function (the manifest's `whole` lists), translated with its
+  signature by `Go.lowerProgFn` into a `Go.GoFunc`, `<prefix>Fn`, against:
+
+  * the package's type table `edwards25519FieldTypeTable`, which `Go.typeTable` builds
+    from the parsed type declarations above;
+  * its signature table `edwards25519FieldSigTable`, which `Go.sigTable` builds from the
+    whole functions' parsed signatures (a call needs the callee's parameter
+    types for an untyped constant argument);
+  * its package `edwards25519FieldPkg`, which `Go.pkgOf` builds from the same signatures
+    (each function's result types, for a call whose value is used) and the
+    parsed package-level declarations above (constants, and variables with
+    their types).
+
+  `edwards25519FieldGlobals` is the package's variables with their initialisers, in
+  declaration order, as `Go.runProgWith` takes them. A method's receiver is
+  the function's first parameter. A function with several results returns
+  them together as one struct value (see `Go.lowerFnCore`).
+
+  A `<prefix>Fn` whose body has at most 700 statements is
+  `Go.loweredProgFn …`, with the proof that `lowerProgFn` succeeds checked
+  `by decide +kernel`: the kernel evaluates the translation, and nothing is
+  evaluated outside it. A longer body would be checked by a `#guard`
+  instead, as for nistec/fiat (`FN_DECIDE_MAX_STMTS`); here none is.
+-/
+
+set_option maxRecDepth 100000 in
+/-- The package's type table: each declared type name with the type it denotes. -/
+def edwards25519FieldTypeTable : Go.TypeTable :=
+  Go.typeTabled edwards25519FieldTypes (by decide)
+
+set_option maxRecDepth 100000 in
+/-- The whole functions' signature table: each keyed as `Go.Program` keys it, with its
+    parameter types, the receiver first. -/
+def edwards25519FieldSigTable : Go.SigTable :=
+  Go.sigTabled edwards25519FieldTypeTable
+    [ elementZeroSig
+    , elementOneSig
+    , elementReduceSig
+    , elementAddSig
+    , elementSubtractSig
+    , elementNegateSig
+    , elementInvertSig
+    , elementSetSig
+    , mask64BitsSig
+    , elementSelectSig
+    , elementSwapSig
+    , elementMultiplySig
+    , elementSquareSig
+    , elementMult32Sig
+    , mul51Sig
+    , elementPow22523Sig
+    , feMulSig
+    , feSquareSig
+    , elementCarryPropagateSig
+    , mul64Sig
+    , addMul64Sig
+    , shiftRightBy51Sig
+    , feMulGenericSig
+    , feSquareGenericSig
+    , elementCarryPropagateGenericSig ]
+    (by decide)
+
+set_option maxRecDepth 100000 in
+/-- The package: the whole functions' result types, and the constants and variables
+    of the declarations above. -/
+def edwards25519FieldPkg : Go.Pkg :=
+  Go.pkgOfd edwards25519FieldTypeTable
+    [ elementZeroSig
+    , elementOneSig
+    , elementReduceSig
+    , elementAddSig
+    , elementSubtractSig
+    , elementNegateSig
+    , elementInvertSig
+    , elementSetSig
+    , mask64BitsSig
+    , elementSelectSig
+    , elementSwapSig
+    , elementMultiplySig
+    , elementSquareSig
+    , elementMult32Sig
+    , mul51Sig
+    , elementPow22523Sig
+    , feMulSig
+    , feSquareSig
+    , elementCarryPropagateSig
+    , mul64Sig
+    , addMul64Sig
+    , shiftRightBy51Sig
+    , feMulGenericSig
+    , feSquareGenericSig
+    , elementCarryPropagateGenericSig ]
+    edwards25519FieldDecls (by decide)
+
+/-- The package variables with their initialisers, in declaration order. -/
+def edwards25519FieldGlobals : List (String × Go.GoExpr) := edwards25519FieldPkg.inits
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Zero` (fe.go), translated whole by `Go.lowerProgFn`: 2 statements in the
+    source body. -/
+def elementZeroFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementZeroSig elementZeroSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.One` (fe.go), translated whole by `Go.lowerProgFn`: 2 statements in the
+    source body. -/
+def elementOneFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementOneSig elementOneSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.reduce` (fe.go), translated whole by `Go.lowerProgFn`: 17 statements in the
+    source body. -/
+def elementReduceFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementReduceSig elementReduceSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Add` (fe.go), translated whole by `Go.lowerProgFn`: 6 statements in the
+    source body. -/
+def elementAddFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementAddSig elementAddSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Subtract` (fe.go), translated whole by `Go.lowerProgFn`: 6 statements in the
+    source body. -/
+def elementSubtractFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSubtractSig elementSubtractSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Negate` (fe.go), translated whole by `Go.lowerProgFn`: 1 statement in the
+    source body. -/
+def elementNegateFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementNegateSig elementNegateSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Invert` (fe.go), translated whole by `Go.lowerProgFn`: 35 statements in the
+    source body. -/
+def elementInvertFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementInvertSig elementInvertSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Set` (fe.go), translated whole by `Go.lowerProgFn`: 2 statements in the
+    source body. -/
+def elementSetFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSetSig elementSetSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `mask64Bits` (fe.go), translated whole by `Go.lowerProgFn`: 1 statement in the
+    source body. -/
+def mask64BitsFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable mask64BitsSig mask64BitsSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Select` (fe.go), translated whole by `Go.lowerProgFn`: 7 statements in the
+    source body. -/
+def elementSelectFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSelectSig elementSelectSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Swap` (fe.go), translated whole by `Go.lowerProgFn`: 16 statements in the
+    source body. -/
+def elementSwapFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSwapSig elementSwapSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Multiply` (fe.go), translated whole by `Go.lowerProgFn`: 2 statements in the
+    source body. -/
+def elementMultiplyFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementMultiplySig elementMultiplySurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Square` (fe.go), translated whole by `Go.lowerProgFn`: 2 statements in the
+    source body. -/
+def elementSquareFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSquareSig elementSquareSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Mult32` (fe.go), translated whole by `Go.lowerProgFn`: 11 statements in the
+    source body. -/
+def elementMult32Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementMult32Sig elementMult32Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `mul51` (fe.go), translated whole by `Go.lowerProgFn`: 4 statements in the
+    source body. -/
+def mul51Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable mul51Sig mul51Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Pow22523` (fe.go), translated whole by `Go.lowerProgFn`: 32 statements in the
+    source body. -/
+def elementPow22523Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementPow22523Sig elementPow22523Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `feMul` (fe_amd64_noasm.go), translated whole by `Go.lowerProgFn`: 1 statement in the
+    source body. -/
+def feMulFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable feMulSig feMulSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `feSquare` (fe_amd64_noasm.go), translated whole by `Go.lowerProgFn`: 1 statement in the
+    source body. -/
+def feSquareFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable feSquareSig feSquareSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.carryPropagate` (fe_arm64_noasm.go), translated whole by `Go.lowerProgFn`: 1 statement in the
+    source body. -/
+def elementCarryPropagateFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementCarryPropagateSig elementCarryPropagateSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `mul64` (fe_generic.go), translated whole by `Go.lowerProgFn`: 2 statements in the
+    source body. -/
+def mul64Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable mul64Sig mul64Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `addMul64` (fe_generic.go), translated whole by `Go.lowerProgFn`: 4 statements in the
+    source body. -/
+def addMul64Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable addMul64Sig addMul64Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `shiftRightBy51` (fe_generic.go), translated whole by `Go.lowerProgFn`: 1 statement in the
+    source body. -/
+def shiftRightBy51Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable shiftRightBy51Sig shiftRightBy51Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `feMulGeneric` (fe_generic.go), translated whole by `Go.lowerProgFn`: 51 statements in the
+    source body. -/
+def feMulGenericFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable feMulGenericSig feMulGenericSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `feSquareGeneric` (fe_generic.go), translated whole by `Go.lowerProgFn`: 39 statements in the
+    source body. -/
+def feSquareGenericFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable feSquareGenericSig feSquareGenericSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.carryPropagateGeneric` (fe_generic.go), translated whole by `Go.lowerProgFn`: 11 statements in the
+    source body. -/
+def elementCarryPropagateGenericFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementCarryPropagateGenericSig elementCarryPropagateGenericSurface (by decide +kernel)
 
 end Go.Phase1.Edwards25519Field.Src

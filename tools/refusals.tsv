@@ -69,49 +69,10 @@ fips140/edwards25519/edwards25519.go	projP1xP1	SubAffine	varSpec	a var declarati
 fips140/edwards25519/edwards25519.go	projP2	FromP1xP1	exprStmt	expression statement
 fips140/edwards25519/edwards25519.go	projP2	FromP3	exprStmt	expression statement
 fips140/edwards25519/edwards25519.go	projP2	Zero	exprStmt	expression statement
-fips140/edwards25519/field/fe.go	-	mul51	define	one name and one value
 fips140/edwards25519/field/fe.go	Element	Absolute	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/edwards25519/field/fe.go	Element	Add	assign	one target (a name or x[i]) and one value
 fips140/edwards25519/field/fe.go	Element	Equal	define	one name and one value
-fips140/edwards25519/field/fe.go	Element	Invert	varSpec	a var declaration other than `var x T` (several names, or initial values)
 fips140/edwards25519/field/fe.go	Element	IsNegative	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/edwards25519/field/fe.go	Element	Mult32	define	one name and one value
-fips140/edwards25519/field/fe.go	Element	Multiply	exprStmt	expression statement
-fips140/edwards25519/field/fe.go	Element	Negate	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/edwards25519/field/fe.go	Element	One	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/field/fe.go	Element	Select	call	call of mask64Bits (want len, min or a conversion)
-fips140/edwards25519/field/fe.go	Element	Set	assign	one target (a name or x[i]) and one value
 fips140/edwards25519/field/fe.go	Element	SqrtRatio	call	call of new (want len, min or a conversion)
-fips140/edwards25519/field/fe.go	Element	Square	exprStmt	expression statement
-fips140/edwards25519/field/fe.go	Element	Subtract	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/field/fe.go	Element	Swap	call	call of mask64Bits (want len, min or a conversion)
-fips140/edwards25519/field/fe.go	Element	Zero	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/field/fe.go	Element	reduce	exprStmt	expression statement
-fips140/edwards25519/field/fe_amd64_noasm.go	-	feMul	exprStmt	expression statement
-fips140/edwards25519/field/fe_amd64_noasm.go	-	feSquare	exprStmt	expression statement
-fips140/edwards25519/field/fe_arm64_noasm.go	Element	carryPropagate	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/edwards25519/field/fe_generic.go	-	addMul64	define	one name and one value
-fips140/edwards25519/field/fe_generic.go	-	feMulGeneric	sel	selector .l0
-fips140/edwards25519/field/fe_generic.go	-	feSquareGeneric	sel	selector .l0
-fips140/edwards25519/field/fe_generic.go	-	mul64	define	one name and one value
-fips140/edwards25519/field/fe_generic.go	-	shiftRightBy51	sel	selector .hi
-fips140/edwards25519/field/fe_generic.go	Element	carryPropagateGeneric	sel	selector .l0
-fips140/edwards25519/scalar.go	-	NewScalar	addrOf	address-of
-fips140/edwards25519/scalar.go	Scalar	Add	exprStmt	expression statement
-fips140/edwards25519/scalar.go	Scalar	Equal	varDecl	type (want one of the seven basic types)
-fips140/edwards25519/scalar.go	Scalar	Multiply	exprStmt	expression statement
-fips140/edwards25519/scalar.go	Scalar	MultiplyAdd	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/edwards25519/scalar.go	Scalar	Negate	exprStmt	expression statement
-fips140/edwards25519/scalar.go	Scalar	Set	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/scalar.go	Scalar	Subtract	exprStmt	expression statement
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarAdd	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarCmovznzU64	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarFromMontgomery	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarMul	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarNonzero	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarOpp	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarSub	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/scalar_fiat.go	-	fiatScalarToMontgomery	assign	one target (a name or x[i]) and one value
 fips140/edwards25519/tables.go	affineLookupTable	FromP3	exprStmt	expression statement
 fips140/edwards25519/tables.go	nafLookupTable5	FromP3	exprStmt	expression statement
 fips140/edwards25519/tables.go	nafLookupTable5	SelectInto	assign	one target (a name or x[i]) and one value

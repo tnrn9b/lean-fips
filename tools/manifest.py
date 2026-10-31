@@ -64,6 +64,9 @@ class PinnedFile:
     functions: list[Function]
     translate: list[str] | None = None
     std: bool = False
+    # The functions translated whole, with their signatures and the package's
+    # declarations, by `Go.lowerProgFn` (`is_whole` in tools/normalize-go.py).
+    whole: list[str] | None = None
 
     def translates(self, fn: Function) -> bool:
         """Is `fn` one whose `<prefix>Ast` is emitted? With no `translate`
@@ -165,7 +168,7 @@ def _file(table, index):
     _no_unknown_keys(
         table,
         {"path", "sha256", "package", "out", "lean_module", "lean_namespace", "function",
-         "translate", "std"},
+         "translate", "std", "whole"},
         where, "[[file]]",
     )
     functions = [
@@ -192,6 +195,14 @@ def _file(table, index):
         if t not in seen:
             raise ManifestError(
                 "%s: translate names %r, which is not a function of this file" % (where, t))
+    whole = _string_list(table, "whole", where, required=False)
+    for t in whole or []:
+        if t not in seen:
+            raise ManifestError(
+                "%s: whole names %r, which is not a function of this file" % (where, t))
+        if translate is not None and t in translate:
+            raise ManifestError(
+                "%s: %r is listed under both translate and whole" % (where, t))
     return PinnedFile(
         path=path,
         sha256=_get(table, "sha256", str, where),
@@ -202,6 +213,7 @@ def _file(table, index):
         functions=functions,
         translate=translate,
         std=_get(table, "std", bool, where, required=False, default=False),
+        whole=whole,
     )
 
 

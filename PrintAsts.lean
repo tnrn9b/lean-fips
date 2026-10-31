@@ -10,12 +10,15 @@ format of `Go.Surface.stmtsToSexp` (`Go/Sexp.lean`):
     <GoName> TAB (stmt ...)
 
 then one line per entry of `Go.Generated.sigTable`, each the parsed
-`<prefix>Sig`, then a line per package of `Go.Generated.typesTable` and of
-`Go.Generated.packageTable`:
+`<prefix>Sig`, then per package of `Go.Generated.typesTable`, in order, its
+line of that table, its line of `Go.Generated.packageTable`, and its line of
+`Go.Generated.declsTable` when it has one (the package-level declarations of
+a program package):
 
     <GoName>#sig TAB (sig ...)
     <package>#types TAB (decl ...)
     <package>#package TAB "name"
+    <package>#vars TAB (stmt ...)
 
 `tools/oracle-check.sh asts` diffs this with `go-oracle asts`, which renders
 the same lines from the normalized Go text with `go/parser`.
@@ -110,11 +113,17 @@ def bodyLines : List String :=
     lines. -/
 def declOut (sigs : List (String × Go.Surface.SSig)) : String :=
   let sigLines := sigs.map fun (name, s) => name ++ "#sig\t" ++ s.toSexp ++ "\n"
-  let types := Go.Generated.typesTable.map fun (name, ds) =>
-    name ++ "#types\t" ++ Go.Surface.typeDeclsToSexp ds ++ "\n"
-  let pkgs := Go.Generated.packageTable.map fun (name, p) =>
-    name ++ "#package\t" ++ Go.sexpQuote p ++ "\n"
-  String.join (sigLines ++ types ++ pkgs)
+  -- Per package, in table order: its `#types`, `#package` and (when it has
+  -- one) `#vars` line, as `go-oracle asts` prints each package entry.
+  let pkgLines := Go.Generated.typesTable.map fun (name, ds) =>
+    name ++ "#types\t" ++ Go.Surface.typeDeclsToSexp ds ++ "\n" ++
+      (match Go.Generated.packageTable.lookup name with
+       | some p => name ++ "#package\t" ++ Go.sexpQuote p ++ "\n"
+       | none => "") ++
+      match Go.Generated.declsTable.lookup name with
+      | some ds => name ++ "#vars\t" ++ Go.Surface.stmtsToSexp ds ++ "\n"
+      | none => ""
+  String.join (sigLines ++ pkgLines)
 
 def main : IO UInt32 := do
   let body := String.join bodyLines

@@ -9,10 +9,12 @@
   `tools/normalize-go.py --emit`; `--check` fails if this file is not what the
   normalizer emits now.
 
-  For the packages whose declarations are emitted (`DECL_PACKAGES` in
-  tools/normalize-go.py), three more tables, printed after the first in the
-  same way: every function's parsed `<prefix>Sig`, each package's parsed
-  type declarations `<pkg>Types`, and each package's name `<pkg>Package`.
+  For the packages whose declarations are emitted (`DECL_PACKAGES` and the
+  program packages in tools/normalize-go.py), four more tables, printed
+  after the first in the same way: every emitted `<prefix>Sig`, each
+  package's parsed type declarations `<pkg>Types`, each package's name
+  `<pkg>Package`, and each program package's parsed package-level
+  declarations `<pkg>Decls`, when it has any.
 -/
 import GoFips140Lean.Go.Surface
 import GoFips140Lean.Fips140.SubtleSrc
@@ -179,6 +181,7 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("edwards25519/field.Element.Mult32", Go.Phase1.Edwards25519Field.Src.elementMult32Surface)
   , ("edwards25519/field.mul51", Go.Phase1.Edwards25519Field.Src.mul51Surface)
   , ("edwards25519/field.Element.SqrtRatio", Go.Phase1.Edwards25519Field.Src.elementSqrtRatioSurface)
+  , ("edwards25519/field.Element.Pow22523", Go.Phase1.Edwards25519Field.Src.elementPow22523Surface)
   , ("edwards25519/field.feMul", Go.Phase1.Edwards25519Field.Src.feMulSurface)
   , ("edwards25519/field.feSquare", Go.Phase1.Edwards25519Field.Src.feSquareSurface)
   , ("edwards25519/field.Element.carryPropagate", Go.Phase1.Edwards25519Field.Src.elementCarryPropagateSurface)
@@ -368,7 +371,50 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   ]
 
 def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
-  [ ("nistec/fiat.P224Element.One", Go.Phase1.NistecFiat.Src.p224ElementOneSig)
+  [ ("edwards25519.NewScalar", Go.Phase1.Edwards25519.Src.newScalarSig)
+  , ("edwards25519.Scalar.MultiplyAdd", Go.Phase1.Edwards25519.Src.scalarMultiplyAddSig)
+  , ("edwards25519.Scalar.Add", Go.Phase1.Edwards25519.Src.scalarAddSig)
+  , ("edwards25519.Scalar.Subtract", Go.Phase1.Edwards25519.Src.scalarSubtractSig)
+  , ("edwards25519.Scalar.Negate", Go.Phase1.Edwards25519.Src.scalarNegateSig)
+  , ("edwards25519.Scalar.Multiply", Go.Phase1.Edwards25519.Src.scalarMultiplySig)
+  , ("edwards25519.Scalar.Set", Go.Phase1.Edwards25519.Src.scalarSetSig)
+  , ("edwards25519.Scalar.Equal", Go.Phase1.Edwards25519.Src.scalarEqualSig)
+  , ("edwards25519.fiatScalarCmovznzU64", Go.Phase1.Edwards25519.Src.fiatScalarCmovznzU64Sig)
+  , ("edwards25519.fiatScalarMul", Go.Phase1.Edwards25519.Src.fiatScalarMulSig)
+  , ("edwards25519.fiatScalarAdd", Go.Phase1.Edwards25519.Src.fiatScalarAddSig)
+  , ("edwards25519.fiatScalarSub", Go.Phase1.Edwards25519.Src.fiatScalarSubSig)
+  , ("edwards25519.fiatScalarOpp", Go.Phase1.Edwards25519.Src.fiatScalarOppSig)
+  , ("edwards25519.fiatScalarNonzero", Go.Phase1.Edwards25519.Src.fiatScalarNonzeroSig)
+  , ("edwards25519.fiatScalarFromMontgomery", Go.Phase1.Edwards25519.Src.fiatScalarFromMontgomerySig)
+  , ("edwards25519.fiatScalarToMontgomery", Go.Phase1.Edwards25519.Src.fiatScalarToMontgomerySig)
+  , ("edwards25519.fiatScalarToBytes", Go.Phase1.Edwards25519.Src.fiatScalarToBytesSig)
+  , ("edwards25519.fiatScalarFromBytes", Go.Phase1.Edwards25519.Src.fiatScalarFromBytesSig)
+  , ("edwards25519/field.Element.Zero", Go.Phase1.Edwards25519Field.Src.elementZeroSig)
+  , ("edwards25519/field.Element.One", Go.Phase1.Edwards25519Field.Src.elementOneSig)
+  , ("edwards25519/field.Element.reduce", Go.Phase1.Edwards25519Field.Src.elementReduceSig)
+  , ("edwards25519/field.Element.Add", Go.Phase1.Edwards25519Field.Src.elementAddSig)
+  , ("edwards25519/field.Element.Subtract", Go.Phase1.Edwards25519Field.Src.elementSubtractSig)
+  , ("edwards25519/field.Element.Negate", Go.Phase1.Edwards25519Field.Src.elementNegateSig)
+  , ("edwards25519/field.Element.Invert", Go.Phase1.Edwards25519Field.Src.elementInvertSig)
+  , ("edwards25519/field.Element.Set", Go.Phase1.Edwards25519Field.Src.elementSetSig)
+  , ("edwards25519/field.mask64Bits", Go.Phase1.Edwards25519Field.Src.mask64BitsSig)
+  , ("edwards25519/field.Element.Select", Go.Phase1.Edwards25519Field.Src.elementSelectSig)
+  , ("edwards25519/field.Element.Swap", Go.Phase1.Edwards25519Field.Src.elementSwapSig)
+  , ("edwards25519/field.Element.Multiply", Go.Phase1.Edwards25519Field.Src.elementMultiplySig)
+  , ("edwards25519/field.Element.Square", Go.Phase1.Edwards25519Field.Src.elementSquareSig)
+  , ("edwards25519/field.Element.Mult32", Go.Phase1.Edwards25519Field.Src.elementMult32Sig)
+  , ("edwards25519/field.mul51", Go.Phase1.Edwards25519Field.Src.mul51Sig)
+  , ("edwards25519/field.Element.Pow22523", Go.Phase1.Edwards25519Field.Src.elementPow22523Sig)
+  , ("edwards25519/field.feMul", Go.Phase1.Edwards25519Field.Src.feMulSig)
+  , ("edwards25519/field.feSquare", Go.Phase1.Edwards25519Field.Src.feSquareSig)
+  , ("edwards25519/field.Element.carryPropagate", Go.Phase1.Edwards25519Field.Src.elementCarryPropagateSig)
+  , ("edwards25519/field.mul64", Go.Phase1.Edwards25519Field.Src.mul64Sig)
+  , ("edwards25519/field.addMul64", Go.Phase1.Edwards25519Field.Src.addMul64Sig)
+  , ("edwards25519/field.shiftRightBy51", Go.Phase1.Edwards25519Field.Src.shiftRightBy51Sig)
+  , ("edwards25519/field.feMulGeneric", Go.Phase1.Edwards25519Field.Src.feMulGenericSig)
+  , ("edwards25519/field.feSquareGeneric", Go.Phase1.Edwards25519Field.Src.feSquareGenericSig)
+  , ("edwards25519/field.Element.carryPropagateGeneric", Go.Phase1.Edwards25519Field.Src.elementCarryPropagateGenericSig)
+  , ("nistec/fiat.P224Element.One", Go.Phase1.NistecFiat.Src.p224ElementOneSig)
   , ("nistec/fiat.P224Element.Equal", Go.Phase1.NistecFiat.Src.p224ElementEqualSig)
   , ("nistec/fiat.P224Element.Set", Go.Phase1.NistecFiat.Src.p224ElementSetSig)
   , ("nistec/fiat.P224Element.Add", Go.Phase1.NistecFiat.Src.p224ElementAddSig)
@@ -454,9 +500,17 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   ]
 
 def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=
-  [ ("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)
+  [ ("edwards25519", Go.Phase1.Edwards25519.Src.edwards25519Types)
+  , ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldTypes)
+  , ("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)
   ]
 
 def Go.Generated.packageTable : List (String × String) :=
-  [ ("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)
+  [ ("edwards25519", Go.Phase1.Edwards25519.Src.edwards25519Package)
+  , ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldPackage)
+  , ("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)
+  ]
+
+def Go.Generated.declsTable : List (String × List Go.Surface.SStmt) :=
+  [ ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldDecls)
   ]
