@@ -1,7 +1,7 @@
 import GoFips140Lean.Go.KernelRfl
 import GoFips140Lean.Go.Program
 import GoFips140Lean.Phase1.NistecFiatProg
-import GoFips140Lean.Phase1.P256MulRef
+import GoFips140Lean.Phase1.P256Ref
 import GoFips140Lean.Arith.Curves
 
 /-! # Measuring evaluation of fiat's `p256Mul`
@@ -40,7 +40,7 @@ reach both; the known answers in Tests/FiatKAT.lean, computed by the Go code
 itself, do not share that dependence, and neither does `p256Mul_concrete`,
 against the independently written `montMul`. -/
 
-open Go Go.Arith Go.Phase1.NistecFiat Go.Phase1.NistecFiat.Ref
+open Go Go.Arith Go.Phase1.NistecFiat Go.Phase1.P256Ref
 
 namespace Tests.MeasureP256Mul
 
@@ -139,29 +139,27 @@ theorem p256CmovznzU64Ref_eq_cmov {c : UInt64} (hc : c.toNat ≤ 1) (x y : UInt6
     borrow of the final `Sub64`, which is 0 or 1 whatever its inputs. -/
 theorem p256MulTail_congr (f g : UInt64 → UInt64 → UInt64 → UInt64)
     (hfg : ∀ c : UInt64, c.toNat ≤ 1 → ∀ x y, f c x y = g c x y)
-    (x173 x181 x174 x165 x176 x167 x178 x169 x180 x171 : UInt64) :
-    p256MulTail f x173 x181 x174 x165 x176 x167 x178 x169 x180 x171
-      = p256MulTail g x173 x181 x174 x165 x176 x167 x178 x169 x180 x171 := by
+    (r : Acc 4) : p256MulTail f r = p256MulTail g r := by
   unfold p256MulTail
-  have hc := sub64_borrow_le (a := x173) (b := 0) (c := x181)
+  dsimp only
+  rcases sub64 r.lo[0] 0xffffffffffffffff 0 with ⟨x174, x175⟩
+  rcases sub64 r.lo[1] 0xffffffff x175 with ⟨x176, x177⟩
+  rcases sub64 r.lo[2] 0 x177 with ⟨x178, x179⟩
+  rcases sub64 r.lo[3] 0xffffffff00000001 x179 with ⟨x180, x181⟩
+  have hc := sub64_borrow_le (a := r.hi) (b := 0) (c := x181)
   revert hc
-  cases sub64 x173 0 x181 with
-  | mk d c =>
-    intro hc
-    show #v[f c x174 x165, f c x176 x167, f c x178 x169, f c x180 x171]
-      = #v[g c x174 x165, g c x176 x167, g c x178 x169, g c x180 x171]
-    rw [hfg c hc, hfg c hc, hfg c hc, hfg c hc]
+  rcases sub64 r.hi 0 x181 with ⟨d, c⟩
+  intro hc
+  show #v[f c x174 r.lo[0], f c x176 r.lo[1], f c x178 r.lo[2], f c x180 r.lo[3]]
+    = #v[g c x174 r.lo[0], g c x176 r.lo[1], g c x178 r.lo[2], g c x180 r.lo[3]]
+  rw [hfg c hc, hfg c hc, hfg c hc, hfg c hc]
 
-/-- The whole reference, likewise. The head is never unfolded. -/
+/-- The whole reference, likewise. -/
 theorem p256MulRefWith_congr (f g : UInt64 → UInt64 → UInt64 → UInt64)
     (hfg : ∀ c : UInt64, c.toNat ≤ 1 → ∀ x y, f c x y = g c x y)
     (a b : Vector UInt64 4) :
-    p256MulRefWith f a b = p256MulRefWith g a b := by
-  unfold p256MulRefWith
-  cases p256MulHead a b with
-  | mk x173 r =>
-    obtain ⟨x181, x174, x165, x176, x167, x178, x169, x180, x171⟩ := r
-    exact p256MulTail_congr f g hfg _ _ _ _ _ _ _ _ _ _
+    p256MulRefWith f a b = p256MulRefWith g a b :=
+  p256MulTail_congr f g hfg _
 
 /-- The reference with fiat's masked move is `p256MulRef`. -/
 theorem p256MulRefWith_cmov (a b : Vector UInt64 4) :
