@@ -509,6 +509,13 @@ THEOREMS=(
   "Go.Gate.P256Rows.sub_refWith_cmov"
   "Go.Gate.P256Rows.square_refWith_cmov"
   "Go.Gate.P256Rows.selectznz_refWith_cmov"
+  # The P-256 Element methods through the evaluator equal the generated
+  # references (Gate/P256Eval.lean): each `_lit` form by `kernel_rfl` over
+  # limb literals, and the vector form from it by `vec4_eta`.
+  "Go.Gate.P256Eval.eval_mul_lit"
+  "Go.Gate.P256Eval.eval_mul"
+  "Go.Gate.P256Eval.eval_mul_alias_lit"
+  "Go.Gate.P256Eval.eval_mul_alias"
 )
 
 # ---------------------------------------------------------------------------

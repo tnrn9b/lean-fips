@@ -46,3 +46,4 @@ import GoFips140Lean.Arith.ModArith
 import GoFips140Lean.Arith.Montgomery
 import GoFips140Lean.Arith.Curves
 import GoFips140Lean.Gate.P256Rows
+import GoFips140Lean.Gate.P256Eval
