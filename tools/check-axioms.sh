@@ -520,6 +520,10 @@ THEOREMS=(
   "Go.Gate.P256Eval.eval_square"
   "Go.Gate.P256Eval.eval_square_alias_lit"
   "Go.Gate.P256Eval.eval_square_alias"
+  "Go.Gate.P256Eval.eval_add_lit"
+  "Go.Gate.P256Eval.eval_add"
+  "Go.Gate.P256Eval.eval_add_alias_lit"
+  "Go.Gate.P256Eval.eval_add_alias"
 )
 
 # ---------------------------------------------------------------------------
