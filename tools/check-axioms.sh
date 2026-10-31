@@ -603,6 +603,36 @@ EOF
             for c in ci.type.getUsedConstants do
               if decl.contains c then
                 IO.println s!"$2 {(privateToUserName? n).getD n} {c}"
+  -- Information, not a failure: the theorems whose statement or proof
+  -- reaches a declared definition through the constants it uses,
+  -- transitively (types and values). The closure is computed once per
+  -- constant and cached in reach; the walk is an explicit stack, so a
+  -- deep dependency chain cannot overflow.
+  let deps := fun (c : Name) => match env.find? c with
+    | some ci => ci.type.getUsedConstants ++ ((ci.value?.map Expr.getUsedConstants).getD #[])
+    | none => #[]
+  let mut reach : NameMap Bool := {}
+  for d in decl do
+    reach := reach.insert d true
+  for (n, ci) in env.constants.map₁.toList do
+    if let .thmInfo _ := ci then
+      if let some i := env.getModuleIdxFor? n then
+        if (\`$1).isPrefixOf env.header.moduleNames[i.toNat]! then
+          if (← findDeclarationRanges? n).isSome && !n.isInternal then
+            let mut stack : Array (Name × Bool) := #[(n, false)]
+            while stack.size > 0 do
+              let (c, expanded) := stack.back!
+              stack := stack.pop
+              if reach.contains c then continue
+              let ds := deps c
+              if expanded then
+                reach := reach.insert c (ds.any fun d => (reach.find? d).getD false)
+              else
+                stack := stack.push (c, true)
+                for d in ds do
+                  if !reach.contains d then stack := stack.push (d, false)
+            if (reach.find? n).getD false then
+              IO.println s!"${2%-USE}-VIA {(privateToUserName? n).getD n}"
 EOF
 }
 
@@ -726,10 +756,32 @@ check_modules() {
 # file ($1). The "names one" half covers library theorems ($1) and `Tests/`
 # theorems ($2), and reads the statement only: a wrapper definition around a
 # declared constant would hide it.
+#
+# NOT CHECKED, AND NOT CLAIMED: that no theorem DEPENDS on a declared
+# definition. Until `math/bits` is derived from source, every evaluator
+# theorem over a body containing a tuple assignment (`x, y = bits.F(...)`)
+# rests on the three stand-ins, because the evaluator's `tuple` case calls
+# them. So the check also REPORTS, as information and never as a failure,
+# every theorem whose statement or proof reaches a declared definition
+# through its used constants, transitively (GATE-DECLARED-VIA lines, from a
+# cached closure over `getUsedConstants`). Those theorems are true of the
+# stand-ins as written; they say something about Go only as far as the
+# stand-ins match Go's documented `math/bits`. The closure is over constants,
+# not over evaluation: any theorem that mentions the statement evaluator
+# reaches the stand-ins through its `tuple` case, so the list over-
+# approximates, and includes theorems over bodies with no tuple at all (the
+# Phase 0 `subtle` ones, for instance). It adds a few minutes to the gate.
 check_declared() {
-  local lib="$1" tst="$2" decl uses n
+  local lib="$1" tst="$2" decl uses via n
   decl="$(echo "$lib" | sed -n 's/^GATE-DECLARED //p' | LC_ALL=C sort -u)"
   uses="$( { echo "$lib" | sed -n 's/^GATE-DECLARED-USE //p'; echo "$tst" | sed -n 's/^GATE-TEST-DECLARED-USE //p'; } | grep . | LC_ALL=C sort -u)"
+  via="$( { echo "$lib" | sed -n 's/^GATE-DECLARED-VIA //p'; echo "$tst" | sed -n 's/^GATE-TEST-DECLARED-VIA //p'; } | grep . | LC_ALL=C sort -u)"
+  if [[ -n "$via" ]]; then
+    echo "axiom gate: [declared] information: $(echo "$via" | grep -c .) theorem(s) rest on a declared definition through the constants they use (GATE-DECLARED-VIA):"
+    echo "$via" | sed 's/^/    GATE-DECLARED-VIA /'
+  else
+    echo "axiom gate: [declared] information: no theorem reaches a declared definition through the constants it uses"
+  fi
   n="$(echo "$decl" | grep -c .)"
   if [[ "$n" != "$DECLARED_COUNT" ]]; then
     fail "[declared] $n declared definition(s), expected DECLARED_COUNT=$DECLARED_COUNT:"
@@ -740,7 +792,7 @@ check_declared() {
     echo "$uses" | sed 's/^\([^ ]*\) \(.*\)$/    theorem \1 names declared definition \2/'
   fi
   if [[ "$n" == "$DECLARED_COUNT" && -z "$uses" ]]; then
-    echo "axiom gate: [declared] $n declared definition(s), named by no library or Tests theorem"
+    echo "axiom gate: [declared] $n declared definition(s); no theorem STATEMENT names one (theorems that rest on them are listed above)"
   fi
 }
 
@@ -862,10 +914,15 @@ check_trusted
 # any occurrence of either name in the Lean sources or the lakefile, and on
 # `addDecl` (which a hand-written command could misuse, for instance by
 # passing a bypass option) anywhere except APPROVED_ADDDECL, the file that
-# defines `kernel_rfl`. The `addDecl` pattern matches the token however it is
-# qualified (`addDecl`, `Lean.addDecl`, `env.addDecl`), as long as no
+# defines `kernel_rfl`. The same rule covers the lower-level entry points
+# that also add a declaration to the environment: `addDeclCore`,
+# `addDeclAux` and `Environment.add`. Each pattern matches the token however
+# it is qualified (`addDecl`, `Lean.addDecl`, `env.addDecl`), as long as no
 # identifier character follows it, so `addDeclarationRanges...` is not
-# caught. Comments count: the check is textual, deliberately.
+# caught. `Environment.add` is matched only when written with its namespace;
+# a call through dot notation on an environment value (`env.add ci`) is not
+# distinguishable textually from other `.add`s and is not caught. Comments
+# count: the check is textual, deliberately.
 APPROVED_ADDDECL="GoFips140Lean/Go/KernelRfl.lean"
 check_kernel_bypass() {
   local srcs hits bad=0
@@ -876,13 +933,13 @@ check_kernel_bypass() {
     fail "[kernel] a kernel-check bypass is named in the sources:"
     echo "$hits" | sed 's/^/    /'
   fi
-  hits="$(echo "$srcs" | grep -vxF "$APPROVED_ADDDECL" | xargs grep -nE 'addDecl([^A-Za-z0-9_]|$)' 2>/dev/null)"
+  hits="$(echo "$srcs" | grep -vxF "$APPROVED_ADDDECL" | xargs grep -nE '(addDecl|addDeclCore|addDeclAux|Environment\.add)([^A-Za-z0-9_]|$)' 2>/dev/null)"
   if [[ -n "$hits" ]]; then
     bad=1
-    fail "[kernel] addDecl is called outside $APPROVED_ADDDECL:"
+    fail "[kernel] addDecl, addDeclCore, addDeclAux or Environment.add is named outside $APPROVED_ADDDECL:"
     echo "$hits" | sed 's/^/    /'
   fi
-  (( bad == 0 )) && echo "axiom gate: [kernel] no kernel-check bypass; addDecl only in $APPROVED_ADDDECL"
+  (( bad == 0 )) && echo "axiom gate: [kernel] no kernel-check bypass; addDecl (and addDeclCore, addDeclAux, Environment.add) only in $APPROVED_ADDDECL"
 }
 check_kernel_bypass
 
