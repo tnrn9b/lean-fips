@@ -579,6 +579,8 @@ TEST_THEOREMS=(
   "Tests.MeasureP256Mul.p256Mul_concrete"
   "Tests.MeasureP256Mul.p256Mul_eval"
   "Tests.MeasureP256Mul.p256Mul_symbolic"
+  # The method `P256Element.Mul` with `cmov`, from the library's `eval_mul`.
+  "Tests.MeasureP256Mul.p256ElementMul_symbolic"
   # The positive case of `kernel_rfl`'s own test (Tests/KernelRfl.lean).
   "Tests.KernelRfl.two_eq"
   # `Go.lowerFn`, `Go.typeTable` and `Go.sigTable` on small surface trees, one

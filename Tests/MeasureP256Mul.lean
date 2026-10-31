@@ -4,6 +4,7 @@ import GoFips140Lean.Phase1.NistecFiatProg
 import GoFips140Lean.Phase1.P256Ref
 import GoFips140Lean.Arith.Curves
 import GoFips140Lean.Gate.P256Rows
+import GoFips140Lean.Gate.P256Eval
 
 /-! # Measuring evaluation of fiat's `p256Mul`
 
@@ -28,6 +29,17 @@ assumed and no native code runs. The elaborator's own `rfl`, which tries the
 same definitional equality with its unifier before the kernel sees it, does
 not finish: on the first 14 statements of the body it passed 8 GB in 34 s
 and was stopped (NOTES.md).
+
+## The library form
+
+`p256Mul_eval` calls the fiat function `p256Mul` directly and is kept here
+as the measurement it records. The library states the same equality one
+level up, for the method `P256Element.Mul` as Go code in the package calls
+it, distinct and aliased: `eval_mul` and `eval_mul_alias` in
+GoFips140Lean/Gate/P256Eval.lean, beside the other four methods. Each kernel
+check there takes about 3.5 s for `Mul` and `Square` and under 0.6 s for the
+others. `p256ElementMul_symbolic` below is the method's counterpart of
+`p256Mul_symbolic`, obtained from `eval_mul`.
 
 ## What is independent of what
 
@@ -123,5 +135,13 @@ kernel_rfl p256Mul_eval : ∀ a b : Vector UInt64 4,
 theorem p256Mul_symbolic (a b : Vector UInt64 4) :
     outArray (runMul a b) = some (p256MulRef a b) :=
   (p256Mul_eval a b).trans (congrArg some (p256MulRefWith_cmov a b))
+
+/-- **`e.Mul(a, b)` through the evaluator, on any inputs, sets `e` to
+    `p256MulRef a b`**: the library's `eval_mul` (Gate/P256Eval.lean) with
+    fiat's masked move carried to `cmov`. -/
+theorem p256ElementMul_symbolic (e a b : Vector UInt64 4) :
+    Go.Phase1.NistecFiat.runElement p256Prog "P256Element.Mul" e [a, b]
+      = some (p256MulRef a b) :=
+  (Go.Gate.P256Eval.eval_mul e a b).trans (congrArg some (p256MulRefWith_cmov a b))
 
 end Tests.MeasureP256Mul

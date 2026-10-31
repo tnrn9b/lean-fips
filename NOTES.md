@@ -4022,6 +4022,39 @@ directly, with two conditions:
   never by the elaborator's `rfl` or `decide`, which do not finish;
 * any concrete run is checked by `#guard` before `decide +kernel`.
 
+### Remeasured with the Element methods
+
+Remeasured on the same Mac once `p256Prog` held all 16 P-256 functions and
+the five Element methods were proved in GoFips140Lean/Gate/P256Eval.lean.
+Times are the "type checking" figure from `-Dprofiler=true` for each
+declaration. Peak memory cannot be split by declaration; it is given for the
+whole `lake env lean` run of each file, of which the imports alone take
+1.3 GB.
+
+| theorem | time |
+|---|---|
+| `p256Mul_concrete` | 4.9 s |
+| `p256Mul_eval` | 3.5 s |
+| `eval_mul_lit`, `eval_mul_alias_lit` | 3.6 s, 3.5 s |
+| `eval_square_lit`, `eval_square_alias_lit` | 3.5 s, 3.5 s |
+| `eval_add_lit`, `eval_add_alias_lit` | 0.49 s, 0.49 s |
+| `eval_sub_lit`, `eval_sub_alias_lit` | 0.58 s, 0.59 s |
+| `eval_select_lit`, `eval_select_alias_lit` | 0.33 s, 0.33 s |
+
+Tests/MeasureP256Mul.lean takes 10.4 s at 2.9 GB peak, and
+GoFips140Lean/Gate/P256Eval.lean 18.8 s at 2.6 GB.
+
+`p256Mul_eval` shows 3.5 s here where the Measurements table records a delta of
+0.95 s. The two are measured differently (the profiler's figure for the
+declaration, against the difference of two whole-file runs), and the
+evaluator and the program it runs have grown since; the statement is
+unchanged. Each check stays well under the 60 s and 16 GB bounds.
+
+The `_lit` theorems are stated over limb literals `#v[x0, x1, x2, x3]`. With a
+variable `e : Vector UInt64 4` the harness's `e.toList` does not reduce, and
+the kernel refuses the equality at once (in under a second); the vector form
+of each method follows from the literal one by `vec4_eta`.
+
 ## Amendment, 2026-10-30: three conversion rules for the fiat code
 
 Translating whole fiat functions (`Go.lowerFn`) showed that 12 of the
