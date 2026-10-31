@@ -2835,6 +2835,17 @@ def selftest_manifest(failures, expect):
     expect("selftest_fragments: a program package names its whole functions",
            (len(fr_pkgs[1]["varusers"]), "edwards25519/field.Element.Pow22523" in fr_pkgs[1]["varusers"],
             "edwards25519/field.Element.Equal" in fr_pkgs[1]["varusers"]), (25, True, False))
+    # The oracle's two-way package-declaration check trusts `varusers`: an
+    # emptied list would let a dropped declaration pass. So the scalar
+    # package's 18 whole functions are pinned by name here too.
+    expect("selftest_fragments: the scalar package names its 18 whole functions",
+           sorted(fr_pkgs[0]["varusers"]),
+           sorted("edwards25519." + n for n in
+                  ["NewScalar", "Scalar.MultiplyAdd", "Scalar.Add", "Scalar.Subtract",
+                   "Scalar.Negate", "Scalar.Multiply", "Scalar.Set", "Scalar.Equal",
+                   "fiatScalarCmovznzU64", "fiatScalarMul", "fiatScalarAdd", "fiatScalarSub",
+                   "fiatScalarOpp", "fiatScalarNonzero", "fiatScalarFromMontgomery",
+                   "fiatScalarToMontgomery", "fiatScalarToBytes", "fiatScalarFromBytes"]))
     expect("split_field_names: not a struct",
            split_field_names("type fiatScalarMontgomeryDomainFieldElement [4]uint64"),
            "type fiatScalarMontgomeryDomainFieldElement [4]uint64")
