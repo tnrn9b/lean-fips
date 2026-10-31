@@ -191,3 +191,25 @@ exception, and it stays sound for four reasons:
 
 Allowing an `hptr` to overwrite another pointer location compares pointer
 kinds, not pointee types. That is sound for well-typed Go input.
+
+## Amendment 2 (2026-10-31): four field functions that need slices are deferred
+
+`Element.Equal`, `Element.IsNegative`, `Element.Absolute` and
+`Element.SqrtRatio` leave this cluster's scope, which becomes 42 functions.
+The out-of-scope list already excludes slices and other packages, and these
+four reach both:
+
+- **`Bytes` and `bytes`.** `Equal` and `IsNegative` call `Bytes`, which calls
+  `bytes`. The body of `bytes` uses `range` loops, `break`, slice expressions
+  (`buf[:]`, `out[:]`), `/` and `%`, and a call into `byteorder`
+  (`LEPutUint64`). None of these is in the fragment.
+- **`subtle.ConstantTimeCompare`.** `Equal` returns the result of this call
+  into another package, on two byte slices.
+- **Through calls.** `Absolute` calls `IsNegative`. `SqrtRatio` calls `Equal`
+  and `Absolute`.
+
+The four keep their rows in `tools/refusals.tsv`, with the construct and
+reason that lowering reports today. A later cluster that adds slices and
+calls into other packages brings them in, together with `Bytes`, `bytes` and
+`SetBytes`. The known answers for Equal, IsNegative, Absolute and SqrtRatio
+move with them.
