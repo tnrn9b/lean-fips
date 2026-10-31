@@ -155,7 +155,7 @@ work stops and the issue is reported before anything is built on top.
 
 ## Exit criteria
 
-- All 46 functions lower without refusals, evaluate to Go's known answers,
+- All 46 functions (42 after Amendment 2) lower without refusals, evaluate to Go's known answers,
   and leave `tools/refusals.tsv`.
 - Every earlier theorem keeps its statement and proves within the limits.
 - `lake build` is warning-free. `lake test`, the axiom gate and the oracle
@@ -208,8 +208,9 @@ four reach both:
 - **Through calls.** `Absolute` calls `IsNegative`. `SqrtRatio` calls `Equal`
   and `Absolute`.
 
-The four keep their rows in `tools/refusals.tsv`, with the construct and
-reason that lowering reports today. A later cluster that adds slices and
+The four keep their rows in `tools/refusals.tsv`, with the construct the
+statement-level `Go.lower` reports (the reason for the deferral is the slices
+and cross-package calls above). A later cluster that adds slices and
 calls into other packages brings them in, together with `Bytes`, `bytes` and
 `SetBytes`. The known answers for Equal, IsNegative, Absolute and SqrtRatio
 move with them.

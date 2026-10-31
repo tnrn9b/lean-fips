@@ -14,7 +14,8 @@
 
   Methods are keyed `"Element.Add"` and `"Scalar.Add"`, functions by their Go
   name, as `Go.Program` keys them. Nothing here is translated or written by
-  hand except the tables and the harness.
+  hand except the tables, the harness, and `negateTwiceFn`, a two-call caller
+  written by hand (not translated) for the package-variable test.
 
   The harness, `runIn`, runs one function of a program the way Go code in
   the package calls it: the operands are variables of the caller's frame

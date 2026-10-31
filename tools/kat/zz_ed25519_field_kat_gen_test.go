@@ -103,7 +103,7 @@ func TestGenEd25519FieldKAT(t *testing.T) {
 		case 1:
 			return "the limbs of p, unreduced"
 		}
-		return fmt.Sprintf("pseudo-random 64-bit limbs, math/rand seed 1, draw %d", i+2)
+		return fmt.Sprintf("pseudo-random 64-bit limbs, math/rand seed 1, draw %d", i+3)
 	}
 
 	b.WriteString("/-! ## The field: `Element` -/\n\n")

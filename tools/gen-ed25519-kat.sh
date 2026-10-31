@@ -158,6 +158,10 @@ cat <<EOF
 $SHAS
     seed         1 (math/rand, deterministic)
 
+  Under \`purego\` the compiled files are the pinned generic ones on arm64 and
+  amd64 alike, and the code is pure 64-bit Go, so these are the linux/amd64
+  answers; the six files are byte-identical to the go1.24.7 pins.
+
   Regenerate with tools/gen-ed25519-kat.sh. It refuses to run against a
   GOROOT whose six files differ by sha256 from the pins in
   GoFips140Lean/Phase1/Edwards25519FieldSrc.lean and Edwards25519Src.lean.
@@ -167,7 +171,7 @@ $COUNTS
 
   How each vector is checked
     Every vector is a \`#guard\`, evaluated by the compiled interpreter. Nine
-    of them, each measured well under a second or two of kernel time, are
+    of them, each measured at about 3 s of kernel time or less, are
     checked a second time by the kernel, in \`ed25519_kat_kernel\`
     (\`decide +kernel\`): Select, Add, Negate, Multiply, Negate twice in one
     run, and the scalar Add, Multiply, Equal and NewScalar. The others,

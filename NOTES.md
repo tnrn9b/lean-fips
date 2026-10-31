@@ -4635,6 +4635,28 @@ For example `v.Sel(&E{a.l0, 0}, v.Sq(a), 0)`, with `Sq` setting
 was built where it stands; it is refused. `Go.lowerFn`, which knows no
 package, lifts nothing.
 
+Known over-refusals. These shapes are refused, or fail at run time, although
+Go gives them one meaning. None is used by a function in this cluster, so they
+were left rather than cost another re-pin of Lower.lean; a later cluster that
+meets one should relax the rule then.
+
+* A guarded return whose condition makes a call and whose value loads
+  through a pointer: refused although safe, because `ifReturn` treats both
+  as reads beside the call.
+* A statement with a single call and a non-constant `&T{…}` argument, such
+  as `x := v.Sel(&E{a.l0, 0}, b, 0)`: refused although safe, because the
+  reads before the first call are checked as if a second call could change
+  them.
+* A field of a call's result, such as `v.Sq(b).l0`: refused although safe,
+  because the load is not `stable` beside the call that produces it.
+* Copying or reassigning a pointer local, `q := p` or `p = new(E)`: refused
+  although safe, because only a pointer set once at its definition is
+  tracked.
+* A method call on a value receiver whose result is bound, `x := t.Add(…)`,
+  with a frame pointer in the result: the lowering accepts it and the
+  evaluator refuses it at run time, not by name; the refusal is correct and
+  only late.
+
 ### Loops that make calls
 
 A counted loop whose body makes a call or writes through a pointer is
@@ -4856,6 +4878,7 @@ Measured on the development Mac (12 cores, 32 GB), one job at a time.
 | `add64_source` | 37 ms |
 
 The three re-measured checks are the profiler's "type checking" figure,
-taken as in "Remeasured with the Element methods". They are within a few
-percent of their earlier figures (3.57 s, 3.59 s and 39 ms before the
-evaluator change), and every kernel check stays well under 60 s and 16 GB.
+taken as in "Remeasured with the Element methods". Before the evaluator
+change they were 3.51 s, 3.59 s and 39 ms. `p256Mul_eval` and `add64_source`
+are within a few percent of those; `eval_mul_lit` is about 7 % higher. Every
+kernel check stays well under 60 s and 16 GB.

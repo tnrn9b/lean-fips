@@ -31,6 +31,10 @@
       scalar_fiat.go  a9bc7ecfd7715467b3fcb3924ecddb9f4200324c1db4d1f804c4fa3e94fe896f
     seed         1 (math/rand, deterministic)
 
+  Under `purego` the compiled files are the pinned generic ones on arm64 and
+  amd64 alike, and the code is pure 64-bit Go, so these are the linux/amd64
+  answers; the six files are byte-identical to the go1.24.7 pins.
+
   Regenerate with tools/gen-ed25519-kat.sh. It refuses to run against a
   GOROOT whose six files differ by sha256 from the pins in
   GoFips140Lean/Phase1/Edwards25519FieldSrc.lean and Edwards25519Src.lean.
@@ -85,7 +89,7 @@
 
   How each vector is checked
     Every vector is a `#guard`, evaluated by the compiled interpreter. Nine
-    of them, each measured well under a second or two of kernel time, are
+    of them, each measured at about 3 s of kernel time or less, are
     checked a second time by the kernel, in `ed25519_kat_kernel`
     (`decide +kernel`): Select, Add, Negate, Multiply, Negate twice in one
     run, and the scalar Add, Multiply, Equal and NewScalar. The others,
@@ -127,9 +131,9 @@ def feOp7 : Vector UInt64 5 := #v[0x4951aa42655d9, 0x2768b7c4e0b68, 0x45c95d4491
 def feWide0 : Vector UInt64 5 := #v[0xffffffffffffffff, 0xffffffffffffffff, 0xffffffffffffffff, 0xffffffffffffffff, 0xffffffffffffffff]
 /-- Wide Element operand 1: the limbs of p, unreduced. -/
 def feWide1 : Vector UInt64 5 := #v[0x7ffffffffffed, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
-/-- Wide Element operand 2: pseudo-random 64-bit limbs, math/rand seed 1, draw 4. -/
+/-- Wide Element operand 2: pseudo-random 64-bit limbs, math/rand seed 1, draw 5. -/
 def feWide2 : Vector UInt64 5 := #v[0x1a02070f169c1121, 0x2e3108dabb158644, 0xc90bd268b68e6a3f, 0x6e661e92759805f5, 0xa584c47f2cdf5b8a]
-/-- Wide Element operand 3: pseudo-random 64-bit limbs, math/rand seed 1, draw 5. -/
+/-- Wide Element operand 3: pseudo-random 64-bit limbs, math/rand seed 1, draw 6. -/
 def feWide3 : Vector UInt64 5 := #v[0x2606cd2b57d29245, 0x6054502fc5d6d268, 0x1a714cf86b83d0e2, 0xeec34c367674cb74, 0xd92e17f7b068d9db]
 
 /-! ### `Element.Add` -/
