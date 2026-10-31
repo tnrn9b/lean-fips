@@ -116,4 +116,29 @@ theorem eval_add_alias (e t : Vector UInt64 4) :
   have h := eval_add_alias_lit e[0] e[1] e[2] e[3] t[0] t[1] t[2] t[3]
   rwa [← vec4_eta e, ← vec4_eta t] at h
 
+/-! ## `Sub` -/
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 2000000 in
+kernel_rfl eval_sub_lit : ∀ e0 e1 e2 e3 a0 a1 a2 a3 b0 b1 b2 b3 : UInt64,
+    runElement p256Prog "P256Element.Sub" #v[e0, e1, e2, e3] [#v[a0, a1, a2, a3], #v[b0, b1, b2, b3]]
+      = some (p256SubRefWith p256CmovznzU64Ref #v[a0, a1, a2, a3] #v[b0, b1, b2, b3])
+
+theorem eval_sub (e a b : Vector UInt64 4) :
+    runElement p256Prog "P256Element.Sub" e [a, b] = some (p256SubRefWith p256CmovznzU64Ref a b) := by
+  have h := eval_sub_lit e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3]
+  rwa [← vec4_eta e, ← vec4_eta a, ← vec4_eta b] at h
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 2000000 in
+kernel_rfl eval_sub_alias_lit : ∀ e0 e1 e2 e3 t0 t1 t2 t3 : UInt64,
+    runElementAt p256Prog "P256Element.Sub" [#v[e0, e1, e2, e3], #v[t0, t1, t2, t3]] [0, 0, 1]
+      = some (p256SubRefWith p256CmovznzU64Ref #v[e0, e1, e2, e3] #v[t0, t1, t2, t3])
+
+theorem eval_sub_alias (e t : Vector UInt64 4) :
+    runElementAt p256Prog "P256Element.Sub" [e, t] [0, 0, 1]
+      = some (p256SubRefWith p256CmovznzU64Ref e t) := by
+  have h := eval_sub_alias_lit e[0] e[1] e[2] e[3] t[0] t[1] t[2] t[3]
+  rwa [← vec4_eta e, ← vec4_eta t] at h
+
 end Go.Gate.P256Eval
