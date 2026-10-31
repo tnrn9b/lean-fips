@@ -4522,3 +4522,340 @@ A false evaluator statement given to `kernel_rfl` can use many GB before the
 kernel rejects it: 7.4 GB was observed for one. A wrong statement is easy to
 write (a swapped operand, a mislabelled condition), so every statement gets a
 concrete `#guard` on Go-generated operands first.
+
+## The edwards25519 field and scalar
+
+The edwards25519 field (`Element`, package `edwards25519/field`) and scalar
+(`Scalar`, package `edwards25519`) of go1.24.7 run through the evaluator,
+from whole-function translations of the pinned files, and agree with
+known answers computed by the real Go packages. The design is
+docs/design/specs/2026-10-31-phase1-ed25519-field-scalar-design.md, with
+its two amendments of 2026-10-31.
+
+### Scope: 42 functions, and four deferred
+
+The cluster is 42 functions of the Phase 1 set: 24 of the field
+(fe.go, fe_amd64_noasm.go, fe_arm64_noasm.go and fe_generic.go) and 18 of
+the scalar (8 in scalar.go, 10 in scalar_fiat.go). `Element.Pow22523`,
+which is outside the set, is translated whole as well, so the field
+program has 25 functions and the scalar program 18.
+
+Four field functions are deferred to a later cluster that adds slices and
+calls into other packages. They keep their rows in tools/refusals.tsv:
+
+* `Element.Equal` and `Element.IsNegative` call `Bytes`, which calls
+  `bytes`. The body of `bytes` uses `range` loops, `break`, slice
+  expressions (`buf[:]`, `out[:]`), `/` and `%`, and a call into
+  `byteorder` (`LEPutUint64`). None of these is in the fragment.
+  `Equal` also returns the result of `subtle.ConstantTimeCompare`, a call
+  into another package on two byte slices.
+* `Element.Absolute` calls `IsNegative`, and `Element.SqrtRatio` calls
+  `Equal` and `Absolute`.
+
+Their known answers move with them: none is emitted here for `Equal`,
+`IsNegative`, `Absolute` or `SqrtRatio`. `Pow22523`, the callee of the
+deferred `SqrtRatio`, stays whole and keeps its known answers; they
+exercise loops that make calls, from a nonzero start, up to 99 times.
+The scalar's `Equal`, which uses no slice, is in scope and has known
+answers.
+
+### The heap, and why it is sound
+
+The evaluator keeps its frames and gains one heap that is never popped
+(Go/Value.lean, Go/Semantics.lean). `State.heap` is a list of cells, and
+`GoValue.hptr cell path` names a cell and a path into its value. `new(T)`
+appends `T`'s zero value and returns an `hptr` to it, so two allocations
+are two cells. Reads and writes through an `hptr` follow its path as a
+frame pointer's do. An `hptr` may be stored, returned and passed freely.
+
+Frame pointers (`Ptr`) keep every rule they had: no stored frame pointer
+(`reqNoPtr`), a frame pointer returned only into a lower frame (`reqRet`),
+and an addressed name declared at most once (`addrShadowFree`). The
+runElement harness and every P-256 kernel check are unchanged.
+
+Soundness: a heap cell is never freed, and no frame pointer can be stored,
+so a stored or returned pointer always names a live location, as Go
+guarantees for a value that escapes. One exception lets a call result
+bind a frame pointer: `callTo` into a name that is not yet bound declares
+it, and that binding may hold a pointer the callee returned. This is what
+lets `return v.Multiply(…)` lower to a lifted call followed by a return of
+the temporary. It stays sound because the callee's return check bounds the
+pointer to a frame at or below the caller and the caller's return check
+refuses a pointer into its own frame, so the temporary points strictly
+below its own frame and that frame dies first; every route to the heap or
+a global goes through the stored-pointer check; returning the temporary
+meets the return check again; and the binding happens only when the name
+is unbound, which the address-shadowing check counts as a declaration.
+Letting an `hptr` overwrite a pointer location compares pointer kinds, not
+pointee types, which is sound for well-typed Go input.
+
+Tests/Heap.lean covers distinct cells, a heap pointer that outlives the
+call that made it, package variables shared across calls, the refused
+frame-pointer stores, and `callTo` with and without a target.
+
+### Package variables
+
+A program's package variables are a separate list of names and
+initialisers, so `Program` stays a plain function table and every earlier
+table keeps its meaning. `runProgWith globals` allocates each variable in
+its own heap cell, in order, records the cell in `State.globals`, and then
+runs the program as `runProg` does. `global x` is the pointer to `x`'s
+cell. In this cluster every initialiser is a struct literal of constants:
+the field program has `feZero` and `feOne` (cells 0 and 1), and the scalar
+program has none.
+
+A method must never write through `feZero` or `feOne`, or later calls
+would see the change. The known answers check this: `negateTwice`, a
+caller written in Edwards25519Prog.lean and not translated, makes two
+`Negate` calls in one run (each is `v.Subtract(feZero, a)`), and
+`runNegateTwice` checks that both receivers hold Go's answer and that
+`feZero` and `feOne` still hold 0 and 1 afterwards.
+
+### Calls that return values, and the lifting rule
+
+`Calls` now returns the callee's value with the caller's state. `call`
+discards it; `callTo lhs f args` writes it to `lhs`, resolved before the
+call. `Go.lowerProgFn` lifts each call whose value is used, each `new(T)`,
+each `&T{…}` and each package variable out of the expression it occurs
+in, into a fresh temporary `%tN`, a name Go cannot spell. Lifting goes
+strictly left to right and innermost first, so `evalExpr` stays pure and
+the calls run in Go's lexical order, which Go specifies for calls. A
+function with several results returns them as one struct with fields
+`%r0`, `%r1`, …, which a caller's `a, b := f(…)` or `a, b = f(…)` reads
+back by position (`mul51` is the one in this cluster).
+
+Go leaves the order of a plain operand read relative to a call in the
+same statement unspecified, and gc may read it after the call. So the
+lowering refuses a read that lifting would move before a call, unless no
+call can change what it reads. The check collects every read the
+statements of one surface statement make, other than the first call's
+own operands, whenever they hold a call; a constant field is accepted.
+For example `v.Sel(&E{a.l0, 0}, v.Sq(a), 0)`, with `Sq` setting
+`a.l0 = 99`, passes 99 in gc and would have passed 1 once `&E{a.l0, 0}`
+was built where it stands; it is refused. `Go.lowerFn`, which knows no
+package, lifts nothing.
+
+### Loops that make calls
+
+A counted loop whose body makes a call or writes through a pointer is
+allowed only when its bound is a constant and the body never takes the
+counter's address (`Analysis.loopBoundSafe`). A write through a pointer
+or a call can change any variable without naming it; a constant bound
+reads nothing such a write could change, and taking the counter's address
+is the only way a pointer to it can arise. This replaced the blanket
+refusal of a loop body with a call. `Invert` and `Pow22523` square in
+such loops, up to 99 times. Tests/Lower.lean checks that a loop whose
+body passes its counter's address to a call is refused, and that the same
+loop passing another variable's address is allowed.
+
+### Whole functions for a package
+
+* **The manifest's `whole` key.** A file's `whole` list in
+  tools/manifest.toml names the functions translated with their
+  signatures, against the package's type and package-level declarations,
+  by `Go.lowerProgFn` into `<prefix>Fn`. A whole function is never in
+  `translate` and has no refusal row. Each `<prefix>Fn` is checked
+  `by decide +kernel`; the dearest, `fiatScalarMulFn`, takes about 2.5 s.
+* **`var x = e`.** The grammar has no rule for `var x = e`: both ways of
+  adding one parse ambiguously or not at all. The normalizer writes each
+  such package variable (one name, no type, one value) as `x := e`, which
+  the grammar parses and `Go.pkgOf` reads as the same variable. It is the
+  one rewrite of a declaration. go-oracle prints the declarations as a
+  `<package>#vars` line, after the package's `#package` line, and checks
+  them against go/parser's reading of the pinned files.
+* **`split_field_names`.** The `go_typedecl` grammar reads one name per
+  field, so a struct field with several names (`lo, hi uint64` in
+  `uint128`) is written one field per name. By the Go specification the
+  two forms are the same type. go-oracle renders such a field one name per
+  field on both sides of its check, so the pinned file and the normalized
+  text still have to render the same.
+* **`SCOPE_CALLEES`.** `--check-scope` accepts a whole function outside
+  the Phase 1 set only if it is named in `SCOPE_CALLEES` in
+  tools/normalize-go.py and its name is called in the body of a function
+  of the set, in its package, that is either whole itself or has a row in
+  tools/refusals.tsv. So a callee is never accepted on the word of a
+  caller that is neither translated nor recorded as refused. The set holds
+  `Element.Pow22523`, whose one caller is the deferred `SqrtRatio`.
+* **The two-way package-declaration check.** go-oracle checks the
+  normalized package-level declarations against the pinned files in both
+  directions: each declaration in the list must render as the pinned
+  file's does, and every pinned `const` or `var` that a whole function's
+  body names must be in the list. The second direction trusts the list of
+  whole functions (`varusers`) the normalizer passes, so
+  `normalize-go.py --selftest` pins that list for both packages: 25 field
+  functions, and the scalar's 18 by name. `oracle-check.sh mutation-asts`
+  plants a changed literal (`bump-vars`) and a dropped declaration
+  (`drop-vars`) and requires go-oracle to refuse each.
+
+### The programs and the harness
+
+GoFips140Lean/Phase1/Edwards25519Prog.lean assembles `edFieldProg` (25
+functions) with its package variables `edFieldGlobals`, and `edScalarProg`
+(18 functions) with `edScalarGlobals`, which is empty. Methods are keyed
+`"Element.Add"` and `"Scalar.Add"`. The harness `runIn` runs one function
+the way Go code in the package calls it: the operands are variables of
+the caller's frame, each argument is a pointer to one of them or a plain
+value, and the package variables are allocated first by `runProgWith`.
+`runField` and `runScalar` are the method forms, after `runElementAt`: the
+receiver and the operands live in the harness frame, the method gets
+pointers to them, it must return the receiver pointer, and the receiver is
+read back. `runFieldAt` and `runScalarAt` take the operands' values and,
+for the receiver and each argument, the index of the value it points to,
+which is how aliased calls are written.
+
+The deepest chain of calls is six long, counting the harness's own call:
+`Invert` or `Pow22523` → `Square` → `feSquare` → `feSquareGeneric` →
+`carryPropagate` → `carryPropagateGeneric`, and the same through
+`Multiply` → `feMul` → `feMulGeneric`. Nothing deeper was found: `Negate`
+→ `Subtract` → `carryPropagate` → `carryPropagateGeneric` is four, and the
+deepest scalar chain, `MultiplyAdd` → `Add` → `fiatScalarAdd` →
+`fiatScalarCmovznzU64`, is four. `#guard`s in Edwards25519Prog.lean
+measure it: with fuel 6 `Invert` and `Pow22523` return and with 5 they run
+out, and with 4 `MultiplyAdd` returns and with 3 it runs out. `edFuel` is
+7, the depth plus one spare level.
+
+### Known answers from Go
+
+Tests/Ed25519KAT.lean holds 250 vectors: 147 for the field and 103 for the
+scalar. Aliased vectors count under their method.
+
+| field | vectors | scalar | vectors |
+|---|---|---|---|
+| `Add` | 10 (2 aliased) | `Add` | 10 (2 aliased) |
+| `Subtract` | 12 (4 aliased) | `Subtract` | 8 |
+| `Multiply` | 10 (2 aliased) | `Multiply` | 10 (2 aliased) |
+| `Negate` | 10 (2 aliased) | `Negate` | 10 (2 aliased) |
+| `Square` | 10 (2 aliased) | `Set` | 8 |
+| `Invert` | 9 (1 aliased) | `MultiplyAdd` | 12 (4 aliased) |
+| `Pow22523` | 8 | `Equal` | 8 (4 equal, 4 not) |
+| `Set` | 8 | `NewScalar` | 1 |
+| `Zero`, `One` | 3 each | `fiatScalarCmovznzU64` | 4 |
+| `Mult32` | 8 | `fiatScalarMul`, `Add`, `Sub` | 3 each |
+| `Select` | 8 (4 with each `cond`) | `fiatScalarOpp` | 3 |
+| `Swap` | 6 (3 with each `cond`) | `fiatScalarNonzero` | 4 |
+| `carryPropagate`, `carryPropagateGeneric` | 3 each | `fiatScalarFromMontgomery`, `ToMontgomery` | 4 each |
+| `reduce` | 4 | `fiatScalarToBytes`, `FromBytes` | 4 each |
+| `Negate` twice in one run | 2 | | |
+| `feMul`, `feMulGeneric`, `feSquare`, `feSquareGeneric` | 3 each | | |
+| `mask64Bits` | 2 | | |
+| `mul51`, `mul64`, `addMul64`, `shiftRightBy51` | 4 each | | |
+
+* The aliased vectors are `v.Multiply(v, v)`, `v.Square(v)`,
+  `v.Add(v, a)`, `v.Subtract(v, a)`, `v.Subtract(a, v)`, `v.Negate(v)` and
+  `v.Invert(v)` for the field, and `s.Add(s, a)`, `s.Multiply(s, s)`,
+  `s.Negate(s)`, `s.MultiplyAdd(s, s, s)` and `s.MultiplyAdd(x, y, s)`
+  (the alias `MultiplyAdd` copies `z` for) for the scalar.
+* The field operands are 0, 1, p − 1, every limb 2^51 − 1 (the unreduced
+  2^255 − 1, top limb set), and four elements of pseudo-random 51-bit
+  limbs from math/rand seed 1, each set limb by limb. `carryPropagate`,
+  `carryPropagateGeneric` and `reduce` act on the receiver alone, so they
+  start from wide operands: every limb 2^64 − 1, the limbs of p, and
+  pseudo-random 64-bit limbs. The scalar operands are 0, 1, l − 1, the
+  Montgomery limbs l − 0x1234 (top limb set) and four pseudo-random
+  values, each the limbs Go holds in `s` after SetCanonicalBytes.
+* In every vector the receiver or output starts at a value that differs
+  from the expected one, so a call that does not write it fails; the
+  generators refuse (`t.Fatalf`) to emit a vector where the two coincide.
+  The one exception is `Swap` with `cond = 0`, which by its specification
+  leaves both operands unchanged. The receiver of non-aliased method
+  vector i is operand (i + 3) mod 8.
+* Every vector is a `#guard`, evaluated by the compiled interpreter. Nine
+  are checked a second time by the kernel, in `ed25519_kat_kernel`
+  (`decide +kernel`, 5.3 s): field `Select`, `Add`, `Negate`, `Multiply`
+  and `Negate` twice in one run, and scalar `Add`, `Multiply`, `Equal` and
+  `NewScalar`. Each was measured alone first, between 0.1 s and 3 s. The
+  rest are `#guard` only; `Invert` and `Pow22523` square about 250 times
+  each (an interpreted run takes about 0.3 s).
+* Provenance: tools/gen-ed25519-kat.sh compiles
+  tools/kat/zz_ed25519_field_kat_gen_test.go inside
+  `crypto/internal/fips140/edwards25519/field` and
+  tools/kat/zz_ed25519_scalar_kat_gen_test.go inside
+  `crypto/internal/fips140/edwards25519`, in GOROOT, runs them, and removes
+  them. Before it runs, it reads the sha256 pins of the six files from the
+  headers of Edwards25519FieldSrc.lean and Edwards25519Src.lean, checks
+  each against the copy in reference/go1.24.7/, and refuses unless the
+  GOROOT copies match all six. Both packages are built with the `purego`
+  tag: without it an arm64 build compiles the assembly `carryPropagate`
+  (and an amd64 build the assembly `feMul` and `feSquare`) instead of the
+  generic files the Lean definitions come from. The vectors were generated
+  with go1.24.13 darwin/arm64, whose six files are byte-identical to the
+  go1.24.7 pins; the file header records the toolchain, the tag and the six
+  sha256s.
+
+### The mutation check
+
+In a scratch copy of the generated field module, outside the checkout,
+the package constant `maskLow51Bits` was changed from `(1 << 51) - 1` to
+`(1 << 51) - 2` in the parsed declarations, which is what the normalizer
+would emit for a changed fe.go. The 25 functions were re-translated against
+the changed package and run through the same harness on the 96 `runField`
+known answers of Tests/Ed25519KAT.lean:
+
+* 62 of the 96 failed. The first, `v.Add(0, 1)`, gave limbs
+  `[0, 0, 0, 0, 0]` where Go gives `[1, 0, 0, 0, 0]`: the changed mask
+  clears the low bit in `carryPropagateGeneric`.
+* Per method, failed of total: `Add`, `Subtract`, `Negate`, `Square`,
+  `Invert` and `Pow22523` 7 of 8 each, `Multiply` 6 of 8, `Mult32` 4 of 8,
+  `carryPropagate` and `carryPropagateGeneric` 3 of 3, `reduce` 4 of 4.
+* `Set`, `Select`, `Zero` and `One`, which never apply the mask, passed
+  all 22 of theirs. The other 12 that passed are vectors whose limbs the
+  changed mask leaves alone, such as a product with 0.
+
+The scratch copy was never in the checkout and was not committed.
+
+### Pinned files, and two accepted deviations
+
+`Go/Value.lean`, `Semantics.lean` and `Program.lean` were re-pinned once,
+with the evaluator change. `Prelude.lean` and `Bits.lean` did not change.
+The design asked for each re-pin once; two files were re-pinned twice, each
+time in the same commit as its change and with a history line in
+tools/check-axioms.sh, and this is accepted:
+
+* `Go/Analysis.lean`: first with the evaluator change (an arm for each new
+  syntax form, so a loop body with `callTo` is still refused), then with
+  the lowering (`loopBoundSafe` admits a loop body that calls, under a
+  constant bound).
+* `Go/Lower.lean`: first with the lowering, then with the fix that checks
+  reads made before a lifted call and makes `lowerFn` lift nothing.
+
+`p256_kat_kernel` (Tests/FiatKAT.lean) has its heartbeat limit raised to
+400000. The lowering grew its kernel cost by about 3 to 4 %, which left it
+at most 1.5 % under the default 200000 (it had been 3 to 6.5 % under), so
+tools/gen-fiat-kat.sh now writes the doubled limit, for headroom. Its
+statement is unchanged.
+
+### Docstring corrections deferred
+
+Three docstrings of pinned files are out of date. They are recorded here
+and not fixed, so that the files are not re-pinned again for wording:
+
+* The note in Go/Semantics.lean on the loop rule still says that
+  `loopBoundSafe` refuses any loop body that writes through a pointer or
+  makes a call. It now admits one under a constant bound when the body
+  never takes the counter's address (see Go/Analysis.lean).
+* The `sameKind` wording in Go/Semantics.lean should say plainly that a
+  frame pointer and a heap pointer are compared by kind only, not by
+  pointee type, which is sound for well-typed Go input.
+* The package-variable note in Go/Program.lean says an initialiser is
+  evaluated in the starting state. It is evaluated in the state as
+  allocation has reached it, whose environment is the caller's frame. For
+  the struct literals of constants used here this makes no difference.
+
+### Build and kernel times
+
+Measured on the development Mac (12 cores, 32 GB), one job at a time.
+
+| | time |
+|---|---|
+| clean `lake build` (74 jobs, no warnings) | 150.5 s, 5.7 GB peak for one process |
+| `lake test` after it | 54.5 s, 7.1 GB peak for one process |
+| Tests/Ed25519KAT.lean alone | 15.1 s, 3.0 GB peak |
+| of which `ed25519_kat_kernel` | 5.3 s |
+| `p256Mul_eval` | 3.66 s |
+| `eval_mul_lit` | 3.84 s |
+| `add64_source` | 37 ms |
+
+The three re-measured checks are the profiler's "type checking" figure,
+taken as in "Remeasured with the Element methods". They are within a few
+percent of their earlier figures (3.57 s, 3.59 s and 39 ms before the
+evaluator change), and every kernel check stays well under 60 s and 16 GB.
