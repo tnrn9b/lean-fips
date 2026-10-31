@@ -20,8 +20,9 @@ def mul64 (a b : UInt64) : UInt64 × UInt64 :=
     sum = x + y + carry
     carryOut = ((x & y) | ((x | y) &^ sum)) >> 63
 
-Returns `(sum, carryOut)`. This agrees with Go for every input, including a
-carry-in above 1, which Go documents as undefined. For a carry-in of at most 1
+Returns `(sum, carryOut)`. This agrees with Go's source (`bits.go`) for every
+input, including a carry-in above 1, which Go documents as undefined; compiled
+Go on amd64/arm64 can differ there (see Gate/Bits.lean). For a carry-in of at most 1
 `carryOut` is the bit carried out of the 64-bit sum (`add64_carry_toNat`); the
 specifications (`add64_spec`, `add64_carry_le`) assume that bound. -/
 def add64 (x y carry : UInt64) : UInt64 × UInt64 :=
@@ -34,8 +35,9 @@ def add64 (x y carry : UInt64) : UInt64 × UInt64 :=
     diff = x - y - borrow
     borrowOut = ((^x & y) | (^(x ^ y) & diff)) >> 63
 
-Returns `(diff, borrowOut)`. This agrees with Go for every input, including a
-borrow-in above 1, which Go documents as undefined. For a borrow-in of at most
+Returns `(diff, borrowOut)`. This agrees with Go's source (`bits.go`) for every
+input, including a borrow-in above 1, which Go documents as undefined; compiled
+Go on amd64/arm64 can differ there (see Gate/Bits.lean). For a borrow-in of at most
 1 `borrowOut` is 1 exactly when `x < y + borrow` (`sub64_borrow_eq`); the
 specification `sub64_spec` assumes that bound. (`sub64_borrow_le` holds for any
 borrow-in.) -/

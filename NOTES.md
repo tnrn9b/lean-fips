@@ -4194,7 +4194,8 @@ So an evaluator theorem over a body with a tuple assignment is about what
 Go's `math/bits` source computes, not about a hand-written model of its
 documentation. The trust base of those theorems is the evaluator, its pinned
 files under GoFips140Lean/Go/ and the Prelude; Phase 0's `XORBytes.result`
-is the one declared definition left, and only Phase 0 rests on it.
+is the one declared definition left. It is part of a Phase 0 derivation,
+and no theorem rests on it.
 
 **`add64` and `sub64` were redefined as Go's formulas.** Before, they were
 written from the documentation (`carry ≤ 1` assumed); they are now Go's
@@ -4239,7 +4240,9 @@ reported as information.
 
 **Build note.** After a change to a core file (anything under
 GoFips140Lean/Go/), a fully parallel `lake build` can exceed 16 GB. On a
-smaller machine build with fewer jobs (`lake build -j2`).
+smaller machine build the core modules first and then the rest, for example
+`lake build GoFips140Lean.Go.Lower && lake build`. This version of lake has no
+option for the number of jobs.
 
 ### The measurement decision
 
