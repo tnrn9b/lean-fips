@@ -544,6 +544,9 @@ func (c curveGen[T, P]) gen(t *testing.T, b *strings.Builder, kernel bool) int {
 	b.WriteString("\n")
 
 	if kernel {
+		// The kernel reduction of the P-256 vectors sits close to the default
+		// 200000 heartbeats; the limit is doubled so that it has headroom.
+		fmt.Fprintf(b, "set_option maxHeartbeats 400000 in\n")
 		fmt.Fprintf(b, "set_option maxRecDepth 100000 in\n")
 		fmt.Fprintf(b, "/-- Every P-%s vector above, checked again by the kernel: `decide +kernel`\n    reduces each run of the evaluator in the kernel itself. -/\n", c.name[1:])
 		// A list of `decide`s rather than one conjunction: instance search

@@ -408,6 +408,7 @@ def p256Op7 : Vector UInt64 4 := #v[0x2c3c9426bd7584de, 0x973fff2e1113c860, 0xbe
 -- p256FromBytes(p256ToBytes(the value of operand 7)) is that value
 #guard ((runFiatBytes p256Prog "p256ToBytes" (bytesArg [254, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 255, 255, 255, 255]) [limbsArg [0xa2ff6cd471c483f1, 0x95af5a25367951ba, 0x87f3c67cf22746e9, 0xeb9d18a44784045d]]).bind fun y => runFiatLimbs p256Prog "p256FromBytes" (limbsArg [0x0, 0x0, 0x0, 0x0]) [bytesArg y]) = some [0xa2ff6cd471c483f1, 0x95af5a25367951ba, 0x87f3c67cf22746e9, 0xeb9d18a44784045d]
 
+set_option maxHeartbeats 400000 in
 set_option maxRecDepth 100000 in
 /-- Every P-256 vector above, checked again by the kernel: `decide +kernel`
     reduces each run of the evaluator in the kernel itself. -/
