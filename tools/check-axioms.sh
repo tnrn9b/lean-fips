@@ -499,6 +499,16 @@ THEOREMS=(
   "Go.Gate.P256Rows.sub_core"
   "Go.Gate.P256Rows.sub_eq"
   "Go.Gate.P256Rows.selectznz_eq"
+  "Go.Gate.P256Rows.addTail_congr"
+  "Go.Gate.P256Rows.p256AddRefWith_eq_tail"
+  "Go.Gate.P256Rows.p256AddRefWith_congr"
+  "Go.Gate.P256Rows.add_refWith_cmov"
+  "Go.Gate.P256Rows.subTail_congr"
+  "Go.Gate.P256Rows.p256SubRefWith_eq_tail"
+  "Go.Gate.P256Rows.p256SubRefWith_congr"
+  "Go.Gate.P256Rows.sub_refWith_cmov"
+  "Go.Gate.P256Rows.square_refWith_cmov"
+  "Go.Gate.P256Rows.selectznz_refWith_cmov"
 )
 
 # ---------------------------------------------------------------------------

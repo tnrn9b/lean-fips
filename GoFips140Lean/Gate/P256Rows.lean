@@ -295,10 +295,9 @@ theorem sub_eq (a b : Vector UInt64 4) : p256SubRef a b = modSub Curves.p256.p a
     getElem_lit4_0, getElem_lit4_1, getElem_lit4_2, getElem_lit4_3]
   exact sub_core _ _ _ _ _
 
-/-- fiat's `p256Selectznz` is the generic select, for a condition of 0 or 1.
-The hypothesis is needed only for `p256CmovznzU64Ref`; with `cmov` as the
-move it is not used. -/
-theorem selectznz_eq (c : UInt64) (_hc : c.toNat ≤ 1) (x y : Vector UInt64 4) :
+/-- fiat's `p256Selectznz` with the generic `cmov` is the generic select, for
+every condition. -/
+theorem selectznz_eq (c : UInt64) (x y : Vector UInt64 4) :
     p256SelectznzRef c x y = modSelect c x y := by
   show _ = modSelect (n := 4) c x y
   rw [vec4_eta x, vec4_eta y]
@@ -308,5 +307,122 @@ theorem selectznz_eq (c : UInt64) (_hc : c.toNat ≤ 1) (x y : Vector UInt64 4) 
     vhead_lit1, vhead_lit2, vhead_lit3, vhead_lit4, vtail_lit1, vtail_lit2, vtail_lit3,
     vtail_lit4, vcons_lit0, vcons_lit1, vcons_lit2, vcons_lit3,
     getElem_lit4_0, getElem_lit4_1, getElem_lit4_2, getElem_lit4_3]
+
+/-! ## Bridges from fiat's masked move
+
+The evaluator runs fiat's masked `p256CmovznzU64`. For Add and Sub the move's
+condition is a borrow, at most 1 whatever the operands; for Select it comes
+from the caller and must be 0 or 1 (for 2 the masked move mixes `x` and `y`). -/
+
+/-- Everything in `p256Add` after the four additions, as a function of their
+results `x1`, `x3`, `x5`, `x7` and the final carry `x8`. -/
+def addTail (f : UInt64 → UInt64 → UInt64 → UInt64) (x1 x3 x5 x7 x8 : UInt64) :
+    Vector UInt64 4 :=
+  let (x9, x10) := sub64 x1 (0xffffffffffffffff : UInt64) (0x0 : UInt64)
+  let (x11, x12) := sub64 x3 (0xffffffff : UInt64) x10
+  let (x13, x14) := sub64 x5 (0x0 : UInt64) x12
+  let (x15, x16) := sub64 x7 (0xffffffff00000001 : UInt64) x14
+  let (_, x18) := sub64 x8 (0x0 : UInt64) x16
+  #v[f x18 x9 x1, f x18 x11 x3, f x18 x13 x5, f x18 x15 x7]
+
+theorem addTail_congr (f g : UInt64 → UInt64 → UInt64 → UInt64)
+    (hfg : ∀ c : UInt64, c.toNat ≤ 1 → ∀ x y, f c x y = g c x y)
+    (x1 x3 x5 x7 x8 : UInt64) : addTail f x1 x3 x5 x7 x8 = addTail g x1 x3 x5 x7 x8 := by
+  unfold addTail
+  dsimp only
+  rcases sub64 x1 0xffffffffffffffff 0 with ⟨x9, x10⟩
+  rcases sub64 x3 0xffffffff x10 with ⟨x11, x12⟩
+  rcases sub64 x5 0 x12 with ⟨x13, x14⟩
+  rcases sub64 x7 0xffffffff00000001 x14 with ⟨x15, x16⟩
+  have hc := sub64_borrow_le (a := x8) (b := 0) (c := x16)
+  revert hc
+  rcases sub64 x8 0 x16 with ⟨d, c⟩
+  intro hc
+  show #v[f c x9 x1, f c x11 x3, f c x13 x5, f c x15 x7]
+    = #v[g c x9 x1, g c x11 x3, g c x13 x5, g c x15 x7]
+  rw [hfg c hc, hfg c hc, hfg c hc, hfg c hc]
+
+theorem p256AddRefWith_eq_tail (f : UInt64 → UInt64 → UInt64 → UInt64) (a b : Vector UInt64 4) :
+    p256AddRefWith f a b =
+      (let s0 := add64 a[0] b[0] 0
+       let s1 := add64 a[1] b[1] s0.2
+       let s2 := add64 a[2] b[2] s1.2
+       let s3 := add64 a[3] b[3] s2.2
+       addTail f s0.1 s1.1 s2.1 s3.1 s3.2) := rfl
+
+theorem p256AddRefWith_congr (f g : UInt64 → UInt64 → UInt64 → UInt64)
+    (hfg : ∀ c : UInt64, c.toNat ≤ 1 → ∀ x y, f c x y = g c x y)
+    (a b : Vector UInt64 4) : p256AddRefWith f a b = p256AddRefWith g a b := by
+  rw [p256AddRefWith_eq_tail, p256AddRefWith_eq_tail]
+  exact addTail_congr f g hfg _ _ _ _ _
+
+/-- Add with fiat's masked move is `p256AddRef`, for all operands. -/
+theorem add_refWith_cmov (a b : Vector UInt64 4) :
+    p256AddRefWith p256CmovznzU64Ref a b = p256AddRef a b :=
+  p256AddRefWith_congr _ _ (fun _ hc x y => p256CmovznzU64Ref_eq_cmov hc x y) a b
+
+/-- Everything in `p256Sub` after the four subtractions, as a function of
+their results `x1`, `x3`, `x5`, `x7` and the final borrow `x8`. -/
+def subTail (f : UInt64 → UInt64 → UInt64 → UInt64) (x1 x3 x5 x7 x8 : UInt64) :
+    Vector UInt64 4 :=
+  let x9 := f x8 (0x0 : UInt64) (0xffffffffffffffff : UInt64)
+  let (x10, x11) := add64 x1 x9 (0x0 : UInt64)
+  let (x12, x13) := add64 x3 (x9 &&& (0xffffffff : UInt64)) x11
+  let (x14, x15) := add64 x5 (0x0 : UInt64) x13
+  let (x16, _) := add64 x7 (x9 &&& (0xffffffff00000001 : UInt64)) x15
+  #v[x10, x12, x14, x16]
+
+theorem subTail_congr (f g : UInt64 → UInt64 → UInt64 → UInt64)
+    (c : UInt64) (hc : c.toNat ≤ 1) (hfg : ∀ c : UInt64, c.toNat ≤ 1 → ∀ x y, f c x y = g c x y)
+    (x1 x3 x5 x7 : UInt64) : subTail f x1 x3 x5 x7 c = subTail g x1 x3 x5 x7 c := by
+  unfold subTail
+  rw [hfg c hc]
+
+theorem p256SubRefWith_eq_tail (f : UInt64 → UInt64 → UInt64 → UInt64) (a b : Vector UInt64 4) :
+    p256SubRefWith f a b =
+      (let (x1, x2) := sub64 a[0] b[0] 0
+       let (x3, x4) := sub64 a[1] b[1] x2
+       let (x5, x6) := sub64 a[2] b[2] x4
+       let (x7, x8) := sub64 a[3] b[3] x6
+       subTail f x1 x3 x5 x7 x8) := rfl
+
+theorem p256SubRefWith_congr (f g : UInt64 → UInt64 → UInt64 → UInt64)
+    (hfg : ∀ c : UInt64, c.toNat ≤ 1 → ∀ x y, f c x y = g c x y)
+    (a b : Vector UInt64 4) : p256SubRefWith f a b = p256SubRefWith g a b := by
+  rw [p256SubRefWith_eq_tail, p256SubRefWith_eq_tail]
+  rcases sub64 a[0] b[0] 0 with ⟨x1, x2⟩
+  dsimp only
+  rcases sub64 a[1] b[1] x2 with ⟨x3, x4⟩
+  dsimp only
+  rcases sub64 a[2] b[2] x4 with ⟨x5, x6⟩
+  dsimp only
+  have hc := sub64_borrow_le (a := a[3]) (b := b[3]) (c := x6)
+  revert hc
+  rcases sub64 a[3] b[3] x6 with ⟨x7, x8⟩
+  dsimp only
+  intro hc
+  exact subTail_congr f g x8 hc hfg x1 x3 x5 x7
+
+/-- Sub with fiat's masked move is `p256SubRef`, for all operands. -/
+theorem sub_refWith_cmov (a b : Vector UInt64 4) :
+    p256SubRefWith p256CmovznzU64Ref a b = p256SubRef a b :=
+  p256SubRefWith_congr _ _ (fun _ hc x y => p256CmovznzU64Ref_eq_cmov hc x y) a b
+
+/-- Square with fiat's masked move is `p256SquareRef`, for all operands. -/
+theorem square_refWith_cmov (a : Vector UInt64 4) :
+    p256SquareRefWith p256CmovznzU64Ref a = p256SquareRef a := by
+  have h : ∀ f, p256SquareRefWith f a = p256MulRefWith f a a := fun _ => rfl
+  rw [p256SquareRef, h, h]
+  exact p256MulRefWith_cmov a a
+
+/-- Select with fiat's masked move is `p256SelectznzRef` when the condition is
+0 or 1. -/
+theorem selectznz_refWith_cmov {c : UInt64} (hc : c.toNat ≤ 1) (x y : Vector UInt64 4) :
+    p256SelectznzRefWith p256CmovznzU64Ref c x y = p256SelectznzRef c x y := by
+  show #v[p256CmovznzU64Ref c x[0] y[0], p256CmovznzU64Ref c x[1] y[1],
+          p256CmovznzU64Ref c x[2] y[2], p256CmovznzU64Ref c x[3] y[3]]
+    = #v[cmov c x[0] y[0], cmov c x[1] y[1], cmov c x[2] y[2], cmov c x[3] y[3]]
+  rw [p256CmovznzU64Ref_eq_cmov hc x[0] y[0], p256CmovznzU64Ref_eq_cmov hc x[1] y[1],
+    p256CmovznzU64Ref_eq_cmov hc x[2] y[2], p256CmovznzU64Ref_eq_cmov hc x[3] y[3]]
 
 end Go.Gate.P256Rows

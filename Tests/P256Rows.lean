@@ -64,9 +64,12 @@ def tailRhs (r : Acc 4) : Vector UInt64 4 :=
 -- fiat's argument order: cond 0 gives the first vector, cond 1 the second.
 #guard p256SelectznzRef 0 p256Op3 p256Op4 == p256Op3
 #guard p256SelectznzRef 1 p256Op3 p256Op4 == p256Op4
--- fiat's masked move agrees with the generic one for a condition of 0 or 1.
-#guard pairs.all fun (a, b) => p256AddRefWith p256CmovznzU64Ref a b == p256AddRef a b &&
-  p256SubRefWith p256CmovznzU64Ref a b == p256SubRef a b
+-- The bridges from fiat's masked move, including the operand not below p.
+#guard pairs.all fun (a, b) => p256AddRefWith p256CmovznzU64Ref a b == p256AddRef a b
+#guard pairs.all fun (a, b) => p256SubRefWith p256CmovznzU64Ref a b == p256SubRef a b
+#guard pairs.all fun (a, _) => p256SquareRefWith p256CmovznzU64Ref a == p256SquareRef a
+#guard pairs.all fun (a, b) => [0, 1].all fun c =>
+  p256SelectznzRefWith p256CmovznzU64Ref c a b == p256SelectznzRef c a b
 -- A condition of 2 is outside the hypothesis of `selectznz_eq`. The generic
 -- `cmov` returns the second vector for every nonzero condition; fiat's mask
 -- `2 * 0xffffffffffffffff = 0xfffffffffffffffe` mixes the two bit by bit.
