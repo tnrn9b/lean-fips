@@ -175,6 +175,14 @@ inductive SStmt where
       `const x = e`, as in `bits.Mul64`'s `const mask32 = 1<<32 - 1`.
       go/parser reads it as a `DeclStmt` holding a `const` `GenDecl`. -/
   | constDecl (x : String) (e : SExpr)
+  /-- `var x = e`: one name, no type and one value. Its type is the value's,
+      as Go infers it. The grammar has no rule for it (see `Go/Grammar.lean`,
+      where the two routes that fail are measured), so it is built directly,
+      for a package's variables (`Go.pkgOf`). -/
+  | varInit (x : String) (e : SExpr)
+  /-- `const x T = e`: a typed constant with one name, as edwards25519's
+      `const maskLow51Bits uint64 = (1 << 51) - 1`. -/
+  | typedConst (x : String) (t : SType) (e : SExpr)
   | define (lhs : List String) (rhs : List SExpr)
   | assign (lhs rhs : List SExpr)
   | compound (op : String) (lhs rhs : SExpr)
@@ -183,6 +191,9 @@ inductive SStmt where
   | ifReturn (c : SExpr) (es : List SExpr)
   | ifPanic (c : SExpr) (msg : String)
   | forCount (i : String) (bound : SExpr) (body : List SStmt)
+  /-- `for i := k; i < bound; i++ { body }` with a constant `k` other than
+      0, as `Pow22523` counts from 1. -/
+  | forFrom (i : String) (start : Nat) (bound : SExpr) (body : List SStmt)
   | ret (es : List SExpr)
   deriving Repr
 
@@ -359,6 +370,20 @@ def SStmt.eqDec : (a b : SStmt) → Decidable (a = b)
           ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
            fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
       all_goals exact isFalse nofun
+  | .varInit x e, b => by
+      cases b
+      case varInit x' e' =>
+        exact decidable_of_iff (x = x' ∧ e = e')
+          ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
+           fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
+      all_goals exact isFalse nofun
+  | .typedConst x t e, b => by
+      cases b
+      case typedConst x' t' e' =>
+        exact decidable_of_iff (x = x' ∧ t = t' ∧ e = e')
+          ⟨fun ⟨h1, h2, h3⟩ => by subst h1 h2 h3; rfl,
+           fun h => by injection h with h1 h2 h3; exact ⟨h1, h2, h3⟩⟩
+      all_goals exact isFalse nofun
   | .define lhs rhs, b => by
       cases b
       case define lhs' rhs' =>
@@ -417,6 +442,22 @@ def SStmt.eqDec : (a b : SStmt) → Decidable (a = b)
           | isFalse h, _, _ => isFalse (by intro e; injection e with e1 e2 e3; exact h e1)
           | _, isFalse h, _ => isFalse (by intro e; injection e with e1 e2 e3; exact h e2)
           | _, _, isFalse h => isFalse (by intro e; injection e with e1 e2 e3; exact h e3)
+      all_goals exact isFalse nofun
+  | .forFrom i k bound body, b => by
+      cases b
+      case forFrom i' k' bound' body' =>
+        exact
+          match decEq i i', decEq k k', decEq bound bound', SStmt.eqDecList body body' with
+          | isTrue h1, isTrue h2, isTrue h3, isTrue h4 =>
+              isTrue (by subst h1 h2 h3 h4; rfl)
+          | isFalse h, _, _, _ =>
+              isFalse (by intro e; injection e with e1 e2 e3 e4; exact h e1)
+          | _, isFalse h, _, _ =>
+              isFalse (by intro e; injection e with e1 e2 e3 e4; exact h e2)
+          | _, _, isFalse h, _ =>
+              isFalse (by intro e; injection e with e1 e2 e3 e4; exact h e3)
+          | _, _, _, isFalse h =>
+              isFalse (by intro e; injection e with e1 e2 e3 e4; exact h e4)
       all_goals exact isFalse nofun
   | .ret es, b => by
       cases b

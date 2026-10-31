@@ -536,6 +536,15 @@ def mkConst (s : List SStmt) : List SStmt :=
   | [.assign [.ident x] [e]] => [.constDecl x e]
   | _ => [rejectStmt]
 
+/-- `const x T = e`: the name is checked as for `mkVarDecl`, the type is a
+    type (`TypeOf`), and the value is one expression. Any other name shape
+    gives `rejectStmt`. -/
+def mkTypedConst (x : SExpr) {β : Type} (t : β) (e : SExpr) [NotSelector x]
+    [h : TypeOf t false] : List SStmt :=
+  match x with
+  | .ident x => [.typedConst x h.toSType e]
+  | _ => [rejectStmt]
+
 /-- An argument list closed by a trailing comma, `f(a, b,)`, as gofmt writes a
     call whose `)` sits on its own line. Its own type, with no `ToArgs`
     instance, so that nothing but the call rule accepts it: neither comma rule
@@ -1029,6 +1038,11 @@ def Surface.mkForCount {β : Type} (init : List Surface.SStmt) (cnd : Surface.SE
   match init, cnd, post with
   | [.define [i] [.lit 0]], .binop "<" (.ident j) bound, [.incDec (.ident k) true] =>
       if i == j && i == k then [.forCount i bound (hb.toStmts body)] else [Surface.rejectStmt]
+  -- A constant start other than 0, `for i := 1; i < 5; i++`, is a loop of its
+  -- own (`forFrom`), which `Go.lower` refuses and `Go.lowerFn` translates
+  -- only when the body does not read the counter.
+  | [.define [i] [.lit n]], .binop "<" (.ident j) bound, [.incDec (.ident k) true] =>
+      if i == j && i == k then [.forFrom i n bound (hb.toStmts body)] else [Surface.rejectStmt]
   | _, _, _ => [Surface.rejectStmt]
 
 /-! # Finding the refusals the evaluator would never reach

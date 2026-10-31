@@ -726,7 +726,8 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { v |= q }"))
   = [.forCount "i" (.var "n") [.compound .or "v" (.var "q")]]
 
--- A non-zero initialiser: refused.
+-- A non-zero initialiser: refused. It parses as its own form, `forFrom`,
+-- which `lower` refuses (only `lowerFn` translates it).
 #guard (GoTest.ls (fromExternal go "for i := 1; i < n; i++ { v |= q }"))
   = [Go.rejectStmt]
 #guard rRefused (GoTest.ls (fromExternal go "for i := 1; i < n; i++ { v |= q }")) = true

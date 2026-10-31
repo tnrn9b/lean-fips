@@ -102,9 +102,18 @@ def twoNewBody : List GoStmt :=
     [ .define "a" (.newObj boxT)
     , .store (boxN "a") (.conv .uint32 (.lit 1)) ] matches .error .typeError)
 
--- A dangling cell number is refused.
+-- A field the cell's struct does not have is refused.
 #guard (evalStmts st0 [ .define "a" (.newObj boxT)
                       , .define "x" (.load (.fld (.deref (.var "a")) "m")) ]
+        matches .error .typeError)
+
+-- A dangling cell number is refused: `a` points to cell 5 of an empty heap.
+#guard (evalStmts { st0 with env := [("a", .hptr 5 [])] }
+          [.define "x" (.load (.fld (.deref (.var "a")) "n"))]
+        matches .error .typeError)
+-- And so is a write to it.
+#guard (evalStmts { st0 with env := [("a", .hptr 5 [])] }
+          [.store (.fld (.deref (.var "a")) "n") (u64 1)]
         matches .error .typeError)
 
 -- `new` and `global` are only whole right-hand sides: nested anywhere else,
@@ -302,5 +311,37 @@ def recvProg : Program :=
 -- as any store is.
 #guard panOf (runProg recvProg 5 "stored" [.ptr ⟨0, "v", []⟩, .ptr ⟨0, "w", []⟩]
     { st0 with env := [("v", .u64 1), ("w", .u64 2)] }) = some .typeError
+
+/-! ### A frame pointer bound fresh goes no further
+
+  The fresh binding is the one place a frame pointer is held in a local
+  (spec Amendment 1). Copying it with `define`, and storing it into a heap
+  cell, are refused, as every store of a frame pointer is. A heap pointer
+  in the same positions is let through. `h` points to heap cell 0, which
+  holds a pointer. -/
+
+def freshProg : Program :=
+  recvProg ++
+  [ ("defined", { params := [("e", .ptr .uint64)]
+                , body := [ .callTo (some (.var "%t0")) "M" [.var "e"]
+                          , .define "y" (.var "%t0")
+                          , .retVoid ] })
+  , ("heapStored", { params := [("e", .ptr .uint64), ("h", .ptr (.ptr .uint64))]
+                   , body := [ .callTo (some (.var "%t0")) "M" [.var "e"]
+                             , .store (.deref (.var "h")) (.var "%t0")
+                             , .retVoid ] })
+  , ("heapStoredH", { params := [("h", .ptr (.ptr .uint64))]
+                    , body := [ .define "n" (.newObj .uint64)
+                              , .store (.deref (.var "h")) (.var "n")
+                              , .retVoid ] }) ]
+
+/-- The caller's frame holds `v`; heap cell 0 holds a pointer. -/
+def freshSt : State := { st0 with env := [("v", .u64 1)], heap := [.hptr 0 []] }
+
+#guard panOf (runProg freshProg 5 "defined" [.ptr ⟨0, "v", []⟩] freshSt) = some .typeError
+#guard panOf (runProg freshProg 5 "heapStored" [.ptr ⟨0, "v", []⟩, .hptr 0 []] freshSt)
+  = some .typeError
+#guard heapOf (runProg freshProg 5 "heapStoredH" [.hptr 0 []] freshSt)
+  = some [.hptr 1 [], .u64 0]
 
 end Tests.Heap

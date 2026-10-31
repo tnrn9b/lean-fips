@@ -376,6 +376,14 @@ def addrShadowFree (params : List String) (body : List GoStmt) : Bool :=
   let decls := params ++ GoStmt.declaredList body
   (GoStmt.addrRootsList body).all (fun x => decls.count x ≤ 1)
 
+/-- Is the loop bound a constant: a literal, or a literal converted to a
+    type (`int(4)`, as lowering writes a constant bound)? It reads no
+    variable and no location, so no statement can change it. -/
+def GoExpr.isLitBound : GoExpr → Bool
+  | .lit _ => true
+  | .conv _ (.lit _) => true
+  | _ => false
+
 /-! ## The loop-bound safety check
 
   The single predicate `Go/Semantics.lean`'s `forCount` case applies. It is
@@ -401,16 +409,23 @@ def addrShadowFree (params : List String) (body : List GoStmt) : Bool :=
     function has a store-reading bound, so route 2 costs nothing in practice
     and is deliberately strict.
 
-    A third condition closes the routes the first two cannot see: the body
-    must not write through a pointer or make a call
-    (`GoStmt.writesIndirectList`), since either can change any variable
-    without naming it.
+    A third condition closes the routes the first two cannot see: a write
+    through a pointer or a call (`GoStmt.writesIndirectList`) can change any
+    variable without naming it. Such a body is allowed only when the bound is
+    a constant (`GoExpr.isLitBound`), which reads nothing a write could
+    change, and the body never takes the address of the counter
+    (`GoStmt.addrRootsList`), which is the only way a pointer to the counter
+    can arise: a pointer names a variable only through `addr`. Then nothing
+    the body does can move the bound or the counter. This is the case of the
+    edwards25519 field code, whose loops square a value a constant number of
+    times.
 
     All three are over-approximations: a `false` here is a refused program,
     never a silently wrong answer. -/
 def loopBoundSafe (i : String) (bound : GoExpr) (body : List GoStmt) : Bool :=
   !(GoStmt.assignedList body).any (fun y => bound.vars.contains y || y == i)
   && !(bound.readsStore && GoStmt.writesStoreList body)
-  && !GoStmt.writesIndirectList body
+  && (!GoStmt.writesIndirectList body
+      || (bound.isLitBound && !(GoStmt.addrRootsList body).contains i))
 
 end Go

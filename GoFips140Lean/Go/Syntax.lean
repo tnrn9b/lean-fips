@@ -143,8 +143,9 @@ mutual
     argument of `callTo`; `strctLit fs` is a struct literal with its fields
     in declaration order.
 
-    The nested field list of `strctLit` makes `GoExpr` a nested inductive.
-    Lean's `deriving DecidableEq` handles it. -/
+    The nested field list of `strctLit` makes `GoExpr` a nested inductive,
+    which Lean's `deriving DecidableEq` does not support, so `DecidableEq` is
+    written by hand below. -/
 inductive GoExpr where
   | lit (n : Nat)
   | var (x : String)

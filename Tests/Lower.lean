@@ -243,6 +243,27 @@ namespace Tests.Lower
 
 open Go Go.Surface
 
+/-! Some translations below are checked by the kernel (`decide +kernel`):
+elaborating them with `rfl` makes the elaborator's own reduction run out of
+heartbeats, which the kernel's does not. These instances decide the
+equalities. -/
+
+instance : DecidableEq GoFunc := fun a b =>
+  match a, b with
+  | ⟨p, s⟩, ⟨p', s'⟩ =>
+    if h : p = p' ∧ s = s' then isTrue (by obtain ⟨rfl, rfl⟩ := h; rfl)
+    else isFalse (by intro e; injection e with e1 e2; exact h ⟨e1, e2⟩)
+
+instance {ε α : Type} [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α) :=
+  fun a b =>
+    match a, b with
+    | .ok x, .ok y =>
+        if h : x = y then isTrue (by rw [h]) else isFalse (by intro e; injection e with e1; exact h e1)
+    | .error x, .error y =>
+        if h : x = y then isTrue (by rw [h]) else isFalse (by intro e; injection e with e1; exact h e1)
+    | .ok _, .error _ => isFalse (by intro e; cases e)
+    | .error _, .ok _ => isFalse (by intro e; cases e)
+
 /-- The miniature package's type declarations. -/
 def decls : List STypeDecl :=
   [ .defn "S" (.strct [("x", .named none "A")])
@@ -392,15 +413,17 @@ def fnRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 
 /-! ### Refusals, one per reason -/
 
--- A user call in expression position: its result is not lowered.
+-- A user call in expression position, with no package to give its result
+-- type (`lowerFn` has none; see `lowerProgFn` below).
 #guard fnRefusal sigF [.define ["y"] [.call (.ident "g") [.ident "c"]]]
-  = some ("call", "call of g in expression position (a call's result is not lowered; want it as a statement)")
+  = some ("call", "call of g in expression position (its result type is not in the package's result table)")
 -- A named constant (`p256ElementLen`), or any other package-level name.
 #guard fnRefusal sigF [.define ["y"] [.ident "K"]]
   = some ("ident", "K is not a parameter or a local (a package-level name, such as a named constant, is not lowered)")
--- A loop.
-#guard fnRefusal sigF [.forCount "i" (.lit 4) [.ret []]]
-  = some ("forCount", "a loop (lowerFn does not translate loops)")
+-- A loop whose body makes a call, bounded by a variable: the call could move
+-- the bound.
+#guard fnRefusal sigF [.forCount "i" (.ident "c") [.exprStmt (.call (.ident "g") [.ident "out1"])]]
+  = some ("forCount", "a loop body that makes a call or writes through a pointer, with a bound that is not a constant")
 -- A type outside the table: in the signature, and in a declaration.
 #guard fnRefusal { sigF with params := [{ names := ["p"], ty := .ptr (.named (some "nistec") "P") }] } []
   = some ("named", "type nistec.P (from another package, not in the type table)")
@@ -471,14 +494,15 @@ def fnRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 #guard fnRefusal sigF
     [.assign [.ident "a", .ident "b"] [.call (.sel (.ident "bits") "Div64") [.ident "c"]]]
   = some ("assign", "bits.Div64 (want Mul64, Add64 or Sub64)")
--- A `var` declaration with several names or initial values.
-#guard fnRefusal sigF [.varSpec ["a", "b"] (.basic "uint64") []]
-  = some ("varSpec", "a var declaration other than `var x T` (several names, or initial values)")
--- A selector and a dereference as values.
-#guard fnRefusal sigM [.define ["y"] [.sel (.ident "e") "x"]]
-  = some ("sel", "selector .x as a value (only `&e.x` is lowered)")
-#guard fnRefusal sigF [.define ["y"] [.deref (.ident "out1")]]
-  = some ("deref", "dereference as a value (only a store through *p is lowered)")
+-- A `var` declaration with several names and initial values.
+#guard fnRefusal sigF [.varSpec ["a", "b"] (.basic "uint64") [.lit 1, .lit 2]]
+  = some ("varSpec", "several names with initial values (want one `var x T = e` for each name)")
+-- A selector of a name that is not a struct, and a dereference of a name
+-- that is not a pointer.
+#guard fnRefusal sigF [.define ["y"] [.sel (.ident "c") "x"]]
+  = some ("sel", "selector .x as a value (want c a struct or a pointer to one)")
+#guard fnRefusal sigF [.define ["y"] [.deref (.ident "c")]]
+  = some ("deref", "dereference of c, which is not a pointer")
 -- A constant out of range for the type it is given.
 #guard fnRefusal sigF [.assign [.index (.ident "out1") (.lit 0)] [.lit 18446744073709551616]]
   = some ("assign", "the constant 18446744073709551616 is out of range for its type")
@@ -630,7 +654,7 @@ theorem constFold_lower_eq :
                       , .define "x0" (.bin .and (.var "x") (.lit 4294967295))
                       , .assign "hi" (.conv .uint64 (.lit 1))
                       , .retVoid ] } := by
-  rfl
+  decide +kernel
 
 /-- A local constant's folded value, or `none` when the fold refuses. -/
 def folded (e : SExpr) : Option Int :=
@@ -717,5 +741,415 @@ open Go.Phase1.Bits in
     (Go.resultNames bitsMul64Sig)
   == some [.u64 ((0x123456789abcdef0 * 0xfedcba9876543210) / 2 ^ 64).toUInt64,
            .u64 ((0x123456789abcdef0 * 0xfedcba9876543210) % 2 ^ 64).toUInt64]
+
+/-! ## Calls that return values, allocation, package names and loops
+
+`Go.lowerProgFn` translates a function of a program. Given the package's
+`Pkg` (`Go.pkgOf`: its functions' result types, its constants and its
+variables), it lifts each call whose value is used, each `new(T)`, `&T{…}`
+and package variable into a fresh temporary `%tN`, left to right and
+innermost first; it returns several results as one struct, which a caller's
+`a, b := f(…)` reads back; and it translates loops whose bodies make calls
+when the bound is a constant and the counter's address is never taken.
+
+A miniature field package: `type E struct { l0, l1 uint64 }`, a two-limb
+`type W struct { lo, hi uint64 }` and a counter `type C struct { n uint64 }`,
+with a typed constant and two package variables. -/
+
+namespace Prog
+
+/-- `*E`, as written. -/
+def pE : SType := .ptr (.named none "E")
+/-- `uint64`, as written. -/
+def u64S : SType := .basic "uint64"
+/-- `E`, resolved. -/
+def eT : GoType := .strct [("l0", .uint64), ("l1", .uint64)]
+/-- `C`, resolved. -/
+def cT : GoType := .strct [("n", .uint64)]
+
+/-- The package's type table. -/
+def ttE : TypeTable :=
+  [ ("E", eT), ("W", .strct [("lo", .uint64), ("hi", .uint64)]), ("C", cT) ]
+
+/-- A method on `*E`, its receiver `v`. -/
+def mth (n : String) (ps : List SParam) (rs : List SType) : SSig :=
+  { recv := some ("v", pE), name := n, params := ps, results := rs }
+
+/-- A plain function. -/
+def fn (n : String) (ps : List SParam) (rs : List SType) (nrs : List SParam := []) : SSig :=
+  { recv := none, name := n, params := ps, results := rs, namedResults := nrs }
+
+def sigSub : SSig := mth "Sub" [{ names := ["a", "b"], ty := pE }] [pE]
+def sigNeg : SSig := mth "Neg" [{ names := ["a"], ty := pE }] [pE]
+def sigSel : SSig :=
+  mth "Sel" [{ names := ["a", "b"], ty := pE }, { names := ["c"], ty := .basic "int" }] [pE]
+def sigIsN : SSig := mth "IsN" [] [.basic "int"]
+def sigAbs : SSig := mth "Abs" [{ names := ["u"], ty := pE }] [pE]
+def sigSq : SSig := mth "Sq" [{ names := ["x"], ty := pE }] [pE]
+def sigPow : SSig := mth "Pow" [{ names := ["x"], ty := pE }] [pE]
+def sigSelf : SSig := mth "Self" [] [pE]
+def sigMulW : SSig := fn "mulW" [{ names := ["a", "b"], ty := u64S }] [.named none "W"]
+def sigSplit : SSig :=
+  fn "split" [{ names := ["a"], ty := u64S }] [] [{ names := ["lo", "hi"], ty := u64S }]
+def sigPair : SSig := fn "pair" [{ names := ["a"], ty := u64S }] [u64S, u64S]
+def sigUse : SSig := fn "use" [{ names := ["c"], ty := u64S }] [u64S]
+def sigCf : SSig := fn "cf" [] [u64S]
+def sigCg : SSig := fn "cg" [] [u64S]
+def sigMain : SSig := fn "main" [] [u64S]
+def sigVoid : SSig := fn "void" [] []
+
+/-- The package's signatures. -/
+def sigsE : List SSig :=
+  [sigSub, sigNeg, sigSel, sigIsN, sigAbs, sigSq, sigPow, sigSelf, sigMulW, sigSplit, sigPair,
+   sigUse, sigCf, sigCg, sigMain, sigVoid]
+
+/-- Its signature table. -/
+def stE : SigTable := sigTabled ttE sigsE (by decide)
+
+/-- Its constants and variables, as the grammar parses them. The grammar
+    has no rule for `var x = e` (see Go/Grammar.lean), so a variable
+    `var zero = &E{0, 0}` is given as `zero := &E{0, 0}`. -/
+def declsE : List SStmt :=
+  fromExternal go "const mask uint64 = (1 << 51) - 1; zero := &E{0, 0}; cnt := &C{0}"
+
+-- The grammar reads `const x T = e`, which `lower` refuses by name (only
+-- `lowerFn` and `pkgOf` know the names and types it needs).
+#guard declsE = [ .typedConst "mask" u64S (.binop "-" (.binop "<<" (.lit 1) (.lit 51)) (.lit 1))
+                , .define ["zero"] [.addrOf (.composite (some (.named none "E"))
+                    [(none, .lit 0), (none, .lit 0)])]
+                , .define ["cnt"] [.addrOf (.composite (some (.named none "C")) [(none, .lit 0)])] ]
+#guard refusedAs (declsE.take 1) "typedConst"
+#guard refusedAs [.varInit "zero" (.lit 0)] "varInit"
+-- And a loop counting from a constant other than 0, as its own form.
+#guard Go.Surface.stmtsToSexp (fromExternal go "for i := 1; i < 5; i++ { x = y }" : List SStmt)
+  = "((forfrom \"i\" 1 (lit 5) ((assign ((ident \"x\")) ((ident \"y\"))))))"
+#guard refusedAs (fromExternal go "for i := 1; i < 5; i++ { x = y }") "forFrom"
+
+/-- The package. -/
+def pkE : Pkg := pkgOfd ttE sigsE declsE (by decide)
+
+/-- `uint64(n)`. -/
+def u64 (n : Nat) : GoExpr := .conv .uint64 (.lit n)
+
+-- A typed constant is folded and keeps its type; a package variable
+-- `var x = &T{…}` is a pointer to a cell that starts as `T{…}`; and each
+-- function's result types are recorded, a named group giving one per name.
+theorem pkgOf_lower_eq : Go.pkgOf ttE sigsE declsE = .ok
+    { results := [ ("E.Sub", [pE]), ("E.Neg", [pE]), ("E.Sel", [pE]), ("E.IsN", [.basic "int"])
+                 , ("E.Abs", [pE]), ("E.Sq", [pE]), ("E.Pow", [pE]), ("E.Self", [pE])
+                 , ("mulW", [.named none "W"]), ("split", [u64S, u64S]), ("pair", [u64S, u64S])
+                 , ("use", [u64S]), ("cf", [u64S]), ("cg", [u64S]), ("main", [u64S]), ("void", []) ]
+      globals := [("cnt", .ptr (.named none "C")), ("zero", pE)]
+      consts := [("mask", 2251799813685247, some .uint64)]
+      inits := [("zero", .strctLit [("l0", u64 0), ("l1", u64 0)]),
+                ("cnt", .strctLit [("n", u64 0)])] } := by
+  rfl
+
+
+-- A variable built directly as `SStmt.varInit` is the same package variable.
+#guard (match Go.pkgOf ttE sigsE (declsE.map fun d => match d with
+          | .define [x] [e] => .varInit x e
+          | d => d) with
+  | .ok p => p.inits == pkE.inits && p.globals == pkE.globals
+  | .error _ => false)
+
+/-- `lowerProgFn` in the miniature package. -/
+def lp (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerProgFn pkE ttE stE sig body
+
+/-- `*E`, resolved. -/
+def peT : GoType := .ptr eT
+
+-- `return v.Sub(zero, a)`: the call is lifted into `%t0`, which is
+-- returned; the package variable `zero`, a whole argument, is `global`.
+/-- What `liftedCall_lower_eq` pins. -/
+def liftedCallFn : GoFunc :=
+  { params := [("v", peT), ("a", peT)],
+    body := [ .callTo (some (.var "%t0")) "E.Sub" [.var "v", .global "zero", .var "a"]
+            , .ret (.var "%t0") ] }
+
+#guard decide (lp sigNeg (fromExternal go "return v.Sub(zero, a)") = .ok liftedCallFn)
+theorem liftedCall_lower_eq :
+    lp sigNeg (fromExternal go "return v.Sub(zero, a)") = .ok liftedCallFn := by
+  decide +kernel
+
+-- Calls run in Go's lexical order, innermost first: `new(E).Neg(u)`, then
+-- `u.IsN()`, then `v.Sel(…)`. `new(E)`, a whole receiver, is `newObj`.
+/-- What `liftOrder_lower_eq` pins. -/
+def liftOrderFn : GoFunc :=
+  { params := [("v", peT), ("u", peT)],
+    body := [ .callTo (some (.var "%t0")) "E.Neg" [.newObj eT, .var "u"]
+            , .callTo (some (.var "%t1")) "E.IsN" [.var "u"]
+            , .callTo (some (.var "%t2")) "E.Sel"
+                [.var "v", .var "%t0", .var "u", .var "%t1"]
+            , .ret (.var "%t2") ] }
+
+#guard decide (lp sigAbs (fromExternal go "return v.Sel(new(E).Neg(u), u, u.IsN())") = .ok liftOrderFn)
+theorem liftOrder_lower_eq :
+    lp sigAbs (fromExternal go "return v.Sel(new(E).Neg(u), u, u.IsN())") = .ok liftOrderFn := by
+  decide +kernel
+
+-- `t := new(E)` is `newObj`, and `t` is then a `*E` whose methods are
+-- called with `t` as the receiver.
+/-- What `new_lower_eq` pins. -/
+def newFn : GoFunc :=
+  { params := [("v", peT), ("x", peT)],
+    body := [ .define "t" (.newObj eT)
+            , .callTo (some (.var "%t0")) "E.Sq" [.var "t", .var "x"]
+            , .ret (.var "%t0") ] }
+
+#guard decide (lp sigSq (fromExternal go "t := new(E); return t.Sq(x)") = .ok newFn)
+theorem new_lower_eq :
+    lp sigSq (fromExternal go "t := new(E); return t.Sq(x)") = .ok newFn := by
+  decide +kernel
+
+-- `&E{1, 2}` is a new cell with each field stored into it.
+/-- What `addrLit_lower_eq` pins. -/
+def addrLitFn : GoFunc :=
+  { params := [("v", peT), ("x", peT)],
+    body := [ .define "%t0" (.newObj eT)
+            , .store (.fld (.deref (.var "%t0")) "l0") (u64 1)
+            , .store (.fld (.deref (.var "%t0")) "l1") (u64 2)
+            , .define "q" (.var "%t0")
+            , .ret (.var "q") ] }
+
+#guard decide (lp sigSq (fromExternal go "q := &E{1, 2}; return q") = .ok addrLitFn)
+theorem addrLit_lower_eq :
+    lp sigSq (fromExternal go "q := &E{1, 2}; return q") = .ok addrLitFn := by
+  decide +kernel
+
+-- A package constant is its typed value; a package variable read inside an
+-- expression is lifted (`*zero`); `v.l0` and `a.l0` are fields through the
+-- pointers.
+/-- What `pkgNames_lower_eq` pins. -/
+def pkgNamesFn : GoFunc :=
+  { params := [("v", peT), ("a", peT)],
+    body := [ .define "%t0" (.global "zero")
+            , .store (.deref (.var "v")) (.load (.deref (.var "%t0")))
+            , .store (.fld (.deref (.var "v")) "l0")
+                (.bin .and (.load (.fld (.deref (.var "a")) "l0"))
+                  (.conv .uint64 (.lit 2251799813685247)))
+            , .ret (.var "v") ] }
+
+#guard decide (lp sigNeg (fromExternal go "*v = *zero; v.l0 = a.l0 & mask; return v") = .ok pkgNamesFn)
+theorem pkgNames_lower_eq :
+    lp sigNeg (fromExternal go "*v = *zero; v.l0 = a.l0 & mask; return v") = .ok pkgNamesFn := by
+  decide +kernel
+
+-- Struct literals, positional and keyed, every field in order; a `:=` of a
+-- struct literal gives the name the struct's type, so its fields can be
+-- read.
+/-- What `structLit_lower_eq` pins. -/
+def structLitFn : GoFunc :=
+  { params := [("a", .uint64), ("b", .uint64)],
+    body := [ .define "w" (.strctLit [("lo", .var "a"), ("hi", .var "b")])
+            , .ret (.strctLit [("lo", .load (.fld (.var "w") "hi")),
+                               ("hi", .load (.fld (.var "w") "lo"))]) ] }
+
+#guard decide (lp sigMulW (fromExternal go "w := W{a, b}; return W{lo: w.hi, hi: w.lo}") = .ok structLitFn)
+theorem structLit_lower_eq :
+    lp sigMulW (fromExternal go "w := W{a, b}; return W{lo: w.hi, hi: w.lo}") = .ok structLitFn := by
+  decide +kernel
+
+-- `var p, q E` is a `varDecl` each; `var k uint64 = 3` and `var j = k` are
+-- `define`s, the first value given the declared type. The grammar has no
+-- rule for `var j = k` (see Go/Grammar.lean), so it is built directly.
+/-- What `varForms_lower_eq` pins. -/
+def varFormsFn : GoFunc :=
+  { params := [("v", peT), ("a", peT)],
+    body := [ .varDecl "p" eT, .varDecl "q" eT
+            , .define "k" (u64 3), .define "j" (.var "k")
+            , .ret (.var "v") ] }
+
+#guard decide (lp sigNeg (fromExternal go "var p, q E; var k uint64 = 3" ++ [.varInit "j" (.ident "k"), .ret [.ident "v"]]) = .ok varFormsFn)
+theorem varForms_lower_eq :
+    lp sigNeg (fromExternal go "var p, q E; var k uint64 = 3" ++ [.varInit "j" (.ident "k"), .ret [.ident "v"]]) = .ok varFormsFn := by
+  decide +kernel
+
+-- Several results are returned as one struct, `%r0`, `%r1`, …: a bare
+-- `return` with named results returns them, and `return a, b` its values.
+/-- What `namedResults_prog_lower_eq` pins. -/
+def namedResults_progFn : GoFunc :=
+  { params := [("a", .uint64)],
+    body := [ .varDecl "lo" .uint64, .varDecl "hi" .uint64
+            , .assign "lo" (.var "a")
+            , .assign "hi" (.bin .shr (.var "a") (.lit 1))
+            , .ret (.strctLit [("%r0", .var "lo"), ("%r1", .var "hi")]) ] }
+
+#guard decide (lp sigSplit (fromExternal go "lo = a; hi = a >> 1; return") = .ok namedResults_progFn)
+theorem namedResults_prog_lower_eq :
+    lp sigSplit (fromExternal go "lo = a; hi = a >> 1; return") = .ok namedResults_progFn := by
+  decide +kernel
+
+/-- What `results_prog_lower_eq` pins. -/
+def results_progFn : GoFunc :=
+  { params := [("a", .uint64)],
+    body := [ .ret (.strctLit [("%r0", .var "a"),
+                               ("%r1", .bin .add (.var "a") (.lit 1))]) ] }
+
+#guard decide (lp sigPair (fromExternal go "return a, a + 1") = .ok results_progFn)
+theorem results_prog_lower_eq :
+    lp sigPair (fromExternal go "return a, a + 1") = .ok results_progFn := by
+  decide +kernel
+
+-- `x, y := split(c)` reads the struct of results back by position into new
+-- names; `x, y = pair(y)` into existing ones.
+/-- What `multiAssign_lower_eq` pins. -/
+def multiAssignFn : GoFunc :=
+  { params := [("c", .uint64)],
+    body := [ .callTo (some (.var "%t0")) "split" [.var "c"]
+            , .define "x" (.load (.fld (.var "%t0") "%r0"))
+            , .define "y" (.load (.fld (.var "%t0") "%r1"))
+            , .callTo (some (.var "%t1")) "pair" [.var "y"]
+            , .assign "x" (.load (.fld (.var "%t1") "%r0"))
+            , .assign "y" (.load (.fld (.var "%t1") "%r1"))
+            , .ret (.bin .add (.var "x") (.var "y")) ] }
+
+#guard decide (lp sigUse (fromExternal go "x, y := split(c); x, y = pair(y); return x + y") = .ok multiAssignFn)
+theorem multiAssign_lower_eq :
+    lp sigUse (fromExternal go "x, y := split(c); x, y = pair(y); return x + y") = .ok multiAssignFn := by
+  decide +kernel
+
+-- Loops whose bodies make calls, with constant bounds. A method on a local
+-- `t : E` takes `&t` as its receiver. `for i := 1; i < 5; i++`, whose body
+-- does not read `i`, runs 4 times, as `for i := 0; i < 4; i++` does.
+/-- What `loopCalls_lower_eq` pins. -/
+def loopCallsFn : GoFunc :=
+  { params := [("v", peT), ("x", peT)],
+    body := [ .varDecl "t" eT
+            , .call "E.Sq" [.addr (.var "t"), .var "x"]
+            , .forCount "i" (.conv .int (.lit 4))
+                [.call "E.Sq" [.addr (.var "t"), .addr (.var "t")]]
+            , .forCount "i" (.conv .int (.lit 4))
+                [.call "E.Sq" [.addr (.var "t"), .addr (.var "t")]]
+            , .callTo (some (.var "%t0")) "E.Sq" [.var "v", .addr (.var "t")]
+            , .ret (.var "%t0") ] }
+
+#guard decide (lp sigPow (fromExternal go
+        "var t E; t.Sq(x); for i := 0; i < 4; i++ { t.Sq(&t) }; for i := 1; i < 5; i++ { t.Sq(&t) }; return v.Sq(&t)") = .ok loopCallsFn)
+theorem loopCalls_lower_eq :
+    lp sigPow (fromExternal go
+        "var t E; t.Sq(x); for i := 0; i < 4; i++ { t.Sq(&t) }; for i := 1; i < 5; i++ { t.Sq(&t) }; return v.Sq(&t)") = .ok loopCallsFn := by
+  decide +kernel
+
+/-! ### Left-to-right order, observed
+
+  `cf` and `cg` each multiply the counter `cnt.n` by ten and add their own
+  digit, then return it. `cf()*100 + cg()` runs `cf` first (giving 1, then
+  12): 112. Written the other way round, `cg()*100 + cf()` runs `cg` first
+  (2, then 21): 221. -/
+
+/-- The bodies of the counter program, as text. -/
+def cfBody : List SStmt := fromExternal go "p := cnt; p.n = p.n*10 + 1; return p.n"
+def cgBody : List SStmt := fromExternal go "p := cnt; p.n = p.n*10 + 2; return p.n"
+
+/-- The counter program with the entry `main` given by `mainBody`, when
+    every function lowers. -/
+def counterProg (mainBody : List SStmt) : Option Program :=
+  match lp sigCf cfBody, lp sigCg cgBody, lp sigMain mainBody with
+  | .ok f, .ok g, .ok m => some [("cf", f), ("cg", g), ("main", m)]
+  | _, _, _ => none
+
+/-- Run `main` of the counter program from an empty state. -/
+def runCounter (mainBody : List SStmt) : Option (Option GoValue) :=
+  match counterProg mainBody with
+  | some prog =>
+      match runProgWith pkE.inits prog 5 "main" [] { env := [], store := { arrays := fun _ => #[] } } with
+      | .ok (v, _) => some v
+      | .error _ => none
+  | none => none
+
+#guard runCounter (fromExternal go "return cf()*100 + cg()") = some (some (.u64 112))
+#guard runCounter (fromExternal go "return cg()*100 + cf()") = some (some (.u64 221))
+-- And the lowered `main` lifts the two calls in that order.
+#guard (match lp sigMain (fromExternal go "return cf()*100 + cg()") with
+  | .ok f => f.body == [ .callTo (some (.var "%t0")) "cf" [], .callTo (some (.var "%t1")) "cg" []
+                       , .ret (.bin .add (.bin .mul (.var "%t0") (.lit 100)) (.var "%t1")) ]
+  | .error _ => false)
+
+/-! ### A frame pointer a call returns is not stored
+
+  `t.Self()` on a local `t : E` returns `&t`, a pointer into the caller's
+  own frame. The lowered `q := t.Self()` binds it to a temporary and then
+  copies it into `q`, a store the evaluator refuses. `new(E).Self()`
+  returns a heap pointer, which may be stored. -/
+
+def selfBody : List SStmt := fromExternal go "return v"
+
+/-- Run `main` with `Self` from an empty state. -/
+def runSelf (mainBody : List SStmt) : Option (Except GoPanic (Option GoValue)) :=
+  match lp sigSelf selfBody, lp sigMain mainBody with
+  | .ok s, .ok m =>
+      some ((runProgWith pkE.inits [("E.Self", s), ("main", m)] 5 "main" []
+        { env := [], store := { arrays := fun _ => #[] } }).map Prod.fst)
+  | _, _ => none
+
+#guard (runSelf (fromExternal go "var t E; q := t.Self(); return q.l0")
+  matches some (.error .typeError))
+#guard (runSelf (fromExternal go "q := new(E).Self(); return q.l0")
+  matches some (.ok (some (.u64 0))))
+
+/-! ### Refusals, one per reason -/
+
+/-- `lp sig body` refuses with exactly this construct and detail. -/
+def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match lp sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+-- A loop whose body takes its counter's address: a call could change the
+-- counter through it. The evaluator's own check refuses it too.
+#guard lpRefusal sigNeg (fromExternal go "for i := 0; i < 4; i++ { g(&i) }; return v")
+  = some ("forCount", "a loop body that takes the address of its counter")
+#guard loopBoundSafe "i" (.conv .int (.lit 4)) [.call "g" [.addr (.var "i")]] = false
+#guard loopBoundSafe "i" (.conv .int (.lit 4)) [.call "g" [.addr (.var "t")]] = true
+-- A loop whose body makes a call, with a bound that is not a constant.
+#guard lpRefusal { sigUse with params := [{ names := ["n"], ty := .basic "int" }] }
+    (fromExternal go "for i := 0; i < n; i++ { void() }; return 0")
+  = some ("forCount", "a loop body that makes a call or writes through a pointer, with a bound that is not a constant")
+-- A loop from a constant other than 0 whose body reads the counter.
+#guard lpRefusal sigNeg (fromExternal go "for i := 1; i < 5; i++ { j := i }; return v")
+  = some ("forFrom", "a loop from a constant other than 0 whose body uses its counter")
+-- A struct literal with a field missing, out of order, or of a non-struct.
+#guard lpRefusal sigNeg (fromExternal go "y := E{1}; return v")
+  = some ("composite", "a struct literal without the field l1 (want every field, in declaration order)")
+#guard lpRefusal sigNeg (fromExternal go "y := E{l1: 1, l0: 2}; return v")
+  = some ("composite", "the field l1 where l0 is wanted (want every field, in declaration order)")
+-- A call of a function with no result, or with several, used as a value.
+#guard lpRefusal sigUse (fromExternal go "x := void(); return c")
+  = some ("call", "a call of void, which returns no value, used as a value")
+#guard lpRefusal sigUse (fromExternal go "return pair(c)")
+  = some ("call", "a call of pair, which returns several values, in expression position (want `a, b := pair(…)`)")
+-- Names that do not match the callee's results.
+#guard lpRefusal sigUse (fromExternal go "x, y, z := pair(c); return c")
+  = some ("define", "3 names or targets for the 2 results of pair")
+-- A call in a guarded return's value would run whether or not the guard
+-- holds.
+#guard lpRefusal sigUse (fromExternal go "if c == 0 { return cf() }; return c")
+  = some ("ifReturn", "a call, new(T) or package variable in a guarded return's value (it would be evaluated whether or not the guard holds)")
+-- An operand read after a call that could change it: `a.l0` is read
+-- through a pointer, after `v.Sq(a)`, and Go does not fix their order.
+#guard lpRefusal sigNeg (fromExternal go "y := a.l0 + v.Sq(a).l0; return v")
+  = some ("func", "an operand read after a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+
+/-- `pkgOf ttE sigsE ds` refuses with exactly this construct and detail. -/
+def pkgRefusal (ds : List SStmt) : Option (String × String) :=
+  match Go.pkgOf ttE sigsE ds with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+-- A package constant that is not a constant expression.
+#guard pkgRefusal (fromExternal go "const k = x + 1")
+  = some ("constDecl", "x in the value of the constant k (want literals and earlier local constants)")
+-- A typed constant out of range for its type.
+#guard pkgRefusal (fromExternal go "const k uint32 = 1 << 32")
+  = some ("constDecl", "the constant k is out of range for its type")
+-- A package variable other than `var x = &T{…}`, and a field missing.
+#guard pkgRefusal (fromExternal go "k := 1")
+  = some ("varInit", "the package variable k (want `var k = &T{…}` for a struct type T)")
+#guard pkgRefusal (fromExternal go "zero := &E{0}")
+  = some ("composite", "a struct literal without the field l1 (want every field, in declaration order)")
+
+end Prog
 
 end Tests.Lower

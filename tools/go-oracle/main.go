@@ -652,14 +652,20 @@ func (c *converter) stmt(s ast.Stmt) string {
 	case *ast.DeclStmt:
 		gd, ok := s.Decl.(*ast.GenDecl)
 		// `const x = e`: one name, no type, one value, not grouped, as
-		// Go.Surface.mkConst builds it (`(const "x" expr)`).
+		// Go.Surface.mkConst builds it (`(const "x" expr)`); with a type,
+		// `const x T = e`, as Go.Surface.mkTypedConst builds it
+		// (`(tconst "x" type expr)`).
 		if ok && gd.Tok == token.CONST {
 			if len(gd.Specs) != 1 || gd.Lparen.IsValid() {
-				c.refuse(s, "const declaration (want one ungrouped `const x = e`)")
+				c.refuse(s, "const declaration (want one ungrouped `const x = e` or `const x T = e`)")
 			}
 			cs := gd.Specs[0].(*ast.ValueSpec)
-			if len(cs.Names) != 1 || cs.Type != nil || len(cs.Values) != 1 {
-				c.refuse(cs, "const declaration (want one name, no type and one value: `const x = e`)")
+			if len(cs.Names) != 1 || len(cs.Values) != 1 {
+				c.refuse(cs, "const declaration (want one name and one value: `const x = e` or `const x T = e`)")
+			}
+			if cs.Type != nil {
+				return "(tconst " + quote(c.name(cs.Names[0], "const name")) + " " + c.typ(cs.Type) +
+					" " + c.expr(cs.Values[0]) + ")"
 			}
 			return "(const " + quote(c.name(cs.Names[0], "const name")) + " " + c.expr(cs.Values[0]) + ")"
 		}
@@ -753,10 +759,14 @@ func (c *converter) stmt(s ast.Stmt) string {
 			c.refuse(s, "for (want `for i := 0; i < b; i++`)")
 		}
 		i := c.name(init.Lhs[0], "loop variable")
-		zero, ok := init.Rhs[0].(*ast.BasicLit)
-		if !ok || zero.Kind != token.INT || c.intValue(zero).Sign() != 0 {
-			c.refuse(init, "for init (want `i := 0`)")
+		// `i := 0` is (forcount ...); any other integer literal start, as
+		// `for i := 1; i < 5; i++` in Pow22523, is (forfrom "i" k ...), as
+		// Go.Surface.mkForCount builds them.
+		start, ok := init.Rhs[0].(*ast.BasicLit)
+		if !ok || start.Kind != token.INT {
+			c.refuse(init, "for init (want `i := k` for an integer literal k)")
 		}
+		k := c.intValue(start)
 		cond, ok := s.Cond.(*ast.BinaryExpr)
 		if !ok || cond.Op != token.LSS || c.ident(cond.X, "loop condition") != i {
 			c.refuse(s, "for condition (want `i < bound`)")
@@ -765,7 +775,11 @@ func (c *converter) stmt(s ast.Stmt) string {
 		if !ok || post.Tok != token.INC || c.ident(post.X, "loop increment") != i {
 			c.refuse(s, "for post statement (want `i++`)")
 		}
-		return "(forcount " + quote(i) + " " + c.expr(cond.Y) + " " + c.stmts(s.Body.List) + ")"
+		if k.Sign() == 0 {
+			return "(forcount " + quote(i) + " " + c.expr(cond.Y) + " " + c.stmts(s.Body.List) + ")"
+		}
+		return "(forfrom " + quote(i) + " " + k.String() + " " + c.expr(cond.Y) + " " +
+			c.stmts(s.Body.List) + ")"
 	case *ast.ReturnStmt:
 		return "(ret " + c.exprs(s.Results) + ")"
 	case *ast.IncDecStmt:

@@ -26,11 +26,13 @@ import GoFips140Lean.Go.Surface
              | (deref expr)
       elem ::= (nil expr) | (expr expr)
       stmt ::= (vardecl "x" type) | (varspec ("x" ...) type (expr ...))
-             | (const "x" expr) | (define ("x" ...) (expr ...))
+             | (const "x" expr) | (varinit "x" expr) | (tconst "x" type expr)
+             | (define ("x" ...) (expr ...))
              | (assign (expr ...) (expr ...)) | (compound "op=" expr expr)
              | (incdec expr "++") | (incdec expr "--") | (expr expr)
              | (ifreturn expr (expr ...)) | (ifpanic expr "msg")
-             | (forcount "i" expr (stmt ...)) | (ret (expr ...))
+             | (forcount "i" expr (stmt ...)) | (forfrom "i" N expr (stmt ...))
+             | (ret (expr ...))
 
   The declaration trees (`SSig`, `STypeDecl`) print in the same style, for
   the `#sig` and `#types` lines of the oracle:
@@ -294,6 +296,9 @@ def SStmt.toSexp : SStmt → String
       "(varspec " ++ sexpList (xs.map sexpQuote) ++ " " ++ t.toSexp ++ " ("
         ++ SExpr.listItems vals ++ "))"
   | .constDecl x e => "(const " ++ sexpQuote x ++ " " ++ e.toSexp ++ ")"
+  | .varInit x e => "(varinit " ++ sexpQuote x ++ " " ++ e.toSexp ++ ")"
+  | .typedConst x t e =>
+      "(tconst " ++ sexpQuote x ++ " " ++ t.toSexp ++ " " ++ e.toSexp ++ ")"
   | .define lhs rhs =>
       "(define " ++ sexpList (lhs.map sexpQuote) ++ " (" ++ SExpr.listItems rhs ++ "))"
   | .assign lhs rhs =>
@@ -307,6 +312,9 @@ def SStmt.toSexp : SStmt → String
   | .ifPanic c msg => "(ifpanic " ++ c.toSexp ++ " " ++ sexpQuote msg ++ ")"
   | .forCount i bound body =>
       "(forcount " ++ sexpQuote i ++ " " ++ bound.toSexp ++ " ("
+        ++ SStmt.listItems body ++ "))"
+  | .forFrom i k bound body =>
+      "(forfrom " ++ sexpQuote i ++ " " ++ toString k ++ " " ++ bound.toSexp ++ " ("
         ++ SStmt.listItems body ++ "))"
   | .ret es => "(ret (" ++ SExpr.listItems es ++ "))"
 

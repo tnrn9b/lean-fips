@@ -130,5 +130,11 @@
   {"name": "forBodyHdrComp", "signature": "()", "fragment": "for i := 0; i < len([2]T{a, b}); i++ { v = q; w = r }"},
   {"name": "forBodyLines", "signature": "()", "fragment": "for i := 0; i < 16; i++ {\n    j := i * 4;\n    w[i] = uint32(p[j])<<24 | uint32(p[j+1])<<16 | uint32(p[j+2])<<8 | uint32(p[j+3])\n}"},
   {"name": "constDecl", "signature": "()", "fragment": "const mask32 = 1<<32 - 1;\nx0 := x & mask32"},
-  {"name": "constParen", "signature": "()", "fragment": "x := 1;\nconst k = (1 + 2) * 3;\ny := k"}
+  {"name": "constParen", "signature": "()", "fragment": "x := 1;\nconst k = (1 + 2) * 3;\ny := k"},
+  {"name": "constTyped", "signature": "()", "fragment": "const maskLow51Bits uint64 = (1 << 51) - 1;\ny := x & maskLow51Bits"},
+  {"name": "varTypedInit", "signature": "()", "fragment": "x := f(a);\nvar y uint64 = 1;\nz := x + y"},
+  {"name": "defineAddrLit", "signature": "()", "fragment": "feZero := &Element{0, 0, 0, 0, 0}"},
+  {"name": "defineAddrKeyed", "signature": "()", "fragment": "s := &Scalar{s: [4]uint64{1, 2, 3, 4}}"},
+  {"name": "forFrom", "signature": "()", "fragment": "for i := 1; i < 5; i++ {\n    t1.Square(&t1)\n}"},
+  {"name": "callChain", "signature": "()", "fragment": "return s.Multiply(x, y).Add(s, new(Scalar).Set(z))"}
 ]

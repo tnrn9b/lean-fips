@@ -771,9 +771,26 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- it demands 60, so it takes one assignment and never the sequencing node
   -- (59): `const k = 1; x := k` is the constant, then the `:=`. The rule's
   -- own node is 1024 whatever `k` is, as for every leading rule. A typed
-  -- constant (`const k T = e`) fails to parse; any other statement, several
-  -- names or several values give `rejectStmt`. `Go.lowerFn` folds the value.
+  -- constant (`const k T = e`) is the rule below; any other statement,
+  -- several names or several values give `rejectStmt`. `Go.lowerFn` folds
+  -- the value.
   "const" s <==> Go.Surface.mkConst s ; (precedence := seqLevel)
+
+  -- `var x = e` (one name, no type) has no rule, and fails to parse. Neither
+  -- route works (both measured): a `"var" s` rule over the statement
+  -- `x = e`, as for `const x = e` above, also reads `var p *T` as `var` of
+  -- the expression `p * T`, the same text the `var x T` rule reads, an
+  -- ambiguous parse ("no elaborator found for external syntax of kind
+  -- 'choice'"); and in `"var" x "=" e` the name slot, between two atoms,
+  -- takes the assignment node `x = e` whole and then misses its `=`. A
+  -- package-level `var x = &T{…}` reaches `Go.pkgOf` as `x := &T{…}` or as
+  -- `SStmt.varInit` built directly.
+
+  -- `const x T = e`: a typed constant, as `var x T = e` is a typed variable,
+  -- and at the same level for the same reasons (see that rule). The
+  -- untyped `const x = e` is the rule above: on it this rule fails at the
+  -- type slot, which cannot begin with `=`.
+  "const" x t "=" e <==> Go.Surface.mkTypedConst x t e ; (precedence := orOrLevel)
 
   -- `x := e` and `x = e`. Distinct statements: `:=` declares (and shadows),
   -- `=` updates in place and is refused on an undeclared name.
