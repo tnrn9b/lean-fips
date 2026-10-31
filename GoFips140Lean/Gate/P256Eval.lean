@@ -42,6 +42,8 @@ namespace Go.Gate.P256Eval
 
 open Go.Phase1.NistecFiat Go.Phase1.P256Ref Go.Gate.P256Rows
 
+/-! ## `Mul` -/
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl eval_mul_lit : ∀ e0 e1 e2 e3 a0 a1 a2 a3 b0 b1 b2 b3 : UInt64,
@@ -140,5 +142,39 @@ theorem eval_sub_alias (e t : Vector UInt64 4) :
       = some (p256SubRefWith p256CmovznzU64Ref e t) := by
   have h := eval_sub_alias_lit e[0] e[1] e[2] e[3] t[0] t[1] t[2] t[3]
   rwa [← vec4_eta e, ← vec4_eta t] at h
+
+/-! ## `Select`
+
+  `v.Select(a, b, c)` passes `b` as fiat's first input and `a` as its second,
+  so the receiver becomes `b` when `c = 0` and `a` when `c = 1`. -/
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 2000000 in
+kernel_rfl eval_select_lit : ∀ (v0 v1 v2 v3 a0 a1 a2 a3 b0 b1 b2 b3 : UInt64) (c : Int64),
+    runElement p256Prog "P256Element.Select" #v[v0, v1, v2, v3]
+        [#v[a0, a1, a2, a3], #v[b0, b1, b2, b3]] [.i64 c]
+      = some (p256SelectznzRefWith p256CmovznzU64Ref c.toUInt64
+          #v[b0, b1, b2, b3] #v[a0, a1, a2, a3])
+
+theorem eval_select (v a b : Vector UInt64 4) (c : Int64) :
+    runElement p256Prog "P256Element.Select" v [a, b] [.i64 c]
+      = some (p256SelectznzRefWith p256CmovznzU64Ref c.toUInt64 b a) := by
+  have h := eval_select_lit v[0] v[1] v[2] v[3] a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3] c
+  rwa [← vec4_eta v, ← vec4_eta a, ← vec4_eta b] at h
+
+-- `v.Select(v, b, c)`: the receiver is also the first argument.
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 2000000 in
+kernel_rfl eval_select_alias_lit : ∀ (v0 v1 v2 v3 b0 b1 b2 b3 : UInt64) (c : Int64),
+    runElementAt p256Prog "P256Element.Select" [#v[v0, v1, v2, v3], #v[b0, b1, b2, b3]]
+        [0, 0, 1] [.i64 c]
+      = some (p256SelectznzRefWith p256CmovznzU64Ref c.toUInt64
+          #v[b0, b1, b2, b3] #v[v0, v1, v2, v3])
+
+theorem eval_select_alias (v b : Vector UInt64 4) (c : Int64) :
+    runElementAt p256Prog "P256Element.Select" [v, b] [0, 0, 1] [.i64 c]
+      = some (p256SelectznzRefWith p256CmovznzU64Ref c.toUInt64 b v) := by
+  have h := eval_select_alias_lit v[0] v[1] v[2] v[3] b[0] b[1] b[2] b[3] c
+  rwa [← vec4_eta v, ← vec4_eta b] at h
 
 end Go.Gate.P256Eval
