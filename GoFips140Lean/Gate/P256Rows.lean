@@ -229,4 +229,84 @@ theorem mul_eq (a b : Vector UInt64 4) : p256MulRef a b = montMul Curves.p256.p 
   simp only [montMul, montLoop, vhead_lit4, vtail_lit4, vhead_lit3, vtail_lit3,
     vhead_lit2, vtail_lit2, vhead_lit1]
 
+/-! ## Square, Add, Sub and Select -/
+
+/-- The Montgomery constant of P-256 is 1. -/
+theorem m'_eq_one : Curves.p256.m' = 1 := rfl
+
+/-- fiat's `p256Square` is `p256Mul` with both arguments the same. -/
+theorem square_eq_mul (a : Vector UInt64 4) : p256SquareRef a = p256MulRef a a := rfl
+
+/-- fiat's `p256Square` is the generic Montgomery squaring. -/
+theorem square_eq (a : Vector UInt64 4) : p256SquareRef a = montSquare Curves.p256.p 1 a := by
+  rw [square_eq_mul, mul_eq]
+  rfl
+
+/-- `0 &&& z = 0`. -/
+theorem zero_and_u64 (z : UInt64) : (0 : UInt64) &&& z = 0 := by
+  apply UInt64.toBitVec_inj.mp
+  rw [UInt64.toBitVec_and]
+  exact BitVec.zero_and
+
+/-- fiat's `p256Add` is the generic modular addition, for all limb vectors. -/
+theorem add_eq (a b : Vector UInt64 4) : p256AddRef a b = modAdd Curves.p256.p a b := by
+  show _ = modAdd (n := 4) Curves.p256.p a b
+  rw [vec4_eta a, vec4_eta b]
+  generalize a[0] = a0, a[1] = a1, a[2] = a2, a[3] = a3
+  generalize b[0] = b0, b[1] = b1, b[2] = b2, b[3] = b3
+  simp only [p256AddRef, p256AddRefWith, modAdd, addChain, subChain, selectV, Curves.p256.p,
+    vhead_lit1, vhead_lit2, vhead_lit3, vhead_lit4, vtail_lit1, vtail_lit2, vtail_lit3,
+    vtail_lit4, vcons_lit0, vcons_lit1, vcons_lit2, vcons_lit3,
+    getElem_lit4_0, getElem_lit4_1, getElem_lit4_2, getElem_lit4_3]
+
+/-- fiat writes the mask on the left of `&&&`, `maskV` on the right. -/
+theorem and_comm_p1 (m : UInt64) : m &&& (0xffffffff : UInt64) = 0xffffffff &&& m :=
+  UInt64.and_comm _ _
+
+theorem and_comm_p3 (m : UInt64) :
+    m &&& (0xffffffff00000001 : UInt64) = 0xffffffff00000001 &&& m :=
+  UInt64.and_comm _ _
+
+/-- The part of `p256Sub` after the borrow chain: the masked addition of
+`p`, with the mask `m` and the differences `x1`, `x3`, `x5`, `x7` as
+variables. -/
+theorem sub_core (x1 x3 x5 x7 m : UInt64) :
+    #v[(add64 x1 m 0).1,
+       (add64 x3 (m &&& 0xffffffff) (add64 x1 m 0).2).1,
+       (add64 x5 0 (add64 x3 (m &&& 0xffffffff) (add64 x1 m 0).2).2).1,
+       (add64 x7 (m &&& 0xffffffff00000001)
+         (add64 x5 0 (add64 x3 (m &&& 0xffffffff) (add64 x1 m 0).2).2).2).1]
+      = (addChain (n := 4) #v[x1, x3, x5, x7] (maskV m Curves.p256.p) 0).1 := by
+  rw [and_comm_p1, and_comm_p3]
+  simp only [addChain, maskV, Curves.p256.p,
+    vhead_lit1, vhead_lit2, vhead_lit3, vhead_lit4, vtail_lit1, vtail_lit2, vtail_lit3,
+    vtail_lit4, vcons_lit0, vcons_lit1, vcons_lit2, vcons_lit3,
+    allOnes_and, zero_and_u64]
+
+/-- fiat's `p256Sub` is the generic modular subtraction, for all limb vectors. -/
+theorem sub_eq (a b : Vector UInt64 4) : p256SubRef a b = modSub Curves.p256.p a b := by
+  show _ = modSub (n := 4) Curves.p256.p a b
+  rw [vec4_eta a, vec4_eta b]
+  generalize a[0] = a0, a[1] = a1, a[2] = a2, a[3] = a3
+  generalize b[0] = b0, b[1] = b1, b[2] = b2, b[3] = b3
+  simp only [p256SubRef, p256SubRefWith, modSub, subChain,
+    vhead_lit1, vhead_lit2, vhead_lit3, vhead_lit4, vtail_lit2, vtail_lit3,
+    vtail_lit4, vcons_lit0, vcons_lit1, vcons_lit2, vcons_lit3,
+    getElem_lit4_0, getElem_lit4_1, getElem_lit4_2, getElem_lit4_3]
+  exact sub_core _ _ _ _ _
+
+/-- fiat's `p256Selectznz` is the generic select, for a condition of 0 or 1.
+The hypothesis is needed only for `p256CmovznzU64Ref`; with `cmov` as the
+move it is not used. -/
+theorem selectznz_eq (c : UInt64) (_hc : c.toNat ≤ 1) (x y : Vector UInt64 4) :
+    p256SelectznzRef c x y = modSelect c x y := by
+  show _ = modSelect (n := 4) c x y
+  rw [vec4_eta x, vec4_eta y]
+  generalize x[0] = x0, x[1] = x1, x[2] = x2, x[3] = x3
+  generalize y[0] = y0, y[1] = y1, y[2] = y2, y[3] = y3
+  simp only [p256SelectznzRef, p256SelectznzRefWith, modSelect, selectV,
+    vhead_lit1, vhead_lit2, vhead_lit3, vhead_lit4, vtail_lit1, vtail_lit2, vtail_lit3,
+    vtail_lit4, vcons_lit0, vcons_lit1, vcons_lit2, vcons_lit3,
+    getElem_lit4_0, getElem_lit4_1, getElem_lit4_2, getElem_lit4_3]
+
 end Go.Gate.P256Rows

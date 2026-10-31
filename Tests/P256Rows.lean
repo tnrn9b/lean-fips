@@ -53,4 +53,28 @@ def tailRhs (r : Acc 4) : Vector UInt64 4 :=
 -- the whole multiplication
 #guard pairs.all fun (a, b) => p256MulRef a b == montMul p 1 a b
 
+-- Square, Add, Sub and Select against the generic operations, including the
+-- operand with every limb all ones (not below p).
+#guard pairs.all fun (a, _) => p256SquareRef a == montSquare p 1 a
+#guard pairs.all fun (a, _) => p256SquareRef a == p256MulRef a a
+#guard pairs.all fun (a, b) => p256AddRef a b == modAdd p a b
+#guard pairs.all fun (a, b) => p256SubRef a b == modSub p a b
+#guard pairs.all fun (a, b) => p256SelectznzRef 0 a b == modSelect 0 a b &&
+  p256SelectznzRef 1 a b == modSelect 1 a b
+-- fiat's argument order: cond 0 gives the first vector, cond 1 the second.
+#guard p256SelectznzRef 0 p256Op3 p256Op4 == p256Op3
+#guard p256SelectznzRef 1 p256Op3 p256Op4 == p256Op4
+-- fiat's masked move agrees with the generic one for a condition of 0 or 1.
+#guard pairs.all fun (a, b) => p256AddRefWith p256CmovznzU64Ref a b == p256AddRef a b &&
+  p256SubRefWith p256CmovznzU64Ref a b == p256SubRef a b
+-- A condition of 2 is outside the hypothesis of `selectznz_eq`. The generic
+-- `cmov` returns the second vector for every nonzero condition; fiat's mask
+-- `2 * 0xffffffffffffffff = 0xfffffffffffffffe` mixes the two bit by bit.
+-- Recorded for operands p256Op3, p256Op4: the generic move gives the second
+-- vector; fiat's mask gives a mixture.
+#guard p256SelectznzRef 2 p256Op3 p256Op4 == p256Op4
+#guard p256SelectznzRefWith p256CmovznzU64Ref 2 p256Op3 p256Op4 ==
+  #v[18446744073709546955, 4294967294, 1, 18446744069414584320]
+#guard p256SelectznzRefWith p256CmovznzU64Ref 2 p256Op3 p256Op4 != p256Op4
+
 end Tests.P256Rows
