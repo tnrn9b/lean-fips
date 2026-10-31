@@ -369,6 +369,14 @@ THEOREMS=(
   "Go.Arith.uint64_eq_one_of_toNat_eq_one"
   "Go.Arith.cmov_zero"
   "Go.Arith.cmov_one"
+  # `add64` and `sub64` are Go's bit formulas; these read their carry and
+  # borrow, for a carry-in of at most 1, as the bit carried out of the sum.
+  "Go.Arith.shiftRight_63_toNat"
+  "Go.Arith.and_div_two_pow_mod_two"
+  "Go.Arith.or_div_two_pow_mod_two"
+  "Go.Arith.xor_div_two_pow_mod_two"
+  "Go.Arith.add64_carry_toNat"
+  "Go.Arith.sub64_borrow_eq"
   # Phase 1: limb vectors and carry chains (Arith/Limbs.lean).
   "Go.Arith.vhead_vcons"
   "Go.Arith.vtail_vcons"

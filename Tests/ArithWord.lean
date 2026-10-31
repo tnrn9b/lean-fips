@@ -19,6 +19,18 @@ open Go.Arith
 #guard add64 0xfffffffffffffffe 0 1 = (0xffffffffffffffff, 0)
 #guard add64 5 0 0 = (5, 0)
 
+-- A carry or borrow in of 2 or 3. Go documents these as undefined, but its
+-- formulas still give a result, and `add64` and `sub64` are those formulas.
+#guard add64 0 0 2 = (2, 0)
+#guard add64 0xffffffffffffffff 0 2 = (1, 1)
+#guard sub64 0 0 2 = (0xfffffffffffffffe, 1)
+#guard sub64 5 0 3 = (2, 0)
+-- Two cases where the formulas differ from the 128-bit carry and the
+-- comparison borrow: the carry out stays a single bit, and the borrow out
+-- can be 0 even though `x < y + borrow`.
+#guard add64 0xffffffffffffffff 0xffffffffffffffff 3 = (1, 1)
+#guard sub64 0x8000000000000000 0x7fffffffffffffff 3 = (0xfffffffffffffffe, 0)
+
 example (x : UInt64) : (mul64 x 1).2 = x := by rw [mul64_one]
 example (x : UInt64) : (mul64 x 1).1 = 0 := by rw [mul64_one]
 example (x : UInt64) : mul64 x 0 = (0, 0) := mul64_zero x

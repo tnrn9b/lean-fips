@@ -197,7 +197,8 @@ theorem montRowM_toNat {n : Nat} {m' : UInt64} {acc : Acc n} {ai : UInt64}
   show (mul64 (vhead (rowAdd acc ai b).1) m').2.toNat
     = ((vhead acc.lo).toNat + ai.toNat * (vhead b).toNat) % 2 ^ 64 * m'.toNat % 2 ^ 64
   simp only [rowAdd, vhead_vsnoc, vhead_addChain, vhead_mulRow, mul64, add64,
-    UInt64.toNat_ofNat', UInt64.toNat_zero, Nat.add_zero, Nat.add_mod_mod]
+    UInt64.toNat_add, UInt64.toNat_ofNat', UInt64.toNat_zero, Nat.add_zero, Nat.mod_mod,
+    Nat.add_mod_mod]
 
 /-- The lowest word of `S + m * p` is zero when `m = S * m' mod 2^64` and
 `m' * p₀ ≡ -1 (mod 2^64)`. -/
@@ -236,7 +237,8 @@ theorem montRow_val {n : Nat} {p : Vector UInt64 (n + 1)} {m' : UInt64}
   have hlow : (vhead (addChain S1 (vsnoc (mulRow (mul64 (vhead S1) m').2 p).1
       (mulRow (mul64 (vhead S1) m').2 p).2) 0).1).toNat = 0 := by
     rw [vhead_addChain, vhead_vsnoc, vhead_mulRow]
-    simp only [add64, mul64, UInt64.toNat_ofNat', UInt64.toNat_zero, Nat.add_zero]
+    simp only [add64, mul64, UInt64.toNat_add, UInt64.toNat_ofNat', UInt64.toNat_zero,
+      Nat.add_zero, Nat.mod_mod]
     exact mont_low_zero _ _ _ hm
   generalize (mul64 (vhead S1) m').2 = m at *
   have hq := mulRow_spec m p
@@ -363,7 +365,9 @@ theorem montMul_correct {n : Nat} {p : Vector UInt64 n} {m' : UInt64}
   obtain ⟨M, hM, hr⟩ := montLoop_spec hn hm hb a ⟨zeroV n, 0⟩ (by omega)
   rw [h0, Nat.zero_add] at hM
   unfold montMul
-  simp only [sub64_zero_borrow]
+  have hbr0 := subChain_borrow_le (a := (montLoop p m' b a ⟨zeroV n, 0⟩).lo) (b := p)
+    (c := 0) (by simp)
+  simp only [sub64_zero_borrow _ _ hbr0]
   generalize montLoop p m' b a ⟨zeroV n, 0⟩ = r at *
   obtain ⟨lo, hi⟩ := r
   simp only [Acc.val] at hM hr

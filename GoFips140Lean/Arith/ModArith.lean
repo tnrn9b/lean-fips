@@ -60,7 +60,7 @@ theorem modAdd_correct {n : Nat} {p a b : Vector UInt64 n}
   have hlt := val_lt p
   have hlt2 := val_lt (subChain (addChain a b 0).1 p 0).1
   unfold modAdd
-  simp only [sub64_zero_borrow]
+  simp only [sub64_zero_borrow _ _ hbr]
   generalize addChain a b 0 = S at *
   obtain ⟨s, c1⟩ := S
   generalize subChain s p 0 = T at *
