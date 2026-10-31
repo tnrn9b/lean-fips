@@ -455,6 +455,33 @@ THEOREMS=(
   "Go.Arith.Curves.p521.add_correct"
   "Go.Arith.Curves.p521.sub_correct"
   "Go.Arith.Curves.p521.select_correct"
+  # Phase 1 gate: fiat's P-256 rows and final subtraction equal the generic
+  # Montgomery rows and tail (Gate/P256Rows.lean).
+  "Go.Gate.P256Rows.vec4_eta"
+  "Go.Gate.P256Rows.vhead_lit1"
+  "Go.Gate.P256Rows.vhead_lit2"
+  "Go.Gate.P256Rows.vhead_lit3"
+  "Go.Gate.P256Rows.vhead_lit4"
+  "Go.Gate.P256Rows.vhead_lit5"
+  "Go.Gate.P256Rows.vtail_lit1"
+  "Go.Gate.P256Rows.vtail_lit2"
+  "Go.Gate.P256Rows.vtail_lit3"
+  "Go.Gate.P256Rows.vtail_lit4"
+  "Go.Gate.P256Rows.vtail_lit5"
+  "Go.Gate.P256Rows.vcons_lit0"
+  "Go.Gate.P256Rows.vcons_lit1"
+  "Go.Gate.P256Rows.vcons_lit2"
+  "Go.Gate.P256Rows.vcons_lit3"
+  "Go.Gate.P256Rows.vcons_lit4"
+  "Go.Gate.P256Rows.getElem_lit4_0"
+  "Go.Gate.P256Rows.getElem_lit4_1"
+  "Go.Gate.P256Rows.getElem_lit4_2"
+  "Go.Gate.P256Rows.getElem_lit4_3"
+  "Go.Gate.P256Rows.zeroV_four"
+  "Go.Gate.P256Rows.mul64_one_snd"
+  "Go.Gate.P256Rows.mulRow_p256"
+  "Go.Gate.P256Rows.row0_eq"
+  "Go.Gate.P256Rows.tail_eq"
 )
 
 # ---------------------------------------------------------------------------
