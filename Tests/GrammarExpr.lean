@@ -574,7 +574,7 @@ def gSel (v x y : Int64) : State :=
   and the precedence cases below, and `tools/oracle-check.sh asts` checks that
   go/parser reads each one as this grammar does. -/
 
-section Task4
+section ExprTrees
 open Go.Surface
 
 -- Nine expression trees.
@@ -693,7 +693,7 @@ open Go.Surface
 -- `/` before a unary `-`, written as the normalizer writes it (spec Amendment 8).
 #guard (fromExternal go "a/ -b" : SExpr) = .binop "/" (.ident "a") (.unop "-" (.ident "b"))
 
-end Task4
+end ExprTrees
 
 /-! ## Types, composite literals and the header rule (Phase 1)
 
@@ -706,7 +706,7 @@ end Task4
   refuses every composite, type and `&`; `tools/oracle-fixtures/asts-fixtures.json`
   holds these forms for `tools/oracle-check.sh asts`. -/
 
-section Task6
+section CompositeLiterals
 open Go.Surface
 
 -- Eight expression trees.
@@ -860,4 +860,4 @@ open Go.Surface
 #guard_msgs(error) in
 #check (fromExternal go "if x == fiat.P256Element{} { return 1 }" : List SStmt)
 
-end Task6
+end CompositeLiterals

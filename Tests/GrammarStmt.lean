@@ -457,7 +457,7 @@ def copyParsed : List GoStmt :=
   section, and `tools/oracle-check.sh asts` checks that go/parser reads each
   one as this grammar does. -/
 
-section Task5
+section StmtTrees
 open Go.Surface
 
 -- Eight statement trees.
@@ -575,7 +575,7 @@ open Go.Surface
 #guard refusedAs (fromExternal go "var b bool") "varDecl"
 #guard refusedAs (fromExternal go "_ = e") "assign"
 
-end Task5
+end StmtTrees
 
 /-! ## Forms the Phase 1 functions need (Phase 1)
 
@@ -597,7 +597,7 @@ end Task5
   asts` checks against `go-oracle asts`. `lower` refuses every new form by
   name. -/
 
-section Task7
+section CallsAndResults
 open Go.Surface
 
 -- Dereference.
@@ -664,7 +664,7 @@ open Go.Surface
   = [.ret [.call (.ident "uint8") [.ident "d"],
            .call (.ident "int") [.binop "&" (.ident "s") (.lit 1)]]]
 
-end Task7
+end CallsAndResults
 
 /-! ## Multi-statement loop bodies (Phase 1)
 
@@ -675,7 +675,7 @@ end Task7
   the closing `}`. The trees below are the ones go/parser gives; the same
   fragments are in `tools/oracle-fixtures/asts-fixtures.json`. -/
 
-section Task8P1
+section LoopBlockBodies
 open Go.Surface
 
 -- Two statements, on the surface tree and lowered.
@@ -769,4 +769,4 @@ def t8Err (r : Option (Except GoPanic (Option GoValue))) : Option GoPanic :=
 #guard t8Ok (t8Run (fromExternal go "var s uint32; for i := 0; i < int(3); i++ { j := uint32(4); s += j }; return s"))
   = some (.u32 12)
 
-end Task8P1
+end LoopBlockBodies

@@ -8,7 +8,7 @@ with Go's own parser, and can it apply Go's rule for an unparenthesized
 `T{…}` between `if`, `for` or `switch` and its block, where Go reads the `{`
 as the start of the block?
 
-Pass criteria (plan, Task 6): `&Modulus{nat: n}` and
+Pass criteria: `&Modulus{nat: n}` and
 `[4]uint64{0x1, 0x2, 0x3, 0x4}` parse and the oracle agrees;
 `if x == (T{}) { return 1 }` parses and the oracle agrees;
 `if x == T{} { return 1 }` is handled as Go handles it.
@@ -127,9 +127,8 @@ DSLean (vendored), two changes:
      arguments and the composite keys and values, and all of these already
      sit inside parentheses or braces, where Go lifts the restriction too.
      The statement rules the `for` init slot can reach add `"var" x T`,
-     whose slot `mkVarDecl` accepts only as an identifier. The review of
-     the spike probed these positions and found no divergence from
-     go/parser. A future rule with a slot between two non-bracket atoms
+     whose slot `mkVarDecl` accepts only as an identifier. Probing
+     these positions in the spike found no divergence from go/parser. A future rule with a slot between two non-bracket atoms
      that is reachable from a header would lift the restriction there,
      with no error; see rebuild item 1.
    - A rule option `resetForbidden : Bool`, which parses the whole rule with
@@ -598,8 +597,8 @@ evaluator refuses it today only because it refuses every composite.
 ## What the owning phase must rebuild
 
 Nothing from `spike/composite-literals` is merged. The phase that adopts
-composite literals must rebuild the following on its own branch, under
-review:
+composite literals must rebuild the following on its own branch, as
+checked changes:
 
 1. **DSLean change 1, forbidden-token scopes**, as a recorded `-- GOFIPS`
    change in `DSLean/ExternalToLean/Basic.lean` (the `header` and

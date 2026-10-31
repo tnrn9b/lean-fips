@@ -12,7 +12,7 @@ sequencing rule `a ";" b` has node precedence 59 (`seqLevel = -1`). The body
 slot therefore refuses a sequence and a loop body holds one statement
 (`Go/Grammar.lean`, the note above `stmtLevel`).
 
-Pass criteria (plan, Task 7):
+Pass criteria:
 
 1. SHA-256 `blockGeneric`'s first message-schedule loop
    (`for i := 0; i < 16; i++ { j := i * 4; w[i] = … }`) and AES
@@ -822,7 +822,7 @@ values or a refusal, never a different value (Evidence 6).
 
 Nothing from `spike/loop-bodies` is merged. The phase that adopts
 multi-statement loop bodies must rebuild the following on its own branch,
-under review:
+as checked changes:
 
 1. **The block-body change**, as a recorded `-- GOFIPS` change in
    `DSLean/ExternalToLean/Parsing.lean`'s `addPrecedences`: `isBlockBody`
@@ -885,7 +885,7 @@ under review:
    `Spike/fragments.json`; and the `reference/go1.24.7/sha256block.go` and
    `reference/go1.24.7/aes_generic.go` pins with their README entry. If the
    owning phase needs the two files, it pins them through
-   `tools/manifest.toml` and its own sha check, under review.
+   `tools/manifest.toml` and its own sha check.
 10. **The Evidence 6 evaluator checks as tests.** They exist only as
     scratch files outside the repository (`/tmp/spike7/Eval.lean`,
     `/tmp/spike7/ev/Expr.lean`). The adopting phase should add them to

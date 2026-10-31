@@ -216,7 +216,7 @@ error: Tactic `decide` proved that the proposition
   (Lower.expr ((SExpr.ident "f").call [])).isOk = true
 is false
 -/
-#guard_msgs(error) in
+#guard_msgs(error, drop info) in
 #check GoTest.lx (fromExternal go "f()")
 
 /-! ## The surface printer agrees with `go-oracle asts`
