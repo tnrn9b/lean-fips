@@ -138,12 +138,26 @@ theorem add_correct_alias (e t : Vector UInt64 4) (he : val e < val Curves.p256.
       val r = (val e + val t) % val Curves.p256.p :=
   ⟨_, add_run_alias e t, Curves.p256.add_correct he ht⟩
 
+/-- `e.Square(e)`. -/
+theorem square_correct_alias (e : Vector UInt64 4) (he : val e < val Curves.p256.p) :
+    ∃ r, runElementAt p256Prog "P256Element.Square" [e] [0, 0] = some r ∧
+      val r < val Curves.p256.p ∧
+      val r * 2 ^ 256 % val Curves.p256.p = val e * val e % val Curves.p256.p :=
+  ⟨_, square_run_alias e, Curves.p256.square_correct he⟩
+
 /-- `e.Sub(a, b)` on operands below `p` returns `(a + p - b) mod p`. -/
 theorem sub_correct (e a b : Vector UInt64 4) (ha : val a < val Curves.p256.p)
     (hb : val b < val Curves.p256.p) :
     ∃ r, runElement p256Prog "P256Element.Sub" e [a, b] = some r ∧
       val r = (val a + val Curves.p256.p - val b) % val Curves.p256.p :=
   ⟨_, sub_run e a b, Curves.p256.sub_correct ha hb⟩
+
+/-- `e.Sub(e, t)`. -/
+theorem sub_correct_alias (e t : Vector UInt64 4) (he : val e < val Curves.p256.p)
+    (ht : val t < val Curves.p256.p) :
+    ∃ r, runElementAt p256Prog "P256Element.Sub" [e, t] [0, 0, 1] = some r ∧
+      val r = (val e + val Curves.p256.p - val t) % val Curves.p256.p :=
+  ⟨_, sub_run_alias e t, Curves.p256.sub_correct he ht⟩
 
 /-- `v.Select(a, b, c)` returns `a` when `c = 1` and `b` when `c = 0`. -/
 theorem select_correct (v a b : Vector UInt64 4) (c : Int64) (hc : c.toUInt64.toNat ≤ 1) :
@@ -154,5 +168,15 @@ theorem select_correct (v a b : Vector UInt64 4) (c : Int64) (hc : c.toUInt64.to
     exact (Curves.p256.select_correct b a).2
   · subst h
     exact (Curves.p256.select_correct b a).1
+
+/-- `v.Select(v, b, c)`. -/
+theorem select_correct_alias (v b : Vector UInt64 4) (c : Int64) (hc : c.toUInt64.toNat ≤ 1) :
+    ∃ r, runElementAt p256Prog "P256Element.Select" [v, b] [0, 0, 1] [.i64 c] = some r ∧
+      (c = 1 → r = v) ∧ (c = 0 → r = b) := by
+  refine ⟨_, select_run_alias v b c hc, fun h => ?_, fun h => ?_⟩
+  · subst h
+    exact (Curves.p256.select_correct b v).2
+  · subst h
+    exact (Curves.p256.select_correct b v).1
 
 end Go.Gate.P256

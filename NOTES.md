@@ -4351,8 +4351,9 @@ Equalities, for every limb vector (no `< p` hypothesis) and every receiver:
   `some (modSelect c.toUInt64 b a)`. `Select(a, b, cond)` is
   `p256Selectznz(&v.x, p256Uint1(cond), &b.x, &a.x)`, so the generic select
   takes `b` first: `cond = 1` gives `a` and `cond = 0` gives `b`. For another
-  `cond`, fiat's mask mixes the inputs and the result is not `modSelect`; a
-  `#guard` in Tests/P256Eval.lean records what `cond = 2` gives;
+  `cond`, fiat's mask mixes the inputs and the result is not `modSelect`; the
+  `#guard` in Tests/P256Eval.lean checks that the evaluator equality still
+  holds at `cond = 2`, where the result is neither input;
 * the aliased calls `e.Mul(e, e)`, `e.Square(e)`, `e.Add(e, t)`, `e.Sub(e, t)`
   and `v.Select(v, b, c)`: `mul_run_alias`, `square_run_alias`,
   `add_run_alias`, `sub_run_alias`, `select_run_alias`. They hold because
@@ -4367,7 +4368,9 @@ GoFips140Lean/Arith/Curves.lean, with the operands below `p`:
 * `add_correct`: `val r = (val a + val b) % val p`;
 * `sub_correct`: `val r = (val a + val p - val b) % val p`;
 * `select_correct`: `(c = 1 → r = a) ∧ (c = 0 → r = b)`;
-* `mul_correct_alias` and `add_correct_alias` for the aliased `Mul` and `Add`.
+* `mul_correct_alias`, `square_correct_alias`, `add_correct_alias`,
+  `sub_correct_alias` and `select_correct_alias`: the same statements for the
+  aliased calls, with the same hypotheses.
 
 The corollaries are statements about a run that succeeds (`some r`), so a
 method that got stuck would not satisfy them. `mul_correct` takes `a < p`
@@ -4381,11 +4384,9 @@ although only `b < p` is used; the generic theorem needs one operand below
 * The Prelude's conversion rules (Go/Prelude.lean).
 * The three `bits` stand-ins, `bits.Mul64`, `bits.Add64` and `bits.Sub64`,
   bound to `Go.Arith.mul64`, `add64` and `sub64`. Every theorem here reaches
-  them: the gate's `GATE-DECLARED-VIA` output lists each of the 17
-  `Go.Gate.P256` theorems, among 103 in all, and `[declared]` stays at 4
+  them: the gate's `GATE-DECLARED-VIA` output lists each of the 20
+  `Go.Gate.P256` theorems, among 106 in all, and `[declared]` stays at 4
   declared definitions with no theorem statement naming one.
-* The generated shallow reference, GoFips140Lean/Phase1/P256Ref.lean, which
-  `tools/shallow-go.py --check` keeps equal to the pinned fiat source.
 
 Proofs are kernel-only: the equalities with the evaluator are `kernel_rfl`
 (Go/KernelRfl.lean), and the footprint of every theorem is `propext`,
@@ -4410,7 +4411,13 @@ Each row was matched with the generic `montRow` limb for limb, by rewriting
 the generic row to fiat's shape rather than by a case analysis on the
 operands (Gate/P256Rows.lean). fiat omits `m := acc₀ * m'` (`m' = 1`) and the
 product with P-256's zero limb; the omitted steps are known, so the shortened
-carry chain is stated once (`mulRow_p256`). No fallback was needed. The row
+carry chain is stated once (`mulRow_p256`). No fallback was needed. The generated reference GoFips140Lean/Phase1/P256Ref.lean
+(kept equal to the pinned fiat source by `tools/shallow-go.py --check`) is the
+other side of those matches. It is a proof aid, not a trust item: the final
+theorems mention only `runElement p256Prog` and the generic functions, so a
+generator error can only make a proof fail. Tests/MeasureP256Mul.lean keeps
+its own `p256Mul_eval` as the measurement of the standalone fiat function,
+alongside the library's `eval_mul` for the method. The row
 lemma needs no hypothesis on the accumulator, because a product's high word
 is at most `2^64 - 2` and a carry is at most 1, so the sum that fiat writes
 with a plain `+` cannot overflow.
