@@ -969,6 +969,15 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  e2fe846f... 2026-10-31: the heap and calls that return
+#                   values. Places resolve to a `Loc` (a frame location or
+#                   a heap cell and path); `reqNoPtr` refuses frame pointers
+#                   only, so a heap pointer may be stored; `newObj` and
+#                   `global` are evaluated only as a whole right-hand side
+#                   (`evalRhs`) and refused by `evalExpr` elsewhere;
+#                   `strctLit` evaluates its fields; `Calls` returns the
+#                   callee's value with the state; the new `callTo` writes
+#                   it (`writeResult`). Before that:
 #   Semantics.lean  d2a2d8bf... 2026-10-30: comment-only change (the header
 #                   names the whole trusted surface; `addrShadowFree` is
 #                   described as a defensive check). Before that:
@@ -986,6 +995,9 @@ check_declared() {
 #                   (no stored pointer, no dangling return). It was
 #                   360ad512... before that, behaviourally identical to 349babf
 #                   (5172b56f...) apart from header/docstring text.
+#   Value.lean      10daabc7... 2026-10-31: `GoValue.hptr` (a heap cell and
+#                   a path), and `State.heap` and `State.globals`, both
+#                   defaulting to empty. Before that:
 #   Value.lean      27d2028e... 2026-10-30: first pinned; values, the store,
 #                   frames and frame-relative pointers, as they stand.
 #   Bits.lean       e771142a... 2026-10-31: the three `math/bits` built-ins are
@@ -994,8 +1006,18 @@ check_declared() {
 #                   Before that:
 #   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
 #                   `math/bits` stand-ins, as they stand.
+#   Analysis.lean   f0c313fe... 2026-10-31: an arm for each new syntax form,
+#                   forced by the exhaustive matches: `newObj`, `global` and
+#                   `strctLit` in the expression walks, and `callTo` counted
+#                   as a call (a store write and an indirect write, so a
+#                   loop body containing one is still refused) and, with a
+#                   plain local on the left, as a declaration. Before that:
 #   Analysis.lean   fe5976cb... 2026-10-30: first pinned, after a comment-only
 #                   change (`addrShadowFree` described as defensive).
+#   Program.lean    469ecc05... 2026-10-31: `callWith` passes the callee's
+#                   value back; `runProgWith` allocates package variables in
+#                   the heap and then runs `runProg`, which is unchanged.
+#                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
 #   Lower.lean      37d8b290... 2026-10-31: named results become locals
@@ -1011,11 +1033,11 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "0e0228dd14562095548f4ed87832da1c762c1f646e17eefea2754dbdf0f60429  GoFips140Lean/Go/Prelude.lean"
-  "d2a2d8bfba18506621e7175c47a450126f09256c5fc7e4bacc25fcee39ec79a5  GoFips140Lean/Go/Semantics.lean"
-  "27d2028ef5b7a8c72add6a02dd6e9f61ed709e7621d0a318b1701bce4743c254  GoFips140Lean/Go/Value.lean"
+  "e2fe846fcfc7bee430859d950682f5db3fefde85996c2419d7983493346ade92  GoFips140Lean/Go/Semantics.lean"
+  "10daabc75b7e9a25b6e249176e2b330266e26a4620db105e2fe20efc4f7c7ab5  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
-  "fe5976cbb19bb97c3c7cd7b8066d8e1e87b5cea618bbe07e257356de2c878f92  GoFips140Lean/Go/Analysis.lean"
-  "5badda7362c15af4f5f5ba8f456f0d76e2fec438e8a0c872b47da275337a5eb5  GoFips140Lean/Go/Program.lean"
+  "f0c313fe9e25083c58f706d199a400377fcb48dcfc077c1742ddd7c9358e7474  GoFips140Lean/Go/Analysis.lean"
+  "469ecc0575a27ddef01029297050bdb0e2a5e0f8cfab85c6c5c7330f2f34bcac  GoFips140Lean/Go/Program.lean"
   "37d8b2904ebec4c7504cab81ffcc377577bcdf2005bde963a51fe0f07ad6c2ae  GoFips140Lean/Go/Lower.lean"
 )
 

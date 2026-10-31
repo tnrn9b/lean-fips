@@ -5,7 +5,10 @@
   keyed `"<Type>.<Method>"` whose first parameter is the receiver. A call
   looks the callee up, pushes the caller's environment onto the frame stack,
   binds the parameters, runs the body, and pops the caller's frame back,
-  keeping whatever the callee wrote into it through pointers.
+  keeping whatever the callee wrote into it through pointers. The heap is
+  not popped: cells the callee allocated stay, and the caller sees them
+  through any `hptr` the callee returned or stored. The callee's returned
+  value goes back to the caller with the state, for `callTo` to write.
 
   Evaluation is a total Lean function, so calls carry FUEL: each call made by
   `callWith prog n` runs its callee with `callWith prog (n - 1)`, and
@@ -67,9 +70,7 @@ def invoke (prog : Program) (calls : Calls) (f : String) (args : List GoValue)
     recursive on the fuel. -/
 def callWith (prog : Program) : Nat → Calls
   | 0 => fun _ _ _ => .error .outOfFuel
-  | n + 1 => fun f args st => do
-      let (_, st') ← invoke prog (callWith prog n) f args st
-      .ok st'
+  | n + 1 => fun f args st => invoke prog (callWith prog n) f args st
 
 /-- Run function `f` of `prog` on `args` from state `st`, with `fuel` for the
     call depth: the top-level call itself takes one unit. Returns the value
@@ -79,5 +80,39 @@ def runProg (prog : Program) (fuel : Nat) (f : String) (args : List GoValue)
   match fuel with
   | 0 => .error .outOfFuel
   | n + 1 => invoke prog (callWith prog n) f args st
+
+/-! ## Package variables
+
+  A program's package variables are given as a separate list of names and
+  initialisers, `List (String × GoExpr)`, so that `Program` stays a plain
+  function table and every existing table keeps its meaning. `runProgWith`
+  allocates each one in its own heap cell, in order, and records the cell in
+  `State.globals`, where `global x` finds it; then it runs the program as
+  `runProg` does. With no package variables it is `runProg` from the same
+  state.
+
+  An initialiser is evaluated by `evalExpr` in the starting state: it must be
+  an ordinary expression, such as a struct literal of constants, and may not
+  allocate or name another package variable. Its value may not contain a
+  frame pointer (`reqNoPtr`). A duplicate name, an initialiser that does not
+  evaluate, and a name already bound in `st.globals` are refusals. -/
+
+/-- Allocate the package variables `gs` in the heap of `st`, in order. -/
+def allocGlobals (st : State) : List (String × GoExpr) → Except GoPanic State
+  | [] => .ok st
+  | (x, e) :: gs => do
+      if (st.globals.lookup x).isSome then .error .typeError
+      else do
+        let v ← reqNoPtr (← reqVal (evalExpr st e))
+        allocGlobals
+          { st with heap := st.heap ++ [v], globals := (x, st.heap.length) :: st.globals } gs
+
+/-- `runProg`, after allocating the package variables `globals` (see the
+    note above). -/
+def runProgWith (globals : List (String × GoExpr)) (prog : Program) (fuel : Nat)
+    (f : String) (args : List GoValue) (st : State) :
+    Except GoPanic (Option GoValue × State) := do
+  let st' ← allocGlobals st globals
+  runProg prog fuel f args st'
 
 end Go

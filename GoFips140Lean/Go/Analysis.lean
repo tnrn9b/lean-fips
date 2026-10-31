@@ -32,6 +32,9 @@ def GoExpr.vars : GoExpr → List String
   | .index s i => s.vars ++ i.vars
   | .min2 a b => a.vars ++ b.vars
   | .addr p | .load p => p.vars
+  -- `new(T)` and a package variable's pointer read no local.
+  | .newObj _ | .global _ => []
+  | .strctLit fs => GoExpr.varsFields fs
 
 /-- The variables a place names or reads: its root and its index operands. -/
 def GoPlace.vars : GoPlace → List String
@@ -39,6 +42,11 @@ def GoPlace.vars : GoPlace → List String
   | .idx p i => p.vars ++ i.vars
   | .fld p _ => p.vars
   | .deref e => e.vars
+
+/-- `GoExpr.vars` over a struct literal's fields. -/
+def GoExpr.varsFields : List (String × GoExpr) → List String
+  | [] => []
+  | (_, e) :: fs => e.vars ++ GoExpr.varsFields fs
 
 end
 
@@ -105,6 +113,10 @@ def GoExpr.readsStore : GoExpr → Bool
   -- A load reads a location, which a write through a pointer can change
   -- without naming it. Counted as a store read, conservatively.
   | .load _ => true
+  -- `new(T)` and a package variable's pointer read no location. Counted as
+  -- store reads anyway, conservatively.
+  | .newObj _ | .global _ => true
+  | .strctLit fs => GoExpr.readsStoreFields fs
 
 /-- Does evaluating this place's operands read the store or a location? -/
 def GoPlace.readsStore : GoPlace → Bool
@@ -112,6 +124,11 @@ def GoPlace.readsStore : GoPlace → Bool
   | .idx p i => p.readsStore || i.readsStore
   | .fld p _ => p.readsStore
   | .deref e => e.readsStore
+
+/-- `GoExpr.readsStore` over a struct literal's fields. -/
+def GoExpr.readsStoreFields : List (String × GoExpr) → Bool
+  | [] => false
+  | (_, e) :: fs => e.readsStore || GoExpr.readsStoreFields fs
 
 end
 
@@ -165,6 +182,7 @@ def GoStmt.assigned : GoStmt → List String
   | .store p _ => p.root?.toList
   | .tuple lhs _ _ => lhs.filterMap (fun t => t.bind GoPlace.root?)
   | .call _ _ => []
+  | .callTo lhs _ _ => (lhs.bind GoPlace.root?).toList
 
 /-- `GoStmt.assigned` over a statement list. -/
 def GoStmt.assignedList : List GoStmt → List String
@@ -205,6 +223,7 @@ def GoStmt.writesStore : GoStmt → Bool
   | .store _ _ => true
   | .tuple _ _ _ => true
   | .call _ _ => true
+  | .callTo _ _ _ => true
 
 /-- `GoStmt.writesStore` over a statement list. -/
 def GoStmt.writesStoreList : List GoStmt → Bool
@@ -244,6 +263,7 @@ def GoStmt.writesIndirect : GoStmt → Bool
   | .store p _ => p.indirect
   | .tuple lhs _ _ => lhs.any (fun t => match t with | some p => p.indirect | none => false)
   | .call _ _ => true
+  | .callTo _ _ _ => true
 
 /-- `GoStmt.writesIndirect` over a statement list. -/
 def GoStmt.writesIndirectList : List GoStmt → Bool
@@ -273,6 +293,8 @@ def GoExpr.addrRoots : GoExpr → List String
   | .min2 a b => a.addrRoots ++ b.addrRoots
   | .addr p => p.root?.toList ++ p.addrRoots
   | .load p => p.addrRoots
+  | .newObj _ | .global _ => []
+  | .strctLit fs => GoExpr.addrRootsFields fs
 
 /-- `GoExpr.addrRoots` over a place's operands. -/
 def GoPlace.addrRoots : GoPlace → List String
@@ -280,6 +302,11 @@ def GoPlace.addrRoots : GoPlace → List String
   | .idx p i => p.addrRoots ++ i.addrRoots
   | .fld p _ => p.addrRoots
   | .deref e => e.addrRoots
+
+/-- `GoExpr.addrRoots` over a struct literal's fields. -/
+def GoExpr.addrRootsFields : List (String × GoExpr) → List String
+  | [] => []
+  | (_, e) :: fs => e.addrRoots ++ GoExpr.addrRootsFields fs
 
 end
 
@@ -307,6 +334,8 @@ def GoStmt.addrRoots : GoStmt → List String
   | .store p e => p.addrRoots ++ e.addrRoots
   | .tuple lhs _ args => GoPlace.addrRootsTargets lhs ++ GoExpr.addrRootsList args
   | .call _ args => GoExpr.addrRootsList args
+  | .callTo lhs _ args =>
+      GoPlace.addrRootsTargets [lhs] ++ GoExpr.addrRootsList args
 
 /-- `GoStmt.addrRoots` over a statement list. -/
 def GoStmt.addrRootsList : List GoStmt → List String
@@ -318,9 +347,13 @@ end
 mutual
 
 /-- The names a statement declares: `var x T`, `x := e`, and a loop's
-    counter, recursing into loop bodies. -/
+    counter, recursing into loop bodies. `callTo` with a plain local on the
+    left declares it when it is not yet bound, so it is counted as a
+    declaration, conservatively. -/
 def GoStmt.declared : GoStmt → List String
   | .varDecl x _ | .define x _ => [x]
+  | .callTo (some (.var x)) _ _ => [x]
+  | .callTo _ _ _ => []
   | .forCount i _ body => i :: GoStmt.declaredList body
   | .assign _ _ | .assignIdx _ _ _ | .compound _ _ _ | .ifReturn _ _
   | .ifPanic _ _ | .ret _ | .retVoid | .store _ _ | .tuple _ _ _ | .call _ _ => []

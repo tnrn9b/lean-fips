@@ -38,7 +38,10 @@ structure Ptr where
 
     `arr` and `strct` are VALUES, not references: assigning one copies it, as
     Go's arrays and structs are copied. A struct is its fields in declaration
-    order. A `ptr` names a location (see `Ptr`); there is no `nil`.
+    order. A `ptr` names a location in a call frame (see `Ptr`). An `hptr`
+    names heap cell `cell` of `State.heap`, then `path` into its value; heap
+    cells are never freed, so an `hptr` stays valid for the rest of the run.
+    There is no `nil`.
 
     `GoValue` is a nested inductive (`arr` holds a `List GoValue`), so
     `DecidableEq` is written by hand below, as for `GoStmt`. -/
@@ -53,6 +56,7 @@ inductive GoValue where
   | arr (es : List GoValue)
   | strct (fs : List (String × GoValue))
   | ptr (p : Ptr)
+  | hptr (cell : Nat) (path : List Step)
   deriving Repr
 
 /-! ### `DecidableEq GoValue`
@@ -126,6 +130,13 @@ def GoValue.eqDec : (a b : GoValue) → Decidable (a = b)
         exact decidable_of_iff (x = y)
           ⟨fun h => by subst h; rfl, fun h => by injection h⟩
       all_goals exact isFalse nofun
+  | .hptr c p, b => by
+      cases b
+      case hptr c' p' =>
+        exact decidable_of_iff (c = c' ∧ p = p')
+          ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
+           fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
+      all_goals exact isFalse nofun
 
 def GoValue.eqDecList : (as bs : List GoValue) → Decidable (as = bs)
   | [], [] => isTrue rfl
@@ -159,17 +170,25 @@ instance : DecidableEq GoValue := GoValue.eqDec
 structure Store where
   arrays : Nat → Array UInt8
 
-/-- Evaluation state: variable environment, the store, and the call stack.
+/-- Evaluation state: variable environment, the store, the call stack, the
+    heap and the package variables.
 
     `env` is the CURRENT frame. `frames` holds the callers' environments,
     bottom first: frame `k` is `frames[k]` for `k < frames.length`, and the
     current frame's number is `frames.length`. A call pushes the caller's
     `env` on the end and a return pops it, so frame numbers below the current
-    one never change while a callee runs. -/
+    one never change while a callee runs.
+
+    `heap` holds the cells `new(T)` and the package variables allocate, cell
+    `n` at index `n`. It only grows: no cell is ever freed or popped, so an
+    `hptr` to it stays valid across returns. `globals` maps each package
+    variable to its cell. -/
 structure State where
   env : List (String × GoValue)
   store : Store
   frames : List (List (String × GoValue)) := []
+  heap : List GoValue := []
+  globals : List (String × Nat) := []
 
 /-- Why evaluation stopped abnormally. -/
 inductive GoPanic where

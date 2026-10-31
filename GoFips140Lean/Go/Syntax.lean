@@ -135,7 +135,16 @@ mutual
 
     `addr p` is `&p` and `load p` reads the location `p` names. A plain local
     is still read with `var x`; `load` is for locations reached through an
-    index, a field or a pointer. -/
+    index, a field or a pointer.
+
+    `newObj t` is `new(t)`, which allocates a heap cell, and `global x` is
+    the pointer to package variable `x`'s heap cell. Both are allowed only
+    as the whole right-hand side of `define`, `assign` or `store`, or as an
+    argument of `callTo`; `strctLit fs` is a struct literal with its fields
+    in declaration order.
+
+    The nested field list of `strctLit` makes `GoExpr` a nested inductive.
+    Lean's `deriving DecidableEq` handles it. -/
 inductive GoExpr where
   | lit (n : Nat)
   | var (x : String)
@@ -148,7 +157,10 @@ inductive GoExpr where
   | min2 (a b : GoExpr)
   | addr (p : GoPlace)
   | load (p : GoPlace)
-  deriving DecidableEq, Repr
+  | newObj (t : GoType)
+  | strctLit (fs : List (String × GoExpr))
+  | global (x : String)
+  deriving Repr
 
 /-- Addressable locations: a local, an array element, a struct field, or the
     target of a pointer. Go writes `arg1[1]` for an element of the array
@@ -159,9 +171,169 @@ inductive GoPlace where
   | idx (p : GoPlace) (i : GoExpr)
   | fld (p : GoPlace) (f : String)
   | deref (e : GoExpr)
-  deriving DecidableEq, Repr
+  deriving Repr
 
 end
+
+/-! ### `DecidableEq GoExpr` and `DecidableEq GoPlace`
+
+  Hand-written because `strctLit`'s field list makes the pair a nested
+  mutual inductive, which Lean's `deriving DecidableEq` handler does not
+  support. Three mutually recursive functions, for expressions, places and
+  field lists, each structurally recursive. Off-diagonal constructor pairs
+  are closed by `nofun`. -/
+
+mutual
+
+def GoExpr.eqDec : (a b : GoExpr) → Decidable (a = b)
+  | .lit n, b => by
+      cases b
+      case lit n' =>
+        exact decidable_of_iff (n = n')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .var x, b => by
+      cases b
+      case var x' =>
+        exact decidable_of_iff (x = x')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .bnot e, b => by
+      cases b
+      case bnot e' =>
+        exact match GoExpr.eqDec e e' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro q; injection q with q1; exact h q1)
+      all_goals exact isFalse nofun
+  | .neg e, b => by
+      cases b
+      case neg e' =>
+        exact match GoExpr.eqDec e e' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro q; injection q with q1; exact h q1)
+      all_goals exact isFalse nofun
+  | .bin op l r, b => by
+      cases b
+      case bin op' l' r' =>
+        exact match decEq op op', GoExpr.eqDec l l', GoExpr.eqDec r r' with
+          | isTrue h1, isTrue h2, isTrue h3 => isTrue (by subst h1 h2 h3; rfl)
+          | isFalse h, _, _ => isFalse (by intro q; injection q with q1 q2 q3; exact h q1)
+          | _, isFalse h, _ => isFalse (by intro q; injection q with q1 q2 q3; exact h q2)
+          | _, _, isFalse h => isFalse (by intro q; injection q with q1 q2 q3; exact h q3)
+      all_goals exact isFalse nofun
+  | .conv t e, b => by
+      cases b
+      case conv t' e' =>
+        exact match decEq t t', GoExpr.eqDec e e' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro q; injection q with q1 q2; exact h q1)
+          | _, isFalse h => isFalse (by intro q; injection q with q1 q2; exact h q2)
+      all_goals exact isFalse nofun
+  | .index s i, b => by
+      cases b
+      case index s' i' =>
+        exact match GoExpr.eqDec s s', GoExpr.eqDec i i' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro q; injection q with q1 q2; exact h q1)
+          | _, isFalse h => isFalse (by intro q; injection q with q1 q2; exact h q2)
+      all_goals exact isFalse nofun
+  | .len s, b => by
+      cases b
+      case len s' =>
+        exact match GoExpr.eqDec s s' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro q; injection q with q1; exact h q1)
+      all_goals exact isFalse nofun
+  | .min2 x y, b => by
+      cases b
+      case min2 x' y' =>
+        exact match GoExpr.eqDec x x', GoExpr.eqDec y y' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro q; injection q with q1 q2; exact h q1)
+          | _, isFalse h => isFalse (by intro q; injection q with q1 q2; exact h q2)
+      all_goals exact isFalse nofun
+  | .addr p, b => by
+      cases b
+      case addr p' =>
+        exact match GoPlace.eqDec p p' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro q; injection q with q1; exact h q1)
+      all_goals exact isFalse nofun
+  | .load p, b => by
+      cases b
+      case load p' =>
+        exact match GoPlace.eqDec p p' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro q; injection q with q1; exact h q1)
+      all_goals exact isFalse nofun
+  | .newObj t, b => by
+      cases b
+      case newObj t' =>
+        exact decidable_of_iff (t = t')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .strctLit fs, b => by
+      cases b
+      case strctLit fs' =>
+        exact match GoExpr.eqDecFields fs fs' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro q; injection q with q1; exact h q1)
+      all_goals exact isFalse nofun
+  | .global x, b => by
+      cases b
+      case global x' =>
+        exact decidable_of_iff (x = x')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+
+def GoPlace.eqDec : (a b : GoPlace) → Decidable (a = b)
+  | .var x, b => by
+      cases b
+      case var x' =>
+        exact decidable_of_iff (x = x')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .idx p i, b => by
+      cases b
+      case idx p' i' =>
+        exact match GoPlace.eqDec p p', GoExpr.eqDec i i' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro q; injection q with q1 q2; exact h q1)
+          | _, isFalse h => isFalse (by intro q; injection q with q1 q2; exact h q2)
+      all_goals exact isFalse nofun
+  | .fld p f, b => by
+      cases b
+      case fld p' f' =>
+        exact match GoPlace.eqDec p p', decEq f f' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro q; injection q with q1 q2; exact h q1)
+          | _, isFalse h => isFalse (by intro q; injection q with q1 q2; exact h q2)
+      all_goals exact isFalse nofun
+  | .deref e, b => by
+      cases b
+      case deref e' =>
+        exact match GoExpr.eqDec e e' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro q; injection q with q1; exact h q1)
+      all_goals exact isFalse nofun
+
+def GoExpr.eqDecFields : (as bs : List (String × GoExpr)) → Decidable (as = bs)
+  | [], [] => isTrue rfl
+  | [], _ :: _ => isFalse nofun
+  | _ :: _, [] => isFalse nofun
+  | (x, a) :: as, (y, b) :: bs =>
+      match decEq x y, GoExpr.eqDec a b, GoExpr.eqDecFields as bs with
+      | isTrue h1, isTrue h2, isTrue h3 => isTrue (by subst h1 h2 h3; rfl)
+      | isFalse h, _, _ =>
+          isFalse (by intro e; injection e with e1 e2; injection e1 with e3; exact h e3)
+      | _, isFalse h, _ =>
+          isFalse (by intro e; injection e with e1 e2; injection e1 with e3 e4; exact h e4)
+      | _, _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+
+end
+
+instance : DecidableEq GoExpr := GoExpr.eqDec
+instance : DecidableEq GoPlace := GoPlace.eqDec
 
 /-- Go statements. `forCount` is `for i := 0; i < bound; i++ { body }`.
 
@@ -185,6 +357,9 @@ inductive GoStmt where
   | tuple (lhs : List (Option GoPlace)) (b : Builtin) (args : List GoExpr)
   /-- `f(args)` as a statement, for a function with no results. -/
   | call (f : String) (args : List GoExpr)
+  /-- `lhs = f(args)`: the value `f` returns is written to `lhs`, and `none`
+      discards it. An argument may be `newObj` or `global`. -/
+  | callTo (lhs : Option GoPlace) (f : String) (args : List GoExpr)
   deriving Repr
 
 /-! ### `DecidableEq GoStmt`
@@ -287,6 +462,13 @@ def GoStmt.eqDec : (a b : GoStmt) → Decidable (a = b)
         exact decidable_of_iff (f = f' ∧ args = args')
           ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
            fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
+      all_goals exact isFalse nofun
+  | .callTo lhs f args, b => by
+      cases b
+      case callTo lhs' f' args' =>
+        exact decidable_of_iff (lhs = lhs' ∧ f = f' ∧ args = args')
+          ⟨fun ⟨h1, h2, h3⟩ => by subst h1 h2 h3; rfl,
+           fun h => by injection h with h1 h2 h3; exact ⟨h1, h2, h3⟩⟩
       all_goals exact isFalse nofun
 
 def GoStmt.eqDecList : (as bs : List GoStmt) → Decidable (as = bs)

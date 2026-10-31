@@ -47,7 +47,16 @@
       count does — `shlVal`, `shrVal`, `countOf`;
     * when a binary operator's operands are compatible — `binVal`;
     * how locations, pointers and value-copying arrays and structs behave —
-      the "Locations" section;
+      the "Locations" section, which also gives the heap: cells that `new`
+      and package variables allocate and that are never freed;
+    * WHERE `new(T)` AND A PACKAGE VARIABLE MAY APPEAR. `newObj t` changes
+      the state (it allocates a heap cell) and `global x` reads the package
+      variable table, so neither is an expression `evalExpr` can evaluate:
+      `evalExpr` refuses both. Each is allowed only as the WHOLE right-hand
+      side of `define`, `assign` or `store`, or as a whole argument of
+      `callTo`, where `evalRhs` evaluates it and threads the state on. Nested
+      anywhere else, inside an operator, a conversion, an index, a place or
+      a struct literal, the statement is refused;
     * how a tuple assignment from `math/bits` orders its reads and writes —
       `evalStmt`'s `tuple` case. The three `math/bits` functions themselves
       are declared stand-ins in Go/Bits.lean, counted by the axiom gate.
@@ -179,6 +188,7 @@ def coerceLit (n : Nat) : GoValue → Option GoValue
   | .arr _ => none
   | .strct _ => none
   | .ptr _ => none
+  | .hptr _ _ => none
 
 /-- Give the untyped constant `n` the Go type `t`, as `conv t (.lit n)` does.
     `byte` and `uint8` are the same type, and `int` is `int64` on a 64-bit
@@ -260,7 +270,7 @@ def countOf : GoValue → Option Nat
   | .i64 v => if v.toInt < 0 then none else some v.toInt.toNat
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ => none
 
 /-- Go `x << k`. The result has the type of `x`; a count at or beyond the
     operand's width gives zero at every type. -/
@@ -274,7 +284,7 @@ def shlVal (x : GoValue) (k : Nat) : Option GoValue :=
   -- Go has no shift on slices or bools.
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ => none
 
 /-- Go `x >> k`. Logical on an unsigned `x`, arithmetic on a signed one
     (Prelude A3). A count at or beyond the operand's width gives zero for an
@@ -293,7 +303,7 @@ def shrVal (x : GoValue) (k : Nat) : Option GoValue :=
                   else v >>> Int64.ofNat k))
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ => none
 
 /-! ## Conversions
 
@@ -343,7 +353,7 @@ def bnotVal : GoValue → Option GoValue
   | .i64 v => some (.i64 (i64Ops.not v))
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ => none
 
 /-- Go `-x`, unary minus, which the spec defines as `0 - x` and which
     therefore wraps two's-complement at every width (Prelude A2). -/
@@ -355,7 +365,7 @@ def negVal : GoValue → Option GoValue
   | .i64 v => some (.i64 (i64Ops.sub 0 v))
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ => none
 
 /-! ## Binary operators
 
@@ -468,13 +478,16 @@ def min2Val : GoValue → GoValue → Option GoValue
   the name still means the cell it meant when the address was taken, so the
   fragment refuses every program in which that could fail:
 
-  * NO STORED POINTERS. A value containing a pointer is refused as the
-    right-hand side of `define`, `assign` and `store` (`reqNoPtr`), and a
-    tuple writes only `uint64`s, which `sameKind` keeps out of a location
-    that holds anything else. A pointer exists only as a call argument, the
-    parameter it is bound to, or a returned value. So a pointer never
-    outlives the call it was passed to, and while that call runs the frames
-    below it change only through such pointers.
+  * NO STORED FRAME POINTERS. A value containing a frame pointer is refused
+    as the right-hand side of `define`, `assign` and `store` and as a value
+    `callTo` writes to a location (`reqNoPtr`), and a tuple writes only
+    `uint64`s, which `sameKind` keeps out of a location that holds anything
+    else. A frame pointer exists only as a call argument, the parameter it
+    is bound to, a returned value, or a fresh local `callTo` binds to a
+    returned pointer into a frame below its own (see `evalStmt`'s `callTo`
+    case). So a frame pointer never outlives the call it was passed to, and
+    while that call runs the frames below it change only through such
+    pointers.
   * NO DANGLING RETURN. A function may return a pointer only into a frame
     below its own (`reqRet`): its receiver, for instance, which points into
     the caller. A pointer to its own locals is refused.
@@ -490,6 +503,17 @@ def min2Val : GoValue → GoValue → Option GoValue
     (The general rule, refusing every `define` that shadows a name of the
     current frame, would refuse Phase 0 bodies that the tests pin as
     shadowing on purpose.)
+
+  ### The heap
+
+  `new(T)` and the package variables allocate HEAP CELLS (`State.heap`), and
+  an `hptr` names a cell and a path into its value, as a frame pointer names
+  a variable and a path. A cell is never freed: the heap only grows, and a
+  return does not pop it. So an `hptr` always names a live location, as Go
+  guarantees for a value that escapes to its heap, and none of the three
+  restrictions above applies to it: an `hptr` may be stored, returned and
+  passed freely. A heap cell never holds a frame pointer, because every
+  write into one goes through `reqNoPtr`.
 
   Within the restrictions, an index past the end of an array is a refusal
   (`.typeError`), not a Go run-time panic, as for slices above.
@@ -529,15 +553,18 @@ mutual
     and `[3]uint64` differ. Two slice headers of different lengths are the
     same type, which is right, since `[]byte` is one Go type.
 
-    The `.ptr, .ptr` case is unreachable from the evaluator: the NEW value
-    of a write is never a pointer (`reqNoPtr`, and a tuple writes `uint64`s;
-    see "Where this agrees with Go" above). The OLD value can be one, a
-    pointer parameter, and then `sameKind (.ptr _) (.u64 _) = false` is what
-    refuses a tuple that targets it. -/
+    The `.ptr, .ptr` and `.hptr, .ptr` cases are unreachable from the
+    evaluator: the NEW value of a write is never a frame pointer
+    (`reqNoPtr`, and a tuple writes `uint64`s; see "Where this agrees with
+    Go" above). The OLD value can be one, a pointer parameter, and then
+    `sameKind (.ptr _) (.u64 _) = false` is what refuses a tuple that
+    targets it. A frame pointer and a heap pointer are the same kind: both
+    are Go's `*T`, so an `hptr` may overwrite a pointer parameter. -/
 def sameKind : GoValue → GoValue → Bool
   | .u8 _, .u8 _ | .u32 _, .u32 _ | .u64 _, .u64 _
   | .i32 _, .i32 _ | .i64 _, .i64 _
-  | .sl _, .sl _ | .bool _, .bool _ | .ptr _, .ptr _ => true
+  | .sl _, .sl _ | .bool _, .bool _ | .ptr _, .ptr _
+  | .ptr _, .hptr _ _ | .hptr _ _, .ptr _ | .hptr _ _, .hptr _ _ => true
   | .arr xs, .arr ys => sameKindList xs ys
   | .strct fs, .strct gs => sameKindFields fs gs
   | _, _ => false
@@ -558,13 +585,15 @@ end
 
 mutual
 
-/-- Does every pointer in `v` point into a frame numbered below `k`? `true`
-    for a value with no pointers. `hasPtr` is the `k = 0` case. -/
+/-- Does every frame pointer in `v` point into a frame numbered below `k`?
+    `true` for a value with no frame pointers. A heap pointer points into no
+    frame and is never freed, so it passes at every `k`. `hasPtr` is the
+    `k = 0` case. -/
 def GoValue.ptrsBelow (k : Nat) : GoValue → Bool
   | .ptr p => decide (p.frame < k)
   | .arr es => GoValue.ptrsBelowList k es
   | .strct fs => GoValue.ptrsBelowFields k fs
-  | .u8 _ | .u32 _ | .u64 _ | .i32 _ | .i64 _ | .sl _ | .bool _ => true
+  | .u8 _ | .u32 _ | .u64 _ | .i32 _ | .i64 _ | .sl _ | .bool _ | .hptr _ _ => true
 
 /-- `GoValue.ptrsBelow` over a list of values. -/
 def GoValue.ptrsBelowList (k : Nat) : List GoValue → Bool
@@ -578,7 +607,7 @@ def GoValue.ptrsBelowFields (k : Nat) : List (String × GoValue) → Bool
 
 end
 
-/-- Does `v` contain a pointer anywhere? -/
+/-- Does `v` contain a frame pointer anywhere? Heap pointers do not count. -/
 def GoValue.hasPtr (v : GoValue) : Bool := !v.ptrsBelow 0
 
 /-- The value at `path` inside `v`. -/
@@ -630,6 +659,37 @@ def writePtr (st : State) (p : Ptr) (v : GoValue) : Option State :=
     let frames ← setNth? st.frames p.frame fr'
     some { st with frames := frames }
 
+/-- A location: a frame location (`Ptr`), or heap cell `cell` of
+    `State.heap` and a path into its value. A place resolves to one, and a
+    pointer value is one: `.ptr` for a frame location, `.hptr` for a heap
+    one. -/
+inductive Loc where
+  | frame (p : Ptr)
+  | heap (cell : Nat) (path : List Step)
+
+/-- The location one step further along the path. -/
+def Loc.push : Loc → Step → Loc
+  | .frame p, s => .frame { p with path := p.path ++ [s] }
+  | .heap c path, s => .heap c (path ++ [s])
+
+/-- The pointer value of a location, `&p` in Go. -/
+def Loc.toValue : Loc → GoValue
+  | .frame p => .ptr p
+  | .heap c path => .hptr c path
+
+/-- Read the location `l`. A cell past the end of the heap is a refusal. -/
+def readLoc (st : State) : Loc → Option GoValue
+  | .frame p => readPtr st p
+  | .heap c path => do readPath (← nth? st.heap c) path
+
+/-- Write `v` to the location `l`, keeping its type (`writePath`). -/
+def writeLoc (st : State) : Loc → GoValue → Option State
+  | .frame p, v => writePtr st p v
+  | .heap c path, v => do
+      let w ← writePath (← nth? st.heap c) path v
+      let heap ← setNth? st.heap c w
+      some { st with heap := heap }
+
 /-! ## The evaluator -/
 
 /-- Is this expression a bare untyped constant, and if so which one? Used to
@@ -672,7 +732,8 @@ mutual
 
     Mutual with `resolvePlace`, which turns an addressable place into the
     location it names; `addr` and `load` are the two expressions that use
-    it. -/
+    it. `newObj` and `global` are `none` here: see the header, and
+    `evalRhs`. -/
 def evalExpr (st : State) : GoExpr → Option GoValue
   -- A bare untyped constant has no type, so it has no value. The fragment
   -- does not default to `int` the way Go does; see the note above `coerceLit`.
@@ -731,28 +792,45 @@ def evalExpr (st : State) : GoExpr → Option GoValue
           min2Val av (← coerceLit n av)
       | none, none => do min2Val (← evalExpr st a) (← evalExpr st b)
   -- `&p`: the location `p` names, as a pointer value.
-  | .addr p => do some (.ptr (← resolvePlace st p))
+  | .addr p => do some (← resolvePlace st p).toValue
   -- The value at the location `p` names.
-  | .load p => do readPtr st (← resolvePlace st p)
+  | .load p => do readLoc st (← resolvePlace st p)
+  -- `new(T)` allocates and `global x` reads the package variable table: each
+  -- is allowed only as a whole right-hand side, where `evalRhs` evaluates
+  -- it. Anywhere else it is refused.
+  | .newObj _ => none
+  | .global _ => none
+  -- A struct literal: each field's value, in order. A bare untyped constant
+  -- has no type here, as anywhere else without a sibling.
+  | .strctLit fs => do some (.strct (← evalFields st fs))
 
 /-- The location a place names, without reading it. `var x` is `x` in the
     CURRENT frame; `deref e` is wherever the pointer `e` evaluates to points,
-    which may be a caller's frame. An index is read as a `Nat`, as for
-    slices; it is checked against the array's length when the location is
-    read or written, not here. -/
-def resolvePlace (st : State) : GoPlace → Option Ptr
-  | .var x => some ⟨st.frames.length, x, []⟩
+    which may be a caller's frame or a heap cell. An index is read as a
+    `Nat`, as for slices; it is checked against the array's length when the
+    location is read or written, not here. -/
+def resolvePlace (st : State) : GoPlace → Option Loc
+  | .var x => some (.frame ⟨st.frames.length, x, []⟩)
   | .idx p i => do
       let q ← resolvePlace st p
       let n ← natOperand i (evalExpr st i)
-      some { q with path := q.path ++ [.idx n] }
+      some (q.push (.idx n))
   | .fld p f => do
       let q ← resolvePlace st p
-      some { q with path := q.path ++ [.fld f] }
+      some (q.push (.fld f))
   | .deref e => do
       match ← evalExpr st e with
-      | .ptr q => some q
+      | .ptr q => some (.frame q)
+      | .hptr c path => some (.heap c path)
       | _ => none
+
+/-- The fields of a struct literal, each evaluated in order. -/
+def evalFields (st : State) : List (String × GoExpr) → Option (List (String × GoValue))
+  | [] => some []
+  | (f, e) :: fs => do
+      let v ← evalExpr st e
+      let vs ← evalFields st fs
+      some ((f, v) :: vs)
 
 end
 
@@ -821,9 +899,11 @@ def reqVal {α : Type} : Option α → Except GoPanic α
   | some a => .ok a
   | none => .error .typeError
 
-/-- Refuse a value that contains a pointer, where it would be stored: no
-    pointer is ever held in a variable or a location (see "Where this agrees
-    with Go" in the Locations section). -/
+/-- Refuse a value that contains a frame pointer, where it would be stored:
+    no frame pointer is ever held in a variable or a location (see "Where
+    this agrees with Go" in the Locations section). A heap pointer is let
+    through: a heap cell is never freed, so storing a pointer to one is
+    safe. -/
 def reqNoPtr (v : GoValue) : Except GoPanic GoValue :=
   if v.hasPtr then .error .typeError else .ok v
 
@@ -865,6 +945,26 @@ def zeroFields : List (String × GoType) → Option (List (String × GoValue))
   | (f, t) :: rest => do some ((f, ← zeroVal t) :: (← zeroFields rest))
 
 end
+
+/-! ## Right-hand sides that change the state
+
+  `newObj t` (`new(t)`) appends a new heap cell holding `t`'s zero value and
+  evaluates to an `hptr` to it; the cell's number is the heap's length
+  before the append, so two allocations are always two cells. `global x` is
+  an `hptr` to package variable `x`'s cell, and `none` for a name that is
+  not a package variable. Both are evaluated only here, as a whole
+  right-hand side; `evalExpr` refuses them (see the header). Any other
+  expression is `evalExpr`'s, with the state unchanged. -/
+
+/-- A whole right-hand side: its value and the state after it. -/
+def evalRhs (st : State) : GoExpr → Option (GoValue × State)
+  | .newObj t => do
+      let v ← zeroVal t
+      some (.hptr st.heap.length [], { st with heap := st.heap ++ [v] })
+  | .global x => do
+      let c ← st.globals.lookup x
+      some (.hptr c [], st)
+  | e => (evalExpr st e).map (fun v => (v, st))
 
 /-- Update the first binding of `x` to `v`, or `none` if `x` is not bound or
     if `v` does not have the type `x` already has.
@@ -1049,15 +1149,18 @@ def iterate (step : Nat → State → Except GoPanic (State × Flow))
 /-! ## Calls
 
   A call statement evaluates its arguments and hands them to a `Calls`
-  function, which runs the callee and returns the caller's state after the
-  call. The statement evaluator does not know how functions are looked up or
-  how deep calls may go: `Go/Program.lean` supplies a `Calls` built from a
-  program table and fuel. `Calls.none` refuses every call, so a statement
-  list evaluated without a program behaves as it did before calls existed. -/
+  function, which runs the callee and returns the value it returned, if any,
+  with the caller's state after the call. `call` discards the value and
+  `callTo` writes it to a location. The statement evaluator does not know
+  how functions are looked up or how deep calls may go: `Go/Program.lean`
+  supplies a `Calls` built from a program table and fuel. `Calls.none`
+  refuses every call, so a statement list evaluated without a program
+  behaves as it did before calls existed. -/
 
 /-- How a call statement is run: callee name, argument values and the
-    caller's state, to the caller's state after the call. -/
-abbrev Calls := String → List GoValue → State → Except GoPanic State
+    caller's state, to the value the callee returned (`none` for no value)
+    and the caller's state after the call. -/
+abbrev Calls := String → List GoValue → State → Except GoPanic (Option GoValue × State)
 
 /-- No functions: every call is refused. -/
 def Calls.none : Calls := fun _ _ _ => .error .typeError
@@ -1070,6 +1173,17 @@ def evalArgs (st : State) : List GoExpr → Option (List GoValue)
       let v ← evalExpr st e
       let vs ← evalArgs st es
       some (v :: vs)
+
+/-- Evaluate `callTo` arguments left to right, each a whole right-hand side
+    (`evalRhs`), so an argument may be `new(T)` or a package variable. The
+    state is threaded through, so each allocation gets its own cell, in
+    argument order. -/
+def evalRhsArgs (st : State) : List GoExpr → Option (List GoValue × State)
+  | [] => some ([], st)
+  | e :: es => do
+      let (v, st1) ← evalRhs st e
+      let (vs, st2) ← evalRhsArgs st1 es
+      some (v :: vs, st2)
 
 /-! ## `math/bits`
 
@@ -1107,7 +1221,7 @@ def applyBuiltin : Builtin → List UInt64 → Option (UInt64 × UInt64)
   | _, _ => none
 
 /-- Resolve assignment targets to locations, left to right; `none` is `_`. -/
-def resolveTargets (st : State) : List (Option GoPlace) → Option (List (Option Ptr))
+def resolveTargets (st : State) : List (Option GoPlace) → Option (List (Option Loc))
   | [] => some []
   | none :: ts => do some (none :: (← resolveTargets st ts))
   | some p :: ts => do
@@ -1116,9 +1230,36 @@ def resolveTargets (st : State) : List (Option GoPlace) → Option (List (Option
       some (some q :: qs)
 
 /-- Write `v` to a target; `_` discards it. -/
-def writeTarget (st : State) : Option Ptr → GoValue → Option State
+def writeTarget (st : State) : Option Loc → GoValue → Option State
   | none, _ => some st
-  | some p, v => writePtr st p v
+  | some p, v => writeLoc st p v
+
+/-- Write the value a call returned to `callTo`'s left-hand side, resolved
+    before the call: `none` discards whatever came back, including nothing.
+    Otherwise there must be a value. A plain local not yet bound in the
+    current frame is bound to it, as a fresh declaration; that is how a
+    lifted call's temporary receives a result, including a pointer for
+    which no zero value could have declared it. Such a binding is checked
+    as a returned value is (`reqRet`): a pointer into a frame below the
+    current one is allowed, as the temporary dies with the frame, and a
+    pointer into the current frame is not. Every other target is a write to
+    an existing location and refuses a frame pointer (`reqNoPtr`). -/
+def writeResult (st : State) (lhs : Option GoPlace) (q : Option Loc)
+    (r : Option GoValue) : Except GoPanic State :=
+  match lhs, q with
+  | none, _ => .ok st
+  | some (.var x), some q =>
+      match st.env.lookup x with
+      | none => do
+          let v ← reqRet st (← reqVal r)
+          .ok { st with env := (x, v) :: st.env }
+      | some _ => do
+          let v ← reqNoPtr (← reqVal r)
+          reqVal (writeLoc st q v)
+  | some _, some q => do
+      let v ← reqNoPtr (← reqVal r)
+      reqVal (writeLoc st q v)
+  | some _, none => .error .typeError
 
 mutual
 
@@ -1133,13 +1274,17 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
       let v ← reqVal (zeroVal t)
       .ok ({ st with env := (x, v) :: st.env }, .fallthrough)
   -- `x := e`: a new binding, shadowing any existing `x`, as Go's `:=` does.
+  -- `e` is a whole right-hand side, so it may be `new(T)` or a package
+  -- variable (`evalRhs`).
   | .define x e, _ => do
-      let v ← reqNoPtr (← reqVal (evalExpr st e))
+      let (v, st) ← reqVal (evalRhs st e)
+      let v ← reqNoPtr v
       .ok ({ st with env := (x, v) :: st.env }, .fallthrough)
   -- `x = e`: update in place; refused if `x` is not already bound, which Go
   -- rejects at compile time.
   | .assign x e, _ => do
-      let v ← reqNoPtr (← reqVal (evalExpr st e))
+      let (v, st) ← reqVal (evalRhs st e)
+      let v ← reqNoPtr v
       let env ← reqVal (envSet st.env x v)
       .ok ({ st with env := env }, .fallthrough)
   -- `x op= e`, desugared to `x = x op e` AT THE EXPRESSION LEVEL rather than
@@ -1215,12 +1360,15 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
       .ok (st, .returned (some v))
   | .retVoid, _ => .ok (st, .returned none)
   -- `p = e`: write to the location `p` names, which may be in a caller's
-  -- frame when `p` goes through a pointer. The value keeps the location's
-  -- type; see the "Locations" section.
+  -- frame or a heap cell when `p` goes through a pointer. The value keeps
+  -- the location's type; see the "Locations" section. `e` is a whole
+  -- right-hand side (`evalRhs`); an allocation changes only the heap, which
+  -- no place's operands read, so `p` resolves the same before or after it.
   | .store p e, _ => do
-      let v ← reqNoPtr (← reqVal (evalExpr st e))
+      let (v, st) ← reqVal (evalRhs st e)
+      let v ← reqNoPtr v
       let q ← reqVal (resolvePlace st p)
-      let st' ← reqVal (writePtr st q v)
+      let st' ← reqVal (writeLoc st q v)
       .ok (st', .fallthrough)
   -- `l1, l2 = bits.F(args)`. Go assigns in two phases: first the operands of
   -- index expressions and pointer indirections on the left and the
@@ -1241,11 +1389,24 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
           .ok (st2, .fallthrough)
       | _ => .error .typeError
   -- `f(args)`: the arguments are evaluated in the caller's state and `calls`
-  -- runs the callee; see `Calls`. A call returns no value to a statement.
+  -- runs the callee; see `Calls`. Any value the callee returns is discarded.
   | .call f args, calls => do
       let vs ← reqVal (evalArgs st args)
-      let st' ← calls f vs st
+      let (_, st') ← calls f vs st
       .ok (st', .fallthrough)
+  -- `lhs = f(args)`. Go's two phases, as for `tuple`: the arguments are
+  -- evaluated left to right (each a whole right-hand side, so `new(T)` and
+  -- package variables are allowed, `evalRhsArgs`) and the left-hand side's
+  -- operands resolved, then the call runs and its result is written
+  -- (`writeResult`). `none` on the left discards the result.
+  | .callTo lhs f args, calls => do
+      let (vs, st1) ← reqVal (evalRhsArgs st args)
+      let q ← reqVal (match lhs with
+        | none => some none
+        | some p => (resolvePlace st1 p).map some)
+      let (r, st2) ← calls f vs st1
+      let st3 ← writeResult st2 lhs q r
+      .ok (st3, .fallthrough)
 
 /-- Execute statements in order, stopping at the first `return`. A panic
     propagates and nothing after it runs. -/

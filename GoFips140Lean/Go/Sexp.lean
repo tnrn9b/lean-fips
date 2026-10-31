@@ -143,12 +143,22 @@ def GoExpr.toSexp : GoExpr → String
   | .min2 a b => "(min " ++ a.toSexp ++ " " ++ b.toSexp ++ ")"
   | .addr p => "(addr " ++ p.toSexp ++ ")"
   | .load p => "(load " ++ p.toSexp ++ ")"
+  | .newObj t => "(new " ++ t.toSexp ++ ")"
+  | .strctLit fs => "(structlit (" ++ GoExpr.fieldItems fs ++ "))"
+  | .global x => "(global " ++ sexpQuote x ++ ")"
 
 def GoPlace.toSexp : GoPlace → String
   | .var x => "(pvar " ++ sexpQuote x ++ ")"
   | .idx p i => "(pidx " ++ p.toSexp ++ " " ++ i.toSexp ++ ")"
   | .fld p f => "(pfld " ++ p.toSexp ++ " " ++ sexpQuote f ++ ")"
   | .deref e => "(deref " ++ e.toSexp ++ ")"
+
+/-- The fields of a struct literal, each `("name" expr)`, separated by
+    single spaces. -/
+def GoExpr.fieldItems : List (String × GoExpr) → String
+  | [] => ""
+  | [(f, e)] => "(" ++ sexpQuote f ++ " " ++ e.toSexp ++ ")"
+  | (f, e) :: rest => "(" ++ sexpQuote f ++ " " ++ e.toSexp ++ ") " ++ GoExpr.fieldItems rest
 
 end
 
@@ -180,6 +190,9 @@ def GoStmt.toSexp : GoStmt → String
         ++ " (" ++ " ".intercalate (args.map GoExpr.toSexp) ++ "))"
   | .call f args =>
       "(callstmt " ++ sexpQuote f ++ " ("
+        ++ " ".intercalate (args.map GoExpr.toSexp) ++ "))"
+  | .callTo lhs f args =>
+      "(callto " ++ optPlaceToSexp lhs ++ " " ++ sexpQuote f ++ " ("
         ++ " ".intercalate (args.map GoExpr.toSexp) ++ "))"
 
 /-- The statements of a list, separated by single spaces, unparenthesised. -/

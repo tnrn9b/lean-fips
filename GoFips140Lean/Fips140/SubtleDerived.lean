@@ -764,7 +764,7 @@ theorem cpyStep_eq (v : Int64) (a y : Array UInt8) (n k : Nat)
   show Except.ok ((⟨List.drop ((("i", GoValue.i64 (Int64.ofNat k)) :: cpyEnv v n).length
       - (cpyEnv v n).length) (("i", GoValue.i64 (Int64.ofNat k)) :: cpyEnv v n),
       Store.mk (fun j => if j = 0 then a.set (0 + k)
-        (a[k] &&& xm v ||| y[k] &&& ym v) hoff else (twoStore a y).arrays j), []⟩ : State),
+        (a[k] &&& xm v ||| y[k] &&& ym v) hoff else (twoStore a y).arrays j), [], [], []⟩ : State),
       Flow.fallthrough) = _
   simp only [List.length_cons, Nat.zero_add]
   congr 2
@@ -772,7 +772,7 @@ theorem cpyStep_eq (v : Int64) (a y : Array UInt8) (n k : Nat)
   rw [hd]
   simp only [List.drop_one, List.tail_cons]
   rw [State.mk.injEq]
-  refine ⟨rfl, ?_, rfl⟩
+  refine ⟨rfl, ?_, rfl, rfl, rfl⟩
   show Store.mk _ = Store.mk _
   rw [Store.mk.injEq]
   funext j
@@ -1334,7 +1334,7 @@ theorem accT_accEnv (x y : Array UInt8) (acc : UInt8) (j : Nat)
     (hjx : j < x.size) (hjy : j < y.size) :
     accT x y j { env := accEnv x y acc, store := twoStore x y }
       = { env := accEnv x y (acc ||| (x[j] ^^^ y[j])), store := twoStore x y } := by
-  show { (⟨accEnv x y acc, twoStore x y, []⟩ : State) with
+  show { (⟨accEnv x y acc, twoStore x y, [], [], []⟩ : State) with
          env := ("v", GoValue.u8 (acc ||| (x[j]! ^^^ y[j]!))) :: (argEnv x y) } = _
   simp [accEnv, getElem!_pos, hjx, hjy]
 
@@ -1575,14 +1575,14 @@ theorem aliasStep_eq (v : Int64) (a : Array UInt8) (n k : Nat)
   show Except.ok ((⟨List.drop ((("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n).length
       - (aliasEnv v n).length) (("i", GoValue.i64 (Int64.ofNat k)) :: aliasEnv v n),
       Store.mk (fun j => if j = 0 then a.set (0 + k) a[k] hoff
-        else (oneStore a).arrays j), []⟩ : State), Flow.fallthrough) = _
+        else (oneStore a).arrays j), [], [], []⟩ : State), Flow.fallthrough) = _
   simp only [List.length_cons, Nat.zero_add]
   congr 2
   have hd : (aliasEnv v n).length + 1 - (aliasEnv v n).length = 1 := by omega
   rw [hd]
   simp only [List.drop_one, List.tail_cons]
   rw [State.mk.injEq]
-  refine ⟨rfl, ?_, rfl⟩
+  refine ⟨rfl, ?_, rfl, rfl, rfl⟩
   show Store.mk _ = Store.mk _
   rw [Store.mk.injEq]
   funext j
