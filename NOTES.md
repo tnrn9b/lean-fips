@@ -4008,6 +4008,8 @@ would also fail the gate's axiom allowlist.
 
 The build got 26 s faster, because of the SubtleDerived change above. `lake
 test` (rebuilding every test module) takes 16.8 s; it was not timed before.
+These were the figures at the time; the current ones are under "Gate
+semantics", "Build cost", below.
 
 ### Decision: direct
 
@@ -4076,12 +4078,15 @@ curve's 11 fiat functions and 5 methods.
   frame and a path of array indices and struct fields. A write through it
   lands in the frame it names, not the current one; this is how
   `p256CmovznzU64(&x184, …)` writes into its caller's local.
-* Because a pointer is a name and not a cell, three things are refused, so
-  that a name always means the cell it was taken from: storing a value that
-  contains a pointer (in `define`, `assign` or `store`); returning a pointer
-  into the returning function's own frame or above (a pointer may be
-  returned only into a lower frame); and a body that takes `&x` and declares
-  `x` more than once, parameters included.
+* Because a pointer is a name and not a cell, two things are refused, so
+  that a pointer never outlives the call it is passed to and a name always
+  means the cell it was taken from: storing a value that contains a pointer
+  (in `define`, `assign` or `store`), and returning a pointer into the
+  returning function's own frame or above (a pointer may be returned only
+  into a lower frame). A third check, refusing a body that takes `&x` and
+  declares `x` more than once (`addrShadowFree`), is defensive: given the
+  other two it is redundant, and it is kept only because it is cheap and
+  makes the property hold syntactically as well.
 
 ### Calls and fuel
 
@@ -4139,6 +4144,20 @@ They are assigned with `GoStmt.tuple`, which evaluates every argument and
 resolves every target before writing either result, as Go's two-phase
 assignment does.
 
+Until `math/bits` is derived from source, every evaluator theorem over a
+body containing a tuple assignment rests on these three stand-ins: such a
+theorem is true of `mul64`, `add64` and `sub64` as written, and says
+something about Go only as far as they match Go's documented `math/bits`.
+The gate's `[declared]` check fails only if a theorem's statement names a
+declared definition; it also reports, as information, every theorem whose
+statement or proof reaches one through the constants it uses
+(`GATE-DECLARED-VIA`, a cached transitive closure over
+`getUsedConstants`). That closure is over constants, not evaluation, so it
+over-approximates: any theorem that mentions the statement evaluator
+reaches the stand-ins through its `tuple` case, including the `subtle`
+theorems, whose bodies have no tuple. It lists 65 theorems today, among
+them `p256_kat_kernel` and the `p256Mul` measurement theorems.
+
 ### The measurement decision
 
 The evaluator is extended directly; no typed layer was needed (amendment
@@ -4154,7 +4173,9 @@ as part of the check.
 
 ### Known answers from Go
 
-Tests/FiatKAT.lean holds 176 vectors, 44 per curve:
+Tests/FiatKAT.lean holds 272 vectors, 68 per curve, covering every
+in-scope function except `<curve>CmovznzU64` and `<curve>Selectznz`, which
+the vectors reach through the methods that call them:
 
 | operation | vectors per curve |
 |---|---|
@@ -4163,24 +4184,37 @@ Tests/FiatKAT.lean holds 176 vectors, 44 per curve:
 | `Select` | 8 (4 with `cond = 1`, 4 with `cond = 0`) |
 | aliased `e.Mul(e, e)` | 2 |
 | aliased `e.Add(e, t)` | 2 |
+| `SetOne` | 4 |
+| `FromMontgomery`, `ToMontgomery` | 4 each |
+| `ToBytes`, `FromBytes` | 4 each |
+| round trip `ToMontgomery(FromMontgomery(x)) = x` | 2 |
+| round trip `FromBytes(ToBytes(x)) = x` | 2 |
+
+The methods run through `runElement`/`runElementAt`; the plain fiat
+functions through `runFiat` (`runFiatLimbs`, `runFiatBytes`), which holds
+the output and each input as an array variable (`[n]uint64` or `[N]uint8`)
+of the caller's frame and passes pointers to them. The generator calls the
+unexported fiat functions directly, from inside the package.
 
 * The eight operands per curve are the field element 0, the limbs 1, the
   field element p − 1, R mod p (`One`), the limbs p − 0x1234 (top limb
   set), and three pseudo-random elements from math/rand seed 1. An operand
   is the Montgomery limbs Go holds in the Element's `x` after it is set up
   through the exported API (SetBytes, or One).
-* In every vector, aliased ones included, the receiver starts with limbs
-  that differ from the expected result, so a method that does not write its
-  receiver fails every vector. The generator refuses (`t.Fatalf`) to emit a
-  vector where the two coincide; the receiver of non-aliased vector i is
-  operand (i + 2) mod 8, an offset for which no vector of any curve does.
-* Every vector is a `#guard`, evaluated by the compiled interpreter. The 44
+* In every vector the output starts at a value that differs from the
+  expected one, so a function that does not write its output fails every
+  vector; in a round trip this holds for both calls. The generator refuses
+  (`t.Fatalf`) to emit a vector where the two coincide. For the methods,
+  aliased ones included, the receiver of non-aliased vector i is operand
+  (i + 2) mod 8, an offset for which no vector of any curve coincides.
+* Every vector is a `#guard`, evaluated by the compiled interpreter. The 68
   P-256 vectors are checked a second time by the kernel, in
-  `p256_kat_kernel` (`decide +kernel`, about 13 s). The P-224, P-384 and
+  `p256_kat_kernel` (`decide +kernel`, about 20 s). The P-224, P-384 and
   P-521 vectors are not: they are `#guard` only. The large P-521 bodies (850
   to 1510 statements) are roughly quadratic to reduce in the kernel, and
   P-224 and P-384 are left to the same check as P-521 to keep the build
-  short. Tests/FiatKAT.lean builds in about 24 s.
+  short. Tests/FiatKAT.lean elaborates in about 36 s (16 s without the
+  kernel theorem).
 * Provenance: tools/gen-fiat-kat.sh compiles tools/kat/zz_fiat_kat_gen_test.go
   inside `crypto/internal/fips140/nistec/fiat` in GOROOT, runs it, and
   removes it, as tools/gen-kat.sh does for `subtle`. Before it runs, it
@@ -4193,6 +4227,28 @@ Tests/FiatKAT.lean holds 176 vectors, 44 per curve:
 * A FIPS module package may not hold read-only data with relocations, so
   the generator builds its per-curve descriptions at run time rather than
   as composite literals; the linker refused the literals.
+
+### Build cost
+
+Measured on the development Mac (12 cores, 32 GB), from a clean
+`.lake/build`, with lake's default parallelism. Memory is the resident size
+of the `lean` processes of this checkout, sampled once a second.
+
+| | before the plain-function vectors and the wider pins | now |
+|---|---|---|
+| full `lake build` | 137 s | 128 s |
+| of which `GoFips140Lean.Phase1.NistecFiatSrc` | 112 s | 103 s |
+| peak RSS of one process (`NistecFiatSrc`) | 5.5 GB | 5.5 GB |
+| peak RSS of all processes at once | 9.6 GB | 16.4 GB (1 s samples) |
+| `lake test` after the build | | 51 s |
+| of which Tests/FiatKAT.lean | | 41 s, peak 6.5 GB |
+
+The library build did not grow; the two runs differ by machine noise. The
+concurrent figure depends on how many modules run at once, and the two
+measurements sampled differently, so the 16.4 GB is an upper reading rather
+than a regression. A CI runner with 7 GB of memory would be at risk: a
+single process peaks at 5.5 GB in the library build and at 6.5 GB in the
+test build, which leaves little headroom even with one job at a time.
 
 ### The mutation check
 
