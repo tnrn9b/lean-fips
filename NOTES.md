@@ -4045,10 +4045,11 @@ Tests/MeasureP256Mul.lean takes 10.4 s at 2.9 GB peak, and
 GoFips140Lean/Gate/P256Eval.lean 18.8 s at 2.6 GB.
 
 `p256Mul_eval` shows 3.5 s here where the Measurements table records a delta of
-0.95 s. The two are measured differently (the profiler's figure for the
-declaration, against the difference of two whole-file runs), and the
-evaluator and the program it runs have grown since; the statement is
-unchanged. Each check stays well under the 60 s and 16 GB bounds.
+0.95 s. The gap is likely due to the two being measured differently (the
+profiler's figure for the declaration, against the difference of two
+whole-file runs) and to the growth of the evaluator and the program it runs
+since; the cause was not isolated, and the statement is unchanged. Each check
+stays well under the 60 s and 16 GB bounds.
 
 The `_lit` theorems are stated over limb literals `#v[x0, x1, x2, x3]`. With a
 variable `e : Vector UInt64 4` the harness's `e.toList` does not reduce, and
@@ -4330,3 +4331,131 @@ or loops in whole-function lowering. What was measured:
 
 `tools/oracle-check.sh asts` therefore still compares 323 originals and
 skips this one.
+
+## The P-256 gate
+
+Each of the five `P256Element` methods in crypto/internal/fips140/nistec/fiat/p256.go
+(go1.24.7), run by the evaluator from the translated program `p256Prog`, is
+proved equal to the generic Montgomery and modular arithmetic of
+GoFips140Lean/Arith, at P-256 (`p = Curves.p256.p`, `m' = 1`, `R = 2^256`).
+The theorems are in GoFips140Lean/Gate/P256.lean, namespace `Go.Gate.P256`.
+
+### The theorems
+
+Equalities, for every limb vector (no `< p` hypothesis) and every receiver:
+
+* `mul_run e a b : runElement p256Prog "P256Element.Mul" e [a, b] = some (montMul p 1 a b)`;
+* `square_run`, `add_run`, `sub_run`, with `montSquare p 1 a`, `modAdd p a b`
+  and `modSub p a b`;
+* `select_run v a b c (hc : c.toUInt64.toNat ≤ 1)`, giving
+  `some (modSelect c.toUInt64 b a)`. `Select(a, b, cond)` is
+  `p256Selectznz(&v.x, p256Uint1(cond), &b.x, &a.x)`, so the generic select
+  takes `b` first: `cond = 1` gives `a` and `cond = 0` gives `b`. For another
+  `cond`, fiat's mask mixes the inputs and the result is not `modSelect`; a
+  `#guard` in Tests/P256Eval.lean records what `cond = 2` gives;
+* the aliased calls `e.Mul(e, e)`, `e.Square(e)`, `e.Add(e, t)`, `e.Sub(e, t)`
+  and `v.Select(v, b, c)`: `mul_run_alias`, `square_run_alias`,
+  `add_run_alias`, `sub_run_alias`, `select_run_alias`. They hold because
+  each fiat function reads all its inputs before its first write to the
+  output (checked on the generated reference by `tools/shallow-go.py`).
+
+Corollaries, from `Curves.p256.mul_correct` and the others of
+GoFips140Lean/Arith/Curves.lean, with the operands below `p`:
+
+* `mul_correct`: there is `r` with the run `= some r`, `val r < val p` and
+  `val r * 2^256 % val p = val a * val b % val p`; `square_correct` likewise;
+* `add_correct`: `val r = (val a + val b) % val p`;
+* `sub_correct`: `val r = (val a + val p - val b) % val p`;
+* `select_correct`: `(c = 1 → r = a) ∧ (c = 0 → r = b)`;
+* `mul_correct_alias` and `add_correct_alias` for the aliased `Mul` and `Add`.
+
+The corollaries are statements about a run that succeeds (`some r`), so a
+method that got stuck would not satisfy them. `mul_correct` takes `a < p`
+although only `b < p` is used; the generic theorem needs one operand below
+`p`.
+
+### What they rest on
+
+* The evaluator (Go/Semantics.lean) and the seven pinned files under
+  GoFips140Lean/Go/, whose sha256 the gate checks.
+* The Prelude's conversion rules (Go/Prelude.lean).
+* The three `bits` stand-ins, `bits.Mul64`, `bits.Add64` and `bits.Sub64`,
+  bound to `Go.Arith.mul64`, `add64` and `sub64`. Every theorem here reaches
+  them: the gate's `GATE-DECLARED-VIA` output lists each of the 17
+  `Go.Gate.P256` theorems, among 103 in all, and `[declared]` stays at 4
+  declared definitions with no theorem statement naming one.
+* The generated shallow reference, GoFips140Lean/Phase1/P256Ref.lean, which
+  `tools/shallow-go.py --check` keeps equal to the pinned fiat source.
+
+Proofs are kernel-only: the equalities with the evaluator are `kernel_rfl`
+(Go/KernelRfl.lean), and the footprint of every theorem is `propext`,
+`Classical.choice` and `Quot.sound`.
+
+### What is not proved
+
+* The other curves. P-224, P-384 and P-521 have the generic arithmetic
+  (Arith/Curves.lean) and known-answer vectors (Tests/FiatKAT.lean), but no
+  evaluator theorem.
+* The other methods of `P256Element`, and the other fiat functions
+  (`SetOne`, `FromMontgomery`, `ToMontgomery`, `ToBytes`, `FromBytes`) beyond
+  their known-answer vectors.
+* `math/bits` from source: the three stand-ins above are taken from Go's
+  documented behaviour.
+* Constant time. Nothing here says anything about timing.
+
+### How the rows were matched
+
+fiat's `p256Mul` is four unrolled Montgomery rows and a final subtraction.
+Each row was matched with the generic `montRow` limb for limb, by rewriting
+the generic row to fiat's shape rather than by a case analysis on the
+operands (Gate/P256Rows.lean). fiat omits `m := acc₀ * m'` (`m' = 1`) and the
+product with P-256's zero limb; the omitted steps are known, so the shortened
+carry chain is stated once (`mulRow_p256`). No fallback was needed. The row
+lemma needs no hypothesis on the accumulator, because a product's high word
+is at most `2^64 - 2` and a carry is at most 1, so the sum that fiat writes
+with a plain `+` cannot overflow.
+
+### Mutation result
+
+In a scratch copy, the row-0 limb `0xffffffff00000001` was changed to
+`0xffffffff00000002`. `row0_eq` then failed at its final `rfl`, and its
+spot-check `#guard` failed as well, so the matching is sensitive to the
+limbs it matches.
+
+### Non-vacuity
+
+Tests/P256Gate.lean evaluates the right-hand side of each `_run` theorem on
+operands of the P-256 vectors of Tests/FiatKAT.lean and requires the limbs
+Go itself produced (the generator calls the real fiat code). Distinct and
+aliased forms are covered for every method, and both conditions for `Select`.
+FiatKAT has aliased vectors only for `Mul` and `Add`; for `Square`, `Sub` and
+`Select` the aliased guard uses the distinct vector on the same values, which
+is what the aliased theorem says Go computes. Tests/P256Eval.lean holds the
+spot-checks of each evaluator equality against the reference.
+
+### Cost
+
+Times are the profiler's "type checking" figure per declaration; see
+"Remeasured with the Element methods" for how they were taken.
+
+| theorem | time |
+|---|---|
+| `p256Mul_concrete` | 4.9 s |
+| `p256Mul_eval` | 3.5 s |
+| `eval_mul_lit`, `eval_mul_alias_lit` | 3.6 s, 3.5 s |
+| `eval_square_lit`, `eval_square_alias_lit` | 3.5 s, 3.5 s |
+| `eval_add_lit`, `eval_add_alias_lit` | 0.49 s, 0.49 s |
+| `eval_sub_lit`, `eval_sub_alias_lit` | 0.58 s, 0.59 s |
+| `eval_select_lit`, `eval_select_alias_lit` | 0.33 s, 0.33 s |
+
+Gate/P256Eval.lean takes 18.8 s at 2.6 GB peak. Gate/P256.lean, which only
+rewrites with the equalities, takes 1.6 s. A clean `lake build` took 2 min 26 s
+and `lake test` 49 s on the same Mac. Each kernel check is well under the
+60 s and 16 GB bounds.
+
+### Warning: a false statement given to `kernel_rfl`
+
+A false evaluator statement given to `kernel_rfl` can use many GB before the
+kernel rejects it: 7.4 GB was observed for one. A wrong statement is easy to
+write (a swapped operand, a mislabelled condition), so every statement gets a
+concrete `#guard` on Go-generated operands first.

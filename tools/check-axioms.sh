@@ -532,6 +532,26 @@ THEOREMS=(
   "Go.Gate.P256Eval.eval_select"
   "Go.Gate.P256Eval.eval_select_alias_lit"
   "Go.Gate.P256Eval.eval_select_alias"
+  # The P-256 gate (Gate/P256.lean): each Element method run by the
+  # evaluator is the generic arithmetic (`_run`), and with operands below p
+  # it has the stated value (`_correct`).
+  "Go.Gate.P256.mul_run"
+  "Go.Gate.P256.mul_run_alias"
+  "Go.Gate.P256.square_run"
+  "Go.Gate.P256.square_run_alias"
+  "Go.Gate.P256.add_run"
+  "Go.Gate.P256.add_run_alias"
+  "Go.Gate.P256.sub_run"
+  "Go.Gate.P256.sub_run_alias"
+  "Go.Gate.P256.select_run"
+  "Go.Gate.P256.select_run_alias"
+  "Go.Gate.P256.mul_correct"
+  "Go.Gate.P256.mul_correct_alias"
+  "Go.Gate.P256.square_correct"
+  "Go.Gate.P256.add_correct"
+  "Go.Gate.P256.add_correct_alias"
+  "Go.Gate.P256.sub_correct"
+  "Go.Gate.P256.select_correct"
 )
 
 # ---------------------------------------------------------------------------
