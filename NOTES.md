@@ -5377,25 +5377,26 @@ reaches lowering; no trusted file changed for this.
 * **The variadic head.** `go_sig` reads `x ...T` last in a parameter list
   (and `...*T`, which the scanner does not split, by a rule of its own).
   The head is marked `SSig.variadic` and the group's type is held as `[]T`,
-  the type the parameter has in the body. Lowering does not read the mark
-  yet, so read without it a variadic head means a function taking a slice,
-  and a call of it means something other than Go's call, which packs the
-  trailing arguments into a fresh slice. Arity does not make that safe:
-  `bindParams` binds a parameter at the value's type, so for a variadic
-  `f(xs ...[N]T)` a call `f(a)` would bind `xs` to the array `a` and a
-  `range xs` would run over `a`'s elements, a wrong value and not a
-  refusal. Today's two call shapes happen to be refused, for two different
-  reasons: `checkInitialized(p, q)` by the arity check of `bindParams`, and
-  `checkInitialized(p)` (in `Point.Negate`) because `range` has no rule for
-  a pointer. Neither is an argument. So every call of a variadic function
-  is outside the fragment until lowering packs the trailing arguments, and
-  the normalizer enforces it: it refuses to emit a whole or link function
-  whose head is variadic or whose body calls a variadic function of its
-  package, unless that function is in `VARIADIC_LOWERED`, which is empty
-  (tools/normalize-go.py; its selftest shows the refusal firing). The heads of the
-  point file are emitted (`SIG_FILES`) and compared by
-  `oracle-check.sh asts` with go/parser's reading, which prints a variadic
-  group as `(variadic T)`.
+  the type the parameter has in the body. Read without the mark, a variadic
+  head means a function taking a slice, and a call of it means something
+  other than Go's call, which packs the trailing arguments into a fresh
+  slice. Arity does not make that safe: `bindParams` binds a parameter at
+  the value's type, so for a variadic `f(xs ...[N]T)` a call `f(a)` would
+  bind `xs` to the array `a` and a `range xs` would run over `a`'s
+  elements, a wrong value and not a refusal. Lowering reads the mark:
+  `Go.pkgOf` lists the package's variadic functions (`Pkg.variadic`), and
+  `lowerProgFn` passes a call's trailing arguments as one slice literal,
+  `sliceLit`, which the evaluator builds as a fresh heap array
+  (`Lower.callArgsP`); a call with no trailing arguments is refused (Go
+  passes `nil`), a call of any other function of the package must have one
+  argument per parameter, and another package's variadic function has no
+  entry in the package table. The normalizer still refuses to emit a whole
+  or link function whose head is variadic or whose body calls a variadic
+  function of its package, unless that function is in `VARIADIC_LOWERED`,
+  which names `checkInitialized` alone (tools/normalize-go.py; its selftest
+  shows the refusal firing for any other). The heads of the point file are
+  emitted (`SIG_FILES`) and compared by `oracle-check.sh asts` with
+  go/parser's reading, which prints a variadic group as `(variadic T)`.
 * **Panic messages as string literals (DSLean change 12).** The guard
   `if c { panic("…") }` used to spell its one message out as atoms, which
   made every word of it a keyword of the `go` category (`slices`, `have`,

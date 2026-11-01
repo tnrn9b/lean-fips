@@ -68,6 +68,11 @@
       `copy` through a temporary — the "Heap slices" section. A slice is
       made only from a heap cell, never from a frame location;
     * what an `error` is and the one comparison on it, with `nil` — `binVal`;
+    * which values `==` compares, field by field and element by element,
+      and which it refuses as not comparable — `eqComparable`; and `&&`,
+      evaluated on both operands — `binVal`;
+    * what a slice literal builds, for a variadic call's trailing
+      arguments — `evalRhs`;
     * how `break`, and the conditional `if c { break }`, leave exactly one
       loop — `Flow`;
     * how `range` fixes its count and what its second variable sees, and
@@ -425,7 +430,19 @@ def negVal : GoValue → Option GoValue
   not. Ordering matches Go (`<` is not defined on `bool` or on a slice).
   Equality on bools matches Go too, but equality on slice headers is
   STRONGER than Go allows -- Go permits comparing a slice only against `nil`
-  -- and is kept for the fragment's own aliasing reasoning (see `binVal`). -/
+  -- and is kept for the fragment's own aliasing reasoning (see `binVal`).
+
+  Equality on arrays, structs and pointers is Go's (`eqComparable`): two
+  arrays or structs are equal when their elements or fields are, and two
+  pointers when they name the same location. A value that is not
+  comparable in Go -- a slice, an error other than against `nil`, or an
+  array or struct holding one -- is refused, never `false`.
+
+  `&&` on two bools is `.and`, the operator `&` names on integers (Go has
+  no `&` on bools). Both operands are evaluated, which `evalExpr` can do
+  because an expression changes nothing: the result is Go's whenever both
+  evaluate, and where Go would skip a right operand that does not evaluate
+  here, the expression is refused rather than given a value. -/
 
 /-- Apply `op` to two values of the same width, given that width's operator
     bundle. Shifts are not handled here; `binVal` routes them to `shlVal` and
@@ -452,6 +469,69 @@ def applyIntOp {α : Type} (ops : IntOps α) (wrap : α → GoValue)
   -- than a fabricated value keeps this function honest in isolation
   | .shl | .shr => none
 
+mutual
+
+/-- Go's `==` on two values of one comparable type: integers and bools by
+    value, arrays element by element and structs field by field (the same
+    field names in the same order), and pointers by the location they
+    name. Two frame pointers name the same location exactly when they are
+    equal (a frame, a name and a path; a name means one variable of its
+    frame while a pointer to it lives), two heap pointers when they name
+    the same cell and path, and a frame pointer and a heap pointer never
+    do. `none` when the values are not of one comparable type: a slice (of
+    either kind), an error, or an array or struct holding one, and values
+    of different kinds or shapes. Every element and field is compared, so a
+    component that is not comparable refuses the whole comparison.
+
+    Go leaves open whether pointers to two distinct variables of size zero
+    are equal; this gives `false`, which is one of the answers Go allows. -/
+def eqComparable : GoValue → GoValue → Option Bool
+  | .u8 a, .u8 b => some (a == b)
+  | .u32 a, .u32 b => some (a == b)
+  | .u64 a, .u64 b => some (a == b)
+  | .i32 a, .i32 b => some (a == b)
+  | .i64 a, .i64 b => some (a == b)
+  | .bool a, .bool b => some (a == b)
+  | .ptr p, .ptr q => some (p == q)
+  | .hptr c p, .hptr d q => some (c == d && p == q)
+  | .ptr _, .hptr _ _ | .hptr _ _, .ptr _ => some false
+  | .arr xs, .arr ys => eqComparableList xs ys
+  | .strct fs, .strct gs => eqComparableFields fs gs
+  | _, _ => none
+
+/-- `eqComparable` element by element, on lists of the same length. -/
+def eqComparableList : List GoValue → List GoValue → Option Bool
+  | [], [] => some true
+  | x :: xs, y :: ys => do
+      let a ← eqComparable x y
+      let b ← eqComparableList xs ys
+      some (a && b)
+  | _, _ => none
+
+/-- `eqComparable` field by field, with the same field names in the same
+    order. -/
+def eqComparableFields : List (String × GoValue) → List (String × GoValue) → Option Bool
+  | [], [] => some true
+  | (f, x) :: xs, (g, y) :: ys =>
+      if f == g then do
+        let a ← eqComparable x y
+        let b ← eqComparableFields xs ys
+        some (a && b)
+      else none
+  | _, _ => none
+
+end
+
+/-- `==` or `!=` from the answer of `eqComparable`; any other operator, and
+    a refused comparison, is `none`. -/
+def eqOp (op : GoBinOp) : Option Bool → Option GoValue
+  | some b =>
+      match op with
+      | .eq => some (.bool b)
+      | .ne => some (.bool !b)
+      | _ => none
+  | none => none
+
 /-- Go `l op r` on two already-evaluated, already-coerced values. -/
 def binVal (op : GoBinOp) : GoValue → GoValue → Option GoValue
   | .u8 a, .u8 b => applyIntOp u8Ops .u8 op a b
@@ -462,10 +542,12 @@ def binVal (op : GoBinOp) : GoValue → GoValue → Option GoValue
   -- Go defines == and != on bools and on slice-to-nil only; slice headers are
   -- compared structurally here, which is stronger than Go allows and is used
   -- only by the fragment's own aliasing reasoning, never by embedded source.
+  -- `.and` on bools is `&&`, both operands evaluated (see the note above).
   | .bool a, .bool b =>
       match op with
       | .eq => some (.bool (a == b))
       | .ne => some (.bool (a != b))
+      | .and => some (.bool (a && b))
       | _ => none
   | .sl a, .sl b =>
       match op with
@@ -480,6 +562,14 @@ def binVal (op : GoBinOp) : GoValue → GoValue → Option GoValue
       | .eq, none, w | .eq, w, none => some (.bool w.isNone)
       | .ne, none, w | .ne, w, none => some (.bool w.isSome)
       | _, _, _ => none
+  -- Arrays, structs and pointers: `==` and `!=` only, and only on values of
+  -- one comparable type (`eqComparable`).
+  | .arr xs, .arr ys => eqOp op (eqComparableList xs ys)
+  | .strct fs, .strct gs => eqOp op (eqComparableFields fs gs)
+  | .ptr p, .ptr q => eqOp op (eqComparable (.ptr p) (.ptr q))
+  | .ptr p, .hptr d q => eqOp op (eqComparable (.ptr p) (.hptr d q))
+  | .hptr c p, .ptr q => eqOp op (eqComparable (.hptr c p) (.ptr q))
+  | .hptr c p, .hptr d q => eqOp op (eqComparable (.hptr c p) (.hptr d q))
   -- mismatched widths or kinds: Go has no implicit conversion, so this is a
   -- type error, not a widening
   | _, _ => none
@@ -781,12 +871,12 @@ end
 
   A heap slice `hslice cell path off len cap` is a view of the array held in
   heap cell `cell` at `path` (see `GoValue`). It is made only by slicing a
-  heap pointer to an array, by re-slicing a heap slice, or by `make`, so it
-  always names a heap cell, which is never freed. Slicing a frame pointer is
-  refused: a frame array whose address reaches a slice is declared on the
-  heap (`varDeclHeap`), so a frame pointer here means the program was not
-  set up that way, and evaluation stops rather than build a slice that could
-  outlive its frame.
+  heap pointer to an array, by re-slicing a heap slice, by `make`, or by a
+  slice literal, so it always names a heap cell, which is never freed.
+  Slicing a frame pointer is refused: a frame array whose address reaches
+  a slice is declared on the heap (`varDeclHeap`), so a frame pointer here
+  means the program was not set up that way, and evaluation stops rather
+  than build a slice that could outlive its frame.
 
   Every element access checks the index against `len` (`i < len`), and the
   array access behind it checks `off + i` against the array's length.
@@ -1019,8 +1109,10 @@ def evalExpr (st : State) : GoExpr → Option GoValue
   -- it. Anywhere else it is refused.
   | .newObj _ => none
   | .global _ => none
-  -- `make` allocates, like `new`, so it too is only a whole right-hand side.
+  -- `make` allocates, like `new`, so it too is only a whole right-hand side;
+  -- so does a slice literal.
   | .makeSlice _ _ => none
+  | .sliceLit _ _ => none
   -- A struct literal: each field's value, in order. A bare untyped constant
   -- has no type here, as anywhere else without a sibling.
   | .strctLit fs => do some (.strct (← evalFields st fs))
@@ -1154,7 +1246,27 @@ def reqRet (st : State) (v : GoValue) : Except GoPanic GoValue :=
   an `hptr` to package variable `x`'s cell, and `none` for a name that is
   not a package variable. Both are evaluated only here, as a whole
   right-hand side; `evalExpr` refuses them (see the header). Any other
-  expression is `evalExpr`'s, with the state unchanged. -/
+  expression is `evalExpr`'s, with the state unchanged.
+
+  `sliceLit t es` evaluates its elements left to right, in the state before
+  it, and appends a new cell holding them as an array, with a heap slice of
+  all of it as its value: so each evaluation is a new array, shared with
+  nothing, as Go builds the slice of a variadic call's trailing arguments.
+  The elements go into a heap cell, so an element holding a frame pointer
+  is refused (as `reqNoPtr` refuses one); they must all be of one kind, and
+  of `t`'s when `t` has a zero value. An empty literal is refused: Go
+  passes `nil` for no trailing arguments, which no value models. -/
+
+/-- The elements of a slice literal, each evaluated in order; `none` if one
+    does not evaluate or holds a frame pointer. -/
+def evalElems (st : State) : List GoExpr → Option (List GoValue)
+  | [] => some []
+  | e :: es => do
+      let v ← evalExpr st e
+      if v.hasPtr then none
+      else do
+        let vs ← evalElems st es
+        some (v :: vs)
 
 /-- A whole right-hand side: its value and the state after it. -/
 def evalRhs (st : State) : GoExpr → Option (GoValue × State)
@@ -1170,6 +1282,20 @@ def evalRhs (st : State) : GoExpr → Option (GoValue × State)
       let z ← zeroVal t
       some (.hslice st.heap.length [] 0 k k,
             { st with heap := st.heap ++ [.arr (List.replicate k z)] })
+  -- A slice literal: a fresh cell holding its elements, and a heap slice
+  -- over all of it (see the note above).
+  | .sliceLit t es => do
+      let vs ← evalElems st es
+      match vs with
+      | [] => none
+      | v :: rest =>
+          let ok := match zeroVal t with
+            | some z => vs.all (sameKind z)
+            | none => rest.all (sameKind v)
+          if ok then
+            some (.hslice st.heap.length [] 0 vs.length vs.length,
+                  { st with heap := st.heap ++ [.arr vs] })
+          else none
   | e => (evalExpr st e).map (fun v => (v, st))
 
 /-- Update the first binding of `x` to `v`, or `none` if `x` is not bound or

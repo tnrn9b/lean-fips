@@ -158,6 +158,7 @@ def GoExpr.toSexp : GoExpr → String
   | .errNew m => "(errnew " ++ sexpQuote m ++ ")"
   | .errNil => "(errnil)"
   | .convPtr t e => "(convptr " ++ t.toSexp ++ " " ++ e.toSexp ++ ")"
+  | .sliceLit t es => "(slicelit " ++ t.toSexp ++ " (" ++ GoExpr.listItems es ++ "))"
 
 def GoPlace.toSexp : GoPlace → String
   | .var x => "(pvar " ++ sexpQuote x ++ ")"
@@ -172,6 +173,12 @@ def GoExpr.fieldItems : List (String × GoExpr) → String
   | [] => ""
   | [(f, e)] => "(" ++ sexpQuote f ++ " " ++ e.toSexp ++ ")"
   | (f, e) :: rest => "(" ++ sexpQuote f ++ " " ++ e.toSexp ++ ") " ++ GoExpr.fieldItems rest
+
+/-- A list of expressions, separated by single spaces. -/
+def GoExpr.listItems : List GoExpr → String
+  | [] => ""
+  | [e] => e.toSexp
+  | e :: rest => e.toSexp ++ " " ++ GoExpr.listItems rest
 
 end
 

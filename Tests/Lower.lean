@@ -2,6 +2,8 @@ import GoFips140Lean.Go.Lower
 import GoFips140Lean.Go.Sexp
 import GoFips140Lean.Fips140.SubtleSrc
 import GoFips140Lean.Phase1.BitsSrc
+import GoFips140Lean.Phase1.Edwards25519FieldSrc
+import Tests.Point
 
 /-! # The translation from the surface tree (Phase 1)
 
@@ -1133,9 +1135,11 @@ def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 #guard loopBoundSafe "i" (.conv .int (.lit 4)) [.call "g" [.addr (.var "i")]] = false
 #guard loopBoundSafe "i" (.conv .int (.lit 4)) [.call "g" [.addr (.var "t")]] = true
 -- A loop whose body makes a call, with a bound that is not a constant: the
--- call can change the bound's variable only through its address.
+-- call can change the bound's variable only through its address. (The
+-- call has as many arguments as `use` has parameters: a call of a function
+-- of the package with any other number is refused before the loop check.)
 #guard lpRefusal { sigUse with params := [{ names := ["n"], ty := .basic "int" }] }
-    (fromExternal go "for i := 0; i < n; i++ { void(&n) }; return 0")
+    (fromExternal go "for i := 0; i < n; i++ { use(&n) }; return 0")
   = some ("forCount", "a loop body that makes a call or writes through a pointer and takes the address of a variable its bound reads")
 #guard lpRefusal { sigUse with params := [{ names := ["n"], ty := .basic "int" }] }
     (fromExternal go "for i := 0; i < n; i++ { void() }; return 0")
@@ -1638,9 +1642,11 @@ def sliceVals : Except GoPanic (Option GoValue × State) → Option (List GoValu
 -- A division by the constant zero, which Go refuses at compile time.
 #guard lpRefusal sigSdm (fromExternal go "return a / 0 + 1 / 0")
   = some ("binop", "division by the constant zero (Go refuses it at compile time)")
--- A range key `_`, and a range over a pointer.
-#guard lpRefusal sigInv (fromExternal go "for _, x := range v { x = 1 }")
-  = some ("forRange", "the blank identifier as the range key (want `for i, x := range e`)")
+-- A range key `_` is a fresh temporary, which the body cannot name; a
+-- range over a pointer is refused.
+#guard (match lp sigInv (fromExternal go "for _, x := range v { x = 1 }") with
+  | .ok f => f.body == [.forRange "%t0" (some "x") (.var "v") [.assign "x" (.conv .byte (.lit 1))]]
+  | .error _ => false)
 #guard lpRefusal sigTake [.forRange "i" none (.ident "p") []]
   = some ("forRange", "range over a pointer (want an array or a slice)")
 
@@ -1721,5 +1727,321 @@ def sigRes : SSig := fromExternal go_sig "func (v *Elt) G(u *Elt) (r *Elt, n int
 #guard lpRefusal sigRes (fromExternal go "return v, 1") = none
 
 end Slices
+
+/-! ## The edwards25519 points
+
+`Go.lowerProgFn` on the point functions of edwards25519.go, from their real
+source bodies (`<prefix>Surface` in GoFips140Lean/Phase1/Edwards25519Src.lean),
+in a set with the field's `Element` methods, all unqualified:
+
+* one type table for `Element`, `uint128` and the five point types, which
+  the package is also given as written (`Pkg.withTypes`), so that `v.X` is
+  known to be an `Element` and `v.X.Multiply(…)` calls `Element.Multiply`;
+* struct locals whose address is taken on the heap (`Pkg.withHeapStructs`);
+* the signatures of the 12 field callees and of the 26 point functions,
+  `checkInitialized`'s marked variadic, so `pkgOf` lists it in
+  `Pkg.variadic` and a call of it passes a slice literal;
+* `identity`, `generator` and `d2` as package variables, stood in for by
+  struct literals (their values come with the generated module).
+
+Every one of the 25 functions and `checkInitialized` lowers; three are
+pinned exactly, and the heap and the slice literal are checked in the
+shapes the brief for these functions names. -/
+
+namespace Points
+
+open Go.Phase1.Edwards25519.Src Go.Phase1.Edwards25519Field.Src
+
+/-- The field's type declarations and the point types, as written. -/
+def tys : List STypeDecl := edwards25519FieldTypes ++ Tests.Point.pointTypes
+
+set_option maxRecDepth 100000 in
+/-- Their type table. -/
+def tt : TypeTable := typeTabled tys (by decide)
+
+/-- The field callees the point functions make. -/
+def fieldSigs : List SSig :=
+  [ elementZeroSig, elementOneSig, elementAddSig, elementSubtractSig, elementNegateSig
+  , elementInvertSig, elementSetSig, elementSelectSig, elementSwapSig, elementMultiplySig
+  , elementSquareSig, elementEqualSig ]
+
+/-- The point functions, the 25 and `checkInitialized`, with their bodies. -/
+def pointFns : List (SSig × List SStmt) :=
+  [ (projP2ZeroSig, projP2ZeroSurface), (newIdentityPointSig, newIdentityPointSurface)
+  , (newGeneratorPointSig, newGeneratorPointSurface), (projCachedZeroSig, projCachedZeroSurface)
+  , (affineCachedZeroSig, affineCachedZeroSurface), (pointSetSig, pointSetSurface)
+  , (projP2FromP1xP1Sig, projP2FromP1xP1Surface), (projP2FromP3Sig, projP2FromP3Surface)
+  , (pointFromP1xP1Sig, pointFromP1xP1Surface), (pointFromP2Sig, pointFromP2Surface)
+  , (projCachedFromP3Sig, projCachedFromP3Surface), (affineCachedFromP3Sig, affineCachedFromP3Surface)
+  , (pointAddSig, pointAddSurface), (pointSubtractSig, pointSubtractSurface)
+  , (projP1xP1AddSig, projP1xP1AddSurface), (projP1xP1SubSig, projP1xP1SubSurface)
+  , (projP1xP1AddAffineSig, projP1xP1AddAffineSurface)
+  , (projP1xP1SubAffineSig, projP1xP1SubAffineSurface)
+  , (projP1xP1DoubleSig, projP1xP1DoubleSurface), (pointNegateSig, pointNegateSurface)
+  , (pointEqualSig, pointEqualSurface), (projCachedSelectSig, projCachedSelectSurface)
+  , (affineCachedSelectSig, affineCachedSelectSurface)
+  , (projCachedCondNegSig, projCachedCondNegSurface)
+  , (affineCachedCondNegSig, affineCachedCondNegSurface)
+  , (checkInitializedSig, checkInitializedSurface) ]
+
+/-- Every signature of the set. -/
+def sigs : List SSig := fieldSigs ++ pointFns.map Prod.fst
+
+set_option maxRecDepth 100000 in
+/-- Its signature table. -/
+def st : SigTable := sigTabled tt sigs (by decide)
+
+/-- The package variables, stood in for: a struct literal for each. -/
+def decls : List SStmt :=
+  fromExternal go "identity := &Point{Element{0, 0, 0, 0, 0}, Element{1, 0, 0, 0, 0}, Element{1, 0, 0, 0, 0}, Element{0, 0, 0, 0, 0}}; generator := &Point{Element{0, 0, 0, 0, 0}, Element{1, 0, 0, 0, 0}, Element{1, 0, 0, 0, 0}, Element{0, 0, 0, 0, 0}}; d2 := &Element{0, 0, 0, 0, 0}"
+
+set_option maxRecDepth 100000 in
+/-- The package: its types as written, and struct locals on the heap. -/
+def pk : Pkg := ((pkgOfd tt sigs decls (by decide)).withTypes tys).withHeapStructs
+
+-- `checkInitialized` is the one variadic function.
+#guard pk.variadic = ["checkInitialized"]
+
+/-- `lowerProgFn` in the point package. -/
+def lp (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerProgFn pk tt st sig body
+
+/-- `lp sig body` refuses with exactly this construct and detail. -/
+def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match lp sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+-- All 26 lower.
+#guard pointFns.all fun (sig, body) => (lp sig body).isOk
+
+/-- `Element`, the point types, resolved. -/
+def eltT : GoType :=
+  .strct [("l0", .uint64), ("l1", .uint64), ("l2", .uint64), ("l3", .uint64), ("l4", .uint64)]
+def pointT : GoType := .strct [("x", eltT), ("y", eltT), ("z", eltT), ("t", eltT)]
+def projP2T : GoType := .strct [("X", eltT), ("Y", eltT), ("Z", eltT)]
+def projP1xP1T : GoType := .strct [("X", eltT), ("Y", eltT), ("Z", eltT), ("T", eltT)]
+def affineCachedT : GoType := .strct [("YplusX", eltT), ("YminusX", eltT), ("T2d", eltT)]
+
+/-- `&v.f`, for a pointer `v`. -/
+def fa (v f : String) : GoExpr := .addr (.fld (.deref (.var v)) f)
+
+/-- `&x`, for a local `x` moved to the heap: the heap pointer itself. -/
+def ha (x : String) : GoExpr := .addr (.deref (.var x))
+
+/-! ### `projP2.FromP3`: a method called on a field
+
+`v.X.Set(&p.x)` calls `Element.Set` with `&v.X` as the receiver, the key
+taken from `X`'s declared type. -/
+
+/-- What `projP2FromP3_lower_eq` pins. -/
+def projP2FromP3Fn : GoFunc :=
+  { params := [("v", .ptr projP2T), ("p", .ptr pointT)],
+    body := [ .call "Element.Set" [fa "v" "X", fa "p" "x"]
+            , .call "Element.Set" [fa "v" "Y", fa "p" "y"]
+            , .call "Element.Set" [fa "v" "Z", fa "p" "z"]
+            , .ret (.var "v") ] }
+
+#guard decide (lp projP2FromP3Sig projP2FromP3Surface = .ok projP2FromP3Fn)
+theorem projP2FromP3_lower_eq : lp projP2FromP3Sig projP2FromP3Surface = .ok projP2FromP3Fn := by
+  decide +kernel
+
+/-! ### `projP1xP1.Double`: struct locals on the heap
+
+`var XX, YY, ZZ2, XplusYsq Element` (one declaration each, as the
+normalizer writes them) are declared with `varDeclHeap`: each has a method
+called on it, so each method receives the heap pointer `&*XX`, as do the
+calls `&XX` is passed to, `ZZ2.Add(&ZZ2, &ZZ2)` included. -/
+
+/-- What `projP1xP1Double_lower_eq` pins. -/
+def projP1xP1DoubleFn : GoFunc :=
+  { params := [("v", .ptr projP1xP1T), ("p", .ptr projP2T)],
+    body := [ .varDeclHeap "XX" eltT, .varDeclHeap "YY" eltT, .varDeclHeap "ZZ2" eltT
+            , .varDeclHeap "XplusYsq" eltT
+            , .call "Element.Square" [ha "XX", fa "p" "X"]
+            , .call "Element.Square" [ha "YY", fa "p" "Y"]
+            , .call "Element.Square" [ha "ZZ2", fa "p" "Z"]
+            , .call "Element.Add" [ha "ZZ2", ha "ZZ2", ha "ZZ2"]
+            , .call "Element.Add" [ha "XplusYsq", fa "p" "X", fa "p" "Y"]
+            , .call "Element.Square" [ha "XplusYsq", ha "XplusYsq"]
+            , .call "Element.Add" [fa "v" "Y", ha "YY", ha "XX"]
+            , .call "Element.Subtract" [fa "v" "Z", ha "YY", ha "XX"]
+            , .call "Element.Subtract" [fa "v" "X", ha "XplusYsq", fa "v" "Y"]
+            , .call "Element.Subtract" [fa "v" "T", ha "ZZ2", fa "v" "Z"]
+            , .ret (.var "v") ] }
+
+#guard decide (lp projP1xP1DoubleSig projP1xP1DoubleSurface = .ok projP1xP1DoubleFn)
+theorem projP1xP1Double_lower_eq :
+    lp projP1xP1DoubleSig projP1xP1DoubleSurface = .ok projP1xP1DoubleFn := by
+  decide +kernel
+
+/-! ### `affineCached.FromP3`: `invZ` on the heap, a package variable
+
+`var invZ Element` is declared with `varDeclHeap`, and `d2`, a whole
+argument, is `global "d2"`, which only `callTo` evaluates. The receiver
+`&v.YplusX` is also the first argument of its `Multiply`. -/
+
+/-- What `affineCachedFromP3_lower_eq` pins. -/
+def affineCachedFromP3Fn : GoFunc :=
+  { params := [("v", .ptr affineCachedT), ("p", .ptr pointT)],
+    body := [ .call "Element.Add" [fa "v" "YplusX", fa "p" "y", fa "p" "x"]
+            , .call "Element.Subtract" [fa "v" "YminusX", fa "p" "y", fa "p" "x"]
+            , .callTo none "Element.Multiply" [fa "v" "T2d", fa "p" "t", .global "d2"]
+            , .varDeclHeap "invZ" eltT
+            , .call "Element.Invert" [ha "invZ", fa "p" "z"]
+            , .call "Element.Multiply" [fa "v" "YplusX", fa "v" "YplusX", ha "invZ"]
+            , .call "Element.Multiply" [fa "v" "YminusX", fa "v" "YminusX", ha "invZ"]
+            , .call "Element.Multiply" [fa "v" "T2d", fa "v" "T2d", ha "invZ"]
+            , .ret (.var "v") ] }
+
+#guard decide (lp affineCachedFromP3Sig affineCachedFromP3Surface = .ok affineCachedFromP3Fn)
+theorem affineCachedFromP3_lower_eq :
+    lp affineCachedFromP3Sig affineCachedFromP3Surface = .ok affineCachedFromP3Fn := by
+  decide +kernel
+
+/-! ### `tmp := Point{}` with a method called on it
+
+`tmp := Point{}` is `var tmp Point`, and `tmp` is moved to the heap like a
+`var` local, so `tmp.fromP1xP1(p)` receives the heap pointer. -/
+
+/-- What `tmpPoint_lower_eq` pins. -/
+def tmpPointFn : GoFunc :=
+  { params := [("v", .ptr pointT), ("p", .ptr projP1xP1T)],
+    body := [ .varDeclHeap "tmp" pointT
+            , .call "Point.fromP1xP1" [ha "tmp", .var "p"]
+            , .ret (.var "v") ] }
+
+#guard decide (lp pointFromP1xP1Sig (fromExternal go "tmp := Point{}; tmp.fromP1xP1(p); return v")
+  = .ok tmpPointFn)
+theorem tmpPoint_lower_eq :
+    lp pointFromP1xP1Sig (fromExternal go "tmp := Point{}; tmp.fromP1xP1(p); return v")
+      = .ok tmpPointFn := by
+  decide +kernel
+
+/-! ### `Point.Equal` and `checkInitialized`
+
+`checkInitialized(v, u)` passes the slice literal `[v, u]`; `t1`…`t4`
+(whose addresses `Multiply` and `Equal` receive) are on the heap; `&&` and
+`==` on `Element` values are evaluated as they stand; the blank range key
+is a temporary. -/
+
+/-- `Element{}`, written out. -/
+def zeroElt : GoExpr :=
+  .strctLit [("l0", .conv .uint64 (.lit 0)), ("l1", .conv .uint64 (.lit 0)),
+             ("l2", .conv .uint64 (.lit 0)), ("l3", .conv .uint64 (.lit 0)),
+             ("l4", .conv .uint64 (.lit 0))]
+
+#guard decide (lp pointEqualSig pointEqualSurface = .ok
+  { params := [("v", .ptr pointT), ("u", .ptr pointT)],
+    body := [ .callTo none "checkInitialized" [.sliceLit (.ptr pointT) [.var "v", .var "u"]]
+            , .varDeclHeap "t1" eltT, .varDeclHeap "t2" eltT, .varDeclHeap "t3" eltT
+            , .varDeclHeap "t4" eltT
+            , .call "Element.Multiply" [ha "t1", fa "v" "x", fa "u" "z"]
+            , .call "Element.Multiply" [ha "t2", fa "u" "x", fa "v" "z"]
+            , .call "Element.Multiply" [ha "t3", fa "v" "y", fa "u" "z"]
+            , .call "Element.Multiply" [ha "t4", fa "u" "y", fa "v" "z"]
+            , .callTo (some (.var "%t0")) "Element.Equal" [ha "t1", ha "t2"]
+            , .callTo (some (.var "%t1")) "Element.Equal" [ha "t3", ha "t4"]
+            , .ret (.bin .and (.var "%t0") (.var "%t1")) ] })
+
+#guard decide (lp checkInitializedSig checkInitializedSurface = .ok
+  { params := [("points", .slice (.ptr pointT))],
+    body := [ .forRange "%t0" (some "p") (.var "points")
+                [ .ifPanic (.bin .and (.bin .eq (.load (.fld (.deref (.var "p")) "x")) zeroElt)
+                                      (.bin .eq (.load (.fld (.deref (.var "p")) "y")) zeroElt))
+                    "edwards25519: use of uninitialized Point" ] ] })
+
+-- `Point.Negate`'s one argument is a slice literal of one element.
+#guard (match lp pointNegateSig pointNegateSurface with
+  | .ok f => f.body.head? == some (.callTo none "checkInitialized" [.sliceLit (.ptr pointT) [.var "p"]])
+  | .error _ => false)
+
+/-! ### Places through declared types
+
+A field of a field, an element of an array field, and their addresses,
+in a package with a struct holding an array of `Element`s. -/
+
+/-- The point types and `type Pair struct { a Point; es [2]Element }`. -/
+def tysN : List STypeDecl :=
+  tys ++ [.defn "Pair" (.strct [("a", .named none "Point"), ("es", .array 2 (.named none "Element"))])]
+
+set_option maxRecDepth 100000 in
+def ttN : TypeTable := typeTabled tysN (by decide)
+
+def sigPairF : SSig := fromExternal go_sig "func (w *Pair) F(i int) uint64"
+
+def lpN (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerProgFn (pk.withTypes tysN) ttN (st ++ sigTabled ttN [sigPairF] (by decide)) sigPairF body
+
+-- `w.a.x.l0` is read through the pointer and two fields; `&w.a.y` and
+-- `&w.es[i]` are the matching addresses; `w.es[i].Set(…)` calls
+-- `Element.Set` with `&w.es[i]` as the receiver.
+#guard (match lpN (fromExternal go "w.es[i].Set(&w.a.y); return w.a.x.l0") with
+  | .ok f => f.body ==
+      [ .call "Element.Set" [.addr (.idx (.fld (.deref (.var "w")) "es") (.var "i")),
+                             .addr (.fld (.fld (.deref (.var "w")) "a") "y")]
+      , .ret (.load (.fld (.fld (.fld (.deref (.var "w")) "a") "x") "l0")) ]
+  | .error _ => false)
+-- A field the struct does not have, and an index of a struct.
+#guard (match lpN (fromExternal go "return w.a.q.l0") with
+  | .error r => r.detail == "the selector .q, which is not a field of its operand's struct"
+  | .ok _ => false)
+#guard (match lpN (fromExternal go "w.a[i].Set(&w.a.y); return 0") with
+  | .error r => r.detail == "an index of an operand that is not an array, a pointer to one or a slice"
+  | .ok _ => false)
+
+/-! ### `checkInitialized`'s arguments, observed
+
+A counter package: `f` and `g` each multiply `cnt.n` by ten and add their
+digit (1 and 2), then return `cnt`; the variadic `see` adds the digit 3 for
+each pointer it is given. `see(f(), g())` calls `f`, then `g`, then `see`
+with both: 1, 12, 123, 1233. Written the other way round it gives 2133.
+`see(f()); see(g())` gives 1323, and each call's slice literal is a new
+cell: two cells beside `cnt`'s. -/
+
+namespace Order
+
+def cT : GoType := .strct [("n", .uint64)]
+def ttC : TypeTable := [("C", cT)]
+def sigF : SSig := fromExternal go_sig "func f() *C"
+def sigG : SSig := fromExternal go_sig "func g() *C"
+def sigSee : SSig := fromExternal go_sig "func see(ps ...*C)"
+def sigMain : SSig := fromExternal go_sig "func main() uint64"
+def sigsC : List SSig := [sigF, sigG, sigSee, sigMain]
+def stC : SigTable := sigTabled ttC sigsC (by decide)
+def pkC : Pkg := pkgOfd ttC sigsC (fromExternal go "cnt := &C{0}") (by decide)
+
+def lpC (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerProgFn pkC ttC stC sig body
+
+def fBody : List SStmt := fromExternal go "p := cnt; p.n = p.n*10 + 1; return p"
+def gBody : List SStmt := fromExternal go "p := cnt; p.n = p.n*10 + 2; return p"
+def seeBody : List SStmt := fromExternal go "for _, p := range ps {\n    p.n = p.n*10 + 3\n}"
+
+/-- Run `main` with the body `mainBody`: what it returns and the number of
+    heap cells after it, when every function lowers and the run returns. -/
+def runMain (mainBody : List SStmt) : Option (Option GoValue × Nat) :=
+  match lpC sigF fBody, lpC sigG gBody, lpC sigSee seeBody, lpC sigMain mainBody with
+  | .ok f, .ok g, .ok s, .ok m =>
+      match runProgWith pkC.inits [("f", f), ("g", g), ("see", s), ("main", m)] 5 "main" []
+          { env := [], store := { arrays := fun _ => #[] } } with
+      | .ok (v, st) => some (v, st.heap.length)
+      | .error _ => none
+  | _, _, _, _ => none
+
+#guard runMain (fromExternal go "see(f(), g()); return cnt.n") = some (some (.u64 1233), 2)
+#guard runMain (fromExternal go "see(g(), f()); return cnt.n") = some (some (.u64 2133), 2)
+#guard runMain (fromExternal go "see(f()); see(g()); return cnt.n") = some (some (.u64 1323), 3)
+-- The lowered `main`: the two calls lifted in order, then one slice literal.
+#guard decide (lpC sigMain (fromExternal go "see(f(), g()); return cnt.n") = .ok
+  { params := [],
+    body := [ .callTo (some (.var "%t0")) "f" [], .callTo (some (.var "%t1")) "g" []
+            , .callTo none "see" [.sliceLit (.ptr cT) [.var "%t0", .var "%t1"]]
+            , .define "%t2" (.global "cnt")
+            , .ret (.load (.fld (.deref (.var "%t2")) "n")) ] })
+
+end Order
+
+end Points
 
 end Tests.Lower

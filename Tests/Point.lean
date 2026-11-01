@@ -12,7 +12,8 @@ tools/normalize-go.py): `field.Element` written `Element` (`field-qual`),
 zero-size field `_ incomparable` dropped from the type declarations
 (`drop-incomparable`). Each `#guard` gives the exact surface tree, read from
 the generated module where the normalizer emits the text. Lowering these
-trees is not tested here. -/
+trees is tested in Tests/Lower.lean ("The edwards25519 points"); the last
+section here checks the evaluator on the forms they lower to. -/
 
 open Go.Surface
 open Go.Phase1.Edwards25519.Src
@@ -138,5 +139,146 @@ def pointTypes : List STypeDecl :=
 #guard pointTypes.length = 5
 #guard pointTypes[2]? =
   some (.defn "Point" (.strct (["x", "y", "z", "t"].map (·, .named none "Element"))))
+
+/-! ## The evaluator on the forms the point functions reach
+
+  Hand-built evaluated trees: `==` on structs, field by field, and refused
+  on a value that is not comparable; `&&` on two bools; the whole-struct
+  copy `*v = *u`; and the slice literal that a call of a variadic function
+  passes. -/
+
+open Go
+
+/-- The empty state. -/
+def st0 : State := { env := [], store := { arrays := fun _ => #[] } }
+
+/-- `uint64(n)`. -/
+def u64 (n : Nat) : GoExpr := .conv .uint64 (.lit n)
+
+/-- `Element`'s field names. -/
+def limbNames : List String := ["l0", "l1", "l2", "l3", "l4"]
+
+/-- `Element` and `Point`, resolved. -/
+def eltT : GoType := .strct (limbNames.map (·, .uint64))
+def pointT : GoType := .strct (["x", "y", "z", "t"].map (·, eltT))
+
+/-- An `Element` value with limbs `ls`, and its struct literal. -/
+def elt (ls : List Nat) : GoValue := .strct ((limbNames.zip ls).map fun (f, n) => (f, .u64 (UInt64.ofNat n)))
+def eltLit (ls : List Nat) : GoExpr := .strctLit ((limbNames.zip ls).map fun (f, n) => (f, u64 n))
+
+/-- A `Point` value with coordinates `x`, `y`, `z`, `t`. -/
+def pointV (x y z t : List Nat) : GoValue :=
+  .strct [("x", elt x), ("y", elt y), ("z", elt z), ("t", elt t)]
+
+/-- The variable `x` after `evalStmts`, or `none` if it stopped abnormally. -/
+def varOf (r : Except GoPanic (State × Option GoValue)) (x : String) : Option GoValue :=
+  match r with
+  | .ok (st, _) => st.env.lookup x
+  | .error _ => none
+
+/-- Heap cell `c` after `evalStmts`, or `none` if it stopped abnormally. -/
+def cellOf (r : Except GoPanic (State × Option GoValue)) (c : Nat) : Option GoValue :=
+  match r with
+  | .ok (st, _) => nth? st.heap c
+  | .error _ => none
+
+/-- Did `evalStmts` stop with a refusal? -/
+def refused (r : Except GoPanic (State × Option GoValue)) : Bool :=
+  r matches .error .typeError
+
+/-! ### Struct equality -/
+
+-- Equal, and one limb different.
+#guard binVal .eq (elt [1, 2, 3, 4, 5]) (elt [1, 2, 3, 4, 5]) = some (.bool true)
+#guard binVal .eq (elt [1, 2, 3, 4, 5]) (elt [1, 2, 3, 4, 6]) = some (.bool false)
+#guard binVal .ne (elt [1, 2, 3, 4, 5]) (elt [1, 2, 3, 4, 6]) = some (.bool true)
+-- Nested, Point-shaped: equal, and one limb of the last coordinate different.
+#guard binVal .eq (pointV [1] [2] [3] [4]) (pointV [1] [2] [3] [4]) = some (.bool true)
+#guard binVal .eq (pointV [1, 0, 0, 0, 0] [2, 0, 0, 0, 0] [3, 0, 0, 0, 0] [4, 0, 0, 0, 0])
+    (pointV [1, 0, 0, 0, 0] [2, 0, 0, 0, 0] [3, 0, 0, 0, 0] [4, 0, 0, 0, 7]) = some (.bool false)
+-- Against the zero value, as `p.x == (Element{})` compares.
+#guard evalExpr { st0 with env := [("p", elt [0, 0, 0, 0, 0])] }
+    (.bin .eq (.var "p") (eltLit [0, 0, 0, 0, 0])) = some (.bool true)
+#guard evalExpr { st0 with env := [("p", elt [0, 1, 0, 0, 0])] }
+    (.bin .eq (.var "p") (eltLit [0, 0, 0, 0, 0])) = some (.bool false)
+-- No order on structs; different field names are different types.
+#guard binVal .lt (elt [1, 2, 3, 4, 5]) (elt [1, 2, 3, 4, 5]) = none
+#guard binVal .eq (.strct [("a", .u64 1)]) (.strct [("b", .u64 1)]) = none
+-- Pointers name the same location or they do not.
+#guard binVal .eq (.hptr 0 []) (.hptr 0 []) = some (.bool true)
+#guard binVal .eq (.hptr 0 [.fld "x"]) (.hptr 0 [.fld "y"]) = some (.bool false)
+#guard binVal .ne (.ptr ⟨0, "x", []⟩) (.hptr 0 []) = some (.bool true)
+
+/-! ### `==` on a value that is not comparable stops -/
+
+-- A heap slice, alone or inside a struct, and an error inside an array.
+#guard binVal .eq (.hslice 0 [] 0 1 1) (.hslice 0 [] 0 1 1) = none
+#guard binVal .eq (.strct [("s", .hslice 0 [] 0 1 1)]) (.strct [("s", .hslice 0 [] 0 1 1)]) = none
+#guard binVal .eq (.arr [.err none]) (.arr [.err none]) = none
+-- In a statement, the comparison of two slices stops evaluation.
+#guard refused (evalStmts st0
+  [ .varDeclHeap "a" (.array 2 .uint64), .define "s" (.slice (.var "a") (.lit 0) (.lit 2))
+  , .define "b" (.bin .eq (.var "s") (.var "s")) ])
+
+/-! ### `&&` -/
+
+#guard [(true, true, true), (true, false, false), (false, true, false), (false, false, false)].all
+  fun (a, b, r) => binVal .and (.bool a) (.bool b) == some (.bool r)
+-- Both operands are evaluated: a right operand that does not evaluate stops
+-- the expression even where Go would not reach it.
+#guard evalExpr st0 (.bin .and (.bin .eq (u64 0) (u64 1)) (.var "unbound")) = none
+#guard evalExpr st0 (.bin .and (.bin .eq (u64 1) (u64 1)) (.bin .eq (u64 2) (u64 2)))
+  = some (.bool true)
+
+/-! ### `*v = *u` copies the value
+
+  After `*v = *u`, a write to `u.x.l0` leaves `v.x.l0` as it was: the two
+  cells share nothing. `*v = *v` leaves `v` as it was. -/
+
+def copyBody : List GoStmt :=
+  [ .define "u" (.newObj pointT), .define "v" (.newObj pointT)
+  , .store (.fld (.fld (.deref (.var "u")) "x") "l0") (u64 7)
+  , .store (.deref (.var "v")) (.load (.deref (.var "u")))
+  , .store (.fld (.fld (.deref (.var "u")) "x") "l0") (u64 9)
+  , .define "vx" (.load (.fld (.fld (.deref (.var "v")) "x") "l0"))
+  , .define "ux" (.load (.fld (.fld (.deref (.var "u")) "x") "l0")) ]
+
+#guard varOf (evalStmts st0 copyBody) "vx" = some (.u64 7)
+#guard varOf (evalStmts st0 copyBody) "ux" = some (.u64 9)
+#guard cellOf (evalStmts st0
+    [ .define "v" (.newObj pointT), .store (.fld (.fld (.deref (.var "v")) "x") "l0") (u64 7)
+    , .store (.deref (.var "v")) (.load (.deref (.var "v"))) ]) 0
+  = some (pointV [7, 0, 0, 0, 0] [0, 0, 0, 0, 0] [0, 0, 0, 0, 0] [0, 0, 0, 0, 0])
+
+/-! ### The slice literal
+
+  `sliceLit t es` appends a cell holding the elements and is a slice of
+  all of it. Two heap pointers give a slice of length 2 whose range reads
+  both; a second evaluation is a second cell; a frame pointer as an
+  element, and an empty literal, stop. -/
+
+def litBody : List GoStmt :=
+  [ .define "p" (.newObj eltT), .define "q" (.newObj eltT)
+  , .store (.fld (.deref (.var "p")) "l0") (u64 2)
+  , .store (.fld (.deref (.var "q")) "l0") (u64 4)
+  , .define "s" (.sliceLit (.ptr eltT) [.var "p", .var "q"])
+  , .define "n" (.len (.var "s"))
+  , .define "acc" (u64 0)
+  , .forRange "i" (some "e") (.var "s")
+      [.assign "acc" (.bin .add (.var "acc") (.load (.fld (.deref (.var "e")) "l0")))] ]
+
+#guard varOf (evalStmts st0 litBody) "s" = some (.hslice 2 [] 0 2 2)
+#guard varOf (evalStmts st0 litBody) "n" = some (.i64 2)
+#guard varOf (evalStmts st0 litBody) "acc" = some (.u64 6)
+#guard cellOf (evalStmts st0 litBody) 2 = some (.arr [.hptr 0 [], .hptr 1 []])
+#guard (match evalStmts st0 (litBody ++ [.define "s2" (.sliceLit (.ptr eltT) [.var "p", .var "q"])]) with
+  | .ok (st, _) => st.heap.length == 4 && st.env.lookup "s2" == some (.hslice 3 [] 0 2 2)
+  | .error _ => false)
+#guard refused (evalStmts st0 [.varDecl "x" eltT, .define "s" (.sliceLit (.ptr eltT) [.addr (.var "x")])])
+#guard refused (evalStmts st0 [.define "s" (.sliceLit (.ptr eltT) [])])
+-- Only as a whole right-hand side: inside an expression it stops.
+#guard refused (evalStmts st0 (litBody.take 2 ++ [.define "n" (.len (.sliceLit (.ptr eltT) [.var "p"]))]))
+-- Elements of different kinds stop.
+#guard refused (evalStmts st0 (litBody.take 2 ++ [.define "s" (.sliceLit (.ptr eltT) [.var "p", u64 1])]))
 
 end Tests.Point

@@ -162,6 +162,11 @@ mutual
     `errNil` is `nil` where an `error` is expected. `convPtr t e` is the
     pointer conversion `t(e)`, with `t` a pointer type.
 
+    `sliceLit t es` is a slice of a fresh array of element type `t` holding
+    the values of `es`, in order: what Go builds for the trailing arguments
+    of a call of a variadic function. It allocates, so like `makeSlice` it
+    is allowed only as a whole right-hand side.
+
     The nested field list of `strctLit` makes `GoExpr` a nested inductive,
     which Lean's `deriving DecidableEq` does not support, so `DecidableEq` is
     written by hand below. -/
@@ -186,6 +191,7 @@ inductive GoExpr where
   | errNew (msg : String)
   | errNil
   | convPtr (t : GoType) (e : GoExpr)
+  | sliceLit (t : GoType) (es : List GoExpr)
   deriving Repr
 
 /-- Addressable locations: a local, an array element, a struct field, or the
@@ -207,9 +213,11 @@ end
 
   Hand-written because `strctLit`'s field list makes the pair a nested
   mutual inductive, which Lean's `deriving DecidableEq` handler does not
-  support. Three mutually recursive functions, for expressions, places and
-  field lists, each structurally recursive. Off-diagonal constructor pairs
-  are closed by `nofun`. -/
+  support. Four mutually recursive functions, for expressions, places,
+  field lists and expression lists, each structurally recursive. The
+  recursion is stated (`termination_by structural`): left to Lean, it is
+  compiled as well-founded recursion, which `decide` cannot unfold.
+  Off-diagonal constructor pairs are closed by `nofun`. -/
 
 mutual
 
@@ -354,6 +362,15 @@ def GoExpr.eqDec : (a b : GoExpr) → Decidable (a = b)
           | isFalse h, _ => isFalse (by intro q; injection q with q1 q2; exact h q1)
           | _, isFalse h => isFalse (by intro q; injection q with q1 q2; exact h q2)
       all_goals exact isFalse nofun
+  | .sliceLit t es, b => by
+      cases b
+      case sliceLit t' es' =>
+        exact match decEq t t', GoExpr.eqDecList es es' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro q; injection q with q1 q2; exact h q1)
+          | _, isFalse h => isFalse (by intro q; injection q with q1 q2; exact h q2)
+      all_goals exact isFalse nofun
+termination_by structural a => a
 
 def GoPlace.eqDec : (a b : GoPlace) → Decidable (a = b)
   | .var x, b => by
@@ -393,6 +410,7 @@ def GoPlace.eqDec : (a b : GoPlace) → Decidable (a = b)
           | isFalse h, _ => isFalse (by intro q; injection q with q1 q2; exact h q1)
           | _, isFalse h => isFalse (by intro q; injection q with q1 q2; exact h q2)
       all_goals exact isFalse nofun
+termination_by structural a => a
 
 def GoExpr.eqDecFields : (as bs : List (String × GoExpr)) → Decidable (as = bs)
   | [], [] => isTrue rfl
@@ -406,6 +424,18 @@ def GoExpr.eqDecFields : (as bs : List (String × GoExpr)) → Decidable (as = b
       | _, isFalse h, _ =>
           isFalse (by intro e; injection e with e1 e2; injection e1 with e3 e4; exact h e4)
       | _, _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+termination_by structural as => as
+
+def GoExpr.eqDecList : (as bs : List GoExpr) → Decidable (as = bs)
+  | [], [] => isTrue rfl
+  | [], _ :: _ => isFalse nofun
+  | _ :: _, [] => isFalse nofun
+  | a :: as, b :: bs =>
+      match GoExpr.eqDec a b, GoExpr.eqDecList as bs with
+      | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+      | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
+      | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+termination_by structural as => as
 
 end
 

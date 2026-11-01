@@ -1552,17 +1552,20 @@ def drop_incomparable(decls, struct, field, ftype):
 
 
 # Variadic functions and their calls. A head `f(xs ...T)` parses, marked
-# `SSig.variadic`, but lowering does not read the mark yet: it reads `f` as
-# a function taking `[]T`, and a call `f(a)` as binding `xs` to `a` itself,
-# which is not Go's call (Go packs the trailing arguments into a fresh
-# slice) and need not be refused (the evaluator binds a parameter at the
-# value's type, so for `f(xs ...[N]T)` a `range xs` would run over the
-# elements of `a`). Until lowering packs the trailing arguments, no whole or
-# link function may be variadic or call a variadic function of its package
+# `SSig.variadic`. Lowering reads the mark: `Go.pkgOf` lists the package's
+# variadic functions (`Pkg.variadic`), and a call of one passes its trailing
+# arguments as one fresh slice literal, as Go does (`Lower.callArgsP`). A
+# call that lowering did not know to be variadic would instead bind `xs` to
+# its argument itself, which is not Go's call and need not be refused (the
+# evaluator binds a parameter at the value's type, so for `f(xs ...[N]T)` a
+# `range xs` would run over the elements of `a`). So no whole or link
+# function may be variadic or call a variadic function of its package
 # (`variadic_tripwire`, run by `--emit` and `--check`), except one named
-# here by its key in the set's format, `file\treceiver\tname`. Empty: adding
-# to it is the deliberate act that goes with teaching lowering to pack.
-VARIADIC_LOWERED = frozenset()
+# here by its key in the set's format, `file\treceiver\tname`: a variadic
+# function whose signature goes into the package's `Pkg` with the rest, and
+# whose calls the lowering tests cover (Tests/Lower.lean, "The edwards25519
+# points"). Adding to it is a deliberate act.
+VARIADIC_LOWERED = frozenset({"fips140/edwards25519/edwards25519.go\t-\tcheckInitialized"})
 
 
 def head_is_variadic(head):
@@ -3560,6 +3563,31 @@ def selftest_manifest(failures, expect):
            "f.go P Add: it calls the variadic f.go - check")
     expect("selftest_variadic: the manifest's whole and link functions pass the tripwire",
            variadic_tripwire([(q, build(q, ROOT)) for q in files if q.out is not None], ROOT), None)
+    expect("selftest_variadic: VARIADIC_LOWERED names checkInitialized and nothing else",
+           sorted(VARIADIC_LOWERED),
+           ["fips140/edwards25519/edwards25519.go\t-\tcheckInitialized"])
+    # The real key lifts the refusal for checkInitialized's callers only: a
+    # whole caller of another variadic function of the same file is still
+    # refused, and so is a whole variadic function other than it.
+    ek = "fips140/edwards25519/edwards25519.go"
+    def ef(recv, name, whole, head, body):
+        return {"key": "%s\t%s\t%s" % (ek, recv, name), "package": "edwards25519",
+                "name": name, "receiver": recv, "whole": whole, "head": head, "body": body}
+    efs = [ef("-", "checkInitialized", True, "func checkInitialized(points ...*Point)",
+              "for _, p := range points {}"),
+           ef("Point", "Add", True, "func (v *Point) Add(p, q *Point) *Point",
+              "checkInitialized(p, q);\nreturn v"),
+           ef("-", "other", False, "func other(ps ...*Point)", "return"),
+           ef("Point", "Neg", True, "func (v *Point) Neg(p *Point) *Point", "other(p);\nreturn v")]
+    expect("selftest_variadic: with VARIADIC_LOWERED, checkInitialized and its caller pass; a "
+           "caller of another variadic function of the file is refused",
+           variadic_offenders(efs),
+           [("%s\tPoint\tNeg" % ek, "it calls the variadic %s - other" % ek)])
+    expect("selftest_variadic: without VARIADIC_LOWERED, checkInitialized and its caller are refused",
+           variadic_offenders(efs, allowed=frozenset()),
+           [("%s\t-\tcheckInitialized" % ek, "its head is variadic"),
+            ("%s\tPoint\tAdd" % ek, "it calls the variadic %s - checkInitialized" % ek),
+            ("%s\tPoint\tNeg" % ek, "it calls the variadic %s - other" % ek)])
     raises("selftest_var_split: a type with braces is refused",
            lambda: var_split("var a, b struct{ x int }"), SystemExit, "a type with braces")
     # SCOPE_DEFERRED_CALLEES: its negative paths.

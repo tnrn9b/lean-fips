@@ -636,6 +636,15 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard (fromExternal go "a || b" : Go.Surface.SExpr) = .binop "||" (.ident "a") (.ident "b")
 #guard exprRefusedAs (fromExternal go "a || b") "binop"
 
+-- `lower` still refuses `&&`. The whole-function translations (`lowerFn`,
+-- `lowerProgFn`) translate it, for edwards25519's `checkInitialized`, as
+-- `.and` on two bools with both operands evaluated: since an expression
+-- changes nothing, that agrees with Go whenever both operands evaluate, and
+-- where Go would skip a right operand that does not evaluate, the evaluator
+-- refuses instead of giving a value. A call is never lifted out of the
+-- right operand (see "The edwards25519 points" at the end). `||` is
+-- refused by all three.
+
 /-! ### Unary `!`, `&` and `*`
 
   Go's logical NOT, address-of and dereference. None has an evaluated
@@ -1604,3 +1613,69 @@ open Lean Elab Term in
       if ← elaboratesAsStmts s then throwError m!"{s} elaborates, but its type is a keyword"
 
 end GoTest.Keywords
+
+/-! ## The edwards25519 points: what lowering refuses
+
+  The point package of `Tests/Lower.lean` ("The edwards25519 points") and
+  the miniature packages beside it. Each refusal is one the point functions
+  must never be accepted around: `==` on a type that is not comparable, a
+  variadic call lowering cannot pack, a local whose address is taken that
+  cannot be moved to the heap, and a call lifted out of the right operand of
+  `&&`. -/
+
+namespace GoTest.PointRefusals
+
+open Go Go.Surface Tests.Lower
+
+-- `==` on a slice-typed operand, in a program and in `lowerFn`.
+#guard Slices.lpRefusal Slices.sigMix (fromExternal go "if a == a { return 1 }; return 0")
+  = some ("binop", "== on an operand whose type is not comparable (a slice, or an array or struct holding one)")
+#guard (match Go.lowerFn [] [] (fromExternal go_sig "func f(a, b []byte) int")
+    (fromExternal go "if a != b { return 1 }; return 0") with
+  | .error r => (r.construct, r.detail) == ("binop", "!= on an operand whose type is not comparable (a slice, or an array or struct holding one)")
+  | .ok _ => false)
+-- And on a struct holding a slice.
+#guard (match Go.lowerFn [("S", .strct [("s", .slice .byte)])] []
+    (fromExternal go_sig "func f(a, b S) int") (fromExternal go "if a == b { return 1 }; return 0") with
+  | .error r => r.construct == "binop"
+  | .ok _ => false)
+
+-- A call of the variadic `see` with no trailing arguments: Go passes `nil`.
+#guard (match Points.Order.lpC Points.Order.sigMain (fromExternal go "see(); return 0") with
+  | .error r => (r.construct, r.detail) == ("exprStmt", "a call of the variadic see with no trailing arguments (Go passes nil, which is not modelled)")
+  | .ok _ => false)
+-- A variadic function of another package has no entry in the package
+-- table, so a call of it is refused rather than bound unpacked.
+#guard extTabled [] [fromExternal go_sig "func Join(ps ...*Buf) int"] (by decide) = []
+#guard (match Go.lowerProgFn (({} : Pkg).withImports [("bytes", extTabled [] [fromExternal go_sig "func Join(ps ...*Buf) int"] (by decide))])
+    [] [] (fromExternal go_sig "func f(a []byte) int") (fromExternal go "return bytes.Join(a)") with
+  | .error r => (r.construct, r.detail) == ("call", "bytes.Join, which the package table does not hold")
+  | .ok _ => false)
+-- A call of a function of the package with the wrong number of arguments.
+#guard (match Points.Order.lpC Points.Order.sigMain (fromExternal go "p := f(cnt); return 0") with
+  | .error r => (r.construct, r.detail) == ("call", "a call of f with 1 arguments for its 0 parameters")
+  | .ok _ => false)
+
+-- A method called on a local that no `var` declares (`w := *v`, a copy):
+-- it cannot be moved to the heap, so the call would receive a frame
+-- pointer. Refused, where the point package asks for struct locals on the
+-- heap.
+#guard Points.lpRefusal Go.Phase1.Edwards25519.Src.pointFromP2Sig
+    (fromExternal go "w := *v; w.fromP2(p); return v")
+  = some ("func", "a local whose address is taken that no `var` declares as an array or a struct, so it cannot be moved to the heap")
+-- A parameter of struct type, likewise.
+#guard Points.lpRefusal (fromExternal go_sig "func (v *Point) G(w Point, p *projP2) *Point")
+    (fromExternal go "w.fromP2(p); return v")
+  = some ("func", "a local whose address is taken that no `var` declares as an array or a struct, so it cannot be moved to the heap")
+-- The same with `var w Point`, which can be moved, is accepted.
+#guard Points.lpRefusal Go.Phase1.Edwards25519.Src.pointFromP2Sig
+    (fromExternal go "var w Point; w.fromP2(p); return v") = none
+
+-- A call in the right operand of `&&`: Go calls it only when the left
+-- operand is true, so it is not lifted to run first.
+#guard (match Points.Order.lpC Points.Order.sigMain
+    (fromExternal go "if cnt.n == 0 && f().n == 1 { return 1 }; return 0") with
+  | .error r => (r.construct, r.detail) == ("binop", "a call, new(T) or package variable in the right operand of && (Go evaluates it only when the left operand is true)")
+  | .ok _ => false)
+
+end GoTest.PointRefusals

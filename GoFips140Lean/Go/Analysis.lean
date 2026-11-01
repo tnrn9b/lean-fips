@@ -11,8 +11,8 @@
   case states and enforces. They are CONSERVATIVE by design: each over-
   approximates what a statement could do, so a wrong answer here is a
   refused program and never a wrongly-accepted one. `heapArrays`, near the
-  end, serves lowering instead: it names the local arrays that must live on
-  the heap, and a miss there stops evaluation rather than changing a
+  end, serves lowering instead: it names the locals that may have to live
+  on the heap, and a miss there stops evaluation rather than changing a
   result.
 -/
 import GoFips140Lean.Go.Syntax
@@ -44,6 +44,8 @@ def GoExpr.vars : GoExpr → List String
   | .slice s lo hi => s.vars ++ lo.vars ++ hi.vars
   | .cap e | .convPtr _ e => e.vars
   | .makeSlice _ _ | .errNew _ | .errNil => []
+  -- A slice literal reads its elements.
+  | .sliceLit _ es => GoExpr.varsList es
 
 /-- The variables a place names or reads: its root and its index operands. -/
 def GoPlace.vars : GoPlace → List String
@@ -57,6 +59,11 @@ def GoPlace.vars : GoPlace → List String
 def GoExpr.varsFields : List (String × GoExpr) → List String
   | [] => []
   | (_, e) :: fs => e.vars ++ GoExpr.varsFields fs
+
+/-- `GoExpr.vars` over a list of expressions. -/
+def GoExpr.varsList : List GoExpr → List String
+  | [] => []
+  | e :: es => e.vars ++ GoExpr.varsList es
 
 end
 
@@ -136,6 +143,8 @@ def GoExpr.readsStore : GoExpr → Bool
   -- `cap`, like `len`, reads only the slice header.
   | .cap e => e.readsStore
   | .errNew _ | .errNil => false
+  -- A slice literal allocates, like `make`: counted as a store read.
+  | .sliceLit _ _ => true
 
 /-- Does evaluating this place's operands read the store or a location? -/
 def GoPlace.readsStore : GoPlace → Bool
@@ -348,6 +357,7 @@ def GoExpr.addrRoots : GoExpr → List String
   | .slice s lo hi => s.addrRoots ++ lo.addrRoots ++ hi.addrRoots
   | .cap e | .convPtr _ e => e.addrRoots
   | .makeSlice _ _ | .errNew _ | .errNil => []
+  | .sliceLit _ es => GoExpr.addrRootsList es
 
 /-- `GoExpr.addrRoots` over a place's operands. -/
 def GoPlace.addrRoots : GoPlace → List String
@@ -362,12 +372,12 @@ def GoExpr.addrRootsFields : List (String × GoExpr) → List String
   | [] => []
   | (_, e) :: fs => e.addrRoots ++ GoExpr.addrRootsFields fs
 
-end
-
 /-- `GoExpr.addrRoots` over a list of expressions. -/
 def GoExpr.addrRootsList : List GoExpr → List String
   | [] => []
   | e :: es => e.addrRoots ++ GoExpr.addrRootsList es
+
+end
 
 /-- `GoPlace.addrRoots` over tuple targets. -/
 def GoPlace.addrRootsTargets : List (Option GoPlace) → List String
@@ -443,7 +453,7 @@ def addrShadowFree (params : List String) (body : List GoStmt) : Bool :=
   let decls := params ++ GoStmt.declaredList body
   (GoStmt.addrRootsList body).all (fun x => decls.count x ≤ 1)
 
-/-! ### Arrays that must live on the heap
+/-! ### Locals that must live on the heap
 
   A slice can only be made from a heap cell (`Go/Semantics.lean`, "Heap
   slices"), so a local array that is sliced must be declared on the heap
@@ -451,15 +461,19 @@ def addrShadowFree (params : List String) (body : List GoStmt) : Bool :=
   whose address a call receives, since the callee may slice it
   (`Element.bytes` slices the `out` it is given by `Bytes`), and one whose
   address is stored. `heapArrays` names the candidates in a lowered body
-  written with every local in its frame: the root of every `&p` that a slice
-  expression slices, that a call receives as an argument, or that a value
-  written to a variable or a location holds. It does not know types, so the
-  names it gives include structs whose address a call receives; lowering
-  promotes only the names it declared as arrays (`Go.Lower.promoteArrays`).
+  written with every local in its frame: the root of every `&p` the body
+  takes, whether a slice expression slices it, a call receives it (as the
+  receiver of a method on a pointer, too), a value written to a variable, a
+  location or a slice literal holds it, or a condition or a place's operand
+  reads it. It does not know types, so the names it gives are structs as
+  well as arrays. Lowering promotes the names it declared as arrays, and in
+  a package that asks for it the struct locals too, and there it refuses a
+  candidate it cannot promote (`Go.Lower.promoteLocals`).
 
-  Missing an array here is never unsound: slicing through a frame pointer
-  stops evaluation (`sliceVal`). Naming one too many only moves an array to
-  the heap, which changes no value the program computes. -/
+  Missing a local here is never unsound: slicing through a frame pointer
+  stops evaluation (`sliceVal`), and so does putting one in a slice literal
+  or any other heap cell (`reqNoPtr`). Naming one too many only moves a
+  local to the heap, which changes no value the program computes. -/
 
 mutual
 
@@ -471,6 +485,7 @@ def GoExpr.slicedRoots : GoExpr → List String
   | .bin _ l r | .index l r | .min2 l r => l.slicedRoots ++ r.slicedRoots
   | .addr p | .load p => p.slicedRoots
   | .strctLit fs => GoExpr.slicedRootsFields fs
+  | .sliceLit _ es => GoExpr.slicedRootsList es
   | .slice s lo hi =>
       (match s with
         | .addr p => p.root?.toList
@@ -489,12 +504,12 @@ def GoExpr.slicedRootsFields : List (String × GoExpr) → List String
   | [] => []
   | (_, e) :: fs => e.slicedRoots ++ GoExpr.slicedRootsFields fs
 
-end
-
 /-- `GoExpr.slicedRoots` over a list of expressions. -/
 def GoExpr.slicedRootsList : List GoExpr → List String
   | [] => []
   | e :: es => e.slicedRoots ++ GoExpr.slicedRootsList es
+
+end
 
 /-- `GoPlace.slicedRoots` over assignment targets. -/
 def GoPlace.slicedRootsTargets : List (Option GoPlace) → List String
@@ -506,27 +521,34 @@ mutual
 
 /-- The candidates for the heap in one statement, recursing into loop
     bodies: the locals its expressions slice through their address, and the
-    roots of the addresses its call arguments and its written values hold.
-    See the note above. -/
+    root of every address it takes anywhere else (`addrRoots`): in a call
+    argument, a written value, a condition, a place's operands or a slice
+    literal. See the note above. -/
 def GoStmt.heapArrays : GoStmt → List String
   | .varDecl _ _ | .varDeclHeap _ _ | .retVoid | .brk => []
   | .define _ e | .assign _ e => e.slicedRoots ++ e.addrRoots
-  | .compound _ _ e | .ret e => e.slicedRoots
-  | .assignIdx s i e => s.slicedRoots ++ i.slicedRoots ++ e.slicedRoots ++ e.addrRoots
-  | .ifReturn c e => c.slicedRoots ++ e.slicedRoots
-  | .ifPanic c _ | .brkIf c => c.slicedRoots
-  | .forCount _ b body => b.slicedRoots ++ GoStmt.heapArraysList body
-  | .forRange _ _ e body => e.slicedRoots ++ GoStmt.heapArraysList body
-  | .store p e => p.slicedRoots ++ e.slicedRoots ++ e.addrRoots
+  | .compound _ _ e | .ret e => e.slicedRoots ++ e.addrRoots
+  | .assignIdx s i e =>
+      s.slicedRoots ++ i.slicedRoots ++ e.slicedRoots ++ e.addrRoots
+        ++ s.addrRoots ++ i.addrRoots
+  | .ifReturn c e => c.slicedRoots ++ e.slicedRoots ++ c.addrRoots ++ e.addrRoots
+  | .ifPanic c _ | .brkIf c => c.slicedRoots ++ c.addrRoots
+  | .forCount _ b body => b.slicedRoots ++ b.addrRoots ++ GoStmt.heapArraysList body
+  | .forRange _ _ e body => e.slicedRoots ++ e.addrRoots ++ GoStmt.heapArraysList body
+  | .store p e => p.slicedRoots ++ e.slicedRoots ++ e.addrRoots ++ p.addrRoots
   | .store2 p1 p2 e1 e2 =>
       p1.slicedRoots ++ p2.slicedRoots ++ e1.slicedRoots ++ e1.addrRoots
-        ++ e2.slicedRoots ++ e2.addrRoots
-  | .tuple lhs _ args => GoPlace.slicedRootsTargets lhs ++ GoExpr.slicedRootsList args
+        ++ e2.slicedRoots ++ e2.addrRoots ++ p1.addrRoots ++ p2.addrRoots
+  | .tuple lhs _ args =>
+      GoPlace.slicedRootsTargets lhs ++ GoExpr.slicedRootsList args
+        ++ GoPlace.addrRootsTargets lhs ++ GoExpr.addrRootsList args
   | .call _ args => GoExpr.slicedRootsList args ++ GoExpr.addrRootsList args
   | .callTo lhs _ args =>
       GoPlace.slicedRootsTargets [lhs] ++ GoExpr.slicedRootsList args
-        ++ GoExpr.addrRootsList args
-  | .copyTo lhs d s => GoPlace.slicedRootsTargets [lhs] ++ d.slicedRoots ++ s.slicedRoots
+        ++ GoExpr.addrRootsList args ++ GoPlace.addrRootsTargets [lhs]
+  | .copyTo lhs d s =>
+      GoPlace.slicedRootsTargets [lhs] ++ d.slicedRoots ++ s.slicedRoots
+        ++ GoPlace.addrRootsTargets [lhs] ++ d.addrRoots ++ s.addrRoots
 
 /-- `GoStmt.heapArrays` over a statement list. -/
 def GoStmt.heapArraysList : List GoStmt → List String
@@ -536,8 +558,9 @@ def GoStmt.heapArraysList : List GoStmt → List String
 end
 
 /-- The locals of a lowered body, written with every local in its frame,
-    that may have to live on the heap: the arrays among them are declared
-    there. See the note above. -/
+    that may have to live on the heap: every local whose address the body
+    takes. The arrays among them are declared there, and the structs in a
+    package that asks for it. See the note above. -/
 def heapArrays (body : List GoStmt) : List String :=
   GoStmt.heapArraysList body
 
