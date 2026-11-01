@@ -98,9 +98,11 @@
     projCached.Select/1, projCached.Select/4, affineCached.Select/2,
     affineCached.Select/5, projCached.CondNeg/2,
     affineCached.CondNeg/2, checkInitialized/2, checkInitialized/8.
-    None of them runs `Element.Invert`: `affineCached.FromP3` (which
-    inverts Z) is `#guard` only, as one `Invert` in the kernel takes more
-    than 16 GB. The operands built with it (`aG1` and the like) are
+    None of them runs `Element.Invert`, as one `Invert` in the kernel
+    takes more than 16 GB: a `#guard` before the theorem checks that each
+    holds on the program with `Element.Invert` taken out (`withoutInvert`),
+    where a run that reaches it stops. `affineCached.FromP3` (which inverts
+    Z) is `#guard` only. The operands built with it (`aG1` and the like) are
     literals here, so the other vectors that use them are not affected.
 -/
 import GoFips140Lean.Phase1.PointHarness
@@ -627,6 +629,34 @@ def xD3 : GoValue :=
 #guard checkInitPanic edPointProg [pG1, pU] [0, 1] [pG1, pG2] = some "edwards25519: use of uninitialized Point"
 -- checkInitialized/9: x and y zero, z and t one: panics
 #guard checkInitPanic edPointProg [pUx] [0] [pG1] = some "edwards25519: use of uninitialized Point"
+
+-- None of the vectors `points_kat_kernel` checks runs `Element.Invert`: each
+-- holds on the program with it taken out, where a run that reaches it stops.
+#guard [ decide (pointNew (withoutInvert edPointProg) "NewIdentityPoint" = some pId)
+        , decide (pointNew (withoutInvert edPointProg) "NewGeneratorPoint" = some pG1)
+        , decide (pointCall (withoutInvert edPointProg) "projP2.Zero" [p2G3] [0] [] = some [(p2V [#v[0, 0, 0, 0, 0], #v[1, 0, 0, 0, 0], #v[1, 0, 0, 0, 0]])])
+        , decide (pointCall (withoutInvert edPointProg) "projCached.Zero" [cG5] [0] [] = some [(cachedV [#v[1, 0, 0, 0, 0], #v[1, 0, 0, 0, 0], #v[1, 0, 0, 0, 0], #v[0, 0, 0, 0, 0]])])
+        , decide (pointCall (withoutInvert edPointProg) "affineCached.Zero" [aG5] [0] [] = some [(affineV [#v[1, 0, 0, 0, 0], #v[1, 0, 0, 0, 0], #v[0, 0, 0, 0, 0]])])
+        , decide (pointCall (withoutInvert edPointProg) "Point.Set" [pG2, pG5] [0, 1] [] = some [pG5, pG5])
+        , decide (pointCall (withoutInvert edPointProg) "Point.Set" [pG3] [0, 0] [] = some [pG3])
+        , decide (pointCall (withoutInvert edPointProg) "projP2.FromP3" [p2G1, pG4] [0, 1] [] = some [(p2V [#v[954362646308543, 517363881452320, 1868013482130416, 262562472373260, 902232853249919], #v[2107343057055746, 462368348619024, 1893758677092974, 2177729767846389, 2168532543559143], #v[443867094639821, 730169342581022, 1564589016879755, 51218195700649, 76684578423745]]), pG4])
+        , decide (pointCall (withoutInvert edPointProg) "projCached.FromP3" [cG1, pG3] [0, 1] [] = some [(cachedV [#v[1714478358025626, 2209607666607510, 1600912834284834, 496072478982142, 481970031861896], #v[960627541894068, 1314966688943942, 1126875971034044, 2059608312958945, 605975666152586], #v[1224692671618814, 162359533289271, 282240927125249, 586909166382289, 17726488197838], #v[851735079403194, 1088965826757164, 141569479297499, 602804610059257, 2004026468601520]]), pG3])
+        , decide (pointCall (withoutInvert edPointProg) "Point.fromP2" [pG5, p2G3] [0, 1] [] = some [(pointV [#v[858940661062390, 268979990759074, 1214607500612942, 1549989924585921, 253803237950254], #v[1350117731490886, 1958786591226273, 49375852357025, 2225882066291230, 901257471458500], #v[2282476666413, 981295813361145, 1260062139456432, 843497046573959, 183802408678857], #v[255914701922448, 711914794591598, 857080211826544, 2122618513563, 1712056996481849]]), p2G3])
+        , decide (pointCall (withoutInvert edPointProg) "Point.Add" [pU, pG1, pG1] [0, 1, 2] [] = some [pG2, pG1, pG1])
+        , decide (pointCall (withoutInvert edPointProg) "projP1xP1.AddAffine" [xU, pG1, aG2] [0, 1, 2] [] = some [(p1xp1V [#v[1681250718051392, 2025191520439181, 1367705037842170, 1990004437482637, 1659167463140658], #v[46095032748384, 1063662299721002, 570428302624393, 497910674001383, 1128447640720406], #v[253240940798828, 555105996738235, 450202448447689, 1493326585700402, 1008587166646190], #v[1998558872886405, 1696693816947012, 1801597365237558, 758473227984845, 1243212647039057]]), pG1, aG2])
+        , decide (pointCall (withoutInvert edPointProg) "projP1xP1.Double" [xU, p2G1] [0, 1] [] = some [(p1xp1V [#v[1430908274981721, 32797791968119, 1511948361893116, 1800342552350308, 1390795806142830], #v[1536656110808666, 481409428063275, 259128586773228, 897699456650672, 207888373151838], #v[1796007613445497, 1229958430337512, 11087390869001, 93092461370837, 422615574680031], #v[455792200239734, 1021841383347735, 2240712422816246, 2158707352314410, 1829184239005216]]), p2G1])
+        , decide (pointCall (withoutInvert edPointProg) "Point.Negate" [pG3] [0, 0] [] = some [pNegG3])
+        , decide (pointPanic (withoutInvert edPointProg) "Point.Negate" [pG1, pU] [0, 1] [] [pG1, pG1] = some "edwards25519: use of uninitialized Point")
+        , decide (pointCallRet (withoutInvert edPointProg) "Point.Equal" [pG1, pG1s] [0, 1] [] = some (.i64 1, [pG1, pG1s]))
+        , decide (pointCall (withoutInvert edPointProg) "projCached.Select" [cU, cG1, cG2] [0, 1, 2] [.i64 0] = some [cG2, cG1, cG2])
+        , decide (pointCall (withoutInvert edPointProg) "projCached.Select" [cG1, cG2] [0, 0, 1] [.i64 1] = some [cG1, cG2])
+        , decide (pointCall (withoutInvert edPointProg) "affineCached.Select" [aU, aG1, aG2] [0, 1, 2] [.i64 1] = some [aG1, aG1, aG2])
+        , decide (pointCall (withoutInvert edPointProg) "affineCached.Select" [aG1, aG2] [0, 1, 0] [.i64 0] = some [aG1, aG2])
+        , decide (pointCall (withoutInvert edPointProg) "projCached.CondNeg" [cG1] [0] [.i64 1] = some [(cachedV [#v[62697248952638, 204681361388450, 631292143396476, 338455783676468, 1213667448819585], #v[1288382639258501, 245678601348599, 269427782077623, 1462984067271730, 137412439391563], #v[1, 0, 0, 0, 0], #v[1950509879874949, 992217563671174, 829692376815711, 1455559891032593, 297865804386105]])])
+        , decide (pointCall (withoutInvert edPointProg) "affineCached.CondNeg" [aG1] [0] [.i64 1] = some [(affineV [#v[62697248952638, 204681361388450, 631292143396476, 338455783676468, 1213667448819585], #v[1288382639258501, 245678601348599, 269427782077623, 1462984067271730, 137412439391563], #v[1950509879874949, 992217563671174, 829692376815711, 1455559891032593, 297865804386105]])])
+        , decide (checkInit (withoutInvert edPointProg) [pG1, pG2] [0, 1] = some [pG1, pG2])
+        , decide (checkInitPanic (withoutInvert edPointProg) [pG1, pU] [0, 1] [pG1, pG2] = some "edwards25519: use of uninitialized Point")
+        ].all id
 
 set_option maxRecDepth 100000 in
 /-- 24 of the vectors above, checked again by the kernel: `decide +kernel`

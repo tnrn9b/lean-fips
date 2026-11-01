@@ -1744,9 +1744,10 @@ in a set with the field's `Element` methods, all unqualified:
 * `identity`, `generator` and `d2` as package variables, stood in for by
   struct literals (their values come with the generated module).
 
-Every one of the 25 functions and `checkInitialized` lowers; three are
-pinned exactly, and the heap and the slice literal are checked in the
-shapes the point functions use. -/
+Every one of the 25 functions and `checkInitialized` lowers; five are
+pinned exactly (three as theorems, `Point.Equal` and `checkInitialized` by
+`#guard`), and the heap and the slice literal are checked in the shapes the
+point functions use. -/
 
 namespace Points
 

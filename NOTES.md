@@ -5583,10 +5583,13 @@ declarations are not translated either:
   only.
 * **Equality and the comparable-type rule.** `==` and `!=` on arrays,
   structs and pointers (`eqComparable`): element by element, field by field
-  (same names in the same order), pointers by location. A value that is
-  not comparable in Go (a slice, an error, or an array or struct holding
-  one) is a refusal, never `false`. Lowering refuses `==` when an operand's
-  known type holds a slice, unless the other side is `nil` (`cmpOk`).
+  (same names in the same order), pointers by location. A slice, or an
+  array or struct holding one, is not comparable in Go, and comparing one is
+  a refusal, never `false`. An error compared with anything but `nil` is
+  refused too, although interface values such as `error` are comparable in
+  Go: that refusal is an over-refusal (listed below). Lowering refuses `==`
+  when an operand's known type holds a slice, unless the other side is
+  `nil` (`cmpOk`).
   `checkInitialized`'s `p.x == (Element{})` compares two `Element` structs.
   Pointers to two distinct variables of zero size compare false, one of the
   answers Go allows.
@@ -5711,8 +5714,12 @@ computes every expected value with the package's own code. Every one of the
   **Nothing in the kernel runs `Element.Invert`.** One `Invert` under
   `decide +kernel` passes 16 GB, so `affineCached.FromP3`, the one target
   that calls it, is `#guard` only; the affine operands of the other vectors
-  are literals from Go, so those vectors do not run it. `point_vars_kernel`
-  avoids it the same way, by taking the inverse of z as given and checking
+  are literals from Go, so those vectors do not run it. This is checked: a
+  `#guard` before the theorem runs each of its vectors on the program with
+  `Element.Invert` taken out (`withoutInvert`, PointHarness.lean), where a
+  run that reaches it stops, and each still holds; PointHarness.lean shows
+  that `affineCached.FromP3` does stop there. `point_vars_kernel` avoids
+  `Invert` differently, by taking the inverse of z as given and checking
   that it is one (see "The package variables" above).
 * **Call depth.** `edPointFuel` is eight; `Point.Add` and
   `affineCached.FromP3` need seven, measured in Edwards25519Prog.lean.
@@ -5747,6 +5754,10 @@ only in those seven vectors.
 None is needed by a target. Each stops or is refused where Go gives a
 meaning:
 
+* `==` or `!=` between two errors, or between an error and anything but
+  `nil`, stops: interface values are comparable in Go, but the evaluator
+  compares an error only with `nil`.
+
 * A pointer to a frame variable as an element of the slice literal: a call
   `checkInitialized(&x)` with `x` a local the analysis does not promote
   stops at run time. Go's escape analysis moves such a variable to the heap;
@@ -5758,13 +5769,13 @@ meaning:
 * A call in the right operand of `&&`; and `&&` whose right operand would
   stop while the left one is false stops instead of giving `false`.
 * `T{}` for a struct with an array, pointer or slice field.
-* Two pointers to distinct zero-size variables compare false; Go allows
-  either answer.
-* `Point.Bytes`, `Point.SetBytes` and the package variables' initialisers
-  are not translated (they belong with the decoders); the variables'
-  values come from Go and are checked.
-* The slice literal checks its elements' kinds, not the pointee types of
-  pointers; lowering types the elements from the Go source.
+
+Also, though neither is a refusal: two pointers to distinct zero-size
+variables compare false, an answer Go allows; and `Point.Bytes`,
+`Point.SetBytes` and the package variables' initialisers are out of scope
+(they belong with the decoders), the variables' values coming from Go and
+being checked. The slice literal checks its elements' kinds, not the
+pointee types of pointers; lowering types the elements from the Go source.
 
 ### Kernel times and memory
 

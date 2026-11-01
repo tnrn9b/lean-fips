@@ -58,11 +58,11 @@ BUGS = [
      r"if p.x == (Element{}) {"),
 ]
 
-# The vectors: everything of Tests/PointsKAT.lean before the kernel theorem,
-# each `#guard P` after its `-- id: …` line turned into a check that prints
-# the id, the program renamed.
-head, sep, _ = kat.partition("set_option maxRecDepth 100000 in\n/--")
-assert sep, "no kernel theorem in Tests/PointsKAT.lean"
+# The vectors: everything of Tests/PointsKAT.lean before the kernel subset's
+# checks (the no-`Invert` guard and the theorem), each `#guard P` after its
+# `-- id: …` line turned into a check that prints the id, the program renamed.
+head, sep, _ = kat.partition("-- None of the vectors `points_kat_kernel` checks")
+assert sep, "no kernel subset in Tests/PointsKAT.lean"
 head = head.split("namespace Tests.PointsKAT\n", 1)[1]
 lines, out, last_id, n = head.split("\n"), [], None, 0
 for ln in lines:

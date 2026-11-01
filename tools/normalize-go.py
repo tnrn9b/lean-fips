@@ -1615,14 +1615,15 @@ def variadic_offenders(funcs, allowed=None):
 
 def variadic_tripwire(built, root):
     """Refuse (exit) when a whole or link function of `built` is variadic or
-    calls a variadic function of its package (see VARIADIC_LOWERED). Every
-    function of every pinned file of the packages concerned is read, listed
-    in the manifest or not."""
+    calls, by name, a variadic function of its own package (see
+    VARIADIC_LOWERED and `variadic_offenders`). Every function of every file
+    in `built` (the manifest's files, which generate a module) is read,
+    listed in the manifest or not; a pinned file that no manifest entry
+    names is not read. A call of another package's variadic function is not
+    matched here: lowering refuses it, as the package table has no entry for
+    a variadic function (`extTableOf`)."""
     funcs = []
-    pkgs = {pf.package for pf, _records in built}
     for pf, records in built:
-        if pf.package not in pkgs:
-            continue
         data = read_pinned(pf, root).encode("utf-8")
         whole = {r.fn.key for r in records if r.whole}
         for d in goscan.find_functions(data):

@@ -120,10 +120,13 @@ COUNTS="$(awk '{ printf "      %-24s %d\n", $1, $2 }' "$TMP/points.counts")"
 TOTAL="$(awk '{ s += $2 } END { print s }' "$TMP/points.counts")"
 NFN="$(wc -l < "$TMP/points.counts" | tr -d ' ')"
 
-# The vectors the kernel checks again, by id (function/number). None runs
-# Element.Invert: affineCached.FromP3 and anything calling it are #guard only,
-# as one Invert in the kernel goes past 16 GB. The rest were measured; see
-# NOTES.md for the time and memory of points_kat_kernel.
+# The vectors the kernel checks again, by id (function/number); see NOTES.md
+# for the time and memory of points_kat_kernel. None may run Element.Invert,
+# as one Invert in the kernel goes past 16 GB. That is checked, not assumed:
+# the generated file has a #guard that every one of them holds on the program
+# with Element.Invert taken out (`withoutInvert`, PointHarness.lean), where a
+# run that reaches it stops. affineCached.FromP3, which inverts Z, is also
+# refused here by id, so the list fails early.
 KERNEL_IDS=(
   'NewIdentityPoint/1'
   'NewGeneratorPoint/1'
@@ -227,9 +230,11 @@ $COUNTS
     $NKERNEL of them are checked a second time by the kernel, in
     \`points_kat_kernel\` (\`decide +kernel\`):
 $KLIST
-    None of them runs \`Element.Invert\`: \`affineCached.FromP3\` (which
-    inverts Z) is \`#guard\` only, as one \`Invert\` in the kernel takes more
-    than 16 GB. The operands built with it (\`aG1\` and the like) are
+    None of them runs \`Element.Invert\`, as one \`Invert\` in the kernel
+    takes more than 16 GB: a \`#guard\` before the theorem checks that each
+    holds on the program with \`Element.Invert\` taken out (\`withoutInvert\`),
+    where a run that reaches it stops. \`affineCached.FromP3\` (which inverts
+    Z) is \`#guard\` only. The operands built with it (\`aG1\` and the like) are
     literals here, so the other vectors that use them are not affected.
 -/
 import GoFips140Lean.Phase1.PointHarness
@@ -242,6 +247,15 @@ namespace Tests.PointsKAT
 
 EOF
 cat "$TMP/points.lean"
+echo
+echo "-- None of the vectors \`points_kat_kernel\` checks runs \`Element.Invert\`: each"
+echo "-- holds on the program with it taken out, where a run that reaches it stops."
+SEP="#guard [ "
+for k in "${KERNEL[@]}"; do
+  echo "${SEP}decide (${k//edPointProg/(withoutInvert edPointProg)})"
+  SEP="        , "
+done
+echo "        ].all id"
 echo
 echo "set_option maxRecDepth 100000 in"
 echo "/-- $NKERNEL of the vectors above, checked again by the kernel: \`decide +kernel\`"

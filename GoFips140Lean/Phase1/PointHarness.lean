@@ -150,6 +150,26 @@ def checkInitPanic (prog : Program) (vals : List GoValue) (refs : List Nat)
   | .error (.msg s) => if (checkInit prog ctlVals refs).isSome then some s else none
   | _ => none
 
+/-! ## A program without `Element.Invert`
+
+  `Element.Invert` is too dear for the kernel (one run passes 16 GB), so the
+  vectors the kernel checks must not run it. `withoutInvert prog` is `prog`
+  with `Element.Invert` taken out: a run that reaches it stops (an unknown
+  function), so a vector that still holds on it does not run `Invert`. -/
+
+/-- `prog` without `Element.Invert`. -/
+def withoutInvert (prog : Program) : Program := prog.filter (·.1 != "Element.Invert")
+
+#guard (withoutInvert edPointProg).length + 1 == edPointProg.length
+
+-- `affineCached.FromP3` inverts Z: it returns on `edPointProg` and stops
+-- without `Invert`.
+#guard (pointCall edPointProg "affineCached.FromP3" [affineV (List.replicate 3 #v[0, 0, 0, 0, 0]),
+  pointValue Go.Phase1.Edwards25519.PointVars.generatorLimbs] [0, 1] []).isSome
+#guard (pointCall (withoutInvert edPointProg) "affineCached.FromP3"
+  [affineV (List.replicate 3 #v[0, 0, 0, 0, 0]),
+   pointValue Go.Phase1.Edwards25519.PointVars.generatorLimbs] [0, 1] []).isNone
+
 /-! ## The harnesses refuse what is not a Go panic
 
   Running out of fuel is not a panic, nor is a call that cannot start (an
