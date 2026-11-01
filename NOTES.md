@@ -4910,8 +4910,9 @@ statement is unchanged.
 
 ### Docstring corrections deferred
 
-Three docstrings of pinned files are out of date. They are recorded here
-and not fixed, so that the files are not re-pinned again for wording:
+Four docstrings of pinned files are out of date. They are recorded here
+and not fixed, so that the files are not re-pinned again for wording; each
+is to be corrected at the next re-pin of its file:
 
 * The note in Go/Semantics.lean on the loop rule still says that
   `loopBoundSafe` refuses any loop body that writes through a pointer or
@@ -4924,6 +4925,11 @@ and not fixed, so that the files are not re-pinned again for wording:
   evaluated in the starting state. It is evaluated in the state as
   allocation has reached it, whose environment is the caller's frame. For
   the struct literals of constants used here this makes no difference.
+* The module note on equality in Go/Semantics.lean (beside `eqComparable`)
+  counts "an error other than against `nil`" among the values that are
+  not comparable in Go. Errors are comparable in Go; the evaluator refuses
+  comparing an error with anything but `nil`, which is an over-refusal
+  (see the first item of "Over-refusals found for the points").
 
 ### Build and kernel times
 
