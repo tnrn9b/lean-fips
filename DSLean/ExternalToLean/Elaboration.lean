@@ -108,6 +108,8 @@ def declareExternalElaborator (kind : SyntaxNodeKind) (cat : Name) (patterns : A
 @[inline] def externalIdentKind (cat : Ident) := Name.str cat.getId "process_ident"
 @[inline] def externalNumKind (cat : Ident) := Name.str cat.getId "process_num"
 @[inline] def externalScientificKind (cat : Ident) := Name.str cat.getId "process_scientific"
+-- GOFIPS: the string-literal leaf's kind; see `declareDefaultElaborators`.
+@[inline] def externalStrKind (cat : Ident) := Name.str cat.getId "process_str"
 
 
 
@@ -122,7 +124,11 @@ def declareExternalElaborator (kind : SyntaxNodeKind) (cat : Name) (patterns : A
 -- "Might be nice to parameterize this".
 -- GOFIPS: `goIntLits` is new too; see `ExternalEquivalence.goIntLits`. So is
 -- `goLexical`; see `ExternalEquivalence.goLexical` and `goLexicalScan`.
-def declareDefaultElaborators (cat : Ident) (checkInjective? : Bool) (checkSurjective? : Bool) (castFn : Option Expr) (identCastFn : Option Expr := none) (goIntLits : Bool := false) (goLexical : Bool := false) : CommandElabM Unit := do
+-- GOFIPS: `strCastFn` is new too (DSLean change 12): when given, the DSL gets
+-- a string-literal leaf, declared and elaborated as the numeral leaf is, with
+-- `strCastFn` as its `postprocess` (see `elabExternal`). When absent, no
+-- string leaf is declared, as upstream.
+def declareDefaultElaborators (cat : Ident) (checkInjective? : Bool) (checkSurjective? : Bool) (castFn : Option Expr) (identCastFn : Option Expr := none) (goIntLits : Bool := false) (goLexical : Bool := false) (strCastFn : Option Expr := none) : CommandElabM Unit := do
   -- using a syntax quotation like `(syntax:1024 ident : $cat) errors for some reason; construct manually
   -- `(scoped syntax:1024 (name := kindNamePlaceholder) ident : catPlaceholder)
   let kindName := externalIdentKind cat
@@ -156,6 +162,21 @@ def declareDefaultElaborators (cat : Ident) (checkInjective? : Bool) (checkSurje
       fun stx _ => pure ( ( ⟨($target).toName⟩ : ExternalEquivalenceKey), ([] : List (Name × Syntax)), ([] : List (Name × Syntax)) ))
   elabCommand matcher_def
 
+
+  if let some strCastFn := strCastFn then
+    let kindName := externalStrKind cat
+    let strSyntaxDecl : TSyntax `command := .mk (Lean.Syntax.node default `Lean.Parser.Command.syntax #[(Lean.Syntax.node default `null #[]), (Lean.Syntax.node default `null #[]), (Lean.Syntax.node default `Lean.Parser.Term.attrKind #[(Lean.Syntax.node default `null #[])]), (Lean.Syntax.atom default "syntax"), (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.precedence #[(Lean.Syntax.atom default ":"), (Lean.Syntax.node default `num #[(Lean.Syntax.atom default "1024")])])]), (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.Command.namedName #[(Lean.Syntax.atom default "("), (Lean.Syntax.atom default "name"), (Lean.Syntax.atom default ":="), mkIdent kindName, (Lean.Syntax.atom default ")")])]), (Lean.Syntax.node default `null #[]), (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.Syntax.cat #[(mkIdent `str), (Lean.Syntax.node default `null #[])])]), (Lean.Syntax.atom default ":"), cat])
+    elabCommand strSyntaxDecl
+
+    let pat ← liftTermElabM <| (q("") : Expr).toPattern
+    addExternalEquivalence kindName cat.getId kindName pat #[.node default `Lean.Parser.Syntax.cat #[(mkIdent `str), (Lean.Syntax.node default `null #[])]] checkInjective? checkSurjective? (postprocess := some strCastFn)
+
+    let target : TSyntax `term := mkStrLit kindName.toString
+    let attr ← `(attrInstance| $(mkIdent `external_elab):ident $(← mkIdentFromRef kindName):ident)
+    let matcher_def : Syntax ← `(@[$attr]
+        public aux_def elabRules $(mkIdent kindName) : ExternalElabSignature :=
+        fun stx _ => pure ( ( ⟨($target).toName⟩ : ExternalEquivalenceKey), ([] : List (Name × Syntax)), ([] : List (Name × Syntax)) ))
+    elabCommand matcher_def
 
   let kindName := externalScientificKind cat
   let scientificSyntaxDecl : TSyntax `command := .mk <| (Lean.Syntax.node default `Lean.Parser.Command.syntax #[(Lean.Syntax.node default `null #[]), (Lean.Syntax.node default `null #[]), (Lean.Syntax.node default `Lean.Parser.Term.attrKind #[(Lean.Syntax.node default `null #[])]), (Lean.Syntax.atom default "syntax"), (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.precedence #[(Lean.Syntax.atom default ":"), (Lean.Syntax.node default `num #[(Lean.Syntax.atom default "1024")])])]), (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.Command.namedName #[(Lean.Syntax.atom default "("), (Lean.Syntax.atom default "name"), (Lean.Syntax.atom default ":="), (mkIdent kindName), (Lean.Syntax.atom default ")")])]), (Lean.Syntax.node default `null #[]), (Lean.Syntax.node default `null #[(Lean.Syntax.node default `Lean.Parser.Syntax.cat #[(mkIdent `scientific), (Lean.Syntax.node default `null #[])])]), (Lean.Syntax.atom default ":"), cat])

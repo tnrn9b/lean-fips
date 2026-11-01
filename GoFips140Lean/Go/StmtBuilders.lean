@@ -805,6 +805,17 @@ def mkRet {α : Type} [ValueArgs α] (e : α) : List SStmt := [.ret (ValueArgs.v
 def mkIfReturn {α : Type} (c : SExpr) [ValueArgs α] (e : α) : List SStmt :=
   [.ifReturn c (ValueArgs.values e)]
 
+/-- A string literal of the `go` category: the target of its `stringCast`,
+    DSLean's string-literal leaf. Its own type, not an `SExpr`, so a string
+    stands only where a slot accepts a `PanicMsg`, which only the panic
+    guard's does: as an operand, an argument or a value anywhere else it
+    fails to elaborate, as `GoExpr` has no string. -/
+structure PanicMsg where
+  msg : String
+
+/-- `if c { panic("msg") }`: the message is the string literal's value. -/
+def mkIfPanic (c : SExpr) (m : PanicMsg) : List SStmt := [.ifPanic c m.msg]
+
 /-! ## Call statements
 
   A call is an expression, and the statement rules produce statement lists,
@@ -942,16 +953,17 @@ inductive ParamItem where
 
 /-- What the left operand of a parameter comma may be: an identifier (a bare
     name, which joins the group to its right) or a `NameType` (which opens a
-    group of its own). Anything else has no instance. -/
-class ParamLeft {α : Type} (a : α) where
+    group of its own). Anything else has no instance. `bare` says which. -/
+class ParamLeft {α : Type} (a : α) (bare : outParam Bool) where
   item : ParamItem
 
-instance (x : String) : ParamLeft (SExpr.ident x) := ⟨.name x⟩
-instance (p : NameType) : ParamLeft p := ⟨.named p⟩
+instance (x : String) : ParamLeft (SExpr.ident x) true := ⟨.name x⟩
+instance (p : NameType) : ParamLeft p false := ⟨.named p⟩
 
 /-- A variadic parameter, `x ...T`: the name and the element type `T`. It
-    may stand only last in a parameter list: it has a `ParamRight` and a
-    `ParamList` instance and no `ParamLeft` one. -/
+    may stand only last in a parameter list, alone in its group: it has a
+    `ParamRight` and a `ParamList` instance, no `ParamLeft` one, and no bare
+    name may join it (`JoinOk`). -/
 structure VarParam where
   name : String
   elem : SType
@@ -965,6 +977,23 @@ def varParam (x : SExpr) [h : IdentName x] {α : Type} (t : α) [ht : TypeOf t f
     type, so that the variadic mark reaches the signature (`sigOf`). -/
 structure VarParams where
   groups : List SParam
+
+/-- May a left operand join the right one? A `NameType` always may. A bare
+    name joins the first group on its right, so it may join any right
+    operand whose first group is plain, and not the variadic parameter
+    itself: in Go only the final parameter may be variadic, and `a, b ...T`
+    would make `a` variadic too (go/parser reads it; the type checker
+    refuses it, "can only use ... with final parameter in list"), so
+    `JoinOk true VarParam` has no instance. A `VarParams` was built by a
+    join, so its first group is the left item's and is plain
+    (`a, b int, c ...T` is Go). A class in `Type`, not `Prop`, so its
+    instances are definitions and not theorems for the axiom gate to list. -/
+class JoinOk (bare : Bool) (β : Type) : Type where
+
+instance {β : Type} : JoinOk false β := ⟨⟩
+instance : JoinOk true NameType := ⟨⟩
+instance : JoinOk true (List SParam) := ⟨⟩
+instance : JoinOk true VarParams := ⟨⟩
 
 /-- What the right operand of a parameter comma may be: a `NameType`, or the
     groups a comma to its right already built, and the same two ending in a
@@ -986,8 +1015,8 @@ instance : ParamRight VarParams VarParams := ⟨VarParams.groups, VarParams.mk�
     group on the right; a `NameType` on the left is a group of its own. The
     `[]` case cannot arise (`ParamRight.groups` is never empty) and returns
     the empty list. -/
-def paramJoin {α : Type} (a : α) [ha : ParamLeft a] {β γ : Type} (b : β)
-    [hb : ParamRight β γ] : γ :=
+def paramJoin {α : Type} {bare : Bool} (a : α) [ha : ParamLeft a bare] {β γ : Type} (b : β)
+    [hb : ParamRight β γ] [JoinOk bare β] : γ :=
   hb.wrap <|
     match ha.item, hb.groups b with
     | .name x, g :: gs => ⟨x :: g.names, g.ty⟩ :: gs

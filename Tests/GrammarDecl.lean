@@ -112,9 +112,11 @@ private def ptrN (n : String) : SType := .ptr (.named none n)
 
   Each is outside what the fiat files need, and each fails loudly. -/
 
--- Parameters with no names: a list that ends in a bare name.
+-- Parameters with no names: a list that ends in a bare name. (The result
+-- type is an outParam, printed without its metavariable number.)
+set_option pp.mvars false in
 /-- error: Type mismatch when filling in blank 'ps': failed to synthesize
-  ParamRight SExpr ?m.10
+  ParamRight SExpr ?_
 
 Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
 #guard_msgs(error) in

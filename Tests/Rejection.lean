@@ -690,12 +690,24 @@ Hint: Additional diagnostic information may be available using the `set_option d
 /-! ### A string literal in an expression position
 
   `GoExpr` has no string constructor. The only string in the fragment is the
-  `ifPanic` message, matched as fixed atoms by its own rule, which is not an
-  expression. -/
+  `ifPanic` message. DSLean's string-literal leaf (change 12) reads a
+  literal as a `Go.Surface.PanicMsg`, which only the panic guard's slot
+  accepts, so a string as an expression parses and then fails to
+  elaborate. (Before that leaf, it failed to parse: `some (expected go)`.)
+  A literal with a backslash escape is refused outright. -/
 
-/-- error: Syntax error in input: some (expected go) -/
+/-- error: Type mismatch
+  { msg := "hello" }
+has type
+  Surface.PanicMsg
+but is expected to have type
+  Surface.SExpr -/
 #guard_msgs(error) in
 #check (fromExternal go "\"hello\"" : Go.Surface.SExpr)
+
+/-- error: Type mismatch when filling in blank 'm': string literal "a\tb": a backslash escape is not accepted -/
+#guard_msgs(error) in
+#check (fromExternal go "if a { panic(\"a\\tb\") }" : List Go.Surface.SStmt)
 
 /-! ## Predeclared names are ordinary identifiers (was class 1)
 

@@ -20,6 +20,10 @@ open Qq
 declare_syntax_cat externalCastClause
 syntax (name := externalCastClauseNumber) "(" "numberCast" ":=" term ")" : externalCastClause
 syntax (name := externalCastClauseIdent) "(" "identCast" ":=" term ")" : externalCastClause
+-- GOFIPS: `(stringCast := f)` gives the DSL a string-literal leaf: a parsed
+-- interpreted string literal with no backslash elaborates to `f "text"`.
+-- Without it a DSL has no string leaf, as upstream (see `elabExternal`).
+syntax (name := externalCastClauseString) "(" "stringCast" ":=" term ")" : externalCastClause
 -- GOFIPS: `(numberSyntax := "go")` makes the DSL decode numerals by Go's
 -- integer-literal rules (`decodeGoIntLit` in `ExternalToLean/Main.lean`).
 -- Without it a DSL keeps upstream's `String.toNat?` decoding exactly. The
@@ -40,9 +44,10 @@ syntax (name := externalCastClauseLexicalSyntax) "(" "lexicalSyntax" ":=" str ")
     tokens once the syntax above declares them, so neither can be a Lean
     identifier in this file. -/
 def elabExternalCastClauses (clauses : Array Syntax) :
-    CommandElabM (Option Expr × Option Expr × Bool × Bool) := do
+    CommandElabM (Option Expr × Option Expr × Bool × Bool × Option Expr) := do
   let mut numFn : Option Expr := none
   let mut idFn : Option Expr := none
+  let mut strFn : Option Expr := none -- GOFIPS: `(stringCast := f)`
   let mut goIntLits : Option Bool := none -- GOFIPS: `(numberSyntax := "go")`
   let mut goLexical : Option Bool := none -- GOFIPS: `(lexicalSyntax := "go")`
   for c in clauses do
@@ -67,8 +72,11 @@ def elabExternalCastClauses (clauses : Array Syntax) :
     | ``externalCastClauseIdent =>
       if idFn.isSome then throwErrorAt c "duplicate `identCast` clause"
       idFn := some fn
+    | ``externalCastClauseString =>
+      if strFn.isSome then throwErrorAt c "duplicate `stringCast` clause"
+      strFn := some fn
     | k => throwErrorAt c m!"Unsupported external cast clause kind: {k}"
-  return (numFn, idFn, goIntLits.getD false, goLexical.getD false)
+  return (numFn, idFn, goIntLits.getD false, goLexical.getD false, strFn)
 
 
 declare_syntax_cat bijectiveDSLline
@@ -87,15 +95,16 @@ syntax (name := bijectiveDSL) "external" ident externalCastClause* "where" ppLin
 
 @[command_elab bijectiveDSL]
 def bijectiveDSLImpl : CommandElab := fun stx => do
-  let (name, castFn, identCastFn, goIntLits, goLexical, lines) ←
+  let (name, castFn, identCastFn, goIntLits, goLexical, strCastFn, lines) ←
     match stx with
     | `(external $name:ident $clauses:externalCastClause* where $lines:bijectiveDSLline*) => do
-      let (castFn, identCastFn, goIntLits, goLexical) ← elabExternalCastClauses (clauses.map (·.raw))
-      pure (name, castFn, identCastFn, goIntLits, goLexical, lines)
+      let (castFn, identCastFn, goIntLits, goLexical, strCastFn) ←
+        elabExternalCastClauses (clauses.map (·.raw))
+      pure (name, castFn, identCastFn, goIntLits, goLexical, strCastFn, lines)
     | _ => throwUnsupportedSyntax
   if lines.size == 0 then throwUnsupportedSyntax
 
-  initializeExternalCategory name true true castFn identCastFn goIntLits goLexical
+  initializeExternalCategory name true true castFn identCastFn goIntLits goLexical strCastFn
 
   let name := name.getId
   for line in lines do
@@ -125,15 +134,16 @@ syntax (name := surjectiveDSL) "external" ident externalCastClause* "where" ppLi
 
 @[command_elab surjectiveDSL]
 def surjectiveDSLImpl : CommandElab := fun stx => do
-  let (name, castFn, identCastFn, goIntLits, goLexical, lines) ←
+  let (name, castFn, identCastFn, goIntLits, goLexical, strCastFn, lines) ←
     match stx with
     | `(external $name:ident $clauses:externalCastClause* where $lines:surjectiveDSLline*) => do
-      let (castFn, identCastFn, goIntLits, goLexical) ← elabExternalCastClauses (clauses.map (·.raw))
-      pure (name, castFn, identCastFn, goIntLits, goLexical, lines)
+      let (castFn, identCastFn, goIntLits, goLexical, strCastFn) ←
+        elabExternalCastClauses (clauses.map (·.raw))
+      pure (name, castFn, identCastFn, goIntLits, goLexical, strCastFn, lines)
     | _ => throwUnsupportedSyntax
   if lines.size == 0 then throwUnsupportedSyntax
 
-  initializeExternalCategory name false true castFn identCastFn goIntLits goLexical
+  initializeExternalCategory name false true castFn identCastFn goIntLits goLexical strCastFn
 
   let name := name.getId
   for line in lines do

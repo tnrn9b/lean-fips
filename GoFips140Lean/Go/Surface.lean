@@ -587,10 +587,15 @@ structure SParam where
 
     `variadic` says that the last parameter group is variadic, as in
     `func checkInitialized(points ...*Point)`. That group's type is held as
-    the slice type `[]T`, the type the parameter has in the body, so a
-    reader that ignores the flag sees a function taking a slice; only a
-    call site differs, where Go packs the trailing arguments into a fresh
-    slice. -/
+    the slice type `[]T`, the type the parameter has in the body. A reader
+    that ignores the flag sees a function taking a slice, and so gives a
+    CALL of it a different meaning from Go's, which packs the trailing
+    arguments into a fresh slice: `f(a)` binds the parameter to `a` itself,
+    and the evaluator binds a parameter at the value's type, so for
+    `f(xs ...[N]T)` a `range xs` would run over `a`'s elements. Arity does
+    not catch that. So no call of a variadic function may be translated
+    until lowering reads this flag; the normalizer refuses one in a whole or
+    link function (`VARIADIC_LOWERED` in tools/normalize-go.py). -/
 structure SSig where
   recv : Option (String × SType)
   name : String

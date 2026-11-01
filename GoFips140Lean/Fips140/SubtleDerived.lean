@@ -2193,7 +2193,10 @@ theorem compare_alias_heap :
   "(\"subtle:" "slices" "have" "different" "lengths\")" "}"`), so neither of
   `XORBytes`' two messages could be parsed even if calls were available.
   Measured: `if n > len(dst) { panic("subtle.XORBytes: dst too short") }` gives
-  `Syntax error in input: some (expected '("subtle:')`.
+  `Syntax error in input: some (expected '("subtle:')`. (That was the grammar
+  when this was measured. The guard now reads its message as a string
+  literal, DSLean change 12, so `XORBytes`' messages parse; the other
+  obstacles above remain.)
 
   ## The third anticipated hazard did NOT materialise, and is reported anyway
 

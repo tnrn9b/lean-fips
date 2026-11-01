@@ -944,6 +944,15 @@ def emit_package_decls(group):
     types_src = "; ".join(types)
     prog = is_prog_package(group)
     out = [PROG_DECLS_SECTION if prog else DECLS_SECTION, ""]
+    if prog and any(pf.path in SIG_FILES for pf, _records in group):
+        old = ("constants and variables, and (above, beside each whole function) each\n"
+               "  whole function's head, for")
+        if old not in out[0]:
+            sys.exit("normalize-go: the declarations section no longer reads as expected")
+        out[0] = out[0].replace(old, (
+            "constants and variables, and (above, beside each whole function and\n"
+            "  each function of a file in `SIG_FILES` in tools/normalize-go.py) each\n"
+            "  such function's head, for"))
     out.append("/-- The package clause of every pinned file of the package. -/")
     out.append("def %sPackageSrc : String :=" % pre)
     out.append("  " + lean_str(clause))
@@ -1486,6 +1495,9 @@ def var_split(text):
             elif u.kind == "punct" and u.text in (b")", b"]"):
                 depth -= 1
             elif depth == 0 and u.kind == "punct" and u.text in (b";", b"}", b"{"):
+                if u.text == b"{" and len(names) >= 2:
+                    sys.exit("normalize-go: var_split: `var %s` has a type with braces, which "
+                             "this split does not read" % ", ".join(names))
                 break
             elif depth == 0 and u.kind == "punct" and u.text == b"=":
                 value = True
@@ -1537,6 +1549,94 @@ def drop_incomparable(decls, struct, field, ftype):
                for t in goscan.tokens(d.encode("utf-8"))):
             sys.exit("normalize-go: drop_incomparable: %r still names %s" % (d, ftype))
     return out, changed
+
+
+# Variadic functions and their calls. A head `f(xs ...T)` parses, marked
+# `SSig.variadic`, but lowering does not read the mark yet: it reads `f` as
+# a function taking `[]T`, and a call `f(a)` as binding `xs` to `a` itself,
+# which is not Go's call (Go packs the trailing arguments into a fresh
+# slice) and need not be refused (the evaluator binds a parameter at the
+# value's type, so for `f(xs ...[N]T)` a `range xs` would run over the
+# elements of `a`). Until lowering packs the trailing arguments, no whole or
+# link function may be variadic or call a variadic function of its package
+# (`variadic_tripwire`, run by `--emit` and `--check`), except one named
+# here by its key in the set's format, `file\treceiver\tname`. Empty: adding
+# to it is the deliberate act that goes with teaching lowering to pack.
+VARIADIC_LOWERED = frozenset()
+
+
+def head_is_variadic(head):
+    """Does the normalized or original head `head` (from `func` to the
+    body's `{`) declare a variadic parameter, `...T`?"""
+    toks = goscan.tokens(head.encode("utf-8"))
+    return any(toks[k].kind == "punct" and toks[k].text == b"."
+               and toks[k + 1].text == b"." and toks[k + 2].text == b"."
+               and toks[k].end == toks[k + 1].start and toks[k + 1].end == toks[k + 2].start
+               for k in range(len(toks) - 2))
+
+
+def variadic_offenders(funcs, allowed=None):
+    """[(key, why)] for each function of `funcs` that is translated whole
+    (whole or link) and is variadic itself or calls, by name, a variadic
+    function of the same package, unless the variadic function is in
+    `allowed` (VARIADIC_LOWERED). `funcs` is a list of dicts with keys
+    `key` (file\treceiver\tname), `package`, `name`, `receiver`, `whole`,
+    `head` and `body`, covering every function of the packages concerned.
+    A plain function is called as `name(`, a method as `.name(`."""
+    if allowed is None:
+        allowed = VARIADIC_LOWERED
+    variadic = [f for f in funcs if head_is_variadic(f["head"]) and f["key"] not in allowed]
+    out = []
+    for f in funcs:
+        if not f["whole"]:
+            continue
+        if f in variadic:
+            out.append((f["key"], "its head is variadic"))
+        toks = goscan.tokens(f["body"].encode("utf-8"))
+        for k in range(len(toks) - 1):
+            t, nxt = toks[k], toks[k + 1]
+            if t.kind != "ident" or nxt.kind != "punct" or nxt.text != b"(":
+                continue
+            method = k > 0 and toks[k - 1].kind == "punct" and toks[k - 1].text == b"."
+            for g in variadic:
+                if g["package"] == f["package"] and g["name"] == t.text.decode("utf-8") \
+                        and (g["receiver"] != "-") == method:
+                    why = "it calls the variadic %s" % g["key"].replace("\t", " ")
+                    if (f["key"], why) not in out:
+                        out.append((f["key"], why))
+    return out
+
+
+def variadic_tripwire(built, root):
+    """Refuse (exit) when a whole or link function of `built` is variadic or
+    calls a variadic function of its package (see VARIADIC_LOWERED). Every
+    function of every pinned file of the packages concerned is read, listed
+    in the manifest or not."""
+    funcs = []
+    pkgs = {pf.package for pf, _records in built}
+    for pf, records in built:
+        if pf.package not in pkgs:
+            continue
+        data = read_pinned(pf, root).encode("utf-8")
+        whole = {r.fn.key for r in records if r.whole}
+        for d in goscan.find_functions(data):
+            key = d.name if d.recv == "-" else "%s.%s" % (d.recv, d.name)
+            funcs.append({"key": "%s\t%s\t%s" % (pf.set_path, d.recv, d.name),
+                          "package": pf.package, "name": d.name, "receiver": d.recv,
+                          "whole": key in whole,
+                          "head": data[d.func_offset:d.body_start - 1].decode("utf-8"),
+                          "body": data[d.body_start:d.body_end].decode("utf-8")})
+    variadic_refuse(funcs)
+
+
+def variadic_refuse(funcs):
+    """Exit, naming each one, when `variadic_offenders(funcs)` is not empty."""
+    bad = variadic_offenders(funcs)
+    if bad:
+        sys.exit("normalize-go: a whole or link function may not be variadic or call a variadic "
+                 "function until lowering packs the trailing arguments into a slice "
+                 "(VARIADIC_LOWERED in tools/normalize-go.py):\n"
+                 + "\n".join("  %s: %s" % (k.replace("\t", " "), why) for k, why in bad))
 
 
 def link_records(group):
@@ -1814,6 +1914,7 @@ def emit_outs(built):
     """[(out path, text)] for every generated source module, in manifest
     order. Files that share an `out` (one Go package) go into one module; a
     file with no `translate` list is in the Phase 0 form (`emit`)."""
+    variadic_tripwire(built, ROOT)
     groups = {}
     for pf, records in built:
         groups.setdefault(pf.out, []).append((pf, records))
@@ -1928,7 +2029,8 @@ def called_in_set(pf, fn, files, want_set, callees=None, seen=()):
     return False
 
 
-def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES):
+def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
+                deferred=SCOPE_DEFERRED_CALLEES):
     """`--check-scope SET`: the manifest's functions must be exactly the set.
 
     A manifest function outside the set is accepted only when its key
@@ -1977,7 +2079,7 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES):
             print("normalize-go: --check-scope: note: %s is outside the set but "
                   "whole, a callee of a function of the set" % line.replace("\t", " "))
             continue
-        if line in SCOPE_DEFERRED_CALLEES and pf.out is not None and not is_whole(pf, fn) \
+        if line in deferred and pf.out is not None and not is_whole(pf, fn) \
                 and (pf.set_path, fn.receiver, fn.name) in refused_keys() \
                 and called_in_set(pf, fn, files, want_set, callees):
             print("normalize-go: --check-scope: note: %s is outside the set, a callee of a "
@@ -3428,6 +3530,80 @@ def selftest_manifest(failures, expect):
            lambda: drop_incomparable(["type P struct { _ inc; x T }", "type inc [1]byte"],
                                      "P", "_", "inc"),
            SystemExit, "not a zero-size type")
+    # The variadic tripwire (VARIADIC_LOWERED).
+    def vf(key, recv, name, whole, head, body, pkg="p"):
+        return {"key": "f.go\t%s\t%s" % (recv, name), "package": pkg, "name": name,
+                "receiver": recv, "whole": whole, "head": head, "body": body}
+    vfs = [vf("check", "-", "check", False, "func check(ps ...*P)", "for _, p := range ps {}"),
+           vf("add", "P", "Add", True, "func (v *P) Add(p, q *P) *P", "check(p, q);\nreturn v"),
+           vf("neg", "P", "Neg", True, "func (v *P) Neg(p *P) *P", "v.x = p.x;\nreturn v"),
+           vf("all", "P", "All", True, "func (v *P) All(ps ...*P)", "return"),
+           vf("m", "P", "Sel", False, "func (v *P) Sel(xs ...int)", "return"),
+           vf("callm", "-", "useSel", True, "func useSel(v *P)", "v.Sel(1, 2)"),
+           vf("other", "-", "check", True, "func other()", "check(x)", pkg="q")]
+    expect("selftest_variadic: a whole caller of a variadic function, a whole variadic "
+           "function and a whole caller of a variadic method are refused; a plain whole "
+           "function and another package's call are not",
+           variadic_offenders(vfs),
+           [("f.go\tP\tAdd", "it calls the variadic f.go - check"),
+            ("f.go\tP\tAll", "its head is variadic"),
+            ("f.go\t-\tuseSel", "it calls the variadic f.go P Sel")])
+    expect("selftest_variadic: VARIADIC_LOWERED lifts the refusal for the functions it names",
+           variadic_offenders(vfs, allowed=frozenset({"f.go\t-\tcheck", "f.go\tP\tAll",
+                                                      "f.go\tP\tSel"})), [])
+    expect("selftest_variadic: the heads, `...T` and `...*T` only",
+           [head_is_variadic(h) for h in ("func f(ps ...*P)", "func f(xs ... int) int",
+                                          "func f(a, b []int)", "func f(a [3]int)")],
+           [True, True, False, False])
+    raises("selftest_variadic: the tripwire fires on a whole caller, naming it and the callee",
+           lambda: variadic_refuse(vfs), SystemExit, "may not be variadic or call a variadic",
+           "f.go P Add: it calls the variadic f.go - check")
+    expect("selftest_variadic: the manifest's whole and link functions pass the tripwire",
+           variadic_tripwire([(q, build(q, ROOT)) for q in files if q.out is not None], ROOT), None)
+    raises("selftest_var_split: a type with braces is refused",
+           lambda: var_split("var a, b struct{ x int }"), SystemExit, "a type with braces")
+    # SCOPE_DEFERRED_CALLEES: its negative paths.
+    import contextlib, io
+    def scope(**kw):
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            st = check_scope(os.path.join(ROOT, "tools", "phase1-set.tsv"), files, **kw)
+        return st, buf.getvalue()
+    expect("selftest_scope_deferred: checkInitialized is accepted as a deferred callee",
+           scope()[0], 0)
+    st, msg = scope(deferred=frozenset())
+    expect("selftest_scope_deferred: not on the list, checkInitialized fails --check-scope",
+           (st, "in the manifest but not in the set: fips140/edwards25519/edwards25519.go - "
+                "checkInitialized" in msg), (1, True))
+    global REFUSALS
+    saved = REFUSALS
+    with tempfile.TemporaryDirectory() as rd:
+        rp = os.path.join(rd, "refusals.tsv")
+        with open(saved) as f:
+            kept = [l for l in f.read().splitlines() if "\tcheckInitialized\t" not in l]
+        with open(rp, "w") as f:
+            f.write("\n".join(kept) + "\n")
+        REFUSALS = rp
+        try:
+            st, msg = scope()
+        finally:
+            REFUSALS = saved
+    expect("selftest_scope_deferred: without its refusal line, checkInitialized fails "
+           "--check-scope", (st, "checkInitialized" in msg), (1, True))
+    with tempfile.TemporaryDirectory() as rd:
+        rp = os.path.join(rd, "refusals.tsv")
+        with open(saved) as f:
+            kept = [l for l in f.read().splitlines()
+                    if not (l.startswith("fips140/edwards25519/edwards25519.go\tPoint\t")
+                            and l.split("\t")[2] in ("Add", "Subtract", "Negate", "Equal"))]
+        with open(rp, "w") as f:
+            f.write("\n".join(kept) + "\n")
+        REFUSALS = rp
+        try:
+            st, msg = scope()
+        finally:
+            REFUSALS = saved
+    expect("selftest_scope_deferred: with no caller that is whole or has a refusal line, "
+           "checkInitialized fails --check-scope", (st, "checkInitialized" in msg), (1, True))
     expect("selftest_fragments: ConstantTimeCompare is not rewritten", fr[0]["rewrites"], [])
     expect("selftest_const_len: a package constant as an array length",
            const_len("var out [p256ElementLen]byte;\nreturn e.bytes(&out)", {"p256ElementLen": "32"}),

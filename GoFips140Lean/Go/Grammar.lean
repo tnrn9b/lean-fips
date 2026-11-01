@@ -517,7 +517,7 @@ end Go
 
 open Go.Precedence
 
-external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.ident) (numberSyntax := "go") (lexicalSyntax := "go") where
+external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.ident) (stringCast := Go.Surface.PanicMsg.mk) (numberSyntax := "go") (lexicalSyntax := "go") where
   -- Go level 1: `||`. Go level 2: `&&`. Both short-circuit in Go; the parse
   -- carries the operator and gives it no meaning, and `lower` refuses both,
   -- since `GoBinOp` has neither.
@@ -901,26 +901,15 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   "if" c "{" "return" e "}" <==> Go.Surface.mkIfReturn c e
     ; (precedence := stmtLevel) (header := true)
 
-  -- The panic message is matched as fixed ATOMS, not as a string literal:
-  -- DSLean has no `str` leaf in an external category, and an atom may not
-  -- BEGIN with `"` (measured: `invalid atom`), though it may contain one. So
-  -- the one message `constant_time.go` panics with is spelled out, and any
-  -- other message fails to parse. That is the honest reading — `GoExpr` has
-  -- no string constructor, so the fragment genuinely admits these panics
-  -- and no other. See NOTES.md.
-  --
-  -- A second message, edwards25519's `checkInitialized`, has a rule of its
-  -- own. A rule with a message slot would need a string leaf, which DSLean
-  -- does not have, so each admitted message is spelled out. Each word of a
-  -- message is an atom, and an atom is a keyword to Lean's scanner while
-  -- the `go` category parses: `use`, `of` and `uninitialized` cannot be Go
-  -- identifiers in parsed text from here on, as `slices`, `have` and
-  -- `different` could not before (no parsed body uses any of them).
-  "if" c "{" "panic" "(\"subtle:" "slices" "have" "different" "lengths\")" "}"
-    <==> [Go.Surface.SStmt.ifPanic c "subtle: slices have different lengths"]
-    ; (precedence := stmtLevel) (header := true)
-  "if" c "{" "panic" "(\"edwards25519:" "use" "of" "uninitialized" "Point\")" "}"
-    <==> [Go.Surface.SStmt.ifPanic c "edwards25519: use of uninitialized Point"]
+  -- The panic message is a string literal, read by DSLean's string-literal
+  -- leaf (`stringCast`, DSLean change 12) as a `Go.Surface.PanicMsg`, which
+  -- only this slot accepts: a string anywhere else fails to elaborate, since
+  -- `GoExpr` has no string. A literal with a backslash escape is refused
+  -- (Lean's escapes and Go's differ). Until DSLean change 12 each admitted
+  -- message was spelled out as atoms (`"(\"subtle:" "slices" …`), which made
+  -- every word of it a keyword of this category; no word is reserved now.
+  -- See NOTES.md.
+  "if" c "{" "panic" "(" m ")" "}" <==> Go.Surface.mkIfPanic c m
     ; (precedence := stmtLevel) (header := true)
 
   -- `for init ; cond ; post { body }`. The three clauses are parsed
@@ -1079,7 +1068,9 @@ external go_sig (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SE
 
   -- `x ...T`: a variadic parameter, as `checkInitialized(points ...*Point)`
   -- declares (`Go.Surface.varParam`). It has no `ParamLeft` instance, so
-  -- it stands only last in a list, as Go requires; a head with one is
+  -- it stands only last in a list, and no bare name may join its group
+  -- (`Go.Surface.JoinOk`: `a, b ...T` is refused, as Go's type checker
+  -- refuses it), so it is the one final parameter Go requires; a head with one is
   -- marked `variadic` and holds the group's type as `[]T`
   -- (`Go.Surface.sigOf`, `Go.Surface.SSig.variadic`). `...*T` has a rule
   -- of its own: with the first rule alone, `points ...*Point` fails to

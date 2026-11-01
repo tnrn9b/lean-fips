@@ -1596,8 +1596,9 @@ def nafLookupTable8SelectIntoSurface : List Go.Surface.SStmt :=
 /-! ## Declarations
 
   The package's type declarations, package clause and package-level
-  constants and variables, and (above, beside each whole function) each
-  whole function's head, for the declaration grammar of `Go/Grammar.lean`
+  constants and variables, and (above, beside each whole function and
+  each function of a file in `SIG_FILES` in tools/normalize-go.py) each
+  such function's head, for the declaration grammar of `Go/Grammar.lean`
   (`go_typedecl`, `go_package`, `go_sig`) and the `go` grammar.
 
   Each text is the pinned source after the mechanical normalization of a

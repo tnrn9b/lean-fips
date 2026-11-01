@@ -40,12 +40,25 @@ private def zeroEl : SExpr := .composite (some (.named none "Element")) []
 #guard checkInitializedSig.toSexp =
   "(sig nil \"checkInitialized\" (((\"points\") (variadic (ptr (named nil \"Point\"))))) ())"
 
--- `...T` after other groups, with names joining it, and with a result.
-#guard (fromExternal go_sig "func f(a int, b, c ...uint64) int" : SSig) =
+-- `...T` after other groups, a bare name joining the plain group before it,
+-- and a result.
+#guard (fromExternal go_sig "func f(a, b int, c ...uint64) int" : SSig) =
   { recv := none, name := "f",
-    params := [{ names := ["a"], ty := .basic "int" },
-               { names := ["b", "c"], ty := .slice (.basic "uint64") }],
+    params := [{ names := ["a", "b"], ty := .basic "int" },
+               { names := ["c"], ty := .slice (.basic "uint64") }],
     results := [.basic "int"], variadic := true }
+
+-- No bare name may join the variadic group: Go's type checker refuses
+-- `b, c ...uint64` ("can only use ... with final parameter in list"), though
+-- go/parser reads it, and so does the grammar (`JoinOk`); go-oracle refuses
+-- such a head too.
+set_option pp.mvars false in
+/-- error: Type mismatch when filling in blank 'ps': Type mismatch when filling in blank 'b': failed to synthesize
+  JoinOk true VarParam
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go_sig "func f(a int, b, c ...uint64) int" : SSig)
 
 -- A method with a variadic parameter, and `... T` with a space.
 #guard (fromExternal go_sig "func (v *Point) f(ps ... *Point) *Point" : SSig) =
@@ -79,6 +92,17 @@ private def zeroEl : SExpr := .composite (some (.named none "Element")) []
 #guard (fromExternal go "if a != b {\n    panic(\"subtle: slices have different lengths\")\n}"
     : List SStmt) =
   [.ifPanic (.binop "!=" (.ident "a") (.ident "b")) "subtle: slices have different lengths"]
+
+-- The message is a string literal (DSLean's string leaf), so any message
+-- without a backslash parses, and no word of a message is a keyword: `use`,
+-- `of` and `uninitialized`, and the subtle message's `slices` and
+-- `different`, are ordinary identifiers. (`have` stays unusable: it is a
+-- keyword of Lean's own term grammar, whose tokens every category shares.)
+#guard (fromExternal go "if a { panic(\"NAF digits must fit in int8\") }" : List SStmt) =
+  [.ifPanic (.ident "a") "NAF digits must fit in int8"]
+#guard (fromExternal go "use := of;\nuninitialized = slices + different" : List SStmt) =
+  [.define ["use"] [.ident "of"],
+   .assign [.ident "uninitialized"] [.binop "+" (.ident "slices") (.ident "different")]]
 
 /-! ## `var-split` and `field-qual` in the bodies -/
 

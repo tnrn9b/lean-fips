@@ -180,8 +180,9 @@ type fragmentEntry struct {
 	// original with the same rewrite made: a type `q.T` (and `q.T` as an
 	// operand) as `T` when q is StripQual, and `var a, b T` as one
 	// declaration per name (see converter.stripQual and converter.splitVars).
-	StripQual string `json:"stripqual,omitempty"`
-	SplitVars bool   `json:"splitvars,omitempty"`
+	StripQual  string   `json:"stripqual,omitempty"`
+	StripNames []string `json:"stripnames,omitempty"`
+	SplitVars  bool     `json:"splitvars,omitempty"`
 }
 
 // asts prints, in order: one body line per function entry (an entry without
@@ -353,8 +354,8 @@ func (c *converter) sig(fn *ast.FuncDecl) string {
 		// A variadic parameter `x ...T`, last in the list, prints its type as
 		// (variadic T), as Go.Surface.SSig.toSexp prints a variadic head.
 		if el, ok := p.Type.(*ast.Ellipsis); ok {
-			if i != len(fn.Type.Params.List)-1 || el.Elt == nil {
-				c.refuse(p, "variadic parameter (want `x ...T` last)")
+			if i != len(fn.Type.Params.List)-1 || el.Elt == nil || len(p.Names) != 1 {
+				c.refuse(p, "variadic parameter (want one `x ...T`, last)")
 			}
 			params = append(params, "(("+strings.Join(names, " ")+") (variadic "+c.typ(el.Elt)+"))")
 			continue
@@ -686,6 +687,15 @@ func astLine(e fragmentEntry) string {
 		fail("asts: %s: the signature does not make a plain function F", e.Name)
 	}
 	c := &converter{fset: fset, fn: e.Name, stripQual: e.StripQual, splitVars: e.SplitVars}
+	if e.StripQual != "" {
+		if len(e.StripNames) == 0 {
+			fail("asts: %s: stripqual %q with no stripnames", e.Name, e.StripQual)
+		}
+		c.stripNames = map[string]bool{}
+		for _, n := range e.StripNames {
+			c.stripNames[n] = true
+		}
+	}
 	if e.ConstsFile != "" {
 		_, pf := parsePinned(e.ConstsFile)
 		c.consts = fileConsts(pf)
@@ -706,11 +716,12 @@ type converter struct {
 	consts map[string]*big.Int
 	// stripQual, set only when reading an original body named with it
 	// (StripQual), is a package qualifier written away: `field.Element`
-	// renders as `Element` does, in a type and as an operand (`new(…)`).
-	// The normalizer writes the name unqualified (`field-qual` in
-	// tools/normalize-go.py), and refuses any other selector on the
-	// qualifier, so both readings name the same thing.
-	stripQual string
+	// renders as `Element` does, in a type and as an operand (`new(…)`),
+	// for the names in stripNames only; any other selector on the qualifier
+	// is refused, as the normalizer (`field-qual` in tools/normalize-go.py)
+	// refuses it, so a widened name list on one side shows as a refusal.
+	stripQual  string
+	stripNames map[string]bool
 	// splitVars, set only when reading an original body named with it
 	// (SplitVars), renders `var a, b T` (several names, a type, no value)
 	// as the declarations `var a T` and `var b T`, as the normalizer writes
@@ -855,6 +866,9 @@ func (c *converter) typ(e ast.Expr) string {
 			c.refuse(t, fmt.Sprintf("qualified type %T (want pkg.T)", t.X))
 		}
 		if c.stripQual != "" && pkg.Name == c.stripQual {
+			if !c.stripNames[t.Sel.Name] {
+				c.refuse(t, "selector "+pkg.Name+"."+t.Sel.Name+" on the qualifier written away")
+			}
 			return "(named nil " + quote(t.Sel.Name) + ")"
 		}
 		return "(named " + quote(pkg.Name) + " " + quote(t.Sel.Name) + ")"
@@ -1192,6 +1206,9 @@ func (c *converter) expr(e ast.Expr) string {
 		return "(call " + c.expr(e.Fun) + " " + c.exprs(e.Args) + ")"
 	case *ast.SelectorExpr:
 		if id, isId := e.X.(*ast.Ident); isId && c.stripQual != "" && id.Name == c.stripQual {
+			if !c.stripNames[e.Sel.Name] {
+				c.refuse(e, "selector "+id.Name+"."+e.Sel.Name+" on the qualifier written away")
+			}
 			return "(ident " + quote(e.Sel.Name) + ")"
 		}
 		return "(sel " + c.expr(e.X) + " " + quote(e.Sel.Name) + ")"

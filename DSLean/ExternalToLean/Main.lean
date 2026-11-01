@@ -7,11 +7,11 @@ open Lean Meta Tactic Elab Term Expr Command Qq
 
 
 /-- Set up an external parser category for a DSL with this name, and add some default elaborators that are a part of every DSL. -/
--- GOFIPS: `identCastFn`, `goIntLits` and `goLexical` threaded through; see `declareDefaultElaborators`.
-def initializeExternalCategory (cat : TSyntax `ident) (checkInjective? : Bool) (checkSujective? : Bool) (castFn : Option Expr) (identCastFn : Option Expr := none) (goIntLits : Bool := false) (goLexical : Bool := false) : CommandElabM Unit := do
+-- GOFIPS: `identCastFn`, `goIntLits`, `goLexical` and `strCastFn` threaded through; see `declareDefaultElaborators`.
+def initializeExternalCategory (cat : TSyntax `ident) (checkInjective? : Bool) (checkSujective? : Bool) (castFn : Option Expr) (identCastFn : Option Expr := none) (goIntLits : Bool := false) (goLexical : Bool := false) (strCastFn : Option Expr := none) : CommandElabM Unit := do
   elabCommand (← `(declare_syntax_cat $cat))
 
-  declareDefaultElaborators cat checkInjective? checkSujective? castFn identCastFn goIntLits goLexical
+  declareDefaultElaborators cat checkInjective? checkSujective? castFn identCastFn goIntLits goLexical strCastFn
 
 
 
@@ -325,6 +325,28 @@ partial def elabExternal (cat : Name) (input : Syntax) (expectedType? : Option E
         | _ => throwError m!"Internal assertion failed: malformed num syntax"
       | _ => throwError m!"Internal assertion failed: malformed num syntax"
     | _ => throwError m!"Internal assertion failed: malformed num syntax"
+
+  -- GOFIPS: the `stringCast` route (DSLean change 12). A DSL that declared
+  -- `(stringCast := f)` has a string-literal leaf (`declareDefaultElaborators`),
+  -- and a parsed literal elaborates to `f "text"`, its value as a `String`.
+  -- Only a literal with no backslash is accepted: Lean's string-literal
+  -- escapes and the external language's need not agree (Go's `\a`, `\ooo`
+  -- and `\uXXXX` are not Lean's), and with no escape the text between the
+  -- quotes is the value in both. No `stringCast` declared means no string
+  -- leaf is declared at all, and this branch never fires.
+  if input.getKind == (externalStrKind (mkIdent cat)) then
+    let some e ← liftCommandElabM <| getExternalEquivalence ⟨externalStrKind (mkIdent cat)⟩
+      | throwError m!"Internal assertion failed: no external equivalence found for key '{externalStrKind (mkIdent cat)}'"
+    let some strCastFn := e.postprocess | throwError m!"Internal assertion failed: a string leaf with no cast"
+    let lit := input.getArg 0
+    match lit with
+    | .node _ `str #[.atom _ raw] =>
+      if raw.contains '\\' then
+        throwError m!"string literal {raw}: a backslash escape is not accepted"
+      match lit.isStrLit? with
+      | some v => return mkApp strCastFn (mkStrLit v)
+      | none => throwError m!"Internal assertion failed: malformed str syntax"
+    | _ => throwError m!"Internal assertion failed: malformed str syntax"
 
   if input.getKind == (externalScientificKind (mkIdent cat)) then -- Hack: `scientific` numbers are processed separately since atoms don't play nice with numbers, so just manually translate them to `Real`s
     match input.getArg 0 with

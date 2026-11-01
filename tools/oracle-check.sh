@@ -206,6 +206,7 @@ for e in entries:
         o["constsfile"] = e["sigfile"]
     if "field-qual" in e["rewrites"]:
         o["stripqual"] = "field"
+        o["stripnames"] = ["Element"]
     if "var-split" in e["rewrites"]:
         o["splitvars"] = True
     orig.append(o)

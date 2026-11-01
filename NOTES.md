@@ -2010,6 +2010,19 @@ All existing grammar, rejection and DSLean tests pass; the pins in
 since those now parse (and `lower` refuses each of them, while `lowerFn`
 translates the slice, `break` inside a loop and the range loop).
 
+### 12. A string-literal leaf, opt-in (`stringCast`)
+
+Added later, with the edwards25519 point functions. A DSL that declares
+`(stringCast := f)` gets a string-literal leaf (`process_str`), declared and
+elaborated as the numeral leaf is (`declareDefaultElaborators`,
+`elabExternal`): a parsed interpreted string literal elaborates to
+`f "text"`. A literal containing a backslash is refused, because Lean's
+string escapes and Go's do not agree, and with no escape the text between
+the quotes is the value in both. A DSL without the clause declares no string
+leaf, so every other DSL, and `go_sig`, `go_typedecl` and `go_package`, parse
+as before. The `go` category uses it for the panic guard's message (see "The
+edwards25519 points"). Change 12 is opt-in; with it the count is twelve.
+
 ## The expression grammar
 
 `GoFips140Lean/Go/Grammar.lean` holds the rule table; `Tests/GrammarExpr.lean`
@@ -5365,20 +5378,42 @@ reaches lowering; no trusted file changed for this.
   (and `...*T`, which the scanner does not split, by a rule of its own).
   The head is marked `SSig.variadic` and the group's type is held as `[]T`,
   the type the parameter has in the body. Lowering does not read the mark
-  yet: a call `checkInitialized(p, q)` lowers as a call with two arguments
-  to a function of one parameter, which evaluation refuses (the arity check
-  of `bindParams`), so no wrong value can come of it; packing the trailing
-  arguments into a fresh slice is the lowering's to add. The heads of the
+  yet, so read without it a variadic head means a function taking a slice,
+  and a call of it means something other than Go's call, which packs the
+  trailing arguments into a fresh slice. Arity does not make that safe:
+  `bindParams` binds a parameter at the value's type, so for a variadic
+  `f(xs ...[N]T)` a call `f(a)` would bind `xs` to the array `a` and a
+  `range xs` would run over `a`'s elements, a wrong value and not a
+  refusal. Today's two call shapes happen to be refused, for two different
+  reasons: `checkInitialized(p, q)` by the arity check of `bindParams`, and
+  `checkInitialized(p)` (in `Point.Negate`) because `range` has no rule for
+  a pointer. Neither is an argument. So every call of a variadic function
+  is outside the fragment until lowering packs the trailing arguments, and
+  the normalizer enforces it: it refuses to emit a whole or link function
+  whose head is variadic or whose body calls a variadic function of its
+  package, unless that function is in `VARIADIC_LOWERED`, which is empty
+  (tools/normalize-go.py; its selftest shows the refusal firing). The heads of the
   point file are emitted (`SIG_FILES`) and compared by
   `oracle-check.sh asts` with go/parser's reading, which prints a variadic
   group as `(variadic T)`.
-* **The second panic message.** The guard rule for
-  `panic("edwards25519: use of uninitialized Point")` sits beside the one for
-  the subtle message. DSLean has no string leaf, so each admitted message is
-  spelled out as atoms, and `use`, `of` and `uninitialized` are now keywords
-  while the `go` category parses (no parsed body uses them as names). The
-  guard lowers to the existing `GoStmt.ifPanic`, so no `panic` statement is
-  added to the evaluated tree.
+* **Panic messages as string literals (DSLean change 12).** The guard
+  `if c { panic("…") }` used to spell its one message out as atoms, which
+  made every word of it a keyword of the `go` category (`slices`, `have`,
+  `different`), and a second message would have reserved more words; a
+  message that names a local of a body that needs it (scalar.go's
+  `panic("NAF digits must fit in int8")` beside a local `digits`) could not
+  have been admitted at all. DSLean now has an optional string-literal leaf,
+  declared by `(stringCast := f)` and built like the numeral leaf: a parsed
+  interpreted string with no backslash elaborates to `f "text"`. The `go`
+  category declares it with `Go.Surface.PanicMsg.mk`, a type only the panic
+  guard's slot accepts, so a string anywhere else parses and then fails to
+  elaborate (`GoExpr` still has no string; Tests/Rejection.lean pins the
+  error), and a backslash escape is refused, since Lean's escapes and Go's
+  differ. One rule, `"if" c "{" "panic" "(" m ")" "}"`, covers every
+  message, no word is reserved, and the subtle and edwards25519 guards parse
+  to the same trees as before. The other declaration categories declare no
+  string leaf. The guard lowers to the existing `GoStmt.ifPanic`, so no
+  `panic` statement is added to the evaluated tree.
 * **Already parsed.** The blank range key (`for _, p := range points`),
   `&&` and the empty literal `T{}` parse as they did; lowering refuses the
   first two and an empty struct literal, and the evaluator has no `==` on
