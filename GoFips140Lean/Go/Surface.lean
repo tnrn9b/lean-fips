@@ -161,6 +161,17 @@ inductive SExpr where
       node whether it is a dereference or a pointer type; in a type position
       the grammar reads it as `SType.ptr` instead (`Go.Surface.star`). -/
   | deref (e : SExpr)
+  /-- A slice expression `s[lo:hi]`, either bound absent as written
+      (`s[:hi]`, `s[lo:]`, `s[:]`). A three-index slice has no form. -/
+  | sliceExpr (s : SExpr) (lo hi : Option SExpr)
+  /-- `range e`, which go/parser reads as part of a `for` header and never as
+      an expression. The grammar parses it as an operand so that the header
+      `k, v := range e` can be read by the `:=` rule; only `mkForRange` takes
+      it apart, and `lower` refuses it anywhere else. -/
+  | rangeOf (e : SExpr)
+  /-- A string constant, as in `errors.New("…")`. The `go` grammar has no rule
+      for one (DSLean has no string leaf); it is built directly. -/
+  | str (s : String)
   deriving Repr
 
 /-- A Go statement. `forCount` is `for i := 0; i < bound; i++ { body }`;
@@ -195,6 +206,16 @@ inductive SStmt where
       0, as `Pow22523` counts from 1. -/
   | forFrom (i : String) (start : Nat) (bound : SExpr) (body : List SStmt)
   | ret (es : List SExpr)
+  /-- `for k, v := range e { body }`, or `for k := range e { body }` with
+      `v` absent. `_` as `v` is `some "_"`, as written. -/
+  | forRange (k : String) (v : Option String) (e : SExpr) (body : List SStmt)
+  /-- `break`, or `break L` with a label. -/
+  | brk (label : Option String)
+  /-- `continue`, or `continue L` with a label. -/
+  | cont (label : Option String)
+  /-- `if c { body }` with no `else`. The grammar produces it only for
+      `if c { break }`; `lower` refuses every other body. -/
+  | ifThen (c : SExpr) (body : List SStmt)
   deriving Repr
 
 /-! ### `DecidableEq SExpr`
@@ -298,6 +319,30 @@ def SExpr.eqDec : (a b : SExpr) → Decidable (a = b)
           match SExpr.eqDec e e' with
           | isTrue h => isTrue (by subst h; rfl)
           | isFalse h => isFalse (by intro e; injection e with e1; exact h e1)
+      all_goals exact isFalse nofun
+  | .sliceExpr s lo hi, b => by
+      cases b
+      case sliceExpr s' lo' hi' =>
+        exact
+          match SExpr.eqDec s s', SExpr.eqDecOpt lo lo', SExpr.eqDecOpt hi hi' with
+          | isTrue h1, isTrue h2, isTrue h3 => isTrue (by subst h1 h2 h3; rfl)
+          | isFalse h, _, _ => isFalse (by intro e; injection e with e1 e2 e3; exact h e1)
+          | _, isFalse h, _ => isFalse (by intro e; injection e with e1 e2 e3; exact h e2)
+          | _, _, isFalse h => isFalse (by intro e; injection e with e1 e2 e3; exact h e3)
+      all_goals exact isFalse nofun
+  | .rangeOf e, b => by
+      cases b
+      case rangeOf e' =>
+        exact
+          match SExpr.eqDec e e' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro e; injection e with e1; exact h e1)
+      all_goals exact isFalse nofun
+  | .str s, b => by
+      cases b
+      case str s' =>
+        exact decidable_of_iff (s = s')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
       all_goals exact isFalse nofun
 termination_by structural a => a
 
@@ -464,6 +509,43 @@ def SStmt.eqDec : (a b : SStmt) → Decidable (a = b)
       case ret es' =>
         exact decidable_of_iff (es = es')
           ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .forRange k v e body, b => by
+      cases b
+      case forRange k' v' e' body' =>
+        exact
+          match decEq k k', decEq v v', decEq e e', SStmt.eqDecList body body' with
+          | isTrue h1, isTrue h2, isTrue h3, isTrue h4 =>
+              isTrue (by subst h1 h2 h3 h4; rfl)
+          | isFalse h, _, _, _ =>
+              isFalse (by intro e; injection e with e1 e2 e3 e4; exact h e1)
+          | _, isFalse h, _, _ =>
+              isFalse (by intro e; injection e with e1 e2 e3 e4; exact h e2)
+          | _, _, isFalse h, _ =>
+              isFalse (by intro e; injection e with e1 e2 e3 e4; exact h e3)
+          | _, _, _, isFalse h =>
+              isFalse (by intro e; injection e with e1 e2 e3 e4; exact h e4)
+      all_goals exact isFalse nofun
+  | .brk l, b => by
+      cases b
+      case brk l' =>
+        exact decidable_of_iff (l = l')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .cont l, b => by
+      cases b
+      case cont l' =>
+        exact decidable_of_iff (l = l')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .ifThen c body, b => by
+      cases b
+      case ifThen c' body' =>
+        exact
+          match decEq c c', SStmt.eqDecList body body' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
+          | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
       all_goals exact isFalse nofun
 termination_by structural a => a
 

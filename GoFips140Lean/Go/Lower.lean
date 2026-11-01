@@ -55,8 +55,18 @@ def basicType? : String → Option GoType
   | "int" => some .int
   | _ => none
 
+/-- A predeclared type name, as a whole function sees it (`resolve`): the
+    seven basic types, `uint`, which is `uint64` on the 64-bit target
+    Prelude assumption (A1) fixes, and `error`. `lower`, which reads `var x T`
+    without a type table, keeps to the seven (`basicType?`). -/
+def typeName? (n : String) : Option GoType :=
+  match basicType? n with
+  | some t => some t
+  | none => if n == "uint" then some .uint64 else if n == "error" then some .error else none
+
 /-- A binary operator, by Go's spelling. `/`, `%`, `&&` and `||` are absent:
-    `GoBinOp` has none of them. -/
+    `GoBinOp` had none of them when `lower` was written, and `lower` keeps
+    refusing them; a whole function (`fBinOp?`) has `/` and `%`. -/
 def binOp? : String → Option GoBinOp
   | "^" => some .xor
   | "&" => some .and
@@ -134,6 +144,10 @@ def expr : SExpr → Except Refusal GoExpr
   | .addrOf _ => refuse "addrOf" "address-of"
   | .typeExpr _ => refuse "typeExpr" "type in expression position"
   | .deref _ => refuse "deref" "dereference (the evaluated tree has no pointers)"
+  | .sliceExpr _ _ _ =>
+      refuse "sliceExpr" "a slice expression (only `lowerFn`, which knows the operand's type, translates one)"
+  | .rangeOf _ => refuse "rangeOf" "`range` outside a `for` header"
+  | .str _ => refuse "str" "a string constant (only `errors.New` takes one, in `lowerFn`)"
 
 /-- A list of expressions, each translated. -/
 def exprs : List SExpr → Except Refusal (List GoExpr)
@@ -191,6 +205,11 @@ def stmt : SStmt → Except Refusal GoStmt
   | .ret [] => .ok .retVoid
   | .ret [e] => return .ret (← expr e)
   | .ret _ => refuse "ret" "at most one result"
+  | .forRange _ _ _ _ =>
+      refuse "forRange" "a range loop (only `lowerFn`, which knows the operand's type, translates one)"
+  | .brk _ => refuse "brk" "`break` (only `lowerFn`, which knows the enclosing loops, translates one)"
+  | .cont _ => refuse "cont" "`continue` (only `break` leaves a loop early)"
+  | .ifThen _ _ => refuse "ifThen" "an `if` block (only `lowerFn` translates `if c { break }`)"
 
 /-- A statement list, each translated. -/
 def stmts : List SStmt → Except Refusal (List GoStmt)
@@ -224,7 +243,28 @@ def lowered (s : List Surface.SStmt) (h : (lower s).isOk = true) : List GoStmt :
   * `x[i]` is `load (idx (deref x) i)` when `x : *[n]T` (Go indexes through
     the pointer implicitly), `load (idx x i)` for a local `[n]T`, and the
     slice `index x i` for a slice; `x[i] = e` is the matching `store`, or
-    `assignIdx` for a slice. Any other type is refused.
+    for a slice `assignIdx` (the store slice) under `lowerFn` and a store
+    to the heap-slice place `sliceIdx x i` under `lowerProgFn`. Any other
+    type is refused.
+  * `x[lo:hi]` is `slice x lo hi` for a slice or a pointer to an array, and
+    `slice (addr x) lo hi` for a local array, which is then moved to the
+    heap (see "Arrays on the heap"); an absent `lo` is 0 and an absent `hi`
+    `len(x)` or the array's length. `len` of an array or of a pointer to
+    one is that length, a constant `int`; `cap(s)` is `cap s`.
+  * `make([]T, k)` with a constant `k`, as a whole right-hand side, is
+    `makeSlice T k`; `copy(d, s)` as a statement, or as `n := copy(d, s)`,
+    is `copyTo`. `append` is refused.
+  * `for k, v := range e { … }` and `for k := range e { … }` are `forRange`
+    over an array, a slice or an array literal (built in a temporary first);
+    `break` inside a loop is `brk`, and `if c { break }` is `brkIf c`.
+    `continue`, a label, and any other `if` block are refused.
+  * `l1, l2 = e1, e2` is `store2`, its calls lifted in Go's order (the
+    targets' index operands, then the values); `a, b := e1, e2` binds the
+    names after computing every value.
+  * `/` and `%` are `div` and `mod`, signed or unsigned. `errors.New(s)`
+    for a constant string is `errNew s`, and `nil` the nil `error`.
+  * A slice never goes where a slice of another element type is wanted
+    (`sliceOk`): the evaluator does not tell them apart.
   * `&x` is `addr (var x)`; `&e.f` is `addr (fld (deref e) f)` for
     `e : *S`, and `addr (fld e f)` for a local struct. `e.f` as a value is
     the matching `load`, and `*p` as a value is `load (deref p)`.
@@ -265,7 +305,9 @@ def lowered (s : List Surface.SStmt) (h : (lower s).isOk = true) : List GoStmt :
   of the expression they occur in into fresh temporaries, which the
   evaluator then reads as ordinary locals. Only `lowerProgFn`, which is given
   the package's result types and variables (`Pkg`), can lower them; with no
-  package (`lowerFn`) each is refused as before.
+  package (`lowerFn`) each is refused as before. A call `p.F(…)` into another
+  package resolves through the `Pkg`'s package table (`PkgTable`) to the
+  function `p.F` of a program linked from several packages.
 
   Names are checked too: an identifier that is neither a parameter, a local,
   a local constant declared before it, nor a name of the package's `Pkg`, is
@@ -300,6 +342,23 @@ abbrev TypeTable := List (String × GoType)
     uint64(0x0), 0xffffffffffffffff)`. -/
 abbrev SigTable := List (String × List GoType)
 
+/-- A function of another package as a caller sees it: its parameter types
+    and its result types, resolved against that package's own type table
+    (`extTable`). -/
+abbrev ExtFn := List GoType × List GoType
+
+/-- The packages a body may call into, by the name the body calls them by
+    (`subtle`, `byteorder`), each with its functions keyed by unqualified
+    name (`ConstantTimeCompare`) as a caller sees them (`ExtFn`). A call
+    `p.F(…)`, where `p` is no parameter, local, constant or package variable,
+    is a call of the function `p.F` of a program linked from several packages
+    (`qualify` and `linkFuncs` in Go/Program.lean). The parameter types type
+    a constant argument, as `SigTable` does for the package's own functions,
+    and check a slice argument's element type; the result types type the
+    temporary a call used as a value is lifted into. `math/bits` is not in
+    it: `bits.F` keeps its own translation, the tuple assignment. -/
+abbrev PkgTable := List (String × List (String × ExtFn))
+
 /-- What a function body sees of its package besides types and parameter
     types, for `lowerProgFn`:
 
@@ -313,13 +372,36 @@ abbrev SigTable := List (String × List GoType)
       when it is typed. A use is `lit k`, or `conv T (lit k)` when typed.
     * `inits`: each package variable's initialiser, in declaration order, as
       `runProgWith` takes them.
+    * `imports`: the other packages the body may call into (`PkgTable`).
+    * `name`: the package's name, when the body is for a program linked
+      from several packages (`runPkgs`). Linking qualifies every function
+      and package variable with its package's name and does not rewrite
+      bodies, so a body then calls its own package's functions and reads its
+      package variables by their qualified names (`Pkg.qual`). With no name,
+      the names are as `Program` keys a single package.
 
-    `pkgOf` builds one from a package's signatures and declarations. -/
+    `pkgOf` builds one from a package's signatures and declarations, with no
+    imports and no name; `withImports` and `withName` add them. -/
 structure Pkg where
   results : List (String × List Surface.SType) := []
   globals : List (String × Surface.SType) := []
   consts : List (String × Nat × Option GoType) := []
   inits : List (String × GoExpr) := []
+  imports : PkgTable := []
+  name : Option String := none
+
+/-- `pk` with the packages `pt` it may call into. -/
+def Pkg.withImports (pk : Pkg) (pt : PkgTable) : Pkg := { pk with imports := pt }
+
+/-- `pk` for a program linked from several packages, as the package `n`. -/
+def Pkg.withName (pk : Pkg) (n : String) : Pkg := { pk with name := some n }
+
+/-- The name a body uses for its own package's function or package variable
+    `x`: qualified with the package's name when it has one. -/
+def Pkg.qual (pk : Pkg) (x : String) : String :=
+  match pk.name with
+  | none => x
+  | some p => qualify p x
 
 namespace Lower
 
@@ -349,7 +431,10 @@ def resolve (tt : TypeTable) : SType → Except Refusal GoType
       | none, none =>
           match tt.lookup n with
           | some t => .ok t
-          | none => unknownType none n
+          | none =>
+              match typeName? n with
+              | some t => .ok t
+              | none => unknownType none n
       | some q, _ => unknownType (some q) n
   | .array k t => return .array k (← resolve tt t)
   | .ptr t => return .ptr (← resolve tt t)
@@ -388,7 +473,10 @@ def resolveDecl (ds : List STypeDecl) : Nat → SType → Except Refusal GoType
       | none, none =>
           match declOf ds n with
           | some t => resolveDecl ds k t
-          | none => unknownType none n
+          | none =>
+              match typeName? n with
+              | some t => .ok t
+              | none => unknownType none n
       | some q, _ => unknownType (some q) n
   | k + 1, .array m t => return .array m (← resolveDecl ds k t)
   | k + 1, .ptr t => return .ptr (← resolveDecl ds k t)
@@ -451,7 +539,8 @@ def typeTableFrom (all : List STypeDecl) : List STypeDecl → Except Refusal Typ
     which `lowerFnCore` checks no call could have changed; `prog` says
     whether several results are returned as one struct (`lowerProgFn`); and
     `resTypes` and `resNames` are the function's result types and the names
-    of its named results. -/
+    of its named results. `loop` says whether the statement being
+    translated is inside a loop body, where `break` may stand. -/
 structure Scope where
   params : List (String × SType)
   locals : List (String × Option SType)
@@ -464,6 +553,7 @@ structure Scope where
   prog : Bool := false
   resTypes : List GoType := []
   resNames : List String := []
+  loop : Bool := false
 
 /-- The declared type of `x` (`some none` for a `:=` local), or `none` when
     `x` is not in scope. -/
@@ -486,6 +576,13 @@ def tempName (n : Nat) : String := "%t" ++ toString n
 def Scope.fresh (sc : Scope) (t : SType) : String × Scope :=
   let x := tempName sc.next
   (x, { sc with locals := (x, some t) :: sc.locals, next := sc.next + 1,
+                temps := x :: sc.temps })
+
+/-- A fresh temporary whose type is not recorded, for a value that is
+    only evaluated (`_ = e`). -/
+def Scope.freshAny (sc : Scope) : String × Scope :=
+  let x := tempName sc.next
+  (x, { sc with locals := (x, none) :: sc.locals, next := sc.next + 1,
                 temps := x :: sc.temps })
 
 /-- The type of `x` when it names a package variable here: not a local
@@ -516,12 +613,13 @@ def nameType (tt : TypeTable) (sc : Scope) (x : String) : Option GoType :=
       | .error _ => none
   | _ => none
 
-/-- Is the name a type: basic, or in the table? -/
+/-- Is the name a type: basic, in the table, `uint` or `error`
+    (`typeName?`)? -/
 def isTypeName (tt : TypeTable) (n : String) : Bool :=
-  (basicType? n).isSome || (tt.lookup n).isSome
+  (basicType? n).isSome || (tt.lookup n).isSome || n == "uint" || n == "error"
 
 /-- May a parameter or a local be called `x`? Not `_`, not a type name and
-    not `bits`, and for a local not a parameter's name. A local named like a
+    not `bits` or `errors`, and for a local not a parameter's name. A local named like a
     type or like the `bits` package would shadow it, which Go allows; it is
     refused instead, so that a conversion `T(e)` and a call `bits.F(…)` are
     recognised without a scan of the scope. Nor may any name be a local
@@ -532,6 +630,8 @@ def nameOk (tt : TypeTable) (sc : Scope) (construct x : String) : Except Refusal
   if x == "_" then refuse construct "the blank identifier as a declared name"
   else if isTypeName tt x || x == "bits" then
     refuse construct s!"a name, {x}, that shadows a type or the bits package"
+  else if x == "errors" then
+    refuse construct "a name, errors, that shadows the errors package"
   else if (sc.params.lookup x).isSome then
     refuse construct s!"a local, {x}, that redeclares a parameter"
   else if (sc.consts.lookup x).isSome then
@@ -568,7 +668,9 @@ def namedConv (tt : TypeTable) (n : String) (a : GoExpr) : Except Refusal GoExpr
   | none, some t =>
       if isIntType t then .ok (.conv t a)
       else refuse "call" s!"conversion to {n} (want an integer type)"
-  | none, none => refuse "call" s!"call of {n} in expression position (a call's result is not lowered; want it as a statement)"
+  | none, none =>
+      if n == "uint" then .ok (.conv .uint64 a)
+      else refuse "call" s!"call of {n} in expression position (a call's result is not lowered; want it as a statement)"
 
 /-- Is the translated expression a bare untyped constant? -/
 def isLit : GoExpr → Bool
@@ -724,6 +826,62 @@ def typedConstStep (tt : TypeTable) (sc : Scope) (x : String) (t : SType) (e : S
 
 mutual
 
+/-- A resolved type written back as a surface type, for a name whose type
+    lowering knows only resolved (a range variable, a temporary holding
+    another package's result). `resolve tt (stypeOf g) = g` for every `g`:
+    the basic names resolve to themselves, `error` is `typeName?`'s, and
+    arrays, slices, pointers and structs are rebuilt. -/
+def stypeOf : GoType → SType
+  | .byte => .basic "byte"
+  | .uint8 => .basic "uint8"
+  | .uint32 => .basic "uint32"
+  | .uint64 => .basic "uint64"
+  | .int32 => .basic "int32"
+  | .int64 => .basic "int64"
+  | .int => .basic "int"
+  | .error => .named none "error"
+  | .slice t => .slice (stypeOf t)
+  | .array n t => .array n (stypeOf t)
+  | .ptr t => .ptr (stypeOf t)
+  | .strct fs => .strct (stypeOfFields fs)
+termination_by structural t => t
+
+/-- `stypeOf` over a struct's fields. -/
+def stypeOfFields : List (String × GoType) → List (String × SType)
+  | [] => []
+  | (f, t) :: fs => (f, stypeOf t) :: stypeOfFields fs
+termination_by structural fs => fs
+
+end
+
+/-- A binary operator of a whole function, by Go's spelling: `binOp?`'s, and
+    `/` and `%`, which the evaluator gives Go's rules at every integer type
+    it has, signed and unsigned (`Go/Semantics.lean`, Prelude (A5)). Every
+    integer type of `GoType` has them, so no operand type is refused here;
+    an operand of another type is refused by the evaluator. -/
+def fBinOp? (op : String) : Option GoBinOp :=
+  match binOp? op with
+  | some o => some o
+  | none => if op == "/" then some .div else if op == "%" then some .mod else none
+
+/-- `a / b` or `a % b` on two untyped constants, folded as Go folds a
+    constant expression (`b ≠ 0`; both are natural numbers, so truncation
+    toward zero is Nat's division). `none` for any other operator. -/
+def foldDiv (op : String) (a b : Nat) : Option Nat :=
+  if op == "/" then some (a / b) else if op == "%" then some (a % b) else none
+
+/-- The length of the array the surface expression `s` names, when it is a
+    name of an array type or of a pointer to one: `len(s)` is then that
+    constant, as Go gives it. -/
+def arrayLen? (tt : TypeTable) (sc : Scope) : SExpr → Option Nat
+  | .ident x =>
+      match nameType tt sc x with
+      | some (.array n _) | some (.ptr (.array n _)) => some n
+      | _ => none
+  | _ => none
+
+mutual
+
 /-- An expression of a function body in scope `sc`. -/
 def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
   | .lit n => .ok (.lit n)
@@ -741,14 +899,18 @@ def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
             | some (k, some t) => .ok (.conv t (.lit k))
             | some (k, none) => .ok (.lit k)
             | none =>
-              refuse "ident" s!"{x} is not a parameter or a local (a package-level name, such as a named constant, is not lowered)"
+              -- `nil`, not shadowed, is the nil `error`: the only nil the
+              -- evaluator has. Compared with or stored where another
+              -- type's nil is meant, the evaluator refuses it.
+              if x == "nil" then .ok .errNil
+              else refuse "ident" s!"{x} is not a parameter or a local (a package-level name, such as a named constant, is not lowered)"
   | .unop op e =>
       match op with
       | "^" => return .bnot (← fexpr tt sc e)
       | "-" => return .neg (← fexpr tt sc e)
       | _ => refuse "unop" s!"operator {op}"
   | .binop op l r =>
-      match binOp? op with
+      match fBinOp? op with
       | some o => do
           let l' ← fexpr tt sc l
           let r' ← fexpr tt sc r
@@ -757,7 +919,12 @@ def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
           | .lit a, .lit b =>
               match foldLits op a b with
               | some k => return .lit k
-              | none => return .bin o l' r'
+              | none =>
+                  if b == 0 && (op == "/" || op == "%") then
+                    refuse "binop" "division by the constant zero (Go refuses it at compile time)"
+                  else match foldDiv op a b with
+                    | some k => return .lit k
+                    | none => return .bin o l' r'
           | _, _ => return .bin o l' r'
       | none => refuse "binop" s!"operator {op}"
   | .index s i => do
@@ -770,11 +937,29 @@ def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
           | some (.slice _) => return .index (.var x) i'
           | _ => refuse "index" s!"index of {x} (want a pointer to an array, an array or a slice)"
       | _ => refuse "index" "indexed operand (want a name)"
+  -- `errors.New(s)` for a constant string `s`, matched before the
+  -- arguments are translated (a string constant is no value elsewhere); no
+  -- local is named `errors` (`nameOk`).
+  | .call (.sel (.ident "errors") "New") [.str m] => .ok (.errNew m)
+  | .call (.sel (.ident "errors") "New") _ =>
+      refuse "call" "errors.New with an argument that is not a constant string"
   | .call f args => do
       let as ← fexprs tt sc args
       match f, as, args with
-      | .ident "len", [a], _ => return .len a
+      -- `len` of an array or of a pointer to one is the array's length, a
+      -- constant `int`, as Go gives it; of anything else it is `len`.
+      | .ident "len", [a], [s] =>
+          match arrayLen? tt sc s with
+          | some n => return .conv .int (.lit n)
+          | none => return .len a
+      | .ident "cap", [a], _ => return .cap a
       | .ident "min", [a, b], _ => return .min2 a b
+      | .ident "append", _, _ => refuse "call" "append (a slice that grows is not modelled)"
+      | .ident "make", _, _ =>
+          refuse "call" "make in expression position (want `x := make([]T, k)`)"
+      | .ident "copy", _, _ =>
+          refuse "call" "copy used as a value (want it as a statement or `n := copy(…)`)"
+
       -- No local is named like a type (`nameOk`), so a type name here is
       -- the type.
       | .ident n, [a], _ => namedConv tt n a
@@ -839,7 +1024,31 @@ def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
           | some (.ptr _) => .ok (.load (.deref (.var p)))
           | _ => refuse "deref" s!"dereference of {p}, which is not a pointer"
       | _ => refuse "deref" "dereference of an operand that is not a name"
+  -- `s[lo:hi]`, each bound defaulting as Go defaults it: `lo` to 0 and `hi`
+  -- to `len(s)` for a slice and to `N` for an array or a pointer to one. A
+  -- local array is sliced through its address, which marks it for the heap
+  -- (`promoteArrays`); slicing a frame pointer stops evaluation.
+  | .sliceExpr s lo hi => do
+      let lo' ← fexprOpt tt sc lo
+      let hi' ← fexprOpt tt sc hi
+      let lo' := lo'.getD (.lit 0)
+      match s with
+      | .ident x =>
+          match nameType tt sc x with
+          | some (.slice _) => return .slice (.var x) lo' (hi'.getD (.len (.var x)))
+          | some (.ptr (.array n _)) => return .slice (.var x) lo' (hi'.getD (.lit n))
+          | some (.array n _) => return .slice (.addr (.var x)) lo' (hi'.getD (.lit n))
+          | _ => refuse "sliceExpr" s!"slice of {x} (want a slice, an array or a pointer to an array)"
+      | _ => refuse "sliceExpr" "sliced operand (want a name)"
+  | .rangeOf _ => refuse "rangeOf" "`range` outside a `for` header"
+  | .str _ => refuse "str" "a string constant other than the argument of errors.New"
 termination_by structural e => e
+
+/-- A bound of a slice expression, when it is written. -/
+def fexprOpt (tt : TypeTable) (sc : Scope) : Option SExpr → Except Refusal (Option GoExpr)
+  | none => .ok none
+  | some e => return some (← fexpr tt sc e)
+termination_by structural o => o
 
 /-- A list of expressions, each translated in scope `sc`. -/
 def fexprs (tt : TypeTable) (sc : Scope) : List SExpr → Except Refusal (List GoExpr)
@@ -928,8 +1137,10 @@ def fvalue (tt : TypeTable) (sc : Scope) (construct : String) (e : SExpr) :
     the target's type: a local (refused for a name of pointer type, which is
     never assigned; its type is unknown for a `:=` local), an element through
     a pointer to an array or of a local array, a field of a struct or
-    through a pointer to one, or the target of a pointer. A slice element is
-    not a location; see `fstmt`. -/
+    through a pointer to one, or the target of a pointer. In a program
+    (`lowerProgFn`) an element of a slice is the heap-slice place
+    `sliceIdx`; under `lowerFn` a slice element is not a location (its one
+    assignment is `assignIdx`, see `fstmt`). -/
 def target (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal (GoPlace × Option GoType)
   | .ident x =>
       if !sc.has x then refuse "assign" s!"{x} is not a parameter or a local"
@@ -941,6 +1152,9 @@ def target (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal (GoPlace × 
       match nameType tt sc x with
       | some (.ptr (.array _ t)) => return (.idx (.deref (.var x)) i', some t)
       | some (.array _ t) => return (.idx (.var x) i', some t)
+      | some (.slice t) =>
+          if sc.prog then return (.sliceIdx (.var x) i', some t)
+          else refuse "assign" s!"element of {x} (want a pointer to an array or an array)"
       | _ => refuse "assign" s!"element of {x} (want a pointer to an array or an array)"
   | .deref (.ident p) =>
       match nameType tt sc p with
@@ -964,6 +1178,84 @@ def tupleTarget (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal (Option
   | .ident "_" => .ok none
   | e => return some (← target tt sc e).1
 
+/-- The element type of the slice the translated expression evaluates to,
+    when lowering knows it: a name of slice type, a slice of a name (a slice,
+    a pointer to an array, or a local array through its address) and
+    `make`. -/
+def sliceElem? (tt : TypeTable) (sc : Scope) : GoExpr → Option GoType
+  | .var y =>
+      match nameType tt sc y with
+      | some (.slice t) => some t
+      | _ => none
+  | .slice (.var y) _ _ =>
+      match nameType tt sc y with
+      | some (.slice t) | some (.ptr (.array _ t)) => some t
+      | _ => none
+  | .slice (.addr (.var y)) _ _ =>
+      match nameType tt sc y with
+      | some (.array _ t) => some t
+      | _ => none
+  | .makeSlice t _ => some t
+  | _ => none
+
+/-- A slice value may go where a slice is wanted only if their element types
+    agree: lowering never puts a `[]uint64` where a `[]byte` is meant. The
+    evaluator does not check it (`sameKind` treats every heap slice alike),
+    so this is where it is kept. `want` is the type of where the value goes,
+    when known; a value whose element type lowering does not know passes. -/
+def sliceOk (tt : TypeTable) (sc : Scope) (c : String) (want : Option GoType) (v : GoExpr) :
+    Except Refusal Unit :=
+  match want with
+  | some (.slice t) =>
+      match sliceElem? tt sc v with
+      | some u =>
+          if u == t then .ok ()
+          else refuse c "a slice of one element type where a slice of another is wanted"
+      | none => .ok ()
+  | _ => .ok ()
+
+/-- `sliceOk` for call arguments against the parameter types. -/
+def argsSliceOk (tt : TypeTable) (sc : Scope) (c : String) :
+    List GoType → List GoExpr → Except Refusal Unit
+  | t :: ts, g :: gs => do sliceOk tt sc c (some t) g; argsSliceOk tt sc c ts gs
+  | _, _ => .ok ()
+
+/-- In a program, the slice arguments of a call of the package's function
+    `k` against its parameter types (from the signature table), when it has
+    them. Under `lowerFn` nothing is checked, so its translations cost what
+    they cost before. -/
+def checkArgs (tt : TypeTable) (sc : Scope) (st : SigTable) (c k : String)
+    (gs : List GoExpr) : Except Refusal Unit :=
+  if sc.prog then
+    match st.lookup k with
+    | some ts => argsSliceOk tt sc c ts gs
+    | none => .ok ()
+  else .ok ()
+
+/-- The function a call `p.F(…)` names in another package (`PkgTable`):
+    its qualified name `p.F` and how a caller sees it, when `p` is a package
+    of the table that no parameter, local, constant or package variable
+    shadows. A name of the table without `F` is refused. -/
+def qualOf (sc : Scope) (c : String) : SExpr → String → Except Refusal (Option (String × ExtFn))
+  | .ident p, f =>
+      match sc.pkg.imports.lookup p with
+      | none => .ok none
+      | some fs =>
+          if sc.has p || (sc.pkg.globals.lookup p).isSome || (sc.consts.lookup p).isSome then
+            .ok none
+          else match fs.lookup f with
+            | some x => .ok (some (qualify p f, x))
+            | none => refuse c s!"{p}.{f}, which the package table does not hold"
+  | _, _ => .ok none
+
+/-- The one result type of another package's function `k`, for a call whose
+    value is used. -/
+def extResult (c k : String) (x : ExtFn) : Except Refusal GoType :=
+  match x.2 with
+  | [t] => .ok t
+  | [] => refuse c s!"a call of {k}, which returns no value, used as a value"
+  | _ => refuse c s!"a call of {k}, which returns several values, in expression position"
+
 /-- Call arguments, each a bare constant given its parameter's type. -/
 def typedArgs (f : String) : List GoType → List GoExpr → Except Refusal (List GoExpr)
   | [], [] => .ok []
@@ -980,6 +1272,15 @@ def callArgs (st : SigTable) (f : String) (as : List GoExpr) : Except Refusal (L
     | none => refuse "exprStmt"
         s!"an untyped constant argument to {f}, whose signature is not in the signature table"
   else .ok as
+
+/-- The arguments of a call of another package's function `k`: the right
+    number, each bare constant given its parameter's type, each slice of its
+    parameter's element type. -/
+def extArgs (tt : TypeTable) (sc : Scope) (c k : String) (x : ExtFn) (as : List GoExpr) :
+    Except Refusal (List GoExpr) := do
+  let gs ← typedArgs k x.1 as
+  argsSliceOk tt sc c x.1 gs
+  return gs
 
 /-- The `math/bits` function `bits.F` and its arity. -/
 def builtin? : String → Option (Builtin × Nat)
@@ -1050,10 +1351,11 @@ def keepWhole (sc : Scope) (e : SExpr) : Bool :=
     | .ident x => (sc.globalType x).isSome
     | _ => false
 
-/-- Is the name a function of the package: not `len`, `min`, `new`, a type
-    or a name in scope? -/
+/-- Is the name a function of the package: not `len`, `min`, `new`, `cap`,
+    `copy`, `append`, `make`, a type or a name in scope? -/
 def userFn (tt : TypeTable) (sc : Scope) (f : String) : Bool :=
-  !(f == "len" || f == "min" || f == "new" || isTypeName tt f || sc.has f)
+  !(f == "len" || f == "min" || f == "new" || f == "cap" || f == "copy" || f == "append"
+    || f == "make" || isTypeName tt f || sc.has f)
 
 /-- A call argument, after lifting: `new(T)` is `newObj T`, a package
     variable `global x`, and anything else an expression. -/
@@ -1064,7 +1366,7 @@ def argExpr (tt : TypeTable) (sc : Scope) (e : SExpr) : Except Refusal GoExpr :=
       match e with
       | .ident x =>
           match sc.globalType x with
-          | some _ => .ok (.global x)
+          | some _ => .ok (.global (sc.pkg.qual x))
           | none => fexpr tt sc e
       | _ => fexpr tt sc e
 
@@ -1085,7 +1387,7 @@ def recvOf (tt : TypeTable) (sc : Scope) (c m : String) : SExpr → Except Refus
       | some _ => refuse c s!"method call on {r} (want a pointer to a named type)"
       | none =>
           match sc.globalType r with
-          | some (.ptr (.named none s)) => .ok (.global r, s)
+          | some (.ptr (.named none s)) => .ok (.global (sc.pkg.qual r), s)
           | some _ => refuse c s!"method call on {r} (want a pointer to a named type)"
           | none => refuse c s!"{r}.{m}(…) as a statement (want a function or a method call)"
   | e =>
@@ -1130,7 +1432,7 @@ def lift (tt : TypeTable) (st : SigTable) (sc : Scope) :
       match sc.globalType x with
       | some t =>
           let (tmp, sc') := sc.fresh t
-          .ok ([.define tmp (.global x)], sc', .ident tmp)
+          .ok ([.define tmp (.global (sc.pkg.qual x))], sc', .ident tmp)
       | none => .ok ([], sc, .ident x)
   | .unop op e => do
       let (s, sc, e) ← lift tt st sc e
@@ -1150,6 +1452,15 @@ def lift (tt : TypeTable) (st : SigTable) (sc : Scope) :
       let (s, sc, e) ← lift tt st sc e
       return (s, sc, .deref e)
   | .typeExpr t => .ok ([], sc, .typeExpr t)
+  | .sliceExpr a lo hi => do
+      let (s1, sc, a) ← lift tt st sc a
+      let (s2, sc, lo) ← liftOpt tt st sc lo
+      let (s3, sc, hi) ← liftOpt tt st sc hi
+      return (s1 ++ s2 ++ s3, sc, .sliceExpr a lo hi)
+  | .rangeOf e => do
+      let (s, sc, e) ← lift tt st sc e
+      return (s, sc, .rangeOf e)
+  | .str m => .ok ([], sc, .str m)
   | .composite t elems => do
       let (s, sc, elems) ← liftElems tt st sc elems
       return (s, sc, .composite t elems)
@@ -1180,10 +1491,18 @@ def lift (tt : TypeTable) (st : SigTable) (sc : Scope) :
           return (s, sc, .call (.ident "new") as)
   | .call (.sel r m) args =>
       match r with
-      | .ident "bits" => do
+      | .ident "bits" | .ident "errors" => do
           let (s, sc, as) ← liftEs tt st sc args
           return (s, sc, .call (.sel r m) as)
       | _ => do
+        match ← qualOf sc "call" r m with
+        | some (k, x) => do
+          let t ← extResult "call" k x
+          let (s, sc, as) ← liftArgs tt st sc args
+          let gs ← extArgs tt sc "call" k x (← argExprs tt sc as)
+          let (tmp, sc') := sc.fresh (stypeOf t)
+          return (s ++ [.callTo (some (.var tmp)) k gs], sc', .ident tmp)
+        | none => do
           let (s1, sc, r) ← if keepWhole sc r then pure ([], sc, r) else lift tt st sc r
           let (recv, s) ← recvOf tt sc "call" m r
           let k := s!"{s}.{m}"
@@ -1191,15 +1510,17 @@ def lift (tt : TypeTable) (st : SigTable) (sc : Scope) :
           let t ← callResult sc "call" k
           let (s2, sc, as) ← liftArgs tt st sc args
           let gs ← callArgs st k (recv :: (← argExprs tt sc as))
+          checkArgs tt sc st "call" k gs
           let (tmp, sc') := sc.fresh t
-          return (s1 ++ s2 ++ [.callTo (some (.var tmp)) k gs], sc', .ident tmp)
+          return (s1 ++ s2 ++ [.callTo (some (.var tmp)) (sc.pkg.qual k) gs], sc', .ident tmp)
   | .call (.ident f) args =>
       if userFn tt sc f then do
         let t ← callResult sc "call" f
         let (s, sc, as) ← liftArgs tt st sc args
         let gs ← callArgs st f (← argExprs tt sc as)
+        checkArgs tt sc st "call" f gs
         let (tmp, sc') := sc.fresh t
-        return (s ++ [.callTo (some (.var tmp)) f gs], sc', .ident tmp)
+        return (s ++ [.callTo (some (.var tmp)) (sc.pkg.qual f) gs], sc', .ident tmp)
       else do
         let (s, sc, as) ← liftEs tt st sc args
         return (s, sc, .call (.ident f) as)
@@ -1207,6 +1528,15 @@ def lift (tt : TypeTable) (st : SigTable) (sc : Scope) :
       let (s, sc, as) ← liftEs tt st sc args
       return (s, sc, .call f as)
 termination_by structural e => e
+
+/-- `lift` over a slice expression's bound, when it is written. -/
+def liftOpt (tt : TypeTable) (st : SigTable) (sc : Scope) :
+    Option SExpr → Except Refusal (List GoStmt × Scope × Option SExpr)
+  | none => .ok ([], sc, none)
+  | some e => do
+      let (s, sc, e) ← lift tt st sc e
+      return (s, sc, some e)
+termination_by structural o => o
 
 /-- `lift` over a call's arguments, left to right, passing `new(T)` and a
     package variable as they are (`keepWhole`). -/
@@ -1257,8 +1587,10 @@ mutual
     the kernel reduces this translation, and most expressions (all of
     fiat's) hold nothing to lift. -/
 def needsLift (tt : TypeTable) (sc : Scope) : SExpr → Bool
-  | .lit _ | .typeExpr _ => false
+  | .lit _ | .typeExpr _ | .str _ => false
   | .ident x => (sc.globalType x).isSome
+  | .sliceExpr a lo hi => needsLift tt sc a || needsLiftOpt tt sc lo || needsLiftOpt tt sc hi
+  | .rangeOf e => needsLift tt sc e
   | .unop _ e | .sel e _ | .deref e => needsLift tt sc e
   | .binop _ l r | .index l r => needsLift tt sc l || needsLift tt sc r
   | .composite _ elems => needsLiftElems tt sc elems
@@ -1267,10 +1599,17 @@ def needsLift (tt : TypeTable) (sc : Scope) : SExpr → Bool
   | .call (.ident "new") args =>
       (newType? sc (.call (.ident "new") args)).isSome || needsLiftList tt sc args
   | .call (.sel (.ident "bits") _) args => needsLiftList tt sc args
+  | .call (.sel (.ident "errors") _) args => needsLiftList tt sc args
   | .call (.sel _ _) _ => true
   | .call (.ident f) args => userFn tt sc f || needsLiftList tt sc args
   | .call _ args => needsLiftList tt sc args
 termination_by structural e => e
+
+/-- `needsLift` over a slice expression's bound. -/
+def needsLiftOpt (tt : TypeTable) (sc : Scope) : Option SExpr → Bool
+  | none => false
+  | some e => needsLift tt sc e
+termination_by structural o => o
 
 /-- `needsLift` over a list. -/
 def needsLiftList (tt : TypeTable) (sc : Scope) : List SExpr → Bool
@@ -1317,17 +1656,23 @@ def topCall (tt : TypeTable) (st : SigTable) (sc : Scope) (c : String) :
     SExpr → Except Refusal (Option (List GoStmt × Scope × String × List GoExpr))
   | .call (.sel (.ident "bits") _) _ => .ok none
   | .call (.sel r m) args => do
+    match ← qualOf sc c r m with
+    | some (k, _) =>
+      refuse c s!"{k} with several results (a call into another package is translated with one result or none)"
+    | none => do
       let (s1, sc, r) ← if keepWhole sc r then pure ([], sc, r) else liftIf tt st sc r
       let (recv, s) ← recvOf tt sc c m r
       let k := s!"{s}.{m}"
       methodKey st c k
       let (s2, sc, as) ← liftArgsIf tt st sc args
       let gs ← callArgs st k (recv :: (← argExprs tt sc as))
+      checkArgs tt sc st c k gs
       return some (s1 ++ s2, sc, k, gs)
   | .call (.ident f) args =>
       if userFn tt sc f then do
         let (s, sc, as) ← liftArgsIf tt st sc args
         let gs ← callArgs st f (← argExprs tt sc as)
+        checkArgs tt sc st c f gs
         return some (s, sc, f, gs)
       else .ok none
   | _ => .ok none
@@ -1339,11 +1684,26 @@ def callStmt (k : String) (gs : List GoExpr) : GoStmt :=
     .callTo none k gs
   else .call k gs
 
+/-- `make([]T, k)` as a whole right-hand side: a fresh zeroed heap array
+    of `k` elements (`makeSlice`), for a constant `k` only, and of type
+    `[]T`. -/
+def makeRhs (tt : TypeTable) (sc : Scope) :
+    List SExpr → Except Refusal (List GoStmt × Scope × GoExpr × Option SType)
+  | [.typeExpr (.slice t), k] => do
+      let g ← resolve tt t
+      match ← fexpr tt sc k with
+      | .lit n | .conv _ (.lit n) => return ([], sc, .makeSlice g n, some (.slice t))
+      | _ => refuse "call" "make with a length that is not a constant"
+  | _ => refuse "call" "make other than make([]T, k)"
+
 /-- A right-hand side of `:=`, `=` or `var`, with what it needs computed
     first: `new(T)` and a package variable are the whole value, and anything
-    else is lifted (a call into a temporary). Also the type it gives a name
+    else is lifted (a call into a temporary). `make([]T, k)` with a constant
+    `k` is the whole value too (`makeSlice`). Also the type it gives a name
     it declares, when known: `*T` for `new(T)`, a package variable's type,
-    a temporary's, and `T` for a struct literal `T{…}`. -/
+    a temporary's, `T` for a struct literal `T{…}`, `T` for `*p` with
+    `p : *T`, `[]T` for `make([]T, k)` and for a slice expression whose
+    element type is known (`sliceElem?`). -/
 def rhs (tt : TypeTable) (st : SigTable) (sc : Scope) (c : String) (e : SExpr) :
     Except Refusal (List GoStmt × Scope × GoExpr × Option SType) :=
   match newType? sc e with
@@ -1352,16 +1712,155 @@ def rhs (tt : TypeTable) (st : SigTable) (sc : Scope) (c : String) (e : SExpr) :
       match e with
       | .ident x =>
           match sc.globalType x with
-          | some t => .ok ([], sc, .global x, some t)
+          | some t => .ok ([], sc, .global (sc.pkg.qual x), some t)
           | none => do return ([], sc, ← fvalue tt sc c e, none)
+      | .call (.ident "make") margs => makeRhs tt sc margs
       | _ => do
           let (pre, sc1, e') ← liftIf tt st sc e
           let v ← fvalue tt sc1 c e'
           let ty := match e' with
             | .ident y => if sc1.temps.contains y then (sc1.find y).join else none
             | .composite (some t) _ => some t
+            | .deref (.ident y) =>
+                match sc1.find y with
+                | some (some (.ptr t)) => some t
+                | _ => none
+            | .sliceExpr _ _ _ => (sliceElem? tt sc1 v).map fun g => .slice (stypeOf g)
             | _ => none
           return (pre, sc1, v, ty)
+
+/-- Several right-hand sides, each as `rhs` takes it, left to right: the
+    statements they need first, the scope, and each value with the type it
+    gives a name it declares. -/
+def rhsList (tt : TypeTable) (st : SigTable) (c : String) :
+    Scope → List SExpr → Except Refusal (List GoStmt × Scope × List (GoExpr × Option SType))
+  | sc, [] => .ok ([], sc, [])
+  | sc, e :: es => do
+      let (p1, sc, v, ty) ← rhs tt st sc c e
+      let (p2, sc, vs) ← rhsList tt st c sc es
+      return (p1 ++ p2, sc, (v, ty) :: vs)
+
+/-- `liftIf` over a list, left to right. -/
+def liftIfList (tt : TypeTable) (st : SigTable) :
+    Scope → List SExpr → Except Refusal (List GoStmt × Scope × List SExpr)
+  | sc, [] => .ok ([], sc, [])
+  | sc, e :: es => do
+      let (p1, sc, e) ← liftIf tt st sc e
+      let (p2, sc, es) ← liftIfList tt st sc es
+      return (p1 ++ p2, sc, e :: es)
+
+/-- Values given the type `t`, a bare constant converted (`typedLit`). -/
+def typedLits (c : String) (t : GoType) : List GoExpr → Except Refusal (List GoExpr)
+  | [] => .ok []
+  | g :: gs => return (← typedLit c t g) :: (← typedLits c t gs)
+
+/-- `tmp[j] = g_j` for each value, `j` counting from `j`. -/
+def storesAt (tmp : String) : Nat → List GoExpr → List GoStmt
+  | _, [] => []
+  | j, g :: gs => .store (.idx (.var tmp) (.lit j)) g :: storesAt tmp (j + 1) gs
+
+/-- The operand of a range loop: the statements that compute it first, the
+    scope, the operand, and its element type when known. An array literal
+    `[N]T{…}` (positional, at most `N` elements) is built in a fresh
+    temporary array, element by element, as Go builds the literal before the
+    loop starts; the missing elements are the zero value `var` gives. A name
+    of array or slice type, and a slice expression, are the operand as they
+    are: `forRange` copies an array, as Go ranges over a copy. A pointer is
+    refused. -/
+def rangeOperand (tt : TypeTable) (st : SigTable) (sc : Scope) (e : SExpr) :
+    Except Refusal (List GoStmt × Scope × GoExpr × Option GoType) := do
+  match e with
+  | .composite (some ty) elems =>
+      match ← resolve tt ty with
+      | .array n g =>
+          if elems.any (fun el => el.1.isSome) then
+            refuse "forRange" "a keyed array literal as the range operand"
+          else if elems.length > n then
+            refuse "forRange" "an array literal with more elements than its length"
+          else do
+            let (pre, sc1, vals) ← liftIfList tt st sc (elems.map (·.2))
+            let gs ← typedLits "forRange" g (← fexprs tt sc1 vals)
+            let (tmp, sc2) := sc1.fresh ty
+            return (pre ++ GoStmt.varDecl tmp (.array n g) :: storesAt tmp 0 gs, sc2, .var tmp,
+              some g)
+      | _ => refuse "forRange" "a composite literal that is not an array as the range operand"
+  | _ => do
+      let (pre, sc1, e1) ← liftIf tt st sc e
+      let g ← fexpr tt sc1 e1
+      match g with
+      | .var y =>
+          match nameType tt sc1 y with
+          | some (.array _ t) | some (.slice t) => return (pre, sc1, g, some t)
+          | some (.ptr _) => refuse "forRange" "range over a pointer (want an array or a slice)"
+          | _ => return (pre, sc1, g, none)
+      | _ => return (pre, sc1, g, sliceElem? tt sc1 g)
+
+/-- The two operands of `copy(dst, src)`, lifted and translated, refused
+    when their element types are known to differ (Go refuses it at compile
+    time). -/
+def copyParts (tt : TypeTable) (st : SigTable) (sc : Scope) (d s : SExpr) :
+    Except Refusal (List GoStmt × Scope × GoExpr × GoExpr) := do
+  let (pre, sc1, as) ← liftArgsIf tt st sc [d, s]
+  match as with
+  | [d, s] => do
+      let d' ← fexpr tt sc1 d
+      let s' ← fexpr tt sc1 s
+      match sliceElem? tt sc1 d', sliceElem? tt sc1 s' with
+      | some u, some w =>
+          if u == w then return (pre, sc1, d', s')
+          else refuse "exprStmt" "copy between slices of different element types"
+      | _, _ => return (pre, sc1, d', s')
+  | _ => refuse "exprStmt" "copy with other than two arguments"
+
+/-- The target of a two-target assignment with the calls in its index
+    operand lifted, in Go's order (the left-hand operands before the
+    values). Any other operand that would need lifting is refused. -/
+def liftTarget (tt : TypeTable) (st : SigTable) (sc : Scope) :
+    SExpr → Except Refusal (List GoStmt × Scope × SExpr)
+  | .index a i =>
+      if sc.prog && needsLift tt sc a then
+        refuse "assign" "a call, new(T) or package variable in an assignment target's operand"
+      else do
+        let (s, sc, i) ← liftIf tt st sc i
+        return (s, sc, .index a i)
+  | l =>
+      if sc.prog && needsLift tt sc l then
+        refuse "assign" "a call, new(T) or package variable in an assignment target's operand"
+      else .ok ([], sc, l)
+
+/-- Is the statement a `break`? -/
+def isBreak : SStmt → Bool
+  | .brk _ => true
+  | _ => false
+
+/-- The names of `a, b, … := e1, e2, …`, bound to the values in order: `_`
+    to a fresh temporary (so that the value is still evaluated, as Go
+    evaluates it), a name of the current block assigned, and any other name
+    declared with the type its value gives it. The caller has checked that
+    no value reads one of the names, so binding them one after another is
+    binding them together, as Go does. -/
+def defineMany (tt : TypeTable) :
+    Scope → List String → List (GoExpr × Option SType) → Except Refusal (List GoStmt × Scope)
+  | sc, [], [] => .ok ([], sc)
+  | sc, x :: xs, (v, ty) :: vs => do
+      if x == "_" then do
+        let (tmp, sc1) := sc.freshAny
+        let (rest, sc2) ← defineMany tt sc1 xs vs
+        return (.define tmp (← typedLit "define" .int v) :: rest, sc2)
+      else if sc.inBlock x then do
+        let (p, t) ← target tt sc (.ident x)
+        let v' ← typedLitOpt "define" t v
+        sliceOk tt sc "define" t v'
+        let g := match p with
+          | .var y => GoStmt.assign y v'
+          | p => .store p v'
+        let (rest, sc2) ← defineMany tt sc xs vs
+        return (g :: rest, sc2)
+      else do
+        nameOk tt sc "define" x
+        let (rest, sc2) ← defineMany tt (sc.declare x ty) xs vs
+        return (.define x (← typedLit "define" .int v) :: rest, sc2)
+  | _, _, _ => refuse "define" "a number of names other than the number of values"
 
 /-! ### Reads after a call
 
@@ -1383,8 +1882,15 @@ def stmtReads : GoStmt → List GoExpr
   | .callTo lhs _ args => (lhs.map GoExpr.addr).toList ++ args
   | .tuple lhs _ args => lhs.filterMap (fun t => t.map GoExpr.addr) ++ args
   | .varDecl _ _ | .forCount _ _ _ | .retVoid => []
-  -- Forms lowering does not yet produce: every operand they hold. A range
-  -- loop's operand is listed; its body is walked by `stmtMentions`.
+  -- A range loop's operand is listed and its body is not, and the order
+  -- check needs no more. `lateReads` asks which reads lifting moved across
+  -- a call within the statements ONE surface statement became. A range
+  -- loop's lifted calls come from its operand alone (an array literal's
+  -- elements included), and they run before the loop, where Go evaluates
+  -- the operand; each statement of the body is lowered by `fstmts` with its
+  -- own check, and the body runs after the operand in Go and in the lowered
+  -- program alike, so no read of the body is ever moved across a call lifted
+  -- out of the operand. The body is walked by `stmtMentions`.
   | .store2 p1 p2 e1 e2 => [.addr p1, .addr p2, e1, e2]
   | .copyTo lhs d s => (lhs.map GoExpr.addr).toList ++ [d, s]
   | .forRange _ _ e _ => [e]
@@ -1416,7 +1922,12 @@ mutual
 /-- Can no call change the expression's value, given the locals `addr`
     whose address the function takes? A literal, a local not in `addr` (and
     a part of one, `x.f` or `x[i]`), an allocation and a package variable's
-    pointer cannot; a load through a pointer and a slice element can. -/
+    pointer cannot; a load through a pointer and a slice element can. A
+    slice expression, `cap` and a pointer conversion are stable when their
+    operands are: slicing reads a slice's header, or the LENGTH of the array
+    a pointer points to, which no write changes (a write keeps a location's
+    kind, `sameKind`, and two arrays of one kind have one length), and a
+    conversion reads its pointee's kind only. -/
 def stable (addr : List String) : GoExpr → Bool
   | .lit _ | .newObj _ | .global _ => true
   | .var x => !addr.contains x
@@ -1426,9 +1937,9 @@ def stable (addr : List String) : GoExpr → Bool
   | .load p => stableLocal addr p
   | .addr p => stablePlace addr p
   | .strctLit fs => stableFields addr fs
-  -- Forms lowering does not yet produce: not stable, conservatively.
-  | .slice _ _ _ | .cap _ | .makeSlice _ _ | .errNew _ | .errNil
-  | .convPtr _ _ => false
+  | .slice s lo hi => stable addr s && stable addr lo && stable addr hi
+  | .cap e | .convPtr _ e => stable addr e
+  | .makeSlice _ _ | .errNew _ | .errNil => true
 
 /-- Is the place part of a local not in `addr`, reached through no pointer,
     with stable operands? -/
@@ -1439,13 +1950,14 @@ def stableLocal (addr : List String) : GoPlace → Bool
   | .deref _ => false
   | .sliceIdx _ _ => false
 
-/-- `stable` for a place's operands. -/
+/-- `stable` for a place's operands. Resolving `s[i]` on a heap slice reads
+    the slice's header and the index only, not the element. -/
 def stablePlace (addr : List String) : GoPlace → Bool
   | .var _ => true
   | .idx p i => stablePlace addr p && stable addr i
   | .fld p _ => stablePlace addr p
   | .deref e => stable addr e
-  | .sliceIdx _ _ => false
+  | .sliceIdx s i => stable addr s && stable addr i
 
 /-- `stable` over a struct literal's fields. -/
 def stableFields (addr : List String) : List (String × GoExpr) → Bool
@@ -1565,7 +2077,7 @@ def loopHead (tt : TypeTable) (sc : Scope) (c i : String) (k : Nat) (bound : SEx
       | b => if k == 0 then pure b
              else refuse c "a loop from a constant other than 0 whose bound is not a constant"
     let sc' := sc.declare i (some (.basic "int"))
-    return ({ sc' with outer := sc'.locals.length }, b)
+    return ({ sc' with outer := sc'.locals.length, loop := true }, b)
 
 /-- The counted loop `for i := 0; i < b; i++ { body }`, when the evaluator's
     bound check (`loopBoundSafe`) accepts it; each way it can fail is
@@ -1575,8 +2087,9 @@ def loopStmt (c i : String) (b : GoExpr) (body : List GoStmt) : Except Refusal G
     refuse c "a loop body that assigns its counter or a variable its bound reads"
   else if b.readsStore && GoStmt.writesStoreList body then
     refuse c "a loop whose body may write memory its bound reads"
-  else if GoStmt.writesIndirectList body && !b.isLitBound then
-    refuse c "a loop body that makes a call or writes through a pointer, with a bound that is not a constant"
+  else if GoStmt.writesIndirectList body && !b.isLitBound
+      && (GoStmt.addrRootsList body).any (fun y => b.vars.contains y) then
+    refuse c "a loop body that makes a call or writes through a pointer and takes the address of a variable its bound reads"
   else if GoStmt.writesIndirectList body && (GoStmt.addrRootsList body).contains i then
     refuse c "a loop body that takes the address of its counter"
   else if loopBoundSafe i b body then .ok (.forCount i b body)
@@ -1632,10 +2145,20 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
       if x == "_" then refuse "define" "the blank identifier as the only name (no new variable)"
       else
         nameOk tt sc "define" x
-        -- A bare constant gets Go's default type for an integer constant.
-        let (pre, sc1, v, ty) ← rhs tt st sc "define" e
-        let v ← typedLit "define" .int v
-        return (pre ++ [.define x v], sc1.declare x ty)
+        match e with
+        -- `n := copy(dst, src)`: the count into a fresh temporary, which
+        -- `copyTo` declares, then `n` declared from it, so that an `n` of an
+        -- enclosing block is shadowed and not written.
+        | .call (.ident "copy") [d, s] => do
+            let (pre, sc1, d', s') ← copyParts tt st sc d s
+            let (tmp, sc2) := sc1.fresh (.basic "int")
+            return (pre ++ [.copyTo (some (.var tmp)) d' s', .define x (.var tmp)],
+              sc2.declare x (some (.basic "int")))
+        | _ => do
+          -- A bare constant gets Go's default type for an integer constant.
+          let (pre, sc1, v, ty) ← rhs tt st sc "define" e
+          let v ← typedLit "define" .int v
+          return (pre ++ [.define x v], sc1.declare x ty)
   -- `a, b := bits.F(…)`: the new names declared as `uint64`, then the tuple.
   | .define [x1, x2] [.call (.sel (.ident "bits") F) args] => do
       match builtin? F with
@@ -1661,24 +2184,49 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
           let ts ← resultsOf sc1 "define" k xs.length
           let (tmp, sc2) := sc1.fresh (.strct (resFields 0 ts))
           let (gs2, sc3) ← unpackDefine tt tmp sc2 xs ts 0
-          return (pre ++ GoStmt.callTo (some (.var tmp)) k gs :: gs2, sc3)
+          return (pre ++ GoStmt.callTo (some (.var tmp)) (sc.pkg.qual k) gs :: gs2, sc3)
       | none => refuse "define" "one name and one value"
-  | .define _ _ => refuse "define" "one name and one value"
+  -- `a, b := e1, e2`: every value computed (calls lifted, left to right),
+  -- then the names bound in order, which is binding them together because
+  -- no value reads one of them (refused otherwise).
+  | .define xs es => do
+      if xs.length != es.length then refuse "define" "one name and one value"
+      else do
+        let (pre, sc1, vs) ← rhsList tt st "define" sc es
+        if vs.any (fun (v, _) => xs.any (fun x => x != "_" && v.vars.contains x)) then
+          refuse "define" "a value that reads a name the same `:=` declares or assigns"
+        else do
+          let (gs, sc2) ← defineMany tt sc1 xs vs
+          return (pre ++ gs, sc2)
   | .assign [l] [e] => do
       let (pre, sc1, v, _) ← rhs tt st sc "assign" e
       match l with
+      -- `_ = e` in a program: `e` evaluated into a fresh temporary, so that
+      -- a fault it makes (`_ = b[7]`, a bounds check) still stops it.
       | .ident "_" =>
-          refuse "assign" "assignment to the blank identifier (the evaluated tree has no discard)"
+          if sc1.prog then do
+            let (tmp, sc2) := sc1.freshAny
+            return (pre ++ [.define tmp (← typedLit "assign" .int v)], sc2)
+          else refuse "assign" "assignment to the blank identifier (the evaluated tree has no discard)"
       | .index (.ident x) i =>
           match nameType tt sc1 x with
           | some (.slice t) =>
-              return (pre ++ [.assignIdx (.var x) (← fexpr tt sc1 i) (← typedLit "assign" t v)], sc1)
+              -- In a program a slice element is a heap-slice place; under
+              -- `lowerFn` it is the store slice's `assignIdx`.
+              if sc1.prog then do
+                let v' ← typedLit "assign" t v
+                return (pre ++ [.store (.sliceIdx (.var x) (← fexpr tt sc1 i)) v'], sc1)
+              else
+                return (pre ++ [.assignIdx (.var x) (← fexpr tt sc1 i) (← typedLit "assign" t v)], sc1)
           | _ => do
               let (p, t) ← target tt sc1 l
-              return (pre ++ [.store p (← typedLitOpt "assign" t v)], sc1)
+              let v' ← typedLitOpt "assign" t v
+              sliceOk tt sc1 "assign" t v'
+              return (pre ++ [.store p v'], sc1)
       | _ => do
           let (p, t) ← target tt sc1 l
           let v' ← typedLitOpt "assign" t v
+          sliceOk tt sc1 "assign" t v'
           match p with
           | .var x => return (pre ++ [.assign x v'], sc1)
           | p => return (pre ++ [.store p v'], sc1)
@@ -1698,9 +2246,25 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
           let ts ← resultsOf sc1 "assign" k ls.length
           let (tmp, sc2) := sc1.fresh (.strct (resFields 0 ts))
           let gs2 ← unpackAssign tt sc2 tmp ls 0
-          return (pre ++ GoStmt.callTo (some (.var tmp)) k gs :: gs2, sc2)
+          return (pre ++ GoStmt.callTo (some (.var tmp)) (sc.pkg.qual k) gs :: gs2, sc2)
       | none =>
           refuse "assign" "one target and one value, or two targets and bits.Mul64, Add64 or Sub64"
+  -- `l1, l2 = e1, e2`: Go's two phases. The calls in the targets' index
+  -- operands and in the values are lifted in Go's order (`l1`, `l2`, `e1`,
+  -- `e2`), and `store2` resolves both targets and evaluates both values
+  -- before it writes either.
+  | .assign [l1, l2] [e1, e2] => do
+      let (p0, sc0, l1) ← liftTarget tt st sc l1
+      let (p1, sc1, l2) ← liftTarget tt st sc0 l2
+      let (p2, sc2, e1) ← liftIf tt st sc1 e1
+      let (p3, sc3, e2) ← liftIf tt st sc2 e2
+      let (q1, t1) ← target tt sc3 l1
+      let (q2, t2) ← target tt sc3 l2
+      let v1 ← typedLitOpt "assign" t1 (← fvalue tt sc3 "assign" e1)
+      let v2 ← typedLitOpt "assign" t2 (← fvalue tt sc3 "assign" e2)
+      sliceOk tt sc3 "assign" t1 v1
+      sliceOk tt sc3 "assign" t2 v2
+      return (p0 ++ p1 ++ p2 ++ p3 ++ [.store2 q1 q2 v1 v2], sc3)
   | .assign _ _ =>
       refuse "assign" "one target and one value, or two targets and bits.Mul64, Add64 or Sub64"
   | .compound op (.ident x) e =>
@@ -1727,21 +2291,38 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
   -- name as a value, and `resolve` has no function types. So a called name
   -- that is not a type or a builtin is a function of the package.
   | .exprStmt (.call (.ident f) args) => do
-      if isTypeName tt f || f == "len" || f == "min" || f == "new" then
+      if f == "copy" then
+        match args with
+        | [d, s] => do
+            let (pre, sc1, d', s') ← copyParts tt st sc d s
+            return (pre ++ [.copyTo none d' s'], sc1)
+        | _ => refuse "exprStmt" "copy with other than two arguments"
+      else if f == "append" then refuse "exprStmt" "append (a slice that grows is not modelled)"
+      else if isTypeName tt f || f == "len" || f == "min" || f == "new" || f == "cap"
+          || f == "make" then
         refuse "exprStmt" s!"{f}(…) as a statement (want a call of a function)"
       else
         let (pre, sc1, as) ← liftArgsIf tt st sc args
-        return (pre ++ [callStmt f (← callArgs st f (← argExprs tt sc1 as))], sc1)
+        let gs ← callArgs st f (← argExprs tt sc1 as)
+        checkArgs tt sc1 st "exprStmt" f gs
+        return (pre ++ [callStmt (sc.pkg.qual f) gs], sc1)
   | .exprStmt (.call (.sel (.ident "bits") F) _) =>
       refuse "exprStmt" s!"bits.{F}(…) as a statement (want a function or a method call)"
   | .exprStmt (.call (.sel r m) args) => do
+    match ← qualOf sc "exprStmt" r m with
+    | some (k, x) => do
+      let (pre, sc1, as) ← liftArgsIf tt st sc args
+      let gs ← extArgs tt sc1 "exprStmt" k x (← argExprs tt sc1 as)
+      return (pre ++ [callStmt k gs], sc1)
+    | none => do
       let (pre1, sc1, r') ← if keepWhole sc r then pure ([], sc, r) else liftIf tt st sc r
       let (recv, s) ← recvOf tt sc1 "exprStmt" m r'
       let k := s!"{s}.{m}"
       methodKey st "exprStmt" k
       let (pre2, sc2, as) ← liftArgsIf tt st sc1 args
       let gs ← callArgs st k (recv :: (← argExprs tt sc2 as))
-      return (pre1 ++ pre2 ++ [callStmt k gs], sc2)
+      checkArgs tt sc2 st "exprStmt" k gs
+      return (pre1 ++ pre2 ++ [callStmt (sc.pkg.qual k) gs], sc2)
   | .exprStmt _ => refuse "exprStmt" "expression statement (want a call)"
   | .ifReturn c [e] => do
       let (pre, sc1, c') ← liftIf tt st sc c
@@ -1786,12 +2367,58 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
       else .ok ([.retVoid], sc)
   | .ret [e] => do
       let (pre, sc1, e') ← liftIf tt st sc e
-      return (pre ++ [.ret (← typedLitOpt "ret" rt (← retValue tt sc1 e'))], sc1)
+      let v ← typedLitOpt "ret" rt (← retValue tt sc1 e')
+      sliceOk tt sc1 "ret" rt v
+      return (pre ++ [.ret v], sc1)
   | .ret es => do
       if sc.prog && es.length == sc.resTypes.length then do
         let (pre, sc1, vs) ← retValues tt st sc sc.resTypes es
         return (pre ++ [.ret (packResults vs)], sc1)
       else refuse "ret" "at most one result"
+  -- `for k, v := range e { body }`: the operand computed once, before the
+  -- loop (`rangeOperand`); `k` an `int` and `v` of the element type,
+  -- declared afresh in the body's own block. `_` as `v` is no variable.
+  | .forRange k v e body => do
+      if k == "_" then
+        refuse "forRange" "the blank identifier as the range key (want `for i, x := range e`)"
+      else do
+        nameOk tt sc "forRange" k
+        let v' := match v with
+          | some "_" => none
+          | v => v
+        match v' with
+        | some y => nameOk tt sc "forRange" y
+        | none => pure ()
+        if v' == some k then refuse "forRange" "one name for the range key and value"
+        else do
+          let (pre, sc1, e', elem) ← rangeOperand tt st sc e
+          if v'.isSome && elem.isNone then
+            refuse "forRange" "a range operand whose element type is not known (want an array, a slice or an array literal)"
+          else do
+            let sc0 := sc1.declare k (some (.basic "int"))
+            let sc0 := match v', elem with
+              | some y, some g => sc0.declare y (some (stypeOf g))
+              | _, _ => sc0
+            let sc0 := { sc0 with outer := sc0.locals.length, loop := true }
+            let (body', scB) ← fstmts tt st rt sc0 body
+            return (pre ++ [.forRange k v' e' body'],
+              { sc1 with next := scB.next, temps := scB.temps, late := scB.late })
+  -- `break` leaves the innermost loop; outside every loop it is refused, as
+  -- Go refuses it ("break is not in a loop"). No label is translated.
+  | .brk none => if sc.loop then .ok ([.brk], sc) else refuse "brk" "break outside a loop"
+  | .brk (some l) => refuse "brk" s!"the labelled break {l}"
+  | .cont _ => refuse "cont" "continue (only break leaves a loop early)"
+  -- `if c { break }` is `brkIf c`; every other `if` block is refused.
+  | .ifThen c [.brk none] => do
+      if !sc.loop then refuse "ifThen" "`if c { break }` outside a loop"
+      else do
+        let (pre, sc1, c') ← liftIf tt st sc c
+        return (pre ++ [.brkIf (← fexpr tt sc1 c')], sc1)
+  | .ifThen _ [.brk (some l)] => refuse "brk" s!"the labelled break {l}"
+  | .ifThen _ body =>
+      if body.any isBreak then
+        refuse "ifThen" "an `if` block that holds `break` beside other statements"
+      else refuse "ifThen" "an `if` block other than `if c { break }`"
 termination_by structural s => s
 
 /-- A function body, statement by statement, each in the scope the ones
@@ -1815,6 +2442,134 @@ def fstmts (tt : TypeTable) (st : SigTable) (rt : Option GoType) :
 termination_by structural _ ss => ss
 
 end
+
+/-! ### Arrays on the heap
+
+  A body is lowered with every local in its frame. Then the local arrays
+  that must live on the heap (`heapArrays` in Go/Analysis.lean: sliced, or
+  with their address passed to a call or stored) are moved there:
+  `promoteArrays` declares each with `varDeclHeap`, which binds the name to
+  a heap pointer to the array, and reads the place `x` as `*x` everywhere
+  else. So `&x` becomes `&*x`, which is the heap pointer itself; `x[i]` the
+  element through it; `x[lo:hi]`, written `slice (addr x) lo hi`, a slice of
+  the heap cell; and `x` as a value the array loaded from the cell, a copy,
+  as Go copies it. The name is declared once (`addrShadowFree`, checked
+  before, holds for it: every candidate is the root of an `addr`), so every
+  `x` in the body means the promoted array. Only names declared by
+  `var x [N]T` are promoted; a body with none skips the walk. -/
+
+mutual
+
+/-- The expression with each promoted name `x` read through its pointer. -/
+def promoteE (h : List String) : GoExpr → GoExpr
+  | .lit n => .lit n
+  | .var x => if h.contains x then .load (.deref (.var x)) else .var x
+  | .bnot e => .bnot (promoteE h e)
+  | .neg e => .neg (promoteE h e)
+  | .conv t e => .conv t (promoteE h e)
+  | .bin o l r => .bin o (promoteE h l) (promoteE h r)
+  | .index s i => .index (promoteE h s) (promoteE h i)
+  | .len e => .len (promoteE h e)
+  | .min2 a b => .min2 (promoteE h a) (promoteE h b)
+  | .addr p => .addr (promoteP h p)
+  | .load p => .load (promoteP h p)
+  | .newObj t => .newObj t
+  | .global x => .global x
+  | .strctLit fs => .strctLit (promoteFields h fs)
+  | .slice s lo hi => .slice (promoteE h s) (promoteE h lo) (promoteE h hi)
+  | .cap e => .cap (promoteE h e)
+  | .makeSlice t k => .makeSlice t k
+  | .errNew m => .errNew m
+  | .errNil => .errNil
+  | .convPtr t e => .convPtr t (promoteE h e)
+
+/-- The place with each promoted name `x` as `*x`. -/
+def promoteP (h : List String) : GoPlace → GoPlace
+  | .var x => if h.contains x then .deref (.var x) else .var x
+  | .idx p i => .idx (promoteP h p) (promoteE h i)
+  | .fld p f => .fld (promoteP h p) f
+  | .deref e => .deref (promoteE h e)
+  | .sliceIdx s i => .sliceIdx (promoteE h s) (promoteE h i)
+
+/-- `promoteE` over a struct literal's fields. -/
+def promoteFields (h : List String) : List (String × GoExpr) → List (String × GoExpr)
+  | [] => []
+  | (f, e) :: fs => (f, promoteE h e) :: promoteFields h fs
+
+end
+
+/-- `promoteE` over a list. -/
+def promoteEs (h : List String) : List GoExpr → List GoExpr
+  | [] => []
+  | e :: es => promoteE h e :: promoteEs h es
+
+/-- `promoteP` over assignment targets. -/
+def promoteTargets (h : List String) : List (Option GoPlace) → List (Option GoPlace)
+  | [] => []
+  | t :: ts => t.map (promoteP h) :: promoteTargets h ts
+
+mutual
+
+/-- The statement with the promoted names moved to the heap. -/
+def promoteS (h : List String) : GoStmt → GoStmt
+  | .varDecl x t => if h.contains x then .varDeclHeap x t else .varDecl x t
+  | .define x e => .define x (promoteE h e)
+  | .assign x e =>
+      if h.contains x then .store (.deref (.var x)) (promoteE h e) else .assign x (promoteE h e)
+  | .compound o x e =>
+      if h.contains x then .store (.deref (.var x)) (.bin o (.load (.deref (.var x))) (promoteE h e))
+      else .compound o x (promoteE h e)
+  | .assignIdx s i e => .assignIdx (promoteE h s) (promoteE h i) (promoteE h e)
+  | .ifReturn c e => .ifReturn (promoteE h c) (promoteE h e)
+  | .ifPanic c m => .ifPanic (promoteE h c) m
+  | .forCount i b body => .forCount i (promoteE h b) (promoteL h body)
+  | .ret e => .ret (promoteE h e)
+  | .retVoid => .retVoid
+  | .store p e => .store (promoteP h p) (promoteE h e)
+  | .tuple lhs b args => .tuple (promoteTargets h lhs) b (promoteEs h args)
+  | .call f args => .call f (promoteEs h args)
+  | .callTo lhs f args => .callTo (lhs.map (promoteP h)) f (promoteEs h args)
+  | .brk => .brk
+  | .brkIf c => .brkIf (promoteE h c)
+  | .forRange i x e body => .forRange i x (promoteE h e) (promoteL h body)
+  | .store2 p1 p2 e1 e2 => .store2 (promoteP h p1) (promoteP h p2) (promoteE h e1) (promoteE h e2)
+  | .copyTo lhs d s => .copyTo (lhs.map (promoteP h)) (promoteE h d) (promoteE h s)
+  | .varDeclHeap x t => .varDeclHeap x t
+
+/-- `promoteS` over a statement list. -/
+def promoteL (h : List String) : List GoStmt → List GoStmt
+  | [] => []
+  | s :: ss => promoteS h s :: promoteL h ss
+
+end
+
+mutual
+
+/-- The names a statement declares as arrays (`var x [N]T`), recursing into
+    loop bodies. -/
+def arrayDecls : GoStmt → List String
+  | .varDecl x (.array _ _) => [x]
+  | .forCount _ _ body => arrayDeclsList body
+  | .forRange _ _ _ body => arrayDeclsList body
+  | _ => []
+
+/-- `arrayDecls` over a statement list. -/
+def arrayDeclsList : List GoStmt → List String
+  | [] => []
+  | s :: ss => arrayDecls s ++ arrayDeclsList ss
+
+end
+
+/-- The body with its local arrays that must live on the heap moved there
+    (see the section header). Unchanged when it declares no array, or none
+    of its arrays is a candidate. -/
+def promoteArrays (b : List GoStmt) : List GoStmt :=
+  match arrayDeclsList b with
+  | [] => b
+  | ds =>
+      match (heapArrays b).filter ds.contains with
+      | [] => b
+      | h => promoteL h b
 
 /-- Each name passes `nameOk` as a parameter. -/
 def paramNamesOk (tt : TypeTable) : List String → Except Refusal Unit
@@ -1864,6 +2619,24 @@ def sigTableOf (tt : TypeTable) : List SSig → Except Refusal SigTable
     name. -/
 def sigResults (sig : SSig) : List SType :=
   sig.results ++ sig.namedResults.flatMap (fun p => p.names.map (fun _ => p.ty))
+
+/-- Surface types, each resolved. -/
+def resolveAll (tt : TypeTable) : List SType → Except Refusal (List GoType)
+  | [] => .ok []
+  | t :: ts => return (← resolve tt t) :: (← resolveAll tt ts)
+
+/-- The functions of a list of signatures as another package's caller sees
+    them (`ExtFn`): each plain function by its name, with its parameter and
+    result types. A method is not called across packages and has no entry. -/
+def extTableOf (tt : TypeTable) : List SSig → Except Refusal (List (String × ExtFn))
+  | [] => .ok []
+  | sig :: sigs => do
+      let rest ← extTableOf tt sigs
+      match sig.recv with
+      | some _ => return rest
+      | none => do
+          let (ps, _) ← params tt sig.params
+          return (sig.name, (ps.map Prod.snd, ← resolveAll tt (sigResults sig))) :: rest
 
 /-- The result table of a list of signatures, keyed as `Program` keys them. -/
 def resultTableOf : List SSig → Except Refusal (List (String × List SType))
@@ -1954,6 +2727,19 @@ def sigTabled (tt : TypeTable) (sigs : List Surface.SSig) (h : (sigTable tt sigs
   | .ok v => v
   | .error _ => absurd h (by rw [hl]; simp [Except.isOk, Except.toBool])
 
+/-- A package's functions as a caller in another package sees them, for a
+    `PkgTable` entry: each plain function's parameter and result types,
+    resolved against the package's own type table `tt`. -/
+def extTable (tt : TypeTable) (sigs : List Surface.SSig) : Except Refusal (List (String × ExtFn)) :=
+  Lower.extTableOf tt sigs
+
+/-- The value of `extTable tt sigs` when it succeeds; the proof is `by decide`. -/
+def extTabled (tt : TypeTable) (sigs : List Surface.SSig) (h : (extTable tt sigs).isOk = true) :
+    List (String × ExtFn) :=
+  match hl : extTable tt sigs with
+  | .ok v => v
+  | .error _ => absurd h (by rw [hl]; simp [Except.isOk, Except.toBool])
+
 /-- A package's `Pkg`: the result types of its functions, from their
     signatures, and its constants and variables, from its declarations
     (`Lower.pkgDeclsFrom`). -/
@@ -1991,7 +2777,8 @@ def resultNames (sig : Surface.SSig) : List String :=
 
     Last, every operand read next to a lifted call in the same statement
     (`Lower.lateReads`) must be one no call can change (`Lower.stable`), given the locals whose
-    address the body takes; see "Lifting". -/
+    address the body takes; see "Lifting". The local arrays that must live
+    on the heap are then moved there (`Lower.promoteArrays`). -/
 def lowerFnCore (pk : Pkg) (prog : Bool) (tt : TypeTable) (st : SigTable) (sig : Surface.SSig)
     (body : List Surface.SStmt) : Except Refusal GoFunc := do
   let (ps, pts) ← Lower.params tt (Lower.sigParams sig)
@@ -2015,7 +2802,7 @@ def lowerFnCore (pk : Pkg) (prog : Bool) (tt : TypeTable) (st : SigTable) (sig :
     let names := ps.map Prod.fst
     if Lower.distinct names && addrShadowFree names b then
       if sc'.late.all (Lower.stable (GoStmt.addrRootsList b)) then
-        return { params := ps, body := b }
+        return { params := ps, body := Lower.promoteArrays b }
       else
         Lower.refuse "func" ("an operand read next to a call in the same statement, which a call " ++
           "could change (Go leaves the order of the two unspecified)")

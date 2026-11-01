@@ -275,8 +275,8 @@ External DSLs" (FMCAD 2026; doi:10.5281/zenodo.22145618), via TWISTED-lean,
 CC BY 4.0 (`DSLean/LICENSE.md` and the attribution header carried verbatim).
 It was carried from Lean 4.33 to 4.35.0 with no change forced by the toolchain.
 Local changes are marked `-- GOFIPS` (mirroring TWISTED's `-- TWISTED`) and
-there are **ten** (1 to 4 are Phase 0's, 5 to 10 are Phase 1's; the list
-below gives 1 to 8, and 9 and 10 are under "DSLean changes Phase 1
+there are **eleven** (1 to 4 are Phase 0's, 5 to 11 are Phase 1's; the list
+below gives 1 to 8, and 9 to 11 are under "DSLean changes Phase 1
 needed"):
 
 1. **Mathlib removed** (`ExternalToLean/Elaboration.lean`): the `import
@@ -1466,7 +1466,9 @@ Phase 1 added **six** `-- GOFIPS` changes to DSLean, numbered 5 to
 depth for same-kind chains; 6, Go integer literals; 7, a dotted identifier
 re-parsed; 8, Go's lexical pre-scan; 9, forbidden-token scopes; 10, the
 block-body slot. (The design's list of four planned changes became 5, 9, 10
-and 6; 7 and 8 were found during implementation.) Change 9 also added
+and 6; 7 and 8 were found during implementation.) A seventh, 11, came with
+fixed slices: a `:` between the brackets of a slice expression is stepped
+over by the bracket-pair test, as a `,` is; see its section. Change 9 also added
 one further condition to change 5 (spine blank not under `.mdata`). Change 5 is not opt-in
 and applies to every DSL in the tree; changes 6, 8, 9 and 10 are opt-in;
 change 7 applies only to a DSL that declares `identCast`.
@@ -1978,6 +1980,33 @@ stay, expression items, composite braces), and
 `tools/oracle-fixtures/asts-fixtures.json` (eight multi-statement bodies
 against go/parser, among them SHA-256 `blockGeneric`'s first
 message-schedule loop).
+
+### 11. A colon between bracket-pair slots, for slice expressions
+
+`insideBracketPair` (`ExternalToLean/Parsing.lean`) decides which category
+slots lift a header's `{` restriction and, under `bracketForbids := ":"`,
+are parsed with `:` forbidden. It walks outwards from a slot over
+`slot "," slot …` to the nearest other atom on each side. The slice rules
+`s "[" lo ":" hi "]"`, `s "[" ":" hi "]"` and `s "[" lo ":" "]"` need `lo`
+and `hi` treated as bracket-pair slots, so that `:` is forbidden in them and
+the keyed-element rule `k ":" v` is never tried there: otherwise `lo` takes
+`lo : hi` as a keyed element and the rule then fails wanting `:`.
+
+**The change.** `insideBracketPair` takes a flag, `colon`, and with it steps
+over a `":"` atom, and the category slot beyond it if there is one, as it
+steps over a `","`. `addForbiddenScopes` passes the flag only for a rule
+declared with `bracketForbids := ":"`.
+
+**What was checked.** Before the change the only rules with
+`bracketForbids := ":"` were the subscript `s "[" i "]"` and
+`s "[" i "]" "=" e`, neither of which has a `:` atom, so the flag changes
+nothing for them; every other rule is read as before because it does not
+pass the flag. The keyed-element rule `k ":" v` does not declare the option.
+All existing grammar, rejection and DSLean tests pass; the pins in
+`Tests/Rejection.lean` that recorded `x[1:2]`, `break`, `continue`,
+`for i := range x` and `for a < b { … }` as parse failures were re-pinned,
+since those now parse (and `lower` refuses each of them, while `lowerFn`
+translates the slice, `break` inside a loop and the range loop).
 
 ## The expression grammar
 

@@ -174,6 +174,24 @@ instance (t : SType) : NotSelector (SExpr.typeExpr t) := ⟨⟩
     refused, as go/parser refuses it ("non-name on left side of :=").
     `Tests/Rejection.lean` pins that. -/
 instance (e : SExpr) : NotSelector (SExpr.deref e) := ⟨⟩
+instance (s : SExpr) (lo hi : Option SExpr) : NotSelector (SExpr.sliceExpr s lo hi) := ⟨⟩
+instance (e : SExpr) : NotSelector (SExpr.rangeOf e) := ⟨⟩
+instance (s : String) : NotSelector (SExpr.str s) := ⟨⟩
+
+/-! ## Slice expressions, `range`, `break` and `continue`
+
+  The targets of the rules for `s[lo:hi]` (each bound optional), `range e`,
+  `break` and `continue` (each with an optional label) and `if c { break }`.
+  A label must be an identifier (`IdentName`, below). `mkForRange` reads the
+  header `k, v := range e` that the `:=` rule built, and gives `rejectStmt`
+  for any other header (`for cond { … }`, `for k, v = range e { … }`), which
+  `lower` refuses. -/
+
+/-- `s[lo:hi]`, `s[:hi]`, `s[lo:]` and `s[:]`. -/
+def mkSlice (s : SExpr) (lo hi : Option SExpr) : SExpr := .sliceExpr s lo hi
+
+/-- `range e`, read as an operand. See `SExpr.rangeOf`. -/
+def mkRange (e : SExpr) : SExpr := .rangeOf e
 
 /-- `x op= e`, with `op` Go's spelling (`"|="`). Total: `lower` accepts only a
     name as the target. -/
@@ -846,6 +864,17 @@ instance (e : SExpr) [h : CoeDep SExpr e (List SStmt)] : CoeDep SExpr (paren e) 
 def seq {α β : Type} [ToStmts α] [ToStmts β] (a : α) (b : β) : List SStmt :=
   ToStmts.toStmts a ++ ToStmts.toStmts b
 
+/-- `for header { body }` for a `range` header: `k := range e` or
+    `k, v := range e`, with `v` possibly `_` (see "Slice expressions, `range`,
+    `break` and `continue`" above). Any other header, an expression
+    (`for cond { … }`) among them, gives `rejectStmt`. -/
+def mkForRange {α β : Type} [ha : ToStmts α] (h : α) (body : β) [hb : ToStmts β] :
+    List SStmt :=
+  match ha.toStmts h with
+  | [.define [k] [.rangeOf e]] => [.forRange k none e (hb.toStmts body)]
+  | [.define [k, v] [.rangeOf e]] => [.forRange k (some v) e (hb.toStmts body)]
+  | _ => [rejectStmt]
+
 /-! # Declaration builders: signatures, type declarations, the package clause
 
   The targets of the three declaration categories of `Go/Grammar.lean`
@@ -883,6 +912,12 @@ instance (x : String) : IdentName (.ident x) := ⟨x⟩
 
 /-- The name an identifier spells. See `IdentName`. -/
 def identName (x : SExpr) [h : IdentName x] : String := h.name
+
+/-- `break L`: the label must be an identifier. -/
+def mkBreakLabel (l : SExpr) [h : IdentName l] : List SStmt := [.brk (some h.name)]
+
+/-- `continue L`: the label must be an identifier. -/
+def mkContLabel (l : SExpr) [h : IdentName l] : List SStmt := [.cont (some h.name)]
 
 /-- The type a type-position operand denotes. See `TypeOf`. -/
 def typeOf {α : Type} (t : α) [h : TypeOf t false] : SType := h.toSType

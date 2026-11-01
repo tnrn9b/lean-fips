@@ -227,8 +227,9 @@ program uses the new heap slice. Existing programs do use the store slice
 **Conditional `break`.** The fragment has no block `if`, so `if c { break }`
 (as in `Element.bytes`) is its own statement, `brkIf c`. It evaluates `c`
 once. If `c` is true it leaves the innermost loop exactly as `break` does.
-If `c` is false, execution carries on. Like `break`, it is a fault outside
-any loop. It reads `c` and writes nothing.
+If `c` is false, execution carries on. Outside any loop, only a true `c` is
+a fault, as `break` is there; a false `c` carries on there too. Lowering
+emits it only inside a loop. It reads `c` and writes nothing.
 
 **Pointer conversions and linking, made precise.** The pointer conversion is
 accepted only between pointers to arrays of identical type, as the section

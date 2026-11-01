@@ -159,8 +159,15 @@ def wrapInAlias (alias : Name) (catNode : Syntax) : Syntax :=
     end the same way at the matching closing bracket. So `"(" e ")"`,
     `s "[" i "]"` and both slots of `"(" a "," b ")"` qualify, and a slot
     between any other two atoms (`"lt" e "gt"`, `"{" k ":"`, `"if" c "{"`)
-    does not. -/
-def insideBracketPair (syntaxPatterns : Array Syntax) (i : Nat) : Bool :=
+    does not.
+
+    GOFIPS (DSLean change 11): with `colon`, a `":"` atom is stepped over
+    as well, with the category slot beyond it if there is one, so both
+    bounds of a slice rule `s "[" lo ":" hi "]"` qualify, and so do
+    `s "[" ":" hi "]"` and `s "[" lo ":" "]"`. `addForbiddenScopes` passes
+    `colon` only for a rule declared with `bracketForbids := ":"`, so every
+    other rule is read exactly as before. -/
+def insideBracketPair (syntaxPatterns : Array Syntax) (i : Nat) (colon : Bool := false) : Bool :=
   let atomAt : Int → Option String := fun j =>
     if j < 0 then none else
     match syntaxPatterns[j.toNat]? with
@@ -178,6 +185,9 @@ def insideBracketPair (syntaxPatterns : Array Syntax) (i : Nat) : Bool :=
     | fuel + 1 =>
       match atomAt j with
       | some "," => if isCatAt (j + step) then walk fuel (j + 2 * step) step else none
+      | some ":" =>
+          if colon then walk fuel (if isCatAt (j + step) then j + 2 * step else j + step) step
+          else some ":"
       | a => a
   let n := syntaxPatterns.size
   match walk n ((i : Int) - 1) (-1), walk n ((i : Int) + 1) 1 with
@@ -214,7 +224,8 @@ def addForbiddenScopes (syntaxPatterns : Array Syntax) (options : ExternalEquiva
     | .node _ `Lean.Parser.Syntax.cat args =>
       let catDecl := args[0]?.getD (mkIdent .anonymous |>.raw)
       if i == 0 || [.anonymous, `ident, `num, `str].contains catDecl.getId then p
-      else if insideBracketPair syntaxPatterns i then wrapInAlias bracketAlias p
+      else if insideBracketPair syntaxPatterns i (options.bracketForbids == ":") then
+        wrapInAlias bracketAlias p
       else if options.header && i < firstBrace then wrapInAlias `withForbiddenLBrace p
       else p
     | _ => p

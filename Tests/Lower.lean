@@ -347,7 +347,7 @@ theorem literal_lower_eq :
                       , .store (.deref (.var "p")) (.conv .uint64 (.lit 1))
                       , .call "g" [.var "p", .conv .uint64 (.lit 2)]
                       , .define "k" (.conv .int (.lit 5)) ] } := by
-  rfl
+  decide +kernel
 
 -- `&e.x` on `e : *S` is the address of the field through the pointer, and
 -- `&x` of a local is the local's address.
@@ -420,10 +420,13 @@ def fnRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 -- A named constant (`p256ElementLen`), or any other package-level name.
 #guard fnRefusal sigF [.define ["y"] [.ident "K"]]
   = some ("ident", "K is not a parameter or a local (a package-level name, such as a named constant, is not lowered)")
--- A loop whose body makes a call, bounded by a variable: the call could move
--- the bound.
+-- A loop whose body makes a call and takes the address of the variable its
+-- bound reads: the call could move the bound through it. Without the
+-- address the call cannot reach the bound's variable, and the loop lowers.
+#guard fnRefusal sigF [.forCount "i" (.ident "c") [.exprStmt (.call (.ident "g") [.addrOf (.ident "c")])]]
+  = some ("forCount", "a loop body that makes a call or writes through a pointer and takes the address of a variable its bound reads")
 #guard fnRefusal sigF [.forCount "i" (.ident "c") [.exprStmt (.call (.ident "g") [.ident "out1"])]]
-  = some ("forCount", "a loop body that makes a call or writes through a pointer, with a bound that is not a constant")
+  = none
 -- A type outside the table: in the signature, and in a declaration.
 #guard fnRefusal { sigF with params := [{ names := ["p"], ty := .ptr (.named (some "nistec") "P") }] } []
   = some ("named", "type nistec.P (from another package, not in the type table)")
@@ -1124,10 +1127,14 @@ def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
   = some ("forCount", "a loop body that takes the address of its counter")
 #guard loopBoundSafe "i" (.conv .int (.lit 4)) [.call "g" [.addr (.var "i")]] = false
 #guard loopBoundSafe "i" (.conv .int (.lit 4)) [.call "g" [.addr (.var "t")]] = true
--- A loop whose body makes a call, with a bound that is not a constant.
+-- A loop whose body makes a call, with a bound that is not a constant: the
+-- call can change the bound's variable only through its address.
+#guard lpRefusal { sigUse with params := [{ names := ["n"], ty := .basic "int" }] }
+    (fromExternal go "for i := 0; i < n; i++ { void(&n) }; return 0")
+  = some ("forCount", "a loop body that makes a call or writes through a pointer and takes the address of a variable its bound reads")
 #guard lpRefusal { sigUse with params := [{ names := ["n"], ty := .basic "int" }] }
     (fromExternal go "for i := 0; i < n; i++ { void() }; return 0")
-  = some ("forCount", "a loop body that makes a call or writes through a pointer, with a bound that is not a constant")
+  = none
 -- A loop from a constant other than 0 whose body reads the counter.
 #guard lpRefusal sigNeg (fromExternal go "for i := 1; i < 5; i++ { j := i }; return v")
   = some ("forFrom", "a loop from a constant other than 0 whose body uses its counter")
@@ -1199,5 +1206,463 @@ def pkgRefusal (ds : List SStmt) : Option (String × String) :=
   = some ("composite", "a struct literal without the field l1 (want every field, in declaration order)")
 
 end Prog
+
+/-! ## Slices, `range`, `break`, two-target assignment and calls between packages
+
+`Go.lowerProgFn` on the forms of the fixed-slice fragment, in a miniature
+edwards25519-shaped package `field` (`type Elt struct { l0, …, l4 uint64 }`)
+that calls into two packages given to it as a `PkgTable`: `byteorder`, with
+Go's `LEPutUint64`, and `subtle`, with Go's `ConstantTimeCompare` and
+`ConstantTimeByteEq`. All three are lowered from their source text, each
+under its package's name (`Pkg.withName`), and linked into one program
+(`runPkgs`), so the checks below run the translations as well as pin them. -/
+
+namespace Slices
+
+/-- `Elt`, resolved. -/
+def eltT : GoType :=
+  .strct [("l0", .uint64), ("l1", .uint64), ("l2", .uint64), ("l3", .uint64), ("l4", .uint64)]
+
+/-- `field`'s type table: `Elt`, and a counter `C` for the order test. -/
+def ttF : TypeTable := [("Elt", eltT), ("C", .strct [("n", .uint64)])]
+
+def sigBytesP : SSig := fromExternal go_sig "func (v *Elt) bytes(out *[32]byte) []byte"
+def sigBytes : SSig := fromExternal go_sig "func (v *Elt) Bytes() []byte"
+def sigEqual : SSig := fromExternal go_sig "func (v *Elt) Equal(u *Elt) int"
+def sigInv : SSig := fromExternal go_sig "func inv(v []byte)"
+def sigLow : SSig := fromExternal go_sig "func low(c uint64) byte"
+def sigTake : SSig := fromExternal go_sig "func take(p *[]byte)"
+def sigTakeB : SSig := fromExternal go_sig "func takeB(s []byte)"
+def sigMix : SSig := fromExternal go_sig "func mix(a []byte, b []uint64) int"
+def sigGive : SSig := fromExternal go_sig "func give(b []uint64) []byte"
+def sigCf : SSig := fromExternal go_sig "func cf() int"
+def sigCg : SSig := fromExternal go_sig "func cg() int"
+def sigCh : SSig := fromExternal go_sig "func ch() uint64"
+def sigCk : SSig := fromExternal go_sig "func ck() uint64"
+def sigOrd : SSig := fromExternal go_sig "func ord() uint64"
+def sigRun : SSig := fromExternal go_sig "func run() uint64"
+def sigBts : SSig := fromExternal go_sig "func bts() []byte"
+def sigEqT : SSig := fromExternal go_sig "func eqt() int"
+def sigSdm : SSig := fromExternal go_sig "func sdm(a int) int"
+def sigFirst : SSig := fromExternal go_sig "func first() int"
+def sigShort : SSig := fromExternal go_sig "func short() int"
+def sigCp : SSig := fromExternal go_sig "func cp() uint64"
+
+/-- `field`'s signatures. -/
+def sigsF : List SSig :=
+  [sigBytesP, sigBytes, sigEqual, sigInv, sigLow, sigTake, sigTakeB, sigMix, sigGive, sigCf,
+   sigCg, sigCh, sigCk, sigOrd, sigRun, sigBts, sigEqT, sigSdm, sigFirst, sigShort, sigCp]
+
+/-- `field`'s signature table. -/
+def stF : SigTable := sigTabled ttF sigsF (by decide)
+
+/-- `byteorder.LEPutUint64` and the two `subtle` functions, as the pinned
+    sources declare them. -/
+def sigLE : SSig := fromExternal go_sig "func LEPutUint64(b []byte, v uint64)"
+def sigCTC : SSig := fromExternal go_sig "func ConstantTimeCompare(x, y []byte) int"
+def sigCBE : SSig := fromExternal go_sig "func ConstantTimeByteEq(x, y uint8) int"
+
+/-- The packages `field` calls into. -/
+def ptF : PkgTable :=
+  [("byteorder", extTabled [] [sigLE] (by decide)),
+   ("subtle", extTabled [] [sigCTC, sigCBE] (by decide))]
+
+-- How `field` sees them: the parameter and result types of each function.
+#guard ptF = [("byteorder", [("LEPutUint64", ([.slice .byte, .uint64], []))]),
+              ("subtle", [("ConstantTimeCompare", ([.slice .byte, .slice .byte], [.int])),
+                          ("ConstantTimeByteEq", ([.uint8, .uint8], [.int]))])]
+
+/-- `field`, with its counter `cnt`, its imports and its name. -/
+def pkF : Pkg :=
+  (pkgOfd ttF sigsF (fromExternal go "cnt := &C{0}") (by decide)).withImports ptF |>.withName "field"
+
+/-- `lowerProgFn` in `field`. -/
+def lp (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerProgFn pkF ttF stF sig body
+
+/-- `lp sig body` refuses with exactly this construct and detail. -/
+def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match lp sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+/-- `*Elt` and `*[32]byte`, resolved. -/
+def pEltT : GoType := .ptr eltT
+def pOutT : GoType := .ptr (.array 32 .byte)
+
+/-! ### A local array that is sliced lives on the heap
+
+`var buf [8]byte` with `buf[:]` passed to `byteorder.LEPutUint64`, a call
+into another package resolved through the package table: `buf` is declared
+with `varDeclHeap`, the slice is of its heap cell, and `buf[1]` reads the
+element through the heap pointer. -/
+
+def lowBody : List SStmt :=
+  fromExternal go "var buf [8]byte;\nbyteorder.LEPutUint64(buf[:], c);\nreturn buf[1]"
+
+/-- What `sliceLocal_lower_eq` pins. -/
+def lowFn : GoFunc :=
+  { params := [("c", .uint64)],
+    body := [ .varDeclHeap "buf" (.array 8 .byte)
+            , .call "byteorder.LEPutUint64"
+                [.slice (.addr (.deref (.var "buf"))) (.lit 0) (.lit 8), .var "c"]
+            , .ret (.load (.idx (.deref (.var "buf")) (.lit 1))) ] }
+
+#guard decide (lp sigLow lowBody = .ok lowFn)
+theorem sliceLocal_lower_eq : lp sigLow lowBody = .ok lowFn := by
+  decide +kernel
+
+/-! ### `Bytes`: an array whose address a call receives lives on the heap
+
+`var out [32]byte; return v.bytes(&out)`: `&out` reaches `bytes`, which
+slices it (`out[:]`), so `out` is declared on the heap and the call receives
+the heap pointer. -/
+
+def bytesHeapBody : List SStmt := fromExternal go "var out [32]byte;\nreturn v.bytes(&out)"
+
+/-- What `heapBytes_lower_eq` pins. -/
+def bytesHeapFn : GoFunc :=
+  { params := [("v", pEltT)],
+    body := [ .varDeclHeap "out" (.array 32 .byte)
+            , .callTo (some (.var "%t0")) "field.Elt.bytes" [.var "v", .addr (.deref (.var "out"))]
+            , .ret (.var "%t0") ] }
+
+#guard decide (lp sigBytes bytesHeapBody = .ok bytesHeapFn)
+theorem heapBytes_lower_eq : lp sigBytes bytesHeapBody = .ok bytesHeapFn := by
+  decide +kernel
+
+-- The candidates `heapArrays` gives on the body as lowered before the move:
+-- the root of an address a call receives, and of an array that is sliced.
+#guard heapArrays [.varDecl "out" (.array 32 .byte),
+    .callTo (some (.var "%t0")) "Elt.bytes" [.var "v", .addr (.var "out")]] = ["out"]
+#guard (heapArrays [.varDecl "buf" (.array 8 .byte),
+    .call "f" [.slice (.addr (.var "buf")) (.lit 0) (.lit 8)]]).contains "buf"
+-- A struct whose address a call receives is a candidate, but only arrays
+-- declared by `var` are moved (`loopCalls_lower_eq` keeps `var t E`).
+#guard heapArrays [.call "E.Sq" [.addr (.var "t"), .var "x"]] = ["t"]
+#guard heapArrays [.define "y" (.load (.idx (.var "a") (.lit 0)))] = []
+
+/-! ### `bytes`: a range over an array literal, a nested range with `break`,
+and `/` and `%`
+
+The body of edwards25519's `Element.bytes`, without its call of `reduce`.
+The array literal is built in a temporary before the loop; the inner loop
+ranges over a copy of `buf` (read through its heap pointer); `if off >=
+len(out) { break }` is `brkIf`, `len(out)` the constant 32; `bitsOffset/8`
+and `bitsOffset%8` are signed `int` division and remainder. -/
+
+def bytesBody : List SStmt :=
+  fromExternal go "t := *v;\nvar buf [8]byte;\nfor i, l := range [5]uint64{t.l0, t.l1, t.l2, t.l3, t.l4} {\n    bitsOffset := i * 51;\n    byteorder.LEPutUint64(buf[:], l<<uint(bitsOffset%8));\n    for i, bb := range buf {\n        off := bitsOffset/8 + i;\n        if off >= len(out) {\n            break\n        };\n        out[off] |= bb\n    }\n};\nreturn out[:]"
+
+/-- `t.f` for a limb `f`. -/
+def limb (f : String) : GoExpr := .load (.fld (.var "t") f)
+
+/-- What `bytes_lower_eq` pins. -/
+def bytesFn : GoFunc :=
+  { params := [("v", pEltT), ("out", pOutT)],
+    body := [ .define "t" (.load (.deref (.var "v")))
+            , .varDeclHeap "buf" (.array 8 .byte)
+            , .varDecl "%t0" (.array 5 .uint64)
+            , .store (.idx (.var "%t0") (.lit 0)) (limb "l0")
+            , .store (.idx (.var "%t0") (.lit 1)) (limb "l1")
+            , .store (.idx (.var "%t0") (.lit 2)) (limb "l2")
+            , .store (.idx (.var "%t0") (.lit 3)) (limb "l3")
+            , .store (.idx (.var "%t0") (.lit 4)) (limb "l4")
+            , .forRange "i" (some "l") (.var "%t0")
+                [ .define "bitsOffset" (.bin .mul (.var "i") (.lit 51))
+                , .call "byteorder.LEPutUint64"
+                    [ .slice (.addr (.deref (.var "buf"))) (.lit 0) (.lit 8)
+                    , .bin .shl (.var "l") (.conv .uint64 (.bin .mod (.var "bitsOffset") (.lit 8))) ]
+                , .forRange "i" (some "bb") (.load (.deref (.var "buf")))
+                    [ .define "off" (.bin .add (.bin .div (.var "bitsOffset") (.lit 8)) (.var "i"))
+                    , .brkIf (.bin .ge (.var "off") (.conv .int (.lit 32)))
+                    , .store (.idx (.deref (.var "out")) (.var "off"))
+                        (.bin .or (.load (.idx (.deref (.var "out")) (.var "off"))) (.var "bb")) ] ]
+            , .ret (.slice (.var "out") (.lit 0) (.lit 32)) ] }
+
+#guard decide (lp sigBytesP bytesBody = .ok bytesFn)
+theorem bytes_lower_eq : lp sigBytesP bytesBody = .ok bytesFn := by
+  decide +kernel
+
+/-! ### `InvertEndianness`: a swap in a loop bounded by `len(v)/2`
+
+The body writes elements of `v` through the slice, which changes no
+variable, so the bound `len(v)/2`, which reads only `v`'s header, passes the
+loop-bound rule (`loopBoundSafe`). The swap is `store2`, which reads both
+values and both targets before it writes either. -/
+
+def invBody : List SStmt :=
+  fromExternal go "for i := 0; i < len(v)/2; i++ {\n    v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]\n}"
+
+/-- `len(v)-1-i`. -/
+def mirror : GoExpr := .bin .sub (.bin .sub (.len (.var "v")) (.lit 1)) (.var "i")
+
+/-- What `swap_lower_eq` pins. -/
+def invFn : GoFunc :=
+  { params := [("v", .slice .byte)],
+    body := [ .forCount "i" (.bin .div (.len (.var "v")) (.lit 2))
+                [ .store2 (.sliceIdx (.var "v") (.var "i")) (.sliceIdx (.var "v") mirror)
+                    (.index (.var "v") mirror) (.index (.var "v") (.var "i")) ] ] }
+
+#guard decide (lp sigInv invBody = .ok invFn)
+theorem swap_lower_eq : lp sigInv invBody = .ok invFn := by
+  decide +kernel
+
+/-! ### `Equal`: `subtle.ConstantTimeCompare` through the package table
+
+`subtle` names no local, so `subtle.ConstantTimeCompare(…)` is the function
+of that name in the package table, called by its qualified name; `field`'s
+own method `Bytes` is called as `field.Elt.Bytes`, the name linking gives
+it. -/
+
+def equalBody : List SStmt :=
+  fromExternal go "eBytes := v.Bytes();\ntBytes := u.Bytes();\nreturn subtle.ConstantTimeCompare(eBytes, tBytes)"
+
+/-- What `qualCall_lower_eq` pins. -/
+def equalFn : GoFunc :=
+  { params := [("v", pEltT), ("u", pEltT)],
+    body := [ .callTo (some (.var "%t0")) "field.Elt.Bytes" [.var "v"]
+            , .define "eBytes" (.var "%t0")
+            , .callTo (some (.var "%t1")) "field.Elt.Bytes" [.var "u"]
+            , .define "tBytes" (.var "%t1")
+            , .callTo (some (.var "%t2")) "subtle.ConstantTimeCompare" [.var "eBytes", .var "tBytes"]
+            , .ret (.var "%t2") ] }
+
+#guard decide (lp sigEqual equalBody = .ok equalFn)
+theorem qualCall_lower_eq : lp sigEqual equalBody = .ok equalFn := by
+  decide +kernel
+
+-- The edwards25519 spelling, `sa, sv := u.Bytes(), v.Bytes()`: both calls
+-- run, in order, before either name is bound.
+#guard (match lp sigEqual (fromExternal go "sa, sv := u.Bytes(), v.Bytes();\nreturn subtle.ConstantTimeCompare(sa, sv)") with
+  | .ok f => f.body == [ .callTo (some (.var "%t0")) "field.Elt.Bytes" [.var "u"]
+                       , .callTo (some (.var "%t1")) "field.Elt.Bytes" [.var "v"]
+                       , .define "sa" (.var "%t0"), .define "sv" (.var "%t1")
+                       , .callTo (some (.var "%t2")) "subtle.ConstantTimeCompare" [.var "sa", .var "sv"]
+                       , .ret (.var "%t2") ]
+  | .error _ => false)
+
+/-! ### The three packages, linked and run -/
+
+/-- A translation's function, or the empty function when it refuses (each
+    used here is pinned above or checked below to translate). -/
+def fnOf : Except Refusal GoFunc → GoFunc
+  | .ok f => f
+  | .error _ => { params := [], body := [] }
+
+/-- `byteorder.LEPutUint64`, from the pinned source. -/
+def leBody : List SStmt :=
+  fromExternal go "_ = b[7];\nb[0] = byte(v);\nb[1] = byte(v >> 8);\nb[2] = byte(v >> 16);\nb[3] = byte(v >> 24);\nb[4] = byte(v >> 32);\nb[5] = byte(v >> 40);\nb[6] = byte(v >> 48);\nb[7] = byte(v >> 56)"
+def leFn : Except Refusal GoFunc :=
+  Go.lowerProgFn (({} : Pkg).withName "byteorder") [] (sigTabled [] [sigLE] (by decide)) sigLE leBody
+
+-- `_ = b[7]` is evaluated into a temporary, so a short slice stops there,
+-- and a slice element is the heap-slice place `sliceIdx`.
+#guard (match leFn with
+  | .ok f => f.body.take 2 == [ .define "%t0" (.index (.var "b") (.lit 7))
+                              , .store (.sliceIdx (.var "b") (.lit 0)) (.conv .byte (.var "v")) ]
+  | .error _ => false)
+
+/-- `subtle`'s package: its result types and its name. -/
+def pkS : Pkg := (pkgOfd [] [sigCTC, sigCBE] [] (by decide)).withName "subtle"
+def stS : SigTable := sigTabled [] [sigCTC, sigCBE] (by decide)
+def ctcFn : Except Refusal GoFunc :=
+  Go.lowerProgFn pkS [] stS sigCTC (fromExternal go "if len(x) != len(y) {\n    return 0\n};\nvar v byte;\nfor i := 0; i < len(x); i++ {\n    v |= x[i] ^ y[i]\n};\nreturn ConstantTimeByteEq(v, 0)")
+def cbeFn : Except Refusal GoFunc :=
+  Go.lowerProgFn pkS [] stS sigCBE (fromExternal go "return int((uint32(x^y) - 1) >> 31)")
+
+#guard leFn.isOk && ctcFn.isOk && cbeFn.isOk
+
+/-- The counter functions: each multiplies `cnt.n` by ten and adds its digit. -/
+def cfBody : List SStmt := fromExternal go "p := cnt; p.n = p.n*10 + 1; return 0"
+def cgBody : List SStmt := fromExternal go "p := cnt; p.n = p.n*10 + 2; return 1"
+def chBody : List SStmt := fromExternal go "p := cnt; p.n = p.n*10 + 3; return p.n"
+def ckBody : List SStmt := fromExternal go "p := cnt; p.n = p.n*10 + 4; return p.n"
+
+/-- `x := make([]T, k)`, built directly: the grammar does not parse a type
+    as a call argument. -/
+def mkMake (x t : String) (k : Nat) : SStmt :=
+  .define [x] [.call (.ident "make") [.typeExpr (.slice (.basic t)), .lit k]]
+
+/-- `a[f()], a[g()] = h(), k()`: Go evaluates the index operands on the left,
+    then the values, left to right, and only then assigns. -/
+def ordBody : List SStmt :=
+  mkMake "a" "uint64" 2 ::
+    fromExternal go "a[cf()], a[cg()] = ch(), ck(); return a[0]*10000 + a[1]"
+
+/-- Five bytes reversed in place: `54321`. -/
+def runBody : List SStmt :=
+  mkMake "s" "byte" 5 ::
+    fromExternal go "s[0] = 1; s[1] = 2; s[2] = 3; s[3] = 4; s[4] = 5; inv(s); return uint64(s[0])*10000 + uint64(s[1])*1000 + uint64(s[2])*100 + uint64(s[3])*10 + uint64(s[4])"
+
+/-- `copy(s[1:], s)` on overlapping operands, as if through a temporary:
+    `[1, 1, 2, 3]` and the count 3. -/
+def cpBody : List SStmt :=
+  mkMake "s" "byte" 4 ::
+    fromExternal go "s[0] = 1; s[1] = 2; s[2] = 3; s[3] = 4; n := copy(s[1:], s); return uint64(n)*10000 + uint64(s[0])*1000 + uint64(s[1])*100 + uint64(s[2])*10 + uint64(s[3])"
+
+/-- An element's bytes, through `Bytes`, `bytes` and `byteorder`. -/
+def btsBody : List SStmt :=
+  fromExternal go "a := &Elt{0x0102030405, 7, 0x123456789, 0, 0x7ffffffffffff}; return a.Bytes()"
+
+/-- `Equal` of two elements with the same limbs, through `subtle`. -/
+def eqtBody : List SStmt :=
+  fromExternal go "a := &Elt{1, 2, 3, 4, 5}; b := &Elt{1, 2, 3, 4, 5}; c := &Elt{1, 2, 3, 4, 6}; return a.Equal(b)*10 + a.Equal(c)"
+
+/-- Signed `/` and `%`, as Go gives them. -/
+def sdmBody : List SStmt := fromExternal go "return a/8*100 + a%8"
+
+/-- A range over a local array that breaks at the first element above 5. -/
+def firstBody : List SStmt :=
+  fromExternal go "var a [4]uint64; a[0] = 1; a[1] = 9; a[2] = 2; a[3] = 9; k := 0; for i, x := range a { if x > 5 { break }; k = i + 1 }; return k"
+
+/-- `LEPutUint64` on a slice of four bytes: its bounds check stops it. -/
+def shortBody : List SStmt :=
+  mkMake "s" "byte" 4 :: fromExternal go "byteorder.LEPutUint64(s, 1); return 0"
+
+/-- The program: `field`, `byteorder` and `subtle`. -/
+def pkgsAll : List GoPackage :=
+  [ { name := "field",
+      funcs := [ ("Elt.bytes", fnOf (lp sigBytesP bytesBody)), ("Elt.Bytes", fnOf (lp sigBytes bytesHeapBody))
+               , ("Elt.Equal", fnOf (lp sigEqual equalBody)), ("inv", fnOf (lp sigInv invBody))
+               , ("cf", fnOf (lp sigCf cfBody)), ("cg", fnOf (lp sigCg cgBody))
+               , ("ch", fnOf (lp sigCh chBody)), ("ck", fnOf (lp sigCk ckBody))
+               , ("ord", fnOf (lp sigOrd ordBody)), ("run", fnOf (lp sigRun runBody))
+               , ("bts", fnOf (lp sigBts btsBody)), ("eqt", fnOf (lp sigEqT eqtBody))
+               , ("sdm", fnOf (lp sigSdm sdmBody)), ("first", fnOf (lp sigFirst firstBody))
+               , ("short", fnOf (lp sigShort shortBody)), ("cp", fnOf (lp sigCp cpBody)) ],
+      globals := pkF.inits }
+  , { name := "byteorder", funcs := [("LEPutUint64", fnOf leFn)] }
+  , { name := "subtle", funcs := [("ConstantTimeCompare", fnOf ctcFn), ("ConstantTimeByteEq", fnOf cbeFn)] } ]
+
+#guard [ lp sigOrd ordBody, lp sigRun runBody, lp sigBts btsBody, lp sigEqT eqtBody
+       , lp sigSdm sdmBody, lp sigFirst firstBody, lp sigShort shortBody, lp sigCp cpBody
+       , lp sigCf cfBody, lp sigCg cgBody, lp sigCh chBody, lp sigCk ckBody ].all (·.isOk)
+
+/-- Run a function of the program from an empty state. -/
+def runF (f : String) (args : List GoValue) : Except GoPanic (Option GoValue × State) :=
+  runPkgs pkgsAll 10 f args { env := [], store := { arrays := fun _ => #[] } }
+
+/-- The value a run returned, if it returned. -/
+def resOf : Except GoPanic (Option GoValue × State) → Option GoValue
+  | .ok (v, _) => v
+  | .error _ => none
+
+/-- The elements of the heap slice a run returned. -/
+def sliceVals : Except GoPanic (Option GoValue × State) → Option (List GoValue)
+  | .ok (some (.hslice c path off len _), st) => readRange st c path off len
+  | _ => none
+
+-- The calls run in the order f, g, h, k: `h` sees 12 and gives 123, `k`
+-- gives 1234, and they land in `a[0]` and `a[1]`, the indices `f` and `g`
+-- gave.
+#guard resOf (runF "field.ord" []) == some (.u64 1231234)
+-- And the lowered body lifts them in that order, ahead of the one `store2`.
+#guard (match lp sigOrd ordBody with
+  | .ok f => (f.body.drop 1).take 5
+      == [ .callTo (some (.var "%t0")) "field.cf" [], .callTo (some (.var "%t1")) "field.cg" []
+         , .callTo (some (.var "%t2")) "field.ch" [], .callTo (some (.var "%t3")) "field.ck" []
+         , .store2 (.sliceIdx (.var "a") (.var "%t0")) (.sliceIdx (.var "a") (.var "%t1"))
+             (.var "%t2") (.var "%t3") ]
+  | .error _ => false)
+-- `InvertEndianness` reverses in place.
+#guard resOf (runF "field.run" []) == some (.u64 54321)
+-- `n := copy(s[1:], s)` copies three bytes as if through a temporary.
+#guard resOf (runF "field.cp" []) == some (.u64 31123)
+-- `Bytes` gives the little-endian bytes of the 255-bit value of the limbs.
+#guard sliceVals (runF "field.bts" [])
+  == some ((List.range 32).map fun j =>
+      GoValue.u8 (UInt8.ofNat (((0x0102030405 + 7 * 2 ^ 51 + 0x123456789 * 2 ^ 102
+        + 0x7ffffffffffff * 2 ^ 204) / 2 ^ (8 * j)) % 256)))
+-- `Equal` is 1 for equal limbs and 0 otherwise, through `subtle`.
+#guard resOf (runF "field.eqt" []) == some (.i64 10)
+-- Go's `-13/8 = -1` and `-13%8 = -5`.
+#guard resOf (runF "field.sdm" [.i64 (-13)]) == some (.i64 (-105))
+#guard resOf (runF "field.sdm" [.i64 13]) == some (.i64 105)
+-- The range stops at the first element above 5, at index 1.
+#guard resOf (runF "field.first" []) == some (.i64 1)
+-- A slice too short for `LEPutUint64` stops evaluation.
+#guard (runF "field.short" []) matches .error _
+
+/-! ### Refusals, one per reason -/
+
+-- `break` outside a loop, and `if c { break }` outside one.
+#guard lpRefusal sigInv (fromExternal go "break") = some ("brk", "break outside a loop")
+#guard lpRefusal sigInv (fromExternal go "if len(v) > 1 { break }")
+  = some ("ifThen", "`if c { break }` outside a loop")
+-- A labelled `break`, and `continue`.
+#guard lpRefusal sigInv (fromExternal go "for i := range v { break L }")
+  = some ("brk", "the labelled break L")
+#guard lpRefusal sigInv (fromExternal go "for i := range v { continue }")
+  = some ("cont", "continue (only break leaves a loop early)")
+-- An `if` block holding `break` beside another statement, and any other
+-- `if` block (the grammar produces neither; built directly).
+#guard lpRefusal sigInv [.forRange "i" none (.ident "v")
+    [.ifThen (.binop "<" (.ident "i") (.lit 1)) [.assign [.ident "i"] [.lit 0], .brk none]]]
+  = some ("ifThen", "an `if` block that holds `break` beside other statements")
+#guard lpRefusal sigInv [.ifThen (.binop "<" (.lit 0) (.lit 1)) [.ret []]]
+  = some ("ifThen", "an `if` block other than `if c { break }`")
+-- A loop bound whose name the body assigns (here by re-slicing it).
+#guard lpRefusal sigInv (fromExternal go "for i := 0; i < len(v)/2; i++ {\n    v = v[1:]\n}")
+  = some ("forCount", "a loop body that assigns its counter or a variable its bound reads")
+-- A loop bound whose name the body passes by address to a call, which could
+-- change `v`'s header through it.
+#guard lpRefusal sigInv (fromExternal go "for i := 0; i < len(v)/2; i++ {\n    take(&v)\n}")
+  = some ("forCount", "a loop body that makes a call or writes through a pointer and takes the address of a variable its bound reads")
+-- A call that receives `v` itself gets a copy of the header: accepted.
+#guard lpRefusal sigInv (fromExternal go "for i := 0; i < len(v)/2; i++ {\n    takeB(v)\n}") = none
+-- `make` with a length that is not a constant, and any other `make`.
+#guard lpRefusal sigLow [.define ["n"] [.lit 4],
+    .define ["s"] [.call (.ident "make") [.typeExpr (.slice (.basic "byte")), .ident "n"]], .ret [.lit 0]]
+  = some ("call", "make with a length that is not a constant")
+#guard lpRefusal sigLow [.define ["s"] [.call (.ident "make") [.typeExpr (.slice (.basic "byte"))]],
+    .ret [.lit 0]]
+  = some ("call", "make other than make([]T, k)")
+-- `append`.
+#guard lpRefusal sigInv (fromExternal go "v = append(v, 1)")
+  = some ("call", "append (a slice that grows is not modelled)")
+-- `errors.New` with an argument that is not a constant string, and with one.
+#guard lpRefusal sigLow (fromExternal go "e := errors.New(c); return 0")
+  = some ("call", "errors.New with an argument that is not a constant string")
+#guard (match lp sigLow [.define ["e"] [.call (.sel (.ident "errors") "New") [.str "boom"]],
+    .ifReturn (.binop "!=" (.ident "e") (.ident "nil")) [.lit 1], .ret [.lit 0]] with
+  | .ok f => f.body == [ .define "e" (.errNew "boom")
+                       , .ifReturn (.bin .ne (.var "e") .errNil) (.conv .byte (.lit 1))
+                       , .ret (.conv .byte (.lit 0)) ]
+  | .error _ => false)
+-- A division by the constant zero, which Go refuses at compile time.
+#guard lpRefusal sigSdm (fromExternal go "return a / 0 + 1 / 0")
+  = some ("binop", "division by the constant zero (Go refuses it at compile time)")
+-- A range key `_`, and a range over a pointer.
+#guard lpRefusal sigInv (fromExternal go "for _, x := range v { x = 1 }")
+  = some ("forRange", "the blank identifier as the range key (want `for i, x := range e`)")
+#guard lpRefusal sigTake [.forRange "i" none (.ident "p") []]
+  = some ("forRange", "range over a pointer (want an array or a slice)")
+
+/-! ### Element types are kept
+
+Lowering never puts a `[]uint64` where a `[]byte` is meant: not by an
+assignment, a two-target assignment, a call argument, a `copy` or a return.
+The evaluator does not tell heap slices of different element types apart
+(`sameKind`), so this is checked here. -/
+
+#guard lpRefusal sigMix (fromExternal go "a = b; return 0")
+  = some ("assign", "a slice of one element type where a slice of another is wanted")
+#guard lpRefusal sigMix (fromExternal go "a = b[1:]; return 0")
+  = some ("assign", "a slice of one element type where a slice of another is wanted")
+#guard lpRefusal sigMix (fromExternal go "a, b = b, a; return 0")
+  = some ("assign", "a slice of one element type where a slice of another is wanted")
+#guard lpRefusal sigMix (fromExternal go "takeB(b); return 0")
+  = some ("exprStmt", "a slice of one element type where a slice of another is wanted")
+#guard lpRefusal sigMix (fromExternal go "return subtle.ConstantTimeCompare(a, b)")
+  = some ("call", "a slice of one element type where a slice of another is wanted")
+#guard lpRefusal sigMix (fromExternal go "copy(a, b); return 0")
+  = some ("exprStmt", "copy between slices of different element types")
+#guard lpRefusal sigGive (fromExternal go "return b")
+  = some ("ret", "a slice of one element type where a slice of another is wanted")
+-- The same statements with matching element types are accepted.
+#guard lpRefusal sigMix (fromExternal go "a = a[1:]; takeB(a); copy(a, a); return subtle.ConstantTimeCompare(a, a)") = none
+
+end Slices
 
 end Tests.Lower

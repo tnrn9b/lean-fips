@@ -10,7 +10,10 @@
   bound-evaluated-once assumption, which `Go/Semantics.lean`'s `forCount`
   case states and enforces. They are CONSERVATIVE by design: each over-
   approximates what a statement could do, so a wrong answer here is a
-  refused program and never a wrongly-accepted one.
+  refused program and never a wrongly-accepted one. `heapArrays`, near the
+  end, serves lowering instead: it names the local arrays that must live on
+  the heap, and a miss there stops evaluation rather than changing a
+  result.
 -/
 import GoFips140Lean.Go.Syntax
 
@@ -440,6 +443,104 @@ def addrShadowFree (params : List String) (body : List GoStmt) : Bool :=
   let decls := params ++ GoStmt.declaredList body
   (GoStmt.addrRootsList body).all (fun x => decls.count x ≤ 1)
 
+/-! ### Arrays that must live on the heap
+
+  A slice can only be made from a heap cell (`Go/Semantics.lean`, "Heap
+  slices"), so a local array that is sliced must be declared on the heap
+  (`varDeclHeap`), as Go's escape analysis would put it there. So must one
+  whose address a call receives, since the callee may slice it
+  (`Element.bytes` slices the `out` it is given by `Bytes`), and one whose
+  address is stored. `heapArrays` names the candidates in a lowered body
+  written with every local in its frame: the root of every `&p` that a slice
+  expression slices, that a call receives as an argument, or that a value
+  written to a variable or a location holds. It does not know types, so the
+  names it gives include structs whose address a call receives; lowering
+  promotes only the names it declared as arrays (`Go.Lower.promoteArrays`).
+
+  Missing an array here is never unsound: slicing through a frame pointer
+  stops evaluation (`sliceVal`). Naming one too many only moves an array to
+  the heap, which changes no value the program computes. -/
+
+mutual
+
+/-- The locals a slice expression in `e` slices through their address: the
+    root of `p` in every `slice (addr p) lo hi`. -/
+def GoExpr.slicedRoots : GoExpr → List String
+  | .lit _ | .var _ | .newObj _ | .global _ | .makeSlice _ _ | .errNew _ | .errNil => []
+  | .bnot e | .neg e | .conv _ e | .len e | .cap e | .convPtr _ e => e.slicedRoots
+  | .bin _ l r | .index l r | .min2 l r => l.slicedRoots ++ r.slicedRoots
+  | .addr p | .load p => p.slicedRoots
+  | .strctLit fs => GoExpr.slicedRootsFields fs
+  | .slice s lo hi =>
+      (match s with
+        | .addr p => p.root?.toList
+        | _ => []) ++ s.slicedRoots ++ lo.slicedRoots ++ hi.slicedRoots
+
+/-- `GoExpr.slicedRoots` over a place's operands. -/
+def GoPlace.slicedRoots : GoPlace → List String
+  | .var _ => []
+  | .idx p i => p.slicedRoots ++ i.slicedRoots
+  | .fld p _ => p.slicedRoots
+  | .deref e => e.slicedRoots
+  | .sliceIdx s i => s.slicedRoots ++ i.slicedRoots
+
+/-- `GoExpr.slicedRoots` over a struct literal's fields. -/
+def GoExpr.slicedRootsFields : List (String × GoExpr) → List String
+  | [] => []
+  | (_, e) :: fs => e.slicedRoots ++ GoExpr.slicedRootsFields fs
+
+end
+
+/-- `GoExpr.slicedRoots` over a list of expressions. -/
+def GoExpr.slicedRootsList : List GoExpr → List String
+  | [] => []
+  | e :: es => e.slicedRoots ++ GoExpr.slicedRootsList es
+
+/-- `GoPlace.slicedRoots` over assignment targets. -/
+def GoPlace.slicedRootsTargets : List (Option GoPlace) → List String
+  | [] => []
+  | none :: ts => GoPlace.slicedRootsTargets ts
+  | some p :: ts => p.slicedRoots ++ GoPlace.slicedRootsTargets ts
+
+mutual
+
+/-- The candidates for the heap in one statement, recursing into loop
+    bodies: the locals its expressions slice through their address, and the
+    roots of the addresses its call arguments and its written values hold.
+    See the note above. -/
+def GoStmt.heapArrays : GoStmt → List String
+  | .varDecl _ _ | .varDeclHeap _ _ | .retVoid | .brk => []
+  | .define _ e | .assign _ e => e.slicedRoots ++ e.addrRoots
+  | .compound _ _ e | .ret e => e.slicedRoots
+  | .assignIdx s i e => s.slicedRoots ++ i.slicedRoots ++ e.slicedRoots ++ e.addrRoots
+  | .ifReturn c e => c.slicedRoots ++ e.slicedRoots
+  | .ifPanic c _ | .brkIf c => c.slicedRoots
+  | .forCount _ b body => b.slicedRoots ++ GoStmt.heapArraysList body
+  | .forRange _ _ e body => e.slicedRoots ++ GoStmt.heapArraysList body
+  | .store p e => p.slicedRoots ++ e.slicedRoots ++ e.addrRoots
+  | .store2 p1 p2 e1 e2 =>
+      p1.slicedRoots ++ p2.slicedRoots ++ e1.slicedRoots ++ e1.addrRoots
+        ++ e2.slicedRoots ++ e2.addrRoots
+  | .tuple lhs _ args => GoPlace.slicedRootsTargets lhs ++ GoExpr.slicedRootsList args
+  | .call _ args => GoExpr.slicedRootsList args ++ GoExpr.addrRootsList args
+  | .callTo lhs _ args =>
+      GoPlace.slicedRootsTargets [lhs] ++ GoExpr.slicedRootsList args
+        ++ GoExpr.addrRootsList args
+  | .copyTo lhs d s => GoPlace.slicedRootsTargets [lhs] ++ d.slicedRoots ++ s.slicedRoots
+
+/-- `GoStmt.heapArrays` over a statement list. -/
+def GoStmt.heapArraysList : List GoStmt → List String
+  | [] => []
+  | s :: rest => s.heapArrays ++ GoStmt.heapArraysList rest
+
+end
+
+/-- The locals of a lowered body, written with every local in its frame,
+    that may have to live on the heap: the arrays among them are declared
+    there. See the note above. -/
+def heapArrays (body : List GoStmt) : List String :=
+  GoStmt.heapArraysList body
+
 /-- Is the loop bound a constant: a literal, or a literal converted to a
     type (`int(4)`, as lowering writes a constant bound)? It reads no
     variable and no location, so no statement can change it. -/
@@ -474,15 +575,38 @@ def GoExpr.isLitBound : GoExpr → Bool
     and is deliberately strict.
 
     A third condition closes the routes the first two cannot see: a write
-    through a pointer or a call (`GoStmt.writesIndirectList`) can change any
-    variable without naming it. Such a body is allowed only when the bound is
-    a constant (`GoExpr.isLitBound`), which reads nothing a write could
-    change, and the body never takes the address of the counter
-    (`GoStmt.addrRootsList`), which is the only way a pointer to the counter
-    can arise: a pointer names a variable only through `addr`. Then nothing
-    the body does can move the bound or the counter. This is the case of the
-    edwards25519 field code, whose loops square a value a constant number of
-    times.
+    through a pointer or a call (`GoStmt.writesIndirectList`) can change a
+    variable without naming it. Such a body is allowed when the body never
+    takes the address of the counter (`GoStmt.addrRootsList`), and the bound
+    is either a constant (`GoExpr.isLitBound`), or reads no location
+    (`!bound.readsStore`) and only names whose address the body never takes.
+    The first is the case of the edwards25519 field code, whose loops square
+    a value a constant number of times; the second is `InvertEndianness`'s
+    `len(v)/2`, whose body writes elements of `v` through the slice.
+
+    **Why the second is sound.** A bound that reads no location is a
+    function of the values bound to its names in the current frame
+    (`evalExpr` reads `State.store` only under `.index`, the heap and the
+    caller frames only under `load` and the slicing and conversion forms, all
+    store reads, and `len` and `cap` read a slice's header, which is the
+    value bound to the name). A write can change such a binding only by
+    naming it, which route 1 refuses, or through a frame pointer to it. A
+    frame pointer to a local of frame `k` is made only by evaluating an
+    `addr` of a place rooted at that local IN frame `k` (`resolvePlace`),
+    and never outlives the statement that made it: a variable, a location
+    and a heap cell never hold one (`reqNoPtr`), a returned pointer must
+    point below the returning frame (`reqRet`), and the fresh local a
+    `callTo` binds may hold one only into a frame below its own. So while
+    the loop runs, a pointer to one of the bound's names exists only while
+    a statement of the body that evaluates an `addr` rooted at that name is
+    running, and every such `addr` is in `GoStmt.addrRootsList body`. A
+    write through a heap pointer or into a heap slice changes a heap cell,
+    never a binding. The same argument for the counter is the existing
+    `addrRootsList` condition.
+
+    So a body that re-slices or reassigns `v` is refused by route 1, and a
+    body that passes `&v` to a call by this condition; a callee can reach
+    `v`'s header no other way.
 
     All three are over-approximations: a `false` here is a refused program,
     never a silently wrong answer. -/
@@ -490,6 +614,9 @@ def loopBoundSafe (i : String) (bound : GoExpr) (body : List GoStmt) : Bool :=
   !(GoStmt.assignedList body).any (fun y => bound.vars.contains y || y == i)
   && !(bound.readsStore && GoStmt.writesStoreList body)
   && (!GoStmt.writesIndirectList body
-      || (bound.isLitBound && !(GoStmt.addrRootsList body).contains i))
+      || ((bound.isLitBound
+            || (!bound.readsStore
+                && !(GoStmt.addrRootsList body).any (fun y => bound.vars.contains y)))
+          && !(GoStmt.addrRootsList body).contains i))
 
 end Go

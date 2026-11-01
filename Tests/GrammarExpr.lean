@@ -844,7 +844,7 @@ open Go.Surface
 #guard (fromExternal go "if x == y { return T{} }" : List SStmt)
   = [.ifReturn (.binop "==" (.ident "x") (.ident "y")) [.composite (some (.named none "T")) []]]
 
-/-- error: Syntax error in input: some (expected 'panic' or 'return') -/
+/-- error: Syntax error in input: some (expected 'break', 'panic' or 'return') -/
 #guard_msgs(error) in
 #check (fromExternal go "if x == T{} { return 1 }" : List SStmt)
 
@@ -852,11 +852,11 @@ open Go.Surface
 #guard_msgs(error) in
 #check (fromExternal go "for i := 0; i < T{}; i++ { n = n }" : List SStmt)
 
-/-- error: Syntax error in input: some (expected 'panic' or 'return') -/
+/-- error: Syntax error in input: some (expected 'break', 'panic' or 'return') -/
 #guard_msgs(error) in
 #check (fromExternal go "if p == &T{} { return 1 }" : List SStmt)
 
-/-- error: Syntax error in input: some (expected 'panic' or 'return') -/
+/-- error: Syntax error in input: some (expected 'break', 'panic' or 'return') -/
 #guard_msgs(error) in
 #check (fromExternal go "if x == fiat.P256Element{} { return 1 }" : List SStmt)
 

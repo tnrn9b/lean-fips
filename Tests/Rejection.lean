@@ -130,14 +130,23 @@ def rRefused (ss : List GoStmt) : Bool :=
 #guard_msgs(error) in
 #check (fromExternal go "defer f()" : List Go.Surface.SStmt)
 
-/-! ### `for i := range x { }` — the range loop
+/-! ### `for i := range x { … }` — the range loop
 
   `GoStmt.forCount` models exactly `for i := 0; i < bound; i++`. A range loop
   over a slice is a different iteration shape (and over a map an unordered
-  one), so it is refused rather than approximated by a counted loop. The
-  parser gets as far as wanting the counted loop's first `;`. -/
+  one), so it is never approximated by a counted loop.
 
-/-- error: Syntax error in input: some (expected ';') -/
+  RE-PINNED with fixed slices. Before: a parse failure, the parser wanting
+  the counted loop's first `;`. Now: it parses to `SStmt.forRange`, which
+  `lower` refuses by name; `lowerFn` translates it onto `GoStmt.forRange`,
+  which models it exactly (Tests/Lower.lean). The empty body is still a
+  parse failure, as for every loop. -/
+
+#guard (fromExternal go "for i := range x { v = q }" : List Go.Surface.SStmt)
+  = [.forRange "i" none (.ident "x") [.assign [.ident "v"] [.ident "q"]]]
+#guard refusedAs (fromExternal go "for i := range x { v = q }") "forRange"
+
+/-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
 #check (fromExternal go "for i := range x { }" : List Go.Surface.SStmt)
 
@@ -470,9 +479,11 @@ Hint: Additional diagnostic information may be available using the `set_option d
   is ordinary Go and is NOT in this fragment, so it must fail — and a grammar
   that reached for the nearest constructor would have turned it into one of
   the two it has. The message names exactly that: the fragment wants `panic`
-  or `return` there and nothing else. -/
+  or `return` there and nothing else. RE-PINNED with fixed slices: `if c {
+  break }` is a third form (`SStmt.ifThen`, which `lowerFn` translates
+  inside a loop), so the message now names `break` too. -/
 
-/-- error: Syntax error in input: some (expected 'panic' or 'return') -/
+/-- error: Syntax error in input: some (expected 'break', 'panic' or 'return') -/
 #guard_msgs(error) in
 #check (fromExternal go "if a < b { v = q }" : List Go.Surface.SStmt)
 
@@ -515,23 +526,25 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go "for { v = q }" : List Go.Surface.SStmt)
 
-/-- error: Syntax error in input: some (expected ';') -/
-#guard_msgs(error) in
-#check (fromExternal go "for a < b { v = q }" : List Go.Surface.SStmt)
+-- RE-PINNED with fixed slices. Before: a parse failure, "some (expected
+-- ';')". Now the range loop's rule reads the header as an expression and
+-- gives the builders' refusal, `rejectStmt`, which `lower` refuses.
+#guard (fromExternal go "for a < b { v = q }" : List Go.Surface.SStmt) = [Go.Surface.rejectStmt]
+#guard refusedAs (fromExternal go "for a < b { v = q }") "rejectStmt"
 
-/-! ### `break` and `continue` — no loop-control flow
+/-! ### `break` and `continue`
 
-  `Flow` distinguishes returning from falling through, and nothing else, so a
-  mid-loop jump cannot be represented. Each parses as a bare identifier,
-  which is not a statement. -/
+  RE-PINNED with fixed slices. Before: each parsed as a bare identifier,
+  which is not a statement. Now `Flow` has `broke`, and both parse
+  (`SStmt.brk`, `SStmt.cont`, each with an optional label). `lower` refuses
+  both by name; `lowerFn` translates an unlabelled `break` inside a loop,
+  and refuses `continue` and any label (Tests/Lower.lean). -/
 
-/-- error: Syntax error in input: some (expected go) -/
-#guard_msgs(error) in
-#check (fromExternal go "break" : List Go.Surface.SStmt)
-
-/-- error: Syntax error in input: some (expected go) -/
-#guard_msgs(error) in
-#check (fromExternal go "continue" : List Go.Surface.SStmt)
+#guard (fromExternal go "break" : List Go.Surface.SStmt) = [.brk none]
+#guard refusedAs (fromExternal go "break") "brk"
+#guard (fromExternal go "continue" : List Go.Surface.SStmt) = [.cont none]
+#guard refusedAs (fromExternal go "continue") "cont"
+#guard (fromExternal go "break done" : List Go.Surface.SStmt) = [.brk (some "done")]
 
 /-! ### `goto` and `select`
 
@@ -653,11 +666,19 @@ Hint: Additional diagnostic information may be available using the `set_option d
 
 /-! ### Slicing and a composite literal
 
-  (Field selection parses since Phase 1 — see `s.field` above.) -/
+  (Field selection parses since Phase 1 — see `s.field` above.)
+
+  RE-PINNED with fixed slices. Before: `x[1:2]` failed to parse ("some
+  (expected ']')"). Now it parses to `SExpr.sliceExpr`, which `lower`
+  refuses by name; `lowerFn` translates it. A three-index slice still fails
+  to parse. -/
+
+#guard (fromExternal go "x[1:2]" : Go.Surface.SExpr) = .sliceExpr (.ident "x") (some (.lit 1)) (some (.lit 2))
+#guard exprRefusedAs (fromExternal go "x[1:2]") "sliceExpr"
 
 /-- error: Syntax error in input: some (expected ']') -/
 #guard_msgs(error) in
-#check (fromExternal go "x[1:2]" : Go.Surface.SExpr)
+#check (fromExternal go "x[1:2:3]" : Go.Surface.SExpr)
 
 -- RE-PINNED in Phase 1. Before: a parse failure, "some (expected
 -- go)", since no rule began with `[`. Now: it parses to the slice literal
@@ -1357,7 +1378,9 @@ but is expected to have type
 #guard_msgs(error) in
 #check (fromExternal go "f('a')" : Go.Surface.SExpr)
 
-/-- error: Syntax error in input: some (expected go) -/
+-- RE-PINNED with fixed slices: the slice rules may also begin a bracket
+-- with `:`, so the message now names it.
+/-- error: Syntax error in input: some (expected ':' or go) -/
 #guard_msgs(error) in
 #check (fromExternal go "a['b']" : Go.Surface.SExpr)
 
@@ -1476,10 +1499,13 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go "(*T){}" : Go.Surface.SExpr)
 
--- A keyed element is not a slice expression, and not an argument or value.
-/-- error: Syntax error in input: some (expected ']') -/
-#guard_msgs(error) in
-#check (fromExternal go "x[1:2]" : Go.Surface.SExpr)
+-- A keyed element is not a slice expression, and not an argument or value:
+-- inside `x[…]` the slice rules read the `:`, and the keyed-element rule is
+-- never tried there (DSLean change 11).
+#guard (fromExternal go "x[a:b]" : Go.Surface.SExpr) = .sliceExpr (.ident "x") (some (.ident "a")) (some (.ident "b"))
+#guard (fromExternal go "x[:b]" : Go.Surface.SExpr) = .sliceExpr (.ident "x") none (some (.ident "b"))
+#guard (fromExternal go "x[a:]" : Go.Surface.SExpr) = .sliceExpr (.ident "x") (some (.ident "a")) none
+#guard (fromExternal go "x[:]" : Go.Surface.SExpr) = .sliceExpr (.ident "x") none none
 
 /-- error: failed to synthesize
   Surface.CallArgs Surface.KeyedElem

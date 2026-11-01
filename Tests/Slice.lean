@@ -538,11 +538,21 @@ def pkgA : GoPackage :=
 #guard GoStmt.writesIndirect (.copyTo none (.var "s") (.var "t"))
 #guard GoStmt.writesStore (.copyTo none (.var "s") (.var "t"))
 #guard GoStmt.writesIndirect (.varDeclHeap "a" (.array 4 .byte))
--- So a loop whose bound is not a constant and whose body writes a heap slice
--- is refused.
-#guard !loopBoundSafe "i" (.len (.var "s")) [.store (sAt "s" (.var "i")) (u64 0)]
-#guard refused (evalStmts st0 (bytes1234 ++
-    [.forCount "i" (.len (.var "s")) [.store (sAt "s" (.var "i")) (b8 0)]]))
+-- A loop bounded by `len(s)` whose body writes elements of `s` through the
+-- slice runs: the write changes a heap cell, never the header the bound
+-- reads.
+#guard loopBoundSafe "i" (.len (.var "s")) [.store (sAt "s" (.var "i")) (u64 0)]
+#guard cellOf (evalStmts st0 (bytes1234 ++
+    [.forCount "i" (.len (.var "s")) [.store (sAt "s" (.var "i")) (b8 0)]])) 0
+  = some (arrOf [0, 0, 0, 0])
+-- A body that re-slices `s`, or passes its address to a call, is refused; a
+-- call that receives `s` itself gets a copy of the header and is not.
+#guard !loopBoundSafe "i" (.len (.var "s"))
+    [.assign "s" (.slice (.var "s") (.lit 1) (.len (.var "s")))]
+#guard !loopBoundSafe "i" (.len (.var "s")) [.call "g" [.addr (.var "s")]]
+#guard loopBoundSafe "i" (.len (.var "s")) [.call "g" [.var "s"]]
+-- A bound that reads a location stays refused beside an indirect write.
+#guard !loopBoundSafe "i" (.index (.var "s") (.lit 0)) [.store (sAt "s" (.var "i")) (u64 0)]
 -- With a constant bound it runs.
 #guard cellOf (evalStmts st0 (bytes1234 ++
     [.forCount "i" (int 4) [.store (sAt "s" (.var "i")) (b8 0)]])) 0

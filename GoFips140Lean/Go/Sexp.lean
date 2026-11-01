@@ -287,6 +287,10 @@ def SExpr.toSexp : SExpr → String
   | .addrOf e => "(addr " ++ e.toSexp ++ ")"
   | .typeExpr t => "(type " ++ t.toSexp ++ ")"
   | .deref e => "(deref " ++ e.toSexp ++ ")"
+  | .sliceExpr s lo hi =>
+      "(sliceexpr " ++ s.toSexp ++ " " ++ SExpr.keyToSexp lo ++ " " ++ SExpr.keyToSexp hi ++ ")"
+  | .rangeOf e => "(range " ++ e.toSexp ++ ")"
+  | .str s => "(str " ++ sexpQuote s ++ ")"
 
 /-- Expressions separated by single spaces, unparenthesised. -/
 def SExpr.listItems : List SExpr → String
@@ -340,6 +344,12 @@ def SStmt.toSexp : SStmt → String
       "(forfrom " ++ sexpQuote i ++ " " ++ toString k ++ " " ++ bound.toSexp ++ " ("
         ++ SStmt.listItems body ++ "))"
   | .ret es => "(ret (" ++ SExpr.listItems es ++ "))"
+  | .forRange k v e body =>
+      "(forrange " ++ sexpQuote k ++ " " ++ (match v with | none => "nil" | some v => sexpQuote v)
+        ++ " " ++ e.toSexp ++ " (" ++ SStmt.listItems body ++ "))"
+  | .brk l => "(break " ++ (match l with | none => "nil" | some l => sexpQuote l) ++ ")"
+  | .cont l => "(continue " ++ (match l with | none => "nil" | some l => sexpQuote l) ++ ")"
+  | .ifThen c body => "(ifthen " ++ c.toSexp ++ " (" ++ SStmt.listItems body ++ "))"
 
 /-- The statements of a list, separated by single spaces, unparenthesised. -/
 def SStmt.listItems : List SStmt → String

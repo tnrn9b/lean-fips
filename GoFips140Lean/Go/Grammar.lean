@@ -262,7 +262,11 @@ def typeLevel : Int := 16
   Go.Surface.SStmt)"). That widens what the composite braces parse, so the
   change is opt-in per rule and `Tests/Rejection.lean` pins the old
   messages. A future rule below 60, or a future `"{" x "}"` rule given
-  `blockBody`, must re-check items 1 and 2.
+  `blockBody`, must re-check items 1 and 2. They were re-checked when the
+  range loop's body took the option: the rules added with it (`range e`,
+  the slice expressions, `break`, `continue`, `if c { break }`) are leading
+  rules or trailing rules at `primaryLevel`, so the sequencing rule is still
+  the only rule below 60 and no trailing rule starts with `;`.
 
   **`||` and `stmtLevel`.** Until Phase 1, `stmtLevel = 0` shared its rung
   with the vacant `||`. Phase 1 gave `||` rules, and with them its own rung,
@@ -567,10 +571,34 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   "(" e ")" <==> Go.Surface.paren e
   -- The subscript is parsed with `:` forbidden (`bracketForbids`, a
   -- `-- GOFIPS` DSLean option), so the keyed-element rule below is never
-  -- tried inside `x[…]` and `x[1:2]`, a slice expression, stays a parse
-  -- failure ("expected ']'"). Being a bracket-pair slot, it lifts a header's
-  -- `{` restriction all the same, as Go does.
+  -- tried inside `x[…]`; a slice expression `x[1:2]` is read by the slice
+  -- rules after it. Being a bracket-pair slot, it lifts a header's `{`
+  -- restriction all the same, as Go does.
   s "[" i "]" <==> Go.Surface.SExpr.index s i ; (precedence := primaryLevel) (bracketForbids := ":")
+
+  -- Slice expressions `s[lo:hi]`, either bound optional. Four rules, since a
+  -- slot cannot be empty. Each bound is parsed with `:` forbidden, like the
+  -- subscript above: DSLean's bracket-pair test steps over a `:` atom between
+  -- the brackets as it steps over a `,` (`-- GOFIPS`, DSLean change 11, see
+  -- NOTES.md), so `lo` and `hi` are bracket-pair slots and the keyed-element
+  -- rule is never tried in them. Against the subscript rule, Lean's longest
+  -- match decides: on `x[i]` these fail at `]`, wanting `:`, and on `x[a:b]`
+  -- the subscript rule fails at `:`, wanting `]`. A three-index slice
+  -- `s[a:b:c]` has no rule and fails to parse.
+  s "[" lo ":" hi "]" <==> Go.Surface.mkSlice s (some lo) (some hi)
+    ; (precedence := primaryLevel) (bracketForbids := ":")
+  s "[" ":" hi "]" <==> Go.Surface.mkSlice s none (some hi)
+    ; (precedence := primaryLevel) (bracketForbids := ":")
+  s "[" lo ":" "]" <==> Go.Surface.mkSlice s (some lo) none
+    ; (precedence := primaryLevel) (bracketForbids := ":")
+  s "[" ":" "]" <==> Go.Surface.mkSlice s none none
+    ; (precedence := primaryLevel) (bracketForbids := ":")
+
+  -- `range e`, an operand only so that the `for` header `k, v := range e`
+  -- is read by the `:=` rule (see the range loop below). At `argLevel`, so
+  -- its operand takes any expression but a list. `lower` refuses it outside
+  -- a `for` header.
+  "range" e <==> Go.Surface.mkRange e ; (precedence := argLevel)
 
   -- Selectors. A selector on an identifier never reaches this rule as text:
   -- Lean's tokenizer reads `c.f` as one identifier, and DSLean re-parses its
@@ -906,14 +934,43 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- the body slot is parsed as `atomic(body:0 lookahead("}")) <|> body:60`,
   -- so it takes a `;`-separated statement list (the sequencing node, 59, is
   -- below the delimited floor of 60) when the closing `}` follows, and
-  -- otherwise is parsed exactly as before. This is the only rule in the
-  -- `go` table with the option (the one other is `go_typedecl`'s `struct`
-  -- rule, at the end of this file); the composite-literal braces above do
+  -- otherwise is parsed exactly as before. This rule and the range loop
+  -- below are the only rules in the `go` table with the option (the one
+  -- other is `go_typedecl`'s `struct` rule, at the end of this file); the
+  -- composite-literal braces above do
   -- not take it, because an element list is not a statement list. See the note above
   -- `Precedence.stmtLevel` for why no previously accepted tree changes.
   "for" init ";" cnd ";" post "{" body "}"
     <==> Go.Surface.mkForCount init cnd post body
     ; (precedence := stmtLevel) (header := true) (blockBody := true)
+
+  -- `for k, v := range e { body }` and `for k := range e { body }`. The
+  -- header is one slot, between `for` and `{`, which the `:=` rule fills
+  -- with the statement `k, v := range e` (the `range` rule makes its value
+  -- an operand); `Go.Surface.mkForRange` reads it, and gives `rejectStmt`
+  -- for any other header, so `for cond { … }` now parses and is refused by
+  -- `lower` rather than by the parser. The counted loop above and this rule
+  -- never both succeed: on a counted header this slot stops at the first
+  -- `;` (the sequencing node, 59, is below the slot's floor of 60) and the
+  -- rule then fails wanting `{`, and on a range header the rule above fails
+  -- wanting `;`. `header` and `blockBody` as on the rule above.
+  "for" h "{" body "}" <==> Go.Surface.mkForRange h body
+    ; (precedence := stmtLevel) (header := true) (blockBody := true)
+
+  -- `break` and `continue`, each with an optional label, and the
+  -- conditional `if c { break }`, the one `if` with a block body the grammar
+  -- has (`SStmt.ifThen`). A label must be an identifier
+  -- (`Go.Surface.IdentName`). `lower` translates `break` inside a loop and
+  -- `if c { break }`, and refuses a label and `continue`. Without a label
+  -- the second rule of each pair fails at the token after the keyword,
+  -- where the first succeeds, and Lean's longest match keeps the success,
+  -- as for the two `return` rules.
+  "break" <==> [Go.Surface.SStmt.brk none] ; (precedence := stmtLevel)
+  "break" l <==> Go.Surface.mkBreakLabel l ; (precedence := stmtLevel)
+  "continue" <==> [Go.Surface.SStmt.cont none] ; (precedence := stmtLevel)
+  "continue" l <==> Go.Surface.mkContLabel l ; (precedence := stmtLevel)
+  "if" c "{" "break" "}" <==> [Go.Surface.SStmt.ifThen c [Go.Surface.SStmt.brk none]]
+    ; (precedence := stmtLevel) (header := true)
 
   -- Sequencing: the LOOSEST rule in the table, which is what makes a
   -- statement list flat rather than right-nested.
