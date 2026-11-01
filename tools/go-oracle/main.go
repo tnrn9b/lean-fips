@@ -171,6 +171,10 @@ type fragmentEntry struct {
 	Vars     string   `json:"vars,omitempty"`
 	VarFiles []string `json:"varfiles,omitempty"`
 	VarUsers []string `json:"varusers,omitempty"`
+	// ConstsFile, set by tools/oracle-check.sh on an original body whose only
+	// rewrite is `const-len`, names the pinned file whose integer constants
+	// an array length in the body may name (see converter.consts).
+	ConstsFile string `json:"constsfile,omitempty"`
 }
 
 // asts prints, in order: one body line per function entry (an entry without
@@ -668,6 +672,10 @@ func astLine(e fragmentEntry) string {
 		fail("asts: %s: the signature does not make a plain function F", e.Name)
 	}
 	c := &converter{fset: fset, fn: e.Name}
+	if e.ConstsFile != "" {
+		_, pf := parsePinned(e.ConstsFile)
+		c.consts = fileConsts(pf)
+	}
 	return c.stmts(fn.Body.List)
 }
 
@@ -675,8 +683,8 @@ type converter struct {
 	fset *token.FileSet
 	fn   string
 	// consts holds the package-level `const NAME = <integer literal>`
-	// declarations of a pinned file, set only when reading one (sigLine),
-	// so that an array length written as such a name, `[p256ElementLen]byte`,
+	// declarations of a pinned file, set only when reading one (sigLine)
+	// or an original body named with it (ConstsFile), so that an array length written as such a name, `[p256ElementLen]byte`,
 	// renders as its value, as the type checker reads it. The normalizer
 	// writes the value in place of the name (`const-len` in
 	// tools/normalize-go.py), and a normalized text is read with no

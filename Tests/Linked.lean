@@ -78,10 +78,43 @@ def runEd (f : String) (vals : List (Vector UInt64 5)) (args : List Arg) : Optio
   match o.ret with
   | some (.hslice c path off len _) => readRange { env := [], store := { arrays := fun _ => #[] }, heap := o.heap } c path off len
   | _ => none) == some ([.u8 2, .u8 1] ++ List.replicate 30 (GoValue.u8 0))
--- `IsNegative` translates, but its run stops: `int(b)` for a byte `b` is not
--- one of the conversions Prelude defines (`convVal` has no `uint8 → int`
--- rule), so evaluation refuses the return. So do `Absolute` and `SqrtRatio`,
--- which call it.
-#guard (runEd "Element.IsNegative" [#v[1, 0, 0, 0, 0]] [.ref 0]).isNone
+-- `IsNegative`, `Absolute` and `SqrtRatio`, against values the Go code gives
+-- (crypto/internal/fips140/edwards25519/field at go1.24.13, whose field
+-- files are the pinned go1.24.7 bytes, run with `-tags purego`):
+-- IsNegative(1) = 1, IsNegative(2) = 0; Absolute(1) is -1, the limbs
+-- below; SqrtRatio(4, 1) is the limbs of 2 that Go's `Absolute` leaves
+-- (2^255 - 17, not reduced), and was square.
+#guard ((runEd "Element.IsNegative" [#v[1, 0, 0, 0, 0]] [.ref 0]).bind Outcome.ret)
+  == some (.i64 1)
+#guard ((runEd "Element.IsNegative" [#v[2, 0, 0, 0, 0]] [.ref 0]).bind Outcome.ret)
+  == some (.i64 0)
+#guard ((runEd "Element.Absolute" [#v[9, 9, 9, 9, 9], #v[1, 0, 0, 0, 0]] [.ref 0, .ref 1]).map
+  (·.vars.head?)) == some (some (Go.Phase1.Edwards25519.elementValue
+    #v[2251799813685228, 2251799813685247, 2251799813685247, 2251799813685247, 2251799813685247]))
+#guard ((runEd "Element.SqrtRatio" [#v[0, 0, 0, 0, 0], #v[4, 0, 0, 0, 0], #v[1, 0, 0, 0, 0]]
+    [.ref 0, .ref 1, .ref 2]).map fun o =>
+    (o.vars.head?, match o.ret with
+      | some (.strct [_, ("%r1", w)]) => some w
+      | _ => none))
+  == some (some (Go.Phase1.Edwards25519.elementValue
+    #v[2251799813685231, 2251799813685247, 2251799813685247, 2251799813685247, 2251799813685247]),
+    some (.i64 1))
+
+/-! ## A named result cannot be a package variable
+
+`func (v *Element) F(u *Element) (sqrtM1 *Element, n int) { return sqrtM1, 1 }`
+returns nil and 1 in Go. (The form with no parameters and one named result,
+`F() (sqrtM1 *Element)`, is refused by the signature grammar, so this one is
+used.) The field's link package has a variable `sqrtM1`; the result's name
+shadows it, which the translation refuses rather than read the variable. -/
+
+open Go.Phase1.Edwards25519Field.Src in
+#guard (match Go.lowerProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable
+    edwards25519FieldLinkSigTable
+    (fromExternal go_sig "func (v *Element) F(u *Element) (sqrtM1 *Element, n int)")
+    (fromExternal go "return sqrtM1, 1") with
+  | .error r => (r.construct, r.detail)
+      == ("results", "a name, sqrtM1, that shadows a package-level constant or variable")
+  | .ok _ => false)
 
 end Tests.Linked

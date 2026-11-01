@@ -78,3 +78,10 @@ linux/amd64, and on go1.24.13 darwin/arm64 (see its "Last run" line). -/
 #guard Go.u8_to_u64 255 = 255
 #guard Go.u8_to_u64 0 = 0
 #guard Go.u8_to_u64 128 = 128
+
+-- Go `int(x)` for `x : uint8`: zero extension (tools/goprobe-shift check5).
+#guard Go.u8_to_int 0 = 0
+#guard Go.u8_to_int 1 = 1
+#guard Go.u8_to_int 127 = 127
+#guard Go.u8_to_int 128 = 128
+#guard Go.u8_to_int 255 = 255

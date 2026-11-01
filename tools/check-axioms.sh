@@ -337,7 +337,12 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.subtleProg_eq"
   "Go.Fips140.Subtle.Derived.subtleProg_eq'"
   "Go.Fips140.Subtle.Derived.lookup_cmp"
-  "Go.Fips140.Subtle.Derived.compareDerived_eq"
+  "Go.Fips140.Subtle.Derived.compareDerived_runCompare"
+  "Go.Fips140.Subtle.Derived.runCompare_of_body"
+  "Go.Fips140.Subtle.Derived.runCompare_eq"
+  "Go.Fips140.Subtle.Derived.compare_derived_spec"
+  "Go.Fips140.Subtle.Derived.compare_alias_heap_eq"
+  "Go.Fips140.Subtle.Derived.compare_same"
   "Go.Fips140.Subtle.Derived.list_cons_c"
   "Go.Fips140.Subtle.Derived.stmts_fallthrough_c"
   "Go.Fips140.Subtle.Derived.nth?_map_u8"
@@ -996,6 +1001,11 @@ check_declared() {
 # is recorded in the same commit. A docstring-only change still costs
 # one line here; that is the price of the file being unable to move silently.
 #
+#   Prelude.lean    1272f0f5... 2026-10-31: a twelfth conversion,
+#                   `u8_to_int` (Go `int(b)` of a byte, zero extension),
+#                   for the edwards25519 field's `IsNegative`; probed by
+#                   tools/goprobe-shift check5 (0, 1, 127, 128, 255) on
+#                   go1.24.13 darwin/arm64. Before that:
 #   Prelude.lean    0e0228dd... 2026-10-30: comment-only change (a garbled
 #                   sentence about tools/goprobe-shift in (A4) reworded).
 #                   Before that:
@@ -1017,6 +1027,9 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  fced3f63... 2026-10-31: `convVal` applies Prelude's
+#                   `u8_to_int` to `int(b)` and `int64(b)` of a byte (the
+#                   docs count twelve rules). Before that:
 #   Semantics.lean  d8d6c2e5... 2026-10-31: signed `/` and `%` in the `int32`
 #                   and `int64` records, with Go's rules as (A5) states
 #                   them (truncation toward zero, the remainder with the
@@ -1119,6 +1132,13 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      29dbffb9... 2026-10-31: every named result, declared or
+#                   not, is checked by `nameOk`, so none can shadow a package
+#                   constant or variable (before, an undeclared pointer
+#                   result named like a package variable was read as that
+#                   variable); a body that names an undeclared pointer or
+#                   slice result anywhere, a bare `return` included, is
+#                   refused. Before that:
 #   Lower.lean      b963c0ec... 2026-10-31: two changes the edwards25519
 #                   field's `IsNegative` and `SqrtRatio` need. The order
 #                   check leaves out an element read `t[i]` of the result
@@ -1183,13 +1203,13 @@ check_declared() {
 #
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
-  "0e0228dd14562095548f4ed87832da1c762c1f646e17eefea2754dbdf0f60429  GoFips140Lean/Go/Prelude.lean"
-  "d8d6c2e58339fc28309c4585b66ef0daa700313745a2a85a25a62fac886c59b7  GoFips140Lean/Go/Semantics.lean"
+  "1272f0f51b38d542a8a963ba2f5f6fc9fd247db6ded0838f5139b52f99720250  GoFips140Lean/Go/Prelude.lean"
+  "fced3f63b9a426a7d2384544698147a2286dbb915527f56dccd713f465bec15b  GoFips140Lean/Go/Semantics.lean"
   "fc7ce3db31ef40622f5540171c6f48a65fe463c5da29c4844d36cac792eec378  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "aa47809d0842271528f87b72d888d84f86f54a3cd3e1708fa7ee84824ece76cc  GoFips140Lean/Go/Analysis.lean"
   "2f8138648fe04d843bee86837cfc7b610e1e724b0ceba26591b134d31d67e17f  GoFips140Lean/Go/Program.lean"
-  "b963c0ecaa96632b1b42e03bf33805370a991a35068d6e6f6f501e6ab0a0df59  GoFips140Lean/Go/Lower.lean"
+  "29dbffb9ba035695d3a4e4e8227014fd2451c0934841b6d4af92f0f725549c1c  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

@@ -13,7 +13,7 @@
   Go/Analysis.lean (the static checks the evaluator applies), Go/Program.lean
   (calls and fuel) and Go/Lower.lean (the translation from the surface tree
   to the evaluated tree), NOT PRELUDE ALONE. Each is pinned by sha256 in
-  tools/check-axioms.sh. Prelude holds the types, the eleven conversions and
+  tools/check-axioms.sh. Prelude holds the types, the twelve conversions and
   assumptions (A1)-(A5); it declares no operator. (A2) is about overflow of
   `+ - * / <<` and (A3) about `>>`, so the following Go-to-Lean
   correspondences are made HERE, are not covered by any Prelude assumption,
@@ -27,7 +27,7 @@
     3. `andNot`, Go's `&^`, as `a &&& ~~~b` (in `applyIntOp`);
     4. `min2Val`, Go's builtin `min` on two operands;
     5. `convVal`'s five identity conversions `T(x)` for `x : T`. Prelude names
-       eleven conversions; the five identities are this file's. ONE of them
+       twelve conversions; the five identities are this file's. ONE of them
        (`int`/`int64` as one type) re-encodes (A1); `byte`/`uint8` is not (A1)
        at all -- that pair is an abbrev in Prelude's own types, and (A1) is
        only about `int` being 64-bit;
@@ -340,7 +340,7 @@ def shrVal (x : GoValue) (k : Nat) : Option GoValue :=
 
 /-! ## Conversions
 
-  `convVal` is EXACTLY Prelude's eleven conversion rules plus the five identity
+  `convVal` is EXACTLY Prelude's twelve conversion rules plus the five identity
   conversions `T(x)` where `x` already has type `T` (the identities are this
   file's own correspondence; see the header, item 5). Every other
   source/target pair is `none`: the fragment admits only the conversions
@@ -358,7 +358,7 @@ def convVal (t : GoType) (v : GoValue) : Option GoValue :=
   | .uint64, .u64 x => some (.u64 x)
   | .int32, .i32 x => some (.i32 x)
   | .int64, .i64 x | .int, .i64 x => some (.i64 x)
-  -- Prelude's eleven rules, each named for the Go conversion it models
+  -- Prelude's twelve rules, each named for the Go conversion it models
   | .uint32, .u8 x => some (.u32 (u8_to_u32 x))
   | .uint32, .i32 x => some (.u32 (i32_to_u32 x))
   | .uint64, .u32 x => some (.u64 (u32_to_u64 x))
@@ -370,6 +370,7 @@ def convVal (t : GoType) (v : GoValue) : Option GoValue :=
   | .uint64, .i64 x => some (.u64 (int_to_u64 x))
   | .byte, .u64 x | .uint8, .u64 x => some (.u8 (u64_to_u8 x))
   | .uint64, .u8 x => some (.u64 (u8_to_u64 x))
+  | .int64, .u8 x | .int, .u8 x => some (.i64 (u8_to_int x))
   -- everything else is outside the trusted surface
   | _, _ => none
 

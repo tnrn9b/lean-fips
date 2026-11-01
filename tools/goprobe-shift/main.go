@@ -20,7 +20,8 @@
 //     ever fed 0 or 1, so the SIGN REINTERPRETATION a large uint64 would
 //     exercise is not covered. Ten are probed over their interesting range;
 //     that one is present but not stressed. The last three, int_to_u64,
-//     u64_to_u8 and u8_to_u64, are check4, at their boundary values.
+//     u64_to_u8 and u8_to_u64, are check4, at their boundary values, and
+//     the twelfth, u8_to_int, is check5.
 //
 // The cases that matter most are the ones where Lean DISAGREES with Go: a shift
 // at or beyond the operand width. Lean's `>>>` reduces the count modulo the
@@ -40,7 +41,8 @@
 // check3 (A1 sizes and A5) and check4 (int_to_u64, u64_to_u8, u8_to_u64),
 // whose values are pinned by Tests/Prelude.lean. check4 was also run on
 // go1.24.13 darwin/arm64 (2026-10-30, GOTOOLCHAIN=local), with the same
-// values. Before check4 was added, the whole program was run on go1.24.7
+// values. check5 (u8_to_int) was run on go1.24.13 darwin/arm64 on
+// 2026-10-31 (GOTOOLCHAIN=local). Before check4 was added, the whole program was run on go1.24.7
 // linux/amd64 (x86_64) on 2026-10-29 with GOTOOLCHAIN=local. The earlier run,
 // quoted in the comments of Tests/SemanticsExpr.lean, was go1.27.3
 // darwin/arm64 on 2026-10-28.
@@ -107,6 +109,19 @@ func main() {
 	check2()
 	check3()
 	check4()
+	check5()
+}
+
+// check5 probes the conversion Prelude added for the edwards25519 field:
+// uint8 to int (zero extension, `int(v.Bytes()[0] & 1)` in IsNegative).
+func check5() {
+	fmt.Println("-- round 5: uint8->int --")
+	var c0, c1, c127, c128, c255 uint8 = 0, 1, 127, 128, 255
+	fmt.Println("int(uint8(0)) =", int(c0))
+	fmt.Println("int(uint8(1)) =", int(c1))
+	fmt.Println("int(uint8(127)) =", int(c127))
+	fmt.Println("int(uint8(128)) =", int(c128))
+	fmt.Println("int(uint8(255)) =", int(c255))
 }
 
 // check4 probes the three conversions Prelude added for the nistec fiat code:

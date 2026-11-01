@@ -48,8 +48,9 @@
 #                    renderings must be equal: that is what trusts comment
 #                    stripping, `;` insertion, dedent and slash-minus spacing
 #                    to Go's own reading of the text rather than to argument.
-#                    A function with fragment rewrites (the fiat encoders,
-#                    `const-len`) differs from its original on purpose, so it is skipped,
+#                    A function with fragment rewrites differs from its
+#                    original on purpose, so it is skipped (none is today;
+#                    `const-len` alone is compared with constants resolved),
 #                    and a line on stderr names it and the rewrite tags. A
 #                    mismatch exits 1 and names the function.
 #   mutation-asts    prove the asts comparison can fail, on all of its paths.
@@ -174,7 +175,8 @@ asts_main() {
   # body next to its normalized fragment. For every entry without fragment
   # rewrites, go-oracle renders the original and the fragment, each wrapped in
   # the function's real signature, and the two renderings must be equal.
-  # Entries with rewrites are skipped, each named on stderr with its tags.
+  # Entries with rewrites are skipped, each named on stderr with its tags,
+  # except those whose only rewrite is `const-len` (see below).
   # Writes "<compared> <skipped>" to $tmp/orig-counts.txt. Returns 1 on a
   # mismatch (naming the functions) or when go-oracle refuses either text.
   compare_originals() {
@@ -186,12 +188,18 @@ orig, frag, skipped = [], [], 0
 for e in entries:
     if "fragment" not in e:
         continue  # a package entry (type declarations and package clause)
-    if e["rewrites"]:
+    # An entry whose only rewrite is `const-len` is compared too: go-oracle
+    # reads its original with the pinned file's integer constants, so the
+    # name `[p256ElementLen]` renders as the value the fragment holds.
+    if e["rewrites"] and e["rewrites"] != ["const-len"]:
         skipped += 1
         sys.stderr.write("oracle-check: asts originals: skipped %s (fragment rewrites: %s)\n"
                          % (e["name"], ", ".join(e["rewrites"])))
         continue
-    orig.append({"name": e["name"], "signature": e["signature"], "fragment": e["original"]})
+    o = {"name": e["name"], "signature": e["signature"], "fragment": e["original"]}
+    if e["rewrites"]:
+        o["constsfile"] = e["sigfile"]
+    orig.append(o)
     frag.append({"name": e["name"], "signature": e["signature"], "fragment": e["fragment"]})
 json.dump(orig, open(sys.argv[2], "w"))
 json.dump(frag, open(sys.argv[3], "w"))

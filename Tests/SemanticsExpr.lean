@@ -467,3 +467,11 @@ def ctSelectBody : GoExpr :=
   = some (GoValue.u64 0)
 #guard evalExpr st0 (.bin .shr (.conv .uint64 (.lit 1)) (.lit 18446744073709551616))
   = none
+
+-- Go `int(b)` for a byte `b` (Prelude `u8_to_int`): zero extension.
+#guard Go.convVal .int (.u8 0) = some (.i64 0)
+#guard Go.convVal .int (.u8 1) = some (.i64 1)
+#guard Go.convVal .int (.u8 127) = some (.i64 127)
+#guard Go.convVal .int (.u8 128) = some (.i64 128)
+#guard Go.convVal .int (.u8 255) = some (.i64 255)
+#guard Go.convVal .int64 (.u8 255) = some (.i64 255)

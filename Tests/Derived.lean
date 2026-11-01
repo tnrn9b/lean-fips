@@ -21,7 +21,7 @@ is three things, and the first two are here:
 
 **(a) An explicit EXACT-AST assertion per function.** Below, as `#guard`s
 against spelled-out constructor trees, plus the two theorem forms
-(`compareAst_eq`, `copyAst_eq`) in `SubtleDerived.lean`. These are a weaker
+(`compareFn_eq`, by `kernel_rfl`, and `copyAst_eq`) in `SubtleDerived.lean`. These are a weaker
 check than a round-trip in ONE specific way, stated plainly rather than
 glossed: they fix the tree the parser produces, but they cannot catch a RULE
 THAT PARSES CORRECTLY AND IS NON-INJECTIVE — two different Go texts mapping to
@@ -46,8 +46,8 @@ must also stay unique; `Tests/Rejection.lean` owns that.
 `tools/normalize-go.py --check` fails if the file on disk is not what the
 normalizer emits now, and the sha256 gate is on the ORIGINAL pinned file, so
 normalizing cannot launder a source change past it. The `#guard`s in
-`SubtleSrc.lean` itself assert which functions have `Fragment = Src` (five of
-six) and which do not (`ConstantTimeCompare` alone).
+`SubtleSrc.lean` itself assert that every function has `Fragment = Src`: none
+needs a rewrite since `ConstantTimeCompare` is translated whole.
 
 ## SCOPE
 
@@ -59,7 +59,7 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
 
   Each `#guard` fixes the tree the parser produces, constructor for
   constructor. For `ConstantTimeCompare` and `ConstantTimeCopy` the same fact
-  is also a theorem in `SubtleDerived.lean` (`compareAst_eq`, `copyAst_eq`),
+  is also a theorem in `SubtleDerived.lean` (`compareFn_eq`, `copyAst_eq`),
   because the bridge proofs need it as a rewrite rather than as a check. -/
 
 #guard byteEqAst =
@@ -123,15 +123,14 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
 
 /-! ### The parses agree with the and the own fixtures
 
-  `Tests/GrammarStmt.lean` parses `ConstantTimeCompare` and `ConstantTimeCopy`
-  from hand-typed text and checks the result against the hand-built
-  fixtures. These two guards say the GENERATED text parses to the same trees,
-  so the normalizer did not quietly change what the earlier tasks pinned.
-  `copyParsed` has no trailing `.retVoid`, matching the note in
-  `Tests/GrammarStmt.lean`. -/
+  `Tests/GrammarStmt.lean` parses `ConstantTimeCopy` from hand-typed text and
+  checks the result against the hand-built fixture. This guard says the
+  GENERATED text parses to the same tree, so the normalizer did not quietly
+  change what the earlier tasks pinned. `copyParsed` has no trailing
+  `.retVoid`, matching the note in `Tests/GrammarStmt.lean`. (Its
+  `compareParsed` is a hand fixture of the earlier, rewritten text, which no
+  derived definition uses now.) -/
 
--- (`compareParsed` is the parse of the text with the tail call replaced by
--- `ConstantTimeByteEq`'s body, which no derived definition uses now.)
 #guard copyAst = copyParsed
 
 /-! ## (b) No out-of-fragment statement anywhere, reachable or not

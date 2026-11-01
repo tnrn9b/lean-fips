@@ -27,12 +27,15 @@
   (A3) Go `>>` is arithmetic on signed operands and logical on unsigned
        operands; Lean's `>>>` on IntN/UIntN agrees.
   (A4) Conversions between integer types truncate or extend according to the
-       SOURCE type's signedness, then reinterpret into the target. Eleven
-       conversions are named below. The last three (`int_to_u64`,
-       `u64_to_u8`, `u8_to_u64`) were added on 2026-10-30 for the nistec
-       fiat code (`Select`, `ToBytes`, `FromBytes`); tools/goprobe-shift
-       tests each at its boundary values, and was run on go1.24.7
-       linux/amd64 and on go1.24.13 darwin/arm64 with the same values.
+       SOURCE type's signedness, then reinterpret into the target. Twelve
+       conversions are named below. Three (`int_to_u64`, `u64_to_u8`,
+       `u8_to_u64`) were added on 2026-10-30 for the nistec fiat code
+       (`Select`, `ToBytes`, `FromBytes`); tools/goprobe-shift tests each at
+       its boundary values, and was run on go1.24.7 linux/amd64 and on
+       go1.24.13 darwin/arm64 with the same values. The twelfth,
+       `u8_to_int`, was added on 2026-10-31 for the edwards25519 field
+       (`IsNegative`'s `int(b)` of a byte); its probe (check5: 0, 1, 127,
+       128, 255) was run on go1.24.13 darwin/arm64.
   (A5) For a nonzero divisor, Go's `/` and `%` on each fragment integer type
        (uint8/byte, uint16, uint32, uint64, uint, int32, and int, which is
        the 64-bit `Int64`) agree with Lean's `/`
@@ -116,5 +119,7 @@ abbrev slice (α : Type) := Array α
 @[inline] def u64_to_u8  (x : uint64) : uint8  := x.toUInt8
 /-- Go `uint64(x)` for `x : uint8`. Zero-extend. -/
 @[inline] def u8_to_u64  (x : uint8)  : uint64 := x.toUInt64
+/-- Go `int(x)` for `x : uint8`. Zero-extend into 64 bits, then reinterpret. -/
+@[inline] def u8_to_int  (x : uint8)  : int    := x.toUInt64.toInt64
 
 end Go

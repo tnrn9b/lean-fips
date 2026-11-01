@@ -1668,6 +1668,51 @@ The evaluator does not tell heap slices of different element types apart
 -- The same statements with matching element types are accepted.
 #guard lpRefusal sigMix (fromExternal go "a = a[1:]; takeB(a); copy(a, a); return subtle.ConstantTimeCompare(a, a)") = none
 
+/-! ### The order check after a single call (`afterCallReads`)
+
+An element read of the result of a statement's only call is ordered after
+the call in Go too, so it is accepted; a second call, or a read of anything a
+call could change, is still refused. -/
+
+/-- The refusal of an operand read next to a call. -/
+def orderRefusal : Option (String × String) :=
+  some ("func", "an operand read next to a call in the same statement, which a call " ++
+    "could change (Go leaves the order of the two unspecified)")
+
+-- Accepted: one call, an element of its result read after it.
+#guard lpRefusal sigEqual (fromExternal go "return int(v.Bytes()[0] & 1)") = none
+-- Refused: a second call follows, so the first result's element read and
+-- the second call are unordered in Go.
+#guard lpRefusal sigEqual (fromExternal go "return int(v.Bytes()[0]) + int(u.Bytes()[0])")
+  = orderRefusal
+-- Refused: a slice element the call could write, beside the call...
+#guard lpRefusal sigMix (fromExternal go "return int(a[0] + bts()[0])") = orderRefusal
+-- ... and as the index of the call's result, which is still checked.
+#guard lpRefusal sigMix (fromExternal go "return int(bts()[a[0]])") = orderRefusal
+
+/-! ### Named results of pointer type
+
+In a program a named result of pointer or slice type is not declared (its
+zero value is nil). Every named result is checked as a local's name is, so it
+cannot shadow a package variable, and a body that names an undeclared one, a
+bare `return` included, is refused. -/
+
+def sigShadow : SSig := fromExternal go_sig "func (v *Elt) F(u *Elt) (cnt *C, n int)"
+def sigRes : SSig := fromExternal go_sig "func (v *Elt) G(u *Elt) (r *Elt, n int)"
+
+-- A result named like the package variable `cnt` is refused, whether or not
+-- the body reads it.
+#guard lpRefusal sigShadow (fromExternal go "return cnt, 1")
+  = some ("results", "a name, cnt, that shadows a package-level constant or variable")
+#guard lpRefusal sigShadow (fromExternal go "return u, 1") |>.isSome
+-- An undeclared pointer result that the body reads, or that a bare return
+-- returns, is refused.
+#guard lpRefusal sigRes (fromExternal go "n = 1; return r, n") |>.isSome
+#guard lpRefusal sigRes (fromExternal go "n = 1; return") = some ("results",
+  "a named result of pointer or slice type that the body names, or that a bare return returns (its zero value nil is not modelled)")
+-- Returning values explicitly, without naming it, is accepted.
+#guard lpRefusal sigRes (fromExternal go "return v, 1") = none
+
 end Slices
 
 end Tests.Lower

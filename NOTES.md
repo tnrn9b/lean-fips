@@ -2952,9 +2952,11 @@ one, is to teach the separator pass about raw strings, not to relax the guard.
 
 `SubtleSrc.lean` carries `GoSrc` (byte-exact), `Src` (mechanically normalized)
 and `Fragment` (after the per-function rewrites), and `#guard`s which functions
-have `Fragment = Src`. **Five of six do.**
-
-`ConstantTimeCompare` alone needs two rewrites, and neither is mechanical:
+have `Fragment = Src`. **All six do now.** Until `ConstantTimeCompare` was
+translated from source (section "Linked functions" below), it alone needed the
+two rewrites described next; both are gone, with `tail_eq`, which discharged
+the first, and the bridge was reproved over the derived function
+(`runCompare_eq`, `compare_derived_eq`). As it was:
 
 * **`inline-call`** — `ConstantTimeByteEq(v, 0)` becomes its own body, because
   `GoExpr` has no call constructor. the `compareBody` fixture made the
@@ -3004,8 +3006,9 @@ a bug.
 
 (a) An explicit EXACT-AST assertion per function — six `#guard`s in
 `Tests/Derived.lean` against spelled-out constructor trees, plus
-`compareAst_eq` and `copyAst_eq` as theorems in `SubtleDerived.lean` because
-the bridge proofs need them as rewrites. Two further guards check the generated
+`compareFn_eq` (by `kernel_rfl`; it replaced `compareAst_eq` when
+`ConstantTimeCompare` was translated whole) and `copyAst_eq` as theorems in
+`SubtleDerived.lean` because the bridge proofs need them as rewrites. Two further guards check the generated
 text parses to the SAME trees as the hand-typed text and the
 hand-built fixtures, so the normalizer did not quietly move what the earlier
 tasks pinned.
@@ -3090,7 +3093,7 @@ Each was applied, built, and reverted.
 |---|---|
 | A. `Legacy.constantTimeSelect` re-associated as C would (`&` looser than `|`) | `constantTimeSelect_one`/`_zero` in `Subtle.lean` |
 | B. `Legacy.constantTimeCopy`'s two masks swapped | `copy_derived_eq` **and** `copy_kat` |
-| C. the `inline-call` rewrite emitting `>> 30` instead of `>> 31` | `tail_eq` and `compare_derived_eq_of_size` |
+| C. the `inline-call` rewrite emitting `>> 30` instead of `>> 31` (the rewrite and `tail_eq` are gone since `ConstantTimeCompare` is translated from source; a wrong translation of `ConstantTimeByteEq` would now break `byteEq_derived_eq` and, through `hcall`, `runCompare_eq`; not re-measured) | `tail_eq` and `compare_derived_eq_of_size`, at the time |
 | D. `&` given `cmpLevel` in `Go/Grammar.lean`, i.e. C's precedence | **`select_derived_eq`**, plus the compare and copy bridges |
 
 D is the one worth naming: **operator precedence now has a guard at the strongest
@@ -3528,10 +3531,15 @@ What this does and does not say about Go: it says what the *model* does on
 aliased input. It does not say Go's `ConstantTimeCopy` is correct there; its
 contract is that callers do not alias.
 
-`ConstantTimeCompare` cannot observe aliasing, and that is a **decidable
-property of the body** (`writesStoreList cmpList = false`, with
-`writesStoreList cpyList = true` keeping it from being vacuous), not a claim
-about callers.
+`ConstantTimeCompare` cannot observe aliasing, and that is **proved for every
+caller**, not claimed: `runCompare_eq` holds for any heap and any two cells,
+the same cell included, and says the run returns
+`Legacy.constantTimeCompare x y` and leaves the heap exactly as it was;
+`compare_alias_heap_eq` is the aliased case. (Before `ConstantTimeCompare` was
+translated from source this rested on `writesStoreList cmpList = false`,
+`compare_writes_no_store`; the derived body holds a call, which that analysis
+counts as a possible write, so the theorem was removed and the guarantee
+moved to the run.)
 
 Residual limits, named so the theorem names do not overstate: `copy_alias_self`
 covers exact overlap at offset 0 only (`⟨0,0,n⟩` twice); exact overlap at a
@@ -3757,8 +3765,9 @@ rested on `Tests/Loop.lean` and the `compare_pure_fold` instance.
   used by any proof, and was not before this change either; it is kept as a
   stated property of `partialCopy`.
 
-`ConstantTimeCompare`'s bridge (`loop_eq`, `iterate_acc`) still goes through
-`iterate` directly; it was not in scope.
+`ConstantTimeCompare`'s bridge went through `iterate` directly (`loop_eq`,
+`iterate_acc`); it now goes through the derived function's loop (`hloop`,
+`hIterate`), still by `iterate`, and `loop_eq` is gone.
 
 ## Arithmetic layer
 
@@ -3980,7 +3989,9 @@ computations (`copy_alias_shift_forward`, `copy_alias_backward_cascades`,
 unchanged, and the module now elaborates in about 5 s at 1.5 GB. (A sixth,
 `compare_writes_no_store`, was switched in the same sweep; it is a static
 property of the syntax, not an evaluator computation, and it is back to
-`by rfl`.) Before the
+`by rfl`.) `compare_alias_self` and `compare_writes_no_store` were later
+removed with the rewritten `ConstantTimeCompare` parse they were about; see
+"Linked functions". Before the
 change one process of the full build peaked at 19.4 GB; which module that
 was was not recorded, but these proofs are the likely cause, since the
 peak after is 3.8 GB.
@@ -4911,3 +4922,32 @@ taken as in "Remeasured with the Element methods". Before the evaluator
 change they were 3.51 s, 3.59 s and 39 ms. `p256Mul_eval` and `add64_source`
 are within a few percent of those; `eval_mul_lit` is about 7 % higher. Every
 kernel check stays well under 60 s and 16 GB.
+
+## Linked functions
+
+The manifest's `link` key (tools/manifest.toml, `emit_link_fns` in
+tools/normalize-go.py) is a deliberate second kind of whole function, beside
+`whole`. A link function is translated by `Go.lowerProgFn` in a section of
+its own at the end of its module, with its own signature table and `Go.Pkg`,
+for a program linked from several packages. It counts as whole for
+`--check-scope` and tools/refusals.tsv, so "whole" in those rules means
+"whole or link". It exists because a `whole` list on nistec/fiat would make
+it a program package, re-emit its existing whole functions through
+`emit_prog_fns` (which refuses bodies over 700 statements) and change its
+type table; and for the edwards25519 field it keeps `edFieldProg`, its
+globals and `ed25519_kat_kernel` unchanged. Packages with a `link_name`
+(`subtle`, `byteorder`) are linked under qualified names; fiat and the field
+keep unqualified names, and their linked programs (`p256LinkProg` and the
+like, `edFieldLinkProg`) guard that every key is distinct and that no type
+name is a linked package name.
+
+`ConstantTimeCompare` is now one: it is translated from source with no
+rewrite, as `subtle.ConstantTimeCompare` calling `subtle.ConstantTimeByteEq`.
+`runCompare_eq` gives its result on any heap (with the heap unchanged),
+`compare_derived_eq` keeps its statement, and `compare_derived_spec` states
+`constantTimeCompare_spec` over the derived function.
+
+The field's `IsNegative` returns `int(b)` of a byte, which needed a twelfth
+conversion, `u8_to_int` (Prelude (A4), probed by tools/goprobe-shift's
+check5 on go1.24.13 darwin/arm64), in `convVal`.
+

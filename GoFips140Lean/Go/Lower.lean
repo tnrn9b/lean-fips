@@ -2709,16 +2709,30 @@ def resultDecls : List SParam → List SStmt
 /-- The named results declared at the start of the body: all of them,
     except, in a function of a program (`prog`), those of pointer or slice
     type, whose zero value `nil` the evaluator has no value for (`varDecl`
-    refuses such a type). Such a result is then no local of the body: a body
-    that names it is refused, as it refuses any name it does not know, and a
-    bare `return`, which returns it, reads a name with no binding and stops
-    evaluation. So when the function returns, it returns Go's values, as in
-    `SqrtRatio`, whose `return r, …` names its results' values explicitly. -/
+    refuses such a type). Such a result is then no local of the body, and
+    `lowerFnCore` refuses a body that names it anywhere, a bare `return`
+    (which returns it) included; like every named result its name is checked
+    by `nameOk`, so it cannot shadow a package constant or variable either.
+    So a function the translation accepts never reads such a result, and
+    when it returns, it returns Go's values, as `SqrtRatio` does with its
+    explicit `return r, …`. -/
 def declaredResults (prog : Bool) (nrs : List SParam) : List SParam :=
   if prog then nrs.filter (fun p => match p.ty with
     | .ptr _ | .slice _ => false
     | _ => true)
   else nrs
+
+/-- The names of a list of named-result groups, in order. -/
+def resultNamesOf : List SParam → List String
+  | [] => []
+  | p :: ps => p.names ++ resultNamesOf ps
+
+/-- `nameOk` for each of a list of names. -/
+def namesOk (tt : TypeTable) (sc : Scope) (construct : String) : List String → Except Refusal Unit
+  | [] => .ok ()
+  | x :: xs => do
+      nameOk tt sc construct x
+      namesOk tt sc construct xs
 
 /-- Does the statement return a value (`return e…` or `if c { return e… }`)?
     With named results only a bare `return` is lowered by `lowerFn`. -/
@@ -2869,10 +2883,18 @@ def lowerFnCore (pk : Pkg) (prog : Bool) (tt : TypeTable) (st : SigTable) (sig :
     let sc : Lower.Scope :=
       { params := pts, locals := [], pkg := pk, prog := prog, resTypes := resTys,
         resNames := resultNames sig }
+    -- Every named result, declared or not, is checked as a local's name is,
+    -- so none can mean a package constant or variable, a type or a package.
+    Lower.namesOk tt sc "results" (resultNames sig)
     let (b, sc') ← Lower.fstmts tt st rt sc
       (Lower.resultDecls (Lower.declaredResults prog nrs) ++ body)
     let names := ps.map Prod.fst
-    if Lower.distinct names && addrShadowFree names b then
+    let undeclared := (resultNames sig).filter fun r =>
+      !(Lower.resultNamesOf (Lower.declaredResults prog nrs)).contains r
+    if undeclared.any (fun r => Lower.stmtsMention r b) then
+      Lower.refuse "results" ("a named result of pointer or slice type that the body names, " ++
+        "or that a bare return returns (its zero value nil is not modelled)")
+    else if Lower.distinct names && addrShadowFree names b then
       if sc'.late.all (Lower.stable (GoStmt.addrRootsList b)) then
         return { params := ps, body := Lower.promoteArrays b }
       else
