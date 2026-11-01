@@ -41,7 +41,18 @@ structure Ptr where
     order. A `ptr` names a location in a call frame (see `Ptr`). An `hptr`
     names heap cell `cell` of `State.heap`, then `path` into its value; heap
     cells are never freed, so an `hptr` stays valid for the rest of the run.
-    There is no `nil`.
+    There is no `nil` pointer or slice.
+
+    Two kinds of slice. `sl` is a byte slice over the store (`SliceRef`),
+    used by the embedded `subtle` functions. `hslice cell path off len cap`
+    is a slice of the array held in heap cell `cell` at `path`: `len`
+    elements starting at element `off`, with room for `cap` elements from
+    `off`. It is built only from a heap pointer or another heap slice, never
+    from a frame location, so it stays valid for the rest of the run, as an
+    `hptr` does.
+
+    `err msg` is a value of Go's `error` interface: `none` is the nil error
+    and `some m` an error made by `errors.New(m)`.
 
     `GoValue` is a nested inductive (`arr` holds a `List GoValue`), so
     `DecidableEq` is written by hand below, as for `GoStmt`. -/
@@ -57,6 +68,8 @@ inductive GoValue where
   | strct (fs : List (String × GoValue))
   | ptr (p : Ptr)
   | hptr (cell : Nat) (path : List Step)
+  | hslice (cell : Nat) (path : List Step) (off len cap : Nat)
+  | err (msg : Option String)
   deriving Repr
 
 /-! ### `DecidableEq GoValue`
@@ -137,6 +150,19 @@ def GoValue.eqDec : (a b : GoValue) → Decidable (a = b)
           ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
            fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
       all_goals exact isFalse nofun
+  | .hslice c p o l k, b => by
+      cases b
+      case hslice c' p' o' l' k' =>
+        exact decidable_of_iff (c = c' ∧ p = p' ∧ o = o' ∧ l = l' ∧ k = k')
+          ⟨fun ⟨h1, h2, h3, h4, h5⟩ => by subst h1 h2 h3 h4 h5; rfl,
+           fun h => by injection h with h1 h2 h3 h4 h5; exact ⟨h1, h2, h3, h4, h5⟩⟩
+      all_goals exact isFalse nofun
+  | .err m, b => by
+      cases b
+      case err m' =>
+        exact decidable_of_iff (m = m')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
 
 def GoValue.eqDecList : (as bs : List GoValue) → Decidable (as = bs)
   | [], [] => isTrue rfl
@@ -179,8 +205,9 @@ structure Store where
     `env` on the end and a return pops it, so frame numbers below the current
     one never change while a callee runs.
 
-    `heap` holds the cells `new(T)` and the package variables allocate, cell
-    `n` at index `n`. It only grows: no cell is ever freed or popped, so an
+    `heap` holds the cells that `new(T)`, `make`, the package variables and
+    the locals declared on the heap (`varDeclHeap`) allocate, cell `n` at
+    index `n`. It only grows: no cell is ever freed or popped, so an
     `hptr` to it stays valid across returns. `globals` maps each package
     variable to its cell. -/
 structure State where

@@ -37,7 +37,9 @@
        load-bearing correspondence in the development, and (A2)/(A3) say
        nothing about it.
   What this file does take from Prelude is the arithmetic: `add sub mul` rest
-  on (A2), and an in-range `>>` on (A3).
+  on (A2), an in-range `>>` on (A3), and `/` and `%` with a nonzero divisor
+  on (A5). Only unsigned `/` and `%` are in the fragment; a zero divisor
+  stops evaluation, as Go panics.
 
   The decisions that are genuinely this file's own are documented at the
   point they are made:
@@ -59,7 +61,15 @@
       a struct literal, the statement is refused;
     * how a tuple assignment from `math/bits` orders its reads and writes —
       `evalStmt`'s `tuple` case. The three `math/bits` functions themselves
-      are declared stand-ins in Go/Bits.lean, counted by the axiom gate.
+      are declared stand-ins in Go/Bits.lean, counted by the axiom gate;
+    * how heap slices behave: what may be sliced, the bound checks, and
+      `copy` through a temporary — the "Heap slices" section. A slice is
+      made only from a heap cell, never from a frame location;
+    * what an `error` is and the one comparison on it, with `nil` — `binVal`;
+    * how `break` leaves exactly one loop — `Flow`;
+    * how `range` fixes its count and what its second variable sees, and
+      the order of a two-target assignment — `evalStmt`'s `forRange` and
+      `store2` cases.
 -/
 import GoFips140Lean.Go.Analysis
 import GoFips140Lean.Go.Bits
@@ -79,9 +89,11 @@ namespace Go
   once.
 
   Every operator named here is covered by Prelude's (A2) — signed overflow
-  wraps two's-complement, matching Lean's `IntN` — so nothing new is being
-  assumed. Shifts are deliberately NOT in this record; they do not agree with
-  Lean's and are handled separately below. -/
+  wraps two's-complement, matching Lean's `IntN` — or, for `/` and `%` on a
+  nonzero divisor, by (A5), so nothing new is being assumed. The signed
+  records refuse `/` and `%`, which are outside the fragment, and every
+  record refuses a zero divisor. Shifts are deliberately NOT in this
+  record; they do not agree with Lean's and are handled separately below. -/
 
 /-- The width-specific operations the non-shift operators need. `lt` is
     `Bool`-valued so the comparison rules can be written without a `Decidable`
@@ -97,36 +109,48 @@ structure IntOps (α : Type) where
   mul : α → α → α
   lt  : α → α → Bool
   eq  : α → α → Bool
+  /-- Go `/` and `%`: `none` for a zero divisor (a Go run-time panic) and
+      for a signed type (outside the fragment). -/
+  div : α → α → Option α
+  mod : α → α → Option α
 
 /-- Go `uint8` / `byte`. -/
 def u8Ops : IntOps UInt8 :=
   { xor := (· ^^^ ·), and := (· &&& ·), or := (· ||| ·), not := (~~~ ·)
   , add := (· + ·), sub := (· - ·), mul := (· * ·)
-  , lt := fun a b => decide (a < b), eq := (· == ·) }
+  , lt := fun a b => decide (a < b), eq := (· == ·)
+  , div := fun a b => if b == 0 then none else some (a / b)
+  , mod := fun a b => if b == 0 then none else some (a % b) }
 
 /-- Go `uint32`. -/
 def u32Ops : IntOps UInt32 :=
   { xor := (· ^^^ ·), and := (· &&& ·), or := (· ||| ·), not := (~~~ ·)
   , add := (· + ·), sub := (· - ·), mul := (· * ·)
-  , lt := fun a b => decide (a < b), eq := (· == ·) }
+  , lt := fun a b => decide (a < b), eq := (· == ·)
+  , div := fun a b => if b == 0 then none else some (a / b)
+  , mod := fun a b => if b == 0 then none else some (a % b) }
 
 /-- Go `uint64`. -/
 def u64Ops : IntOps UInt64 :=
   { xor := (· ^^^ ·), and := (· &&& ·), or := (· ||| ·), not := (~~~ ·)
   , add := (· + ·), sub := (· - ·), mul := (· * ·)
-  , lt := fun a b => decide (a < b), eq := (· == ·) }
+  , lt := fun a b => decide (a < b), eq := (· == ·)
+  , div := fun a b => if b == 0 then none else some (a / b)
+  , mod := fun a b => if b == 0 then none else some (a % b) }
 
 /-- Go `int32`. -/
 def i32Ops : IntOps Int32 :=
   { xor := (· ^^^ ·), and := (· &&& ·), or := (· ||| ·), not := (~~~ ·)
   , add := (· + ·), sub := (· - ·), mul := (· * ·)
-  , lt := fun a b => decide (a < b), eq := (· == ·) }
+  , lt := fun a b => decide (a < b), eq := (· == ·)
+  , div := fun _ _ => none, mod := fun _ _ => none }
 
 /-- Go `int64`, and Go `int` on a 64-bit target (Prelude assumption A1). -/
 def i64Ops : IntOps Int64 :=
   { xor := (· ^^^ ·), and := (· &&& ·), or := (· ||| ·), not := (~~~ ·)
   , add := (· + ·), sub := (· - ·), mul := (· * ·)
-  , lt := fun a b => decide (a < b), eq := (· == ·) }
+  , lt := fun a b => decide (a < b), eq := (· == ·)
+  , div := fun _ _ => none, mod := fun _ _ => none }
 
 /-! ## Untyped constants
 
@@ -189,6 +213,9 @@ def coerceLit (n : Nat) : GoValue → Option GoValue
   | .strct _ => none
   | .ptr _ => none
   | .hptr _ _ => none
+  -- nor to a heap slice or an error.
+  | .hslice _ _ _ _ _ => none
+  | .err _ => none
 
 /-- Give the untyped constant `n` the Go type `t`, as `conv t (.lit n)` does.
     `byte` and `uint8` are the same type, and `int` is `int64` on a 64-bit
@@ -200,7 +227,7 @@ def coerceLitToType (t : GoType) (n : Nat) : Option GoValue :=
   | .uint64 => coerceLit n (.u64 0)
   | .int32 => coerceLit n (.i32 0)
   | .int64 | .int => coerceLit n (.i64 0)
-  | .slice _ | .array _ _ | .strct _ | .ptr _ => none
+  | .slice _ | .array _ _ | .strct _ | .ptr _ | .error => none
 
 /-! ## Shifts
 
@@ -270,7 +297,7 @@ def countOf : GoValue → Option Nat
   | .i64 v => if v.toInt < 0 then none else some v.toInt.toNat
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ | .hptr _ _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _ => none
 
 /-- Go `x << k`. The result has the type of `x`; a count at or beyond the
     operand's width gives zero at every type. -/
@@ -284,7 +311,7 @@ def shlVal (x : GoValue) (k : Nat) : Option GoValue :=
   -- Go has no shift on slices or bools.
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ | .hptr _ _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _ => none
 
 /-- Go `x >> k`. Logical on an unsigned `x`, arithmetic on a signed one
     (Prelude A3). A count at or beyond the operand's width gives zero for an
@@ -303,7 +330,7 @@ def shrVal (x : GoValue) (k : Nat) : Option GoValue :=
                   else v >>> Int64.ofNat k))
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ | .hptr _ _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _ => none
 
 /-! ## Conversions
 
@@ -353,7 +380,7 @@ def bnotVal : GoValue → Option GoValue
   | .i64 v => some (.i64 (i64Ops.not v))
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ | .hptr _ _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _ => none
 
 /-- Go `-x`, unary minus, which the spec defines as `0 - x` and which
     therefore wraps two's-complement at every width (Prelude A2). -/
@@ -365,7 +392,7 @@ def negVal : GoValue → Option GoValue
   | .i64 v => some (.i64 (i64Ops.sub 0 v))
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ | .hptr _ _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _ => none
 
 /-! ## Binary operators
 
@@ -406,6 +433,8 @@ def applyIntOp {α : Type} (ops : IntOps α) (wrap : α → GoValue)
   | .add => some (wrap (ops.add a b))
   | .sub => some (wrap (ops.sub a b))
   | .mul => some (wrap (ops.mul a b))
+  | .div => (ops.div a b).map wrap
+  | .mod => (ops.mod a b).map wrap
   | .eq => some (.bool (ops.eq a b))
   | .ne => some (.bool (!ops.eq a b))
   | .lt => some (.bool (ops.lt a b))
@@ -436,6 +465,14 @@ def binVal (op : GoBinOp) : GoValue → GoValue → Option GoValue
       | .eq => some (.bool (a == b))
       | .ne => some (.bool (a != b))
       | _ => none
+  -- An error may be compared with `nil` and with nothing else: two errors
+  -- `errors.New` made are distinct values even with the same message, so
+  -- comparing two non-nil errors is refused rather than decided by message.
+  | .err a, .err b =>
+      match op, a, b with
+      | .eq, none, w | .eq, w, none => some (.bool w.isNone)
+      | .ne, none, w | .ne, w, none => some (.bool w.isSome)
+      | _, _, _ => none
   -- mismatched widths or kinds: Go has no implicit conversion, so this is a
   -- type error, not a widening
   | _, _ => none
@@ -551,7 +588,11 @@ mutual
 /-- Do two values have the same Go type? Compares the `GoValue` constructor,
     and for arrays and structs the elements and fields too, so `[2]uint64`
     and `[3]uint64` differ. Two slice headers of different lengths are the
-    same type, which is right, since `[]byte` is one Go type.
+    same type, which is right, since `[]byte` is one Go type. Two heap slices
+    are the same kind whatever their element type, since the value does not
+    record it: this check does not stop a `[]uint64` being written where a
+    `[]byte` was. Go's own typing of the source does, and lowering keeps the
+    source's types. Two errors are the same kind.
 
     The `.ptr, .ptr` and `.hptr, .ptr` cases are unreachable from the
     evaluator: the NEW value of a write is never a frame pointer
@@ -564,7 +605,8 @@ def sameKind : GoValue → GoValue → Bool
   | .u8 _, .u8 _ | .u32 _, .u32 _ | .u64 _, .u64 _
   | .i32 _, .i32 _ | .i64 _, .i64 _
   | .sl _, .sl _ | .bool _, .bool _ | .ptr _, .ptr _
-  | .ptr _, .hptr _ _ | .hptr _ _, .ptr _ | .hptr _ _, .hptr _ _ => true
+  | .ptr _, .hptr _ _ | .hptr _ _, .ptr _ | .hptr _ _, .hptr _ _
+  | .hslice _ _ _ _ _, .hslice _ _ _ _ _ | .err _, .err _ => true
   | .arr xs, .arr ys => sameKindList xs ys
   | .strct fs, .strct gs => sameKindFields fs gs
   | _, _ => false
@@ -593,7 +635,8 @@ def GoValue.ptrsBelow (k : Nat) : GoValue → Bool
   | .ptr p => decide (p.frame < k)
   | .arr es => GoValue.ptrsBelowList k es
   | .strct fs => GoValue.ptrsBelowFields k fs
-  | .u8 _ | .u32 _ | .u64 _ | .i32 _ | .i64 _ | .sl _ | .bool _ | .hptr _ _ => true
+  | .u8 _ | .u32 _ | .u64 _ | .i32 _ | .i64 _ | .sl _ | .bool _ | .hptr _ _
+  | .hslice _ _ _ _ _ | .err _ => true
 
 /-- `GoValue.ptrsBelow` over a list of values. -/
 def GoValue.ptrsBelowList (k : Nat) : List GoValue → Bool
@@ -690,6 +733,153 @@ def writeLoc (st : State) : Loc → GoValue → Option State
       let heap ← setNth? st.heap c w
       some { st with heap := heap }
 
+/-! ## Zero values -/
+
+mutual
+
+/-- The Go zero value of a declared type, as `var x T` produces.
+
+    `slice` is REFUSED rather than given an empty slice header. Go's zero
+    value for a slice is `nil`, and the fragment has no `nil`: the nearest
+    representable thing, `SliceRef.mk 0 0 0`, is a genuine zero-length slice
+    over backing array 0, which `binVal`'s structural slice equality would
+    then report as equal to a real empty slice over that array. Refusing keeps
+    the model from quietly inventing a value Go does not have. `var x []byte`
+    does not appear in the Go source this development embeds. -/
+def zeroVal : GoType → Option GoValue
+  | .byte | .uint8 => some (.u8 0)
+  | .uint32 => some (.u32 0)
+  | .uint64 => some (.u64 0)
+  | .int32 => some (.i32 0)
+  | .int64 | .int => some (.i64 0)
+  | .slice _ => none
+  -- `[n]T`: `n` zero values of `T`.
+  | .array n t => do some (.arr (List.replicate n (← zeroVal t)))
+  -- A struct: each field's zero value, in declaration order.
+  | .strct fs => do some (.strct (← zeroFields fs))
+  -- A pointer's zero value is `nil`, which the fragment does not have, for
+  -- the reason given above for slices.
+  | .ptr _ => none
+  -- An `error`'s zero value is the nil error.
+  | .error => some (.err none)
+
+/-- The zero values of a struct's fields. -/
+def zeroFields : List (String × GoType) → Option (List (String × GoValue))
+  | [] => some []
+  | (f, t) :: rest => do some ((f, ← zeroVal t) :: (← zeroFields rest))
+
+end
+
+/-! ## Heap slices
+
+  A heap slice `hslice cell path off len cap` is a view of the array held in
+  heap cell `cell` at `path` (see `GoValue`). It is made only by slicing a
+  heap pointer to an array, by re-slicing a heap slice, or by `make`, so it
+  always names a heap cell, which is never freed. Slicing a frame pointer is
+  refused: a frame array whose address reaches a slice is declared on the
+  heap (`varDeclHeap`), so a frame pointer here means the program was not
+  set up that way, and evaluation stops rather than build a slice that could
+  outlive its frame.
+
+  Every element access checks the index against `len` (`i < len`), and the
+  array access behind it checks `off + i` against the array's length.
+  Re-slicing checks `lo ≤ hi ≤ cap`, Go's rule. Nothing grows a slice. An
+  out-of-range index or bound is a Go run-time panic; here it stops
+  evaluation with no result (`none`, then `.typeError`), as an out-of-range
+  index on a byte slice does.
+
+  `len` and `cap` have type `int`, which is `int64` (A1); a length that does
+  not fit is refused, though no array in the fragment comes near it. -/
+
+/-- A length as a Go `int`, or `none` if it does not fit. -/
+def intOfLen (n : Nat) : Option GoValue :=
+  if n < 2 ^ 63 then some (.i64 (Int64.ofNat n)) else none
+
+/-- Go `s[a:b]` on an already-evaluated operand: a heap slice, or a heap
+    pointer to an array (`p[a:b]` for `p : *[N]T`). Anything else, a frame
+    pointer included, is refused. -/
+def sliceVal (st : State) : GoValue → Nat → Nat → Option GoValue
+  | .hslice c path off _ cap, a, b =>
+      if a ≤ b ∧ b ≤ cap then some (.hslice c path (off + a) (b - a) (cap - a))
+      else none
+  | .hptr c path, a, b => do
+      match ← readLoc st (.heap c path) with
+      | .arr es =>
+          if a ≤ b ∧ b ≤ es.length then
+            some (.hslice c path a (b - a) (es.length - a))
+          else none
+      | _ => none
+  | _, _, _ => none
+
+/-- The heap location of element `i` of a heap slice, after checking
+    `i < len`. -/
+def sliceElemLoc : GoValue → Nat → Option Loc
+  | .hslice c path off len _, i =>
+      if i < len then some (.heap c (path ++ [.idx (off + i)])) else none
+  | _, _ => none
+
+/-- Go `t(v)` for a pointer type `t`. The pointer is unchanged; the
+    conversion is allowed only when the value it points to has the type `t`
+    points to, which is the identical-underlying-type rule for the array
+    types the fragment converts between. -/
+def convPtrVal (st : State) (t : GoType) (v : GoValue) : Option GoValue :=
+  match t with
+  | .ptr pt => do
+      let z ← zeroVal pt
+      let l ← match v with
+        | .ptr q => some (Loc.frame q)
+        | .hptr c path => some (Loc.heap c path)
+        | _ => none
+      let w ← readLoc st l
+      if sameKind z w then some v else none
+  | _ => none
+
+/-- Elements `off`, …, `off + n - 1` of the array at heap cell `c`, `path`,
+    or `none` if they are not all there. -/
+def readRange (st : State) (c : Nat) (path : List Step) (off n : Nat) :
+    Option (List GoValue) := do
+  match ← readLoc st (.heap c path) with
+  | .arr es => if off + n ≤ es.length then some ((es.drop off).take n) else none
+  | _ => none
+
+/-- Write `vs` to elements `k`, `k + 1`, … of the array at heap cell `c`,
+    `path`, in order, each keeping its location's type (`writeLoc`). -/
+def writeRange (c : Nat) (path : List Step) : State → Nat → List GoValue → Option State
+  | st, _, [] => some st
+  | st, k, v :: vs => do
+      let st' ← writeLoc st (.heap c (path ++ [.idx k])) v
+      writeRange c path st' (k + 1) vs
+
+/-- Go `copy(dst, src)` on two heap slices: `min(len dst, len src)` elements
+    are read from `src`, ALL before any is written, and then written to
+    `dst` in order. So overlapping slices behave as if the elements went
+    through a temporary, as Go specifies. Returns the state and the count. -/
+def copyVal (st : State) : GoValue → GoValue → Option (State × Nat)
+  | .hslice dc dp doff dlen _, .hslice sc sp soff slen _ => do
+      let n := min dlen slen
+      let vs ← readRange st sc sp soff n
+      let st' ← writeRange dc dp st doff vs
+      some (st', n)
+  | _, _ => none
+
+/-- The number of iterations of `range` over an already-evaluated operand:
+    an array value or a heap slice. -/
+def rangeLen : GoValue → Option Nat
+  | .arr es => if es.length < 2 ^ 63 then some es.length else none
+  | .hslice _ _ _ len _ => if len < 2 ^ 63 then some len else none
+  | _ => none
+
+/-- The value of `range`'s second variable at iteration `k`, in state `st`.
+    For an array it is element `k` of the operand's value, taken before the
+    loop: Go's `range` over an array iterates over a copy of it. For a heap
+    slice it is element `k` read in the current state, so a write the body
+    made to a later element is seen, as in Go. -/
+def rangeElem (ev : GoValue) (k : Nat) (st : State) : Option GoValue :=
+  match ev with
+  | .arr es => nth? es k
+  | .hslice c path off _ _ => readLoc st (.heap c (path ++ [.idx (off + k)]))
+  | _ => none
+
 /-! ## The evaluator -/
 
 /-- Is this expression a bare untyped constant, and if so which one? Used to
@@ -775,12 +965,33 @@ def evalExpr (st : State) : GoExpr → Option GoValue
           -- Out of bounds is a Go run-time panic; `none` here, for the same
           -- reason a negative shift count is `none`.
           if n < r.len then (st.store.arrays r.base)[r.off + n]?.map .u8 else none
+      -- An element of a heap slice, checked against `len` (see "Heap
+      -- slices").
+      | .hslice _ _ _ _ _ => do readLoc st (← sliceElemLoc sv n)
+      -- `p[i]` for `p : *[N]T`: element `i` of the array `p` points to,
+      -- checked against the array's length when it is read.
+      | .ptr q => readLoc st (Loc.push (.frame q) (.idx n))
+      | .hptr c path => readLoc st (Loc.push (.heap c path) (.idx n))
       | _ => none
   | .len s => do
       match ← evalExpr st s with
       -- Go's `len` has type `int`, which is `int64` on a 64-bit target (A1).
       | .sl r => some (.i64 (Int64.ofNat r.len))
+      | .hslice _ _ _ len _ => intOfLen len
       | _ => none
+  | .cap s => do
+      match ← evalExpr st s with
+      | .hslice _ _ _ _ cap => intOfLen cap
+      | _ => none
+  -- `s[lo:hi]`: both bounds are counts, like an index (see "Heap slices").
+  | .slice s lo hi => do
+      let sv ← evalExpr st s
+      let a ← natOperand lo (evalExpr st lo)
+      let b ← natOperand hi (evalExpr st hi)
+      sliceVal st sv a b
+  | .errNew m => some (.err (some m))
+  | .errNil => some (.err none)
+  | .convPtr t e => do convPtrVal st t (← evalExpr st e)
   | .min2 a b =>
       match litLike a, litLike b with
       | some _, some _ => none
@@ -800,6 +1011,8 @@ def evalExpr (st : State) : GoExpr → Option GoValue
   -- it. Anywhere else it is refused.
   | .newObj _ => none
   | .global _ => none
+  -- `make` allocates, like `new`, so it too is only a whole right-hand side.
+  | .makeSlice _ _ => none
   -- A struct literal: each field's value, in order. A bare untyped constant
   -- has no type here, as anywhere else without a sibling.
   | .strctLit fs => do some (.strct (← evalFields st fs))
@@ -823,6 +1036,9 @@ def resolvePlace (st : State) : GoPlace → Option Loc
       | .ptr q => some (.frame q)
       | .hptr c path => some (.heap c path)
       | _ => none
+  -- `s[i]` for a heap slice `s`: a heap location, after checking `i < len`.
+  | .sliceIdx s i => do
+      sliceElemLoc (← evalExpr st s) (← natOperand i (evalExpr st i))
 
 /-- The fields of a struct literal, each evaluated in order. -/
 def evalFields (st : State) : List (String × GoExpr) → Option (List (String × GoValue))
@@ -887,10 +1103,18 @@ end
     value, which is NOT the same as `fallthrough`: it stops the statement
     list. `evalStmts` collapses the two, because at a function boundary both
     mean "no value was produced"; the distinction only matters while a
-    statement list is still being walked, which is where `Flow` lives. -/
+    statement list is still being walked, which is where `Flow` lives.
+
+    `broke` is a `break`. It stops the statement list, like a return, until
+    it reaches the list holding the innermost loop: a loop whose body broke
+    stops iterating and reports `broke` itself, and `evalStmtList`, seeing
+    `broke` from a LOOP statement, carries on with the next statement. So a
+    `break` leaves exactly one loop. A `broke` that reaches a function
+    boundary, a `break` outside any loop, is a refusal (`evalStmts`). -/
 inductive Flow where
   | fallthrough
   | returned (v : Option GoValue)
+  | broke
   deriving DecidableEq, Repr
 
 /-- Lift `evalExpr`'s refusal into the statement layer's panic channel. See
@@ -913,38 +1137,6 @@ def reqNoPtr (v : GoValue) : Except GoPanic GoValue :=
 def reqRet (st : State) (v : GoValue) : Except GoPanic GoValue :=
   if v.ptrsBelow st.frames.length then .ok v else .error .typeError
 
-mutual
-
-/-- The Go zero value of a declared type, as `var x T` produces.
-
-    `slice` is REFUSED rather than given an empty slice header. Go's zero
-    value for a slice is `nil`, and the fragment has no `nil`: the nearest
-    representable thing, `SliceRef.mk 0 0 0`, is a genuine zero-length slice
-    over backing array 0, which `binVal`'s structural slice equality would
-    then report as equal to a real empty slice over that array. Refusing keeps
-    the model from quietly inventing a value Go does not have. `var x []byte`
-    does not appear in the Go source this development embeds. -/
-def zeroVal : GoType → Option GoValue
-  | .byte | .uint8 => some (.u8 0)
-  | .uint32 => some (.u32 0)
-  | .uint64 => some (.u64 0)
-  | .int32 => some (.i32 0)
-  | .int64 | .int => some (.i64 0)
-  | .slice _ => none
-  -- `[n]T`: `n` zero values of `T`.
-  | .array n t => do some (.arr (List.replicate n (← zeroVal t)))
-  -- A struct: each field's zero value, in declaration order.
-  | .strct fs => do some (.strct (← zeroFields fs))
-  -- A pointer's zero value is `nil`, which the fragment does not have, for
-  -- the reason given above for slices.
-  | .ptr _ => none
-
-/-- The zero values of a struct's fields. -/
-def zeroFields : List (String × GoType) → Option (List (String × GoValue))
-  | [] => some []
-  | (f, t) :: rest => do some ((f, ← zeroVal t) :: (← zeroFields rest))
-
-end
 
 /-! ## Right-hand sides that change the state
 
@@ -964,6 +1156,12 @@ def evalRhs (st : State) : GoExpr → Option (GoValue × State)
   | .global x => do
       let c ← st.globals.lookup x
       some (.hptr c [], st)
+  -- `make([]t, k)`: a fresh cell holding `k` zero values of `t`, and a heap
+  -- slice over all of it.
+  | .makeSlice t k => do
+      let z ← zeroVal t
+      some (.hslice st.heap.length [] 0 k k,
+            { st with heap := st.heap ++ [.arr (List.replicate k z)] })
   | e => (evalExpr st e).map (fun v => (v, st))
 
 /-- Update the first binding of `x` to `v`, or `none` if `x` is not bound or
@@ -1063,7 +1261,8 @@ def scopeOut (outerLen : Nat) (env : List (String × GoValue)) :
 
 /-- Run `step` `n` times from state `st`, threading the state and passing the
     iteration index, which starts at `k`. Stops early on a `return`; a panic
-    propagates through the `Except`.
+    propagates through the `Except`. Stops early on a `break` too, and
+    reports `broke`; see `Flow`.
 
     Structurally recursive on `n`. Deliberately generic in `step`, so that the
     statement evaluator below stays structurally recursive on syntax alone —
@@ -1075,6 +1274,7 @@ def iterate (step : Nat → State → Except GoPanic (State × Flow))
       match ← step k st with
       | (st', .returned v) => .ok (st', .returned v)
       | (st', .fallthrough) => iterate step (k + 1) n st'
+      | (st', .broke) => .ok (st', .broke)
 
 /-! ## The statement evaluator
 
@@ -1131,6 +1331,13 @@ def iterate (step : Nat → State → Except GoPanic (State × Flow))
   (`GoStmt.writesIndirectList`), a write to a place rooted at a local counts
   as rebinding that local, and any write to a location counts as a store
   write against a bound that loads from one.
+
+  Heap slices were re-examined in the same way. Re-slicing is an expression,
+  so a body can change a slice's `len` only by assigning the name that holds
+  it, which route 1 sees. A write to a heap slice's element (a `sliceIdx`
+  place, or `copy`) changes a heap cell and no variable, and is counted both
+  as a store write and as an indirect write. `forRange` and `store2` are
+  walked like the statements they generalise. There is still no `append`.
 
   ### The counter's type is `int`
 
@@ -1260,6 +1467,11 @@ def writeResult (st : State) (lhs : Option GoPlace) (q : Option Loc)
       let v ← reqNoPtr (← reqVal r)
       reqVal (writeLoc st q v)
   | some _, none => .error .typeError
+
+/-- Is this statement a loop, the statement a `break` leaves? -/
+def GoStmt.isLoop : GoStmt → Bool
+  | .forCount _ _ _ | .forRange _ _ _ _ => true
+  | _ => false
 
 mutual
 
@@ -1407,6 +1619,64 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
       let (r, st2) ← calls f vs st1
       let st3 ← writeResult st2 lhs q r
       .ok (st3, .fallthrough)
+  -- `break`. See `Flow` on how it leaves exactly the innermost loop.
+  | .brk, _ => .ok (st, .broke)
+  -- `for i, x := range e { body }`. The operand is evaluated ONCE, before
+  -- the first iteration, and the iteration count is fixed then: the array's
+  -- length, or the slice's `len`. Each iteration binds `i` (an `int`, as
+  -- for `forCount`) and, when there is one, `x` (`rangeElem`: from the
+  -- operand's value for an array, which Go copies, and read afresh for a
+  -- heap slice), runs the body, and cuts those bindings back off. As in Go
+  -- 1.22 and later, the loop variables are fresh in each iteration, so
+  -- an assignment to one in the body does not change the iterations. No
+  -- bound check is needed: the count cannot move once fixed.
+  | .forRange i x e body, calls => do
+      let ev ← reqVal (evalExpr st e)
+      let n ← reqVal (rangeLen ev)
+      iterate (fun k stk => do
+          let ienv := (i, GoValue.i64 (Int64.ofNat k)) :: stk.env
+          let env ← match x with
+            | none => .ok ienv
+            | some y => do
+                let w ← reqNoPtr (← reqVal (rangeElem ev k stk))
+                .ok ((y, w) :: ienv)
+          let (stOut, fl) ← evalStmtList { stk with env := env } body calls
+          .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl))
+        0 n st
+  -- `p1, p2 = e1, e2`. Go's two phases, as for `tuple`: both places are
+  -- resolved and both values evaluated in the state BEFORE the statement,
+  -- and only then are the two writes made, left to right. So
+  -- `v[i], v[j] = v[j], v[i]` swaps, and `i, v[i] = …` writes the old
+  -- `v[i]`. Each value is refused if it holds a frame pointer, as for
+  -- `store`.
+  | .store2 p1 p2 e1 e2, _ => do
+      let q1 ← reqVal (resolvePlace st p1)
+      let q2 ← reqVal (resolvePlace st p2)
+      let v1 ← reqNoPtr (← reqVal (evalExpr st e1))
+      let v2 ← reqNoPtr (← reqVal (evalExpr st e2))
+      let st1 ← reqVal (writeLoc st q1 v1)
+      let st2 ← reqVal (writeLoc st1 q2 v2)
+      .ok (st2, .fallthrough)
+  -- `lhs = copy(dst, src)`: the left-hand side's operands are resolved
+  -- first, as for `callTo`, then the copy is made (`copyVal`, which reads
+  -- every source element before writing any) and the count, an `int`, is
+  -- written as a call's result is (`writeResult`).
+  | .copyTo lhs d s, _ => do
+      let q ← reqVal (match lhs with
+        | none => some none
+        | some p => (resolvePlace st p).map some)
+      let dv ← reqVal (evalExpr st d)
+      let sv ← reqVal (evalExpr st s)
+      let (st1, n) ← reqVal (copyVal st dv sv)
+      let st2 ← writeResult st1 lhs q (intOfLen n)
+      .ok (st2, .fallthrough)
+  -- `var x T` for a local declared on the heap: `T`'s zero value goes in a
+  -- fresh cell, and `x` is bound to a pointer to it. So `&x` is that heap
+  -- pointer, and a slice of `x` is a heap slice that outlives the frame.
+  | .varDeclHeap x t, _ => do
+      let v ← reqVal (zeroVal t)
+      .ok ({ st with env := (x, .hptr st.heap.length []) :: st.env,
+                     heap := st.heap ++ [v] }, .fallthrough)
 
 /-- Execute statements in order, stopping at the first `return`. A panic
     propagates and nothing after it runs. -/
@@ -1417,6 +1687,11 @@ def evalStmtList (st : State) : List GoStmt → (calls : Calls := Calls.none) �
       match ← evalStmt st s calls with
       | (st', .returned v) => .ok (st', .returned v)
       | (st', .fallthrough) => evalStmtList st' rest calls
+      -- A loop that a `break` left: the list carries on after it. Any other
+      -- statement reporting `broke` is the `break` itself, which leaves the
+      -- list.
+      | (st', .broke) =>
+          if s.isLoop then evalStmtList st' rest calls else .ok (st', .broke)
 
 end
 
@@ -1431,6 +1706,8 @@ def evalStmts (st : State) (ss : List GoStmt) (calls : Calls := Calls.none) :
   match ← evalStmtList st ss calls with
   | (st', .fallthrough) => .ok (st', none)
   | (st', .returned v) => .ok (st', v)
+  -- A `break` outside any loop. Lowering never emits one; it is refused.
+  | (_, .broke) => .error .typeError
 
 /-! ## `runFn`
 

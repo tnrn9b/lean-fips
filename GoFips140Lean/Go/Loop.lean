@@ -105,13 +105,15 @@ def loopStep (i : String) (body : List GoStmt) (k : Nat) (stk : State) :
 /-- The fold's combining function: run `step` at index `k` on the accumulated
     state, UNLESS the accumulator has already stopped.
 
-    The two stopped cases are the loop's own two stops, and they are why the
+    The three stopped cases are the loop's own three stops, and they are why the
     fold is over `Except GoPanic (State × Flow)` rather than over `State`:
 
     * `.error p` — the body panicked (`GoPanic.msg`) or the fragment refused
       it (`.typeError`). Nothing after it runs.
     * `.ok (st, .returned v)` — the body executed a `return`. The loop stops
       and carries the value out.
+    * `.ok (st, .broke)` — the body executed a `break`. The loop stops and
+      reports it, as `iterate` does.
 
     A `.ok (st, .fallthrough)` is the only accumulator that advances. -/
 def stepFold (step : Nat → State → Except GoPanic (State × Flow))
@@ -121,10 +123,11 @@ def stepFold (step : Nat → State → Except GoPanic (State × Flow))
   | .error p => .error p
   | .ok (st, .returned v) => .ok (st, .returned v)
   | .ok (st, .fallthrough) => step k st
+  | .ok (st, .broke) => .ok (st, .broke)
 
-/-! ## The two absorbing accumulators
+/-! ## The absorbing accumulators
 
-  Both stopped accumulators are FIXED POINTS of the fold, which is what makes
+  All three stopped accumulators are FIXED POINTS of the fold, which is what makes
   the short-circuit in `stepFold` match `iterate`'s early exit rather than
   merely resemble it. Each is an induction over the index list. -/
 
@@ -153,6 +156,19 @@ theorem foldl_stepFold_returned (step : Nat → State → Except GoPanic (State 
       show rest.foldl (stepFold step) (stepFold step (.ok (st, Flow.returned v)) a) = _
       show rest.foldl (stepFold step) (.ok (st, Flow.returned v)) = _
       exact ih st v
+
+/-- A `break` absorbs the rest of the fold. -/
+theorem foldl_stepFold_broke (step : Nat → State → Except GoPanic (State × Flow)) :
+    ∀ (l : List Nat) (st : State),
+      l.foldl (stepFold step) (.ok (st, .broke)) = .ok (st, .broke) := by
+  intro l
+  induction l with
+  | nil => intro st; rfl
+  | cons a rest ih =>
+      intro st
+      show rest.foldl (stepFold step) (stepFold step (.ok (st, Flow.broke)) a) = _
+      show rest.foldl (stepFold step) (.ok (st, Flow.broke)) = _
+      exact ih st
 
 /-! ## The induction
 
@@ -188,15 +204,18 @@ theorem iterate_eq_foldl (step : Nat → State → Except GoPanic (State × Flow
           = (match step k st with
              | .error p => .error p
              | .ok (st', .returned v) => .ok (st', Flow.returned v)
-             | .ok (st', .fallthrough) => iterate step (k + 1) m st') := by
+             | .ok (st', .fallthrough) => iterate step (k + 1) m st'
+             | .ok (st', .broke) => .ok (st', Flow.broke)) := by
         show (do match ← step k st with
               | (st', .returned v) => Except.ok (st', Flow.returned v)
-              | (st', .fallthrough) => iterate step (k + 1) m st') = _
+              | (st', .fallthrough) => iterate step (k + 1) m st'
+              | (st', .broke) => Except.ok (st', Flow.broke)) = _
         cases step k st with
         | error p => rfl
         | ok pr => obtain ⟨st', fl⟩ := pr; cases fl with
           | fallthrough => rfl
           | returned v => rfl
+          | broke => rfl
       rw [hlhs, hrhs]
       cases hs : step k st with
       | error p => rw [foldl_stepFold_error step _ p]
@@ -205,6 +224,7 @@ theorem iterate_eq_foldl (step : Nat → State → Except GoPanic (State × Flow
           cases fl with
           | returned v => rw [foldl_stepFold_returned step _ st' v]
           | fallthrough => exact ih (k + 1) st'
+          | broke => rw [foldl_stepFold_broke step _ st']
 
 /-- `iterate` from zero is a fold over `List.range n`. The `k = 0`
     instantiation, which is the only one `forCount` uses. -/
@@ -392,7 +412,8 @@ theorem iterate_pure_eq_foldl (step : Nat → State → Except GoPanic (State ×
       obtain ⟨hs, hP'⟩ := hstep k st (by omega) hP
       show (do match ← step k st with
             | (st', .returned v) => Except.ok (st', Flow.returned v)
-            | (st', .fallthrough) => iterate step (k + 1) m st') = _
+            | (st', .fallthrough) => iterate step (k + 1) m st'
+            | (st', .broke) => Except.ok (st', Flow.broke)) = _
       rw [hs]
       show iterate step (k + 1) m (f k st) = _
       rw [ih (k + 1) (f k st) hP' (by omega)]

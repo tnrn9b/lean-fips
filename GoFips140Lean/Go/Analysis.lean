@@ -35,6 +35,12 @@ def GoExpr.vars : GoExpr → List String
   -- `new(T)` and a package variable's pointer read no local.
   | .newObj _ | .global _ => []
   | .strctLit fs => GoExpr.varsFields fs
+  -- A slice expression reads its operand and both bounds; `cap` and a
+  -- pointer conversion read their operand. `make`, `errors.New` and `nil`
+  -- read no local.
+  | .slice s lo hi => s.vars ++ lo.vars ++ hi.vars
+  | .cap e | .convPtr _ e => e.vars
+  | .makeSlice _ _ | .errNew _ | .errNil => []
 
 /-- The variables a place names or reads: its root and its index operands. -/
 def GoPlace.vars : GoPlace → List String
@@ -42,6 +48,7 @@ def GoPlace.vars : GoPlace → List String
   | .idx p i => p.vars ++ i.vars
   | .fld p _ => p.vars
   | .deref e => e.vars
+  | .sliceIdx s i => s.vars ++ i.vars
 
 /-- `GoExpr.vars` over a struct literal's fields. -/
 def GoExpr.varsFields : List (String × GoExpr) → List String
@@ -59,6 +66,8 @@ def GoPlace.root? : GoPlace → Option String
   | .idx p _ => p.root?
   | .fld p _ => p.root?
   | .deref _ => none
+  -- An element of a heap slice lives in a heap cell, like a place under `*`.
+  | .sliceIdx _ _ => none
 
 /-! ### Reading the store
 
@@ -117,6 +126,13 @@ def GoExpr.readsStore : GoExpr → Bool
   -- store reads anyway, conservatively.
   | .newObj _ | .global _ => true
   | .strctLit fs => GoExpr.readsStoreFields fs
+  -- Slicing a pointer to an array reads the array to learn its length, and a
+  -- pointer conversion reads its pointee to check its type: both read a
+  -- location. `make` allocates. All three are counted as store reads.
+  | .slice _ _ _ | .convPtr _ _ | .makeSlice _ _ => true
+  -- `cap`, like `len`, reads only the slice header.
+  | .cap e => e.readsStore
+  | .errNew _ | .errNil => false
 
 /-- Does evaluating this place's operands read the store or a location? -/
 def GoPlace.readsStore : GoPlace → Bool
@@ -124,6 +140,8 @@ def GoPlace.readsStore : GoPlace → Bool
   | .idx p i => p.readsStore || i.readsStore
   | .fld p _ => p.readsStore
   | .deref e => e.readsStore
+  -- Resolving `s[i]` reads the slice header and the index, not the element.
+  | .sliceIdx s i => s.readsStore || i.readsStore
 
 /-- `GoExpr.readsStore` over a struct literal's fields. -/
 def GoExpr.readsStoreFields : List (String × GoExpr) → Bool
@@ -183,6 +201,15 @@ def GoStmt.assigned : GoStmt → List String
   | .tuple lhs _ _ => lhs.filterMap (fun t => t.bind GoPlace.root?)
   | .call _ _ => []
   | .callTo lhs _ _ => (lhs.bind GoPlace.root?).toList
+  | .brk => []
+  -- A range loop's variables are bound afresh each iteration; they are
+  -- counted as assigned, conservatively, with everything its body assigns.
+  | .forRange i x _ body => i :: x.toList ++ GoStmt.assignedList body
+  -- Both targets of a tuple assignment, and the place a copy's count goes.
+  | .store2 p1 p2 _ _ => p1.root?.toList ++ p2.root?.toList
+  | .copyTo lhs _ _ => (lhs.bind GoPlace.root?).toList
+  -- A declaration, like `var x T`, rebinds nothing outside its scope.
+  | .varDeclHeap _ _ => []
 
 /-- `GoStmt.assigned` over a statement list. -/
 def GoStmt.assignedList : List GoStmt → List String
@@ -224,6 +251,13 @@ def GoStmt.writesStore : GoStmt → Bool
   | .tuple _ _ _ => true
   | .call _ _ => true
   | .callTo _ _ _ => true
+  | .brk => false
+  | .forRange _ _ _ body => GoStmt.writesStoreList body
+  -- A tuple assignment writes locations, a copy writes heap elements, and a
+  -- heap declaration allocates a cell. All count as store writes.
+  | .store2 _ _ _ _ => true
+  | .copyTo _ _ _ => true
+  | .varDeclHeap _ _ => true
 
 /-- `GoStmt.writesStore` over a statement list. -/
 def GoStmt.writesStoreList : List GoStmt → Bool
@@ -245,6 +279,9 @@ def GoPlace.indirect : GoPlace → Bool
   | .idx p _ => p.indirect
   | .fld p _ => p.indirect
   | .deref _ => true
+  -- A heap slice element is reached through the slice, not by a name.
+  -- Counted as indirect, conservatively.
+  | .sliceIdx _ _ => true
 
 mutual
 
@@ -264,6 +301,14 @@ def GoStmt.writesIndirect : GoStmt → Bool
   | .tuple lhs _ _ => lhs.any (fun t => match t with | some p => p.indirect | none => false)
   | .call _ _ => true
   | .callTo _ _ _ => true
+  | .brk => false
+  | .forRange _ _ _ body => GoStmt.writesIndirectList body
+  | .store2 p1 p2 _ _ => p1.indirect || p2.indirect
+  -- A copy writes heap elements through its destination slice, and a heap
+  -- declaration writes a fresh cell. Both are counted as indirect writes,
+  -- conservatively.
+  | .copyTo _ _ _ => true
+  | .varDeclHeap _ _ => true
 
 /-- `GoStmt.writesIndirect` over a statement list. -/
 def GoStmt.writesIndirectList : List GoStmt → Bool
@@ -295,6 +340,9 @@ def GoExpr.addrRoots : GoExpr → List String
   | .load p => p.addrRoots
   | .newObj _ | .global _ => []
   | .strctLit fs => GoExpr.addrRootsFields fs
+  | .slice s lo hi => s.addrRoots ++ lo.addrRoots ++ hi.addrRoots
+  | .cap e | .convPtr _ e => e.addrRoots
+  | .makeSlice _ _ | .errNew _ | .errNil => []
 
 /-- `GoExpr.addrRoots` over a place's operands. -/
 def GoPlace.addrRoots : GoPlace → List String
@@ -302,6 +350,7 @@ def GoPlace.addrRoots : GoPlace → List String
   | .idx p i => p.addrRoots ++ i.addrRoots
   | .fld p _ => p.addrRoots
   | .deref e => e.addrRoots
+  | .sliceIdx s i => s.addrRoots ++ i.addrRoots
 
 /-- `GoExpr.addrRoots` over a struct literal's fields. -/
 def GoExpr.addrRootsFields : List (String × GoExpr) → List String
@@ -336,6 +385,11 @@ def GoStmt.addrRoots : GoStmt → List String
   | .call _ args => GoExpr.addrRootsList args
   | .callTo lhs _ args =>
       GoPlace.addrRootsTargets [lhs] ++ GoExpr.addrRootsList args
+  | .brk | .varDeclHeap _ _ => []
+  | .forRange _ _ e body => e.addrRoots ++ GoStmt.addrRootsList body
+  | .store2 p1 p2 e1 e2 =>
+      p1.addrRoots ++ p2.addrRoots ++ e1.addrRoots ++ e2.addrRoots
+  | .copyTo lhs d s => GoPlace.addrRootsTargets [lhs] ++ d.addrRoots ++ s.addrRoots
 
 /-- `GoStmt.addrRoots` over a statement list. -/
 def GoStmt.addrRootsList : List GoStmt → List String
@@ -355,8 +409,15 @@ def GoStmt.declared : GoStmt → List String
   | .callTo (some (.var x)) _ _ => [x]
   | .callTo _ _ _ => []
   | .forCount i _ body => i :: GoStmt.declaredList body
+  -- A range loop declares its variables; a heap declaration its name; a copy
+  -- whose count goes to a plain local may declare it, as `callTo` may.
+  | .forRange i x _ body => i :: x.toList ++ GoStmt.declaredList body
+  | .varDeclHeap x _ => [x]
+  | .copyTo (some (.var x)) _ _ => [x]
+  | .copyTo _ _ _ => []
   | .assign _ _ | .assignIdx _ _ _ | .compound _ _ _ | .ifReturn _ _
-  | .ifPanic _ _ | .ret _ | .retVoid | .store _ _ | .tuple _ _ _ | .call _ _ => []
+  | .ifPanic _ _ | .ret _ | .retVoid | .store _ _ | .tuple _ _ _ | .call _ _
+  | .brk | .store2 _ _ _ _ => []
 
 /-- `GoStmt.declared` over a statement list. -/
 def GoStmt.declaredList : List GoStmt → List String

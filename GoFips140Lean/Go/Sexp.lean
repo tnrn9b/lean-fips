@@ -99,6 +99,7 @@ def GoType.toSexp : GoType → String
   | .array n t => "(array " ++ toString n ++ " " ++ t.toSexp ++ ")"
   | .strct fs => "(struct (" ++ GoType.fieldItems fs ++ "))"
   | .ptr t => "(ptr " ++ t.toSexp ++ ")"
+  | .error => "error"
 
 /-- The fields of a struct type, each `(name type)`, separated by spaces. -/
 def GoType.fieldItems : List (String × GoType) → String
@@ -122,6 +123,8 @@ def GoBinOp.toSexp : GoBinOp → String
   | .add => "add"
   | .sub => "sub"
   | .mul => "mul"
+  | .div => "div"
+  | .mod => "mod"
   | .shl => "shl"
   | .shr => "shr"
   | .eq => "eq"
@@ -148,12 +151,20 @@ def GoExpr.toSexp : GoExpr → String
   | .newObj t => "(new " ++ t.toSexp ++ ")"
   | .strctLit fs => "(structlit (" ++ GoExpr.fieldItems fs ++ "))"
   | .global x => "(global " ++ sexpQuote x ++ ")"
+  | .slice s lo hi =>
+      "(slice " ++ s.toSexp ++ " " ++ lo.toSexp ++ " " ++ hi.toSexp ++ ")"
+  | .cap s => "(cap " ++ s.toSexp ++ ")"
+  | .makeSlice t k => "(make " ++ t.toSexp ++ " " ++ toString k ++ ")"
+  | .errNew m => "(errnew " ++ sexpQuote m ++ ")"
+  | .errNil => "(errnil)"
+  | .convPtr t e => "(convptr " ++ t.toSexp ++ " " ++ e.toSexp ++ ")"
 
 def GoPlace.toSexp : GoPlace → String
   | .var x => "(pvar " ++ sexpQuote x ++ ")"
   | .idx p i => "(pidx " ++ p.toSexp ++ " " ++ i.toSexp ++ ")"
   | .fld p f => "(pfld " ++ p.toSexp ++ " " ++ sexpQuote f ++ ")"
   | .deref e => "(deref " ++ e.toSexp ++ ")"
+  | .sliceIdx s i => "(psidx " ++ s.toSexp ++ " " ++ i.toSexp ++ ")"
 
 /-- The fields of a struct literal, each `("name" expr)`, separated by
     single spaces. -/
@@ -196,6 +207,17 @@ def GoStmt.toSexp : GoStmt → String
   | .callTo lhs f args =>
       "(callto " ++ optPlaceToSexp lhs ++ " " ++ sexpQuote f ++ " ("
         ++ " ".intercalate (args.map GoExpr.toSexp) ++ "))"
+  | .brk => "(break)"
+  | .forRange i x e body =>
+      "(forrange " ++ sexpQuote i ++ " "
+        ++ (match x with | none => "_" | some y => sexpQuote y)
+        ++ " " ++ e.toSexp ++ " (" ++ GoStmt.listItems body ++ "))"
+  | .store2 p1 p2 e1 e2 =>
+      "(store2 " ++ p1.toSexp ++ " " ++ p2.toSexp ++ " " ++ e1.toSexp ++ " "
+        ++ e2.toSexp ++ ")"
+  | .copyTo lhs d s =>
+      "(copyto " ++ optPlaceToSexp lhs ++ " " ++ d.toSexp ++ " " ++ s.toSexp ++ ")"
+  | .varDeclHeap x t => "(vardeclheap " ++ sexpQuote x ++ " " ++ t.toSexp ++ ")"
 
 /-- The statements of a list, separated by single spaces, unparenthesised. -/
 def GoStmt.listItems : List GoStmt → String

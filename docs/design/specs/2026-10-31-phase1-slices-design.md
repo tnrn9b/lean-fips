@@ -196,3 +196,30 @@ not change.
   `shallow-go.py --check`, and the oracle checks `asts` and `mutation-asts`
   all pass.
 - The `ConstantTimeCompare` rewrite and its hand-written bridge are gone.
+
+## Amendment 1 (2026-10-31): the evaluator change reaches Analysis and Lower, and the store slice stays
+
+**Analysis and Lower are re-pinned twice.** The new forms are new
+constructors of `GoExpr`, `GoPlace` and `GoStmt`. Every walk over those
+types in `Go/Analysis.lean` is a total match, written that way so that a new
+constructor forces a decision. `Go/Semantics.lean` imports Analysis, so the
+evaluator cannot be built until each walk has a sound arm for each new form.
+`Go/Lower.lean` has total matches too (`stmtReads`, `stable` and the place
+walks). So the evaluator change also gives Analysis its arms for the new
+forms. Each arm over-approximates what the form reads, writes, assigns,
+addresses or declares. The same change gives Lower minimal arms that lower
+nothing new: they read every operand and are never stable. Both files are
+re-pinned with that change, and again with the lowering change. This replaces
+the statement above that each trusted file is re-pinned once.
+
+**The store-backed byte slice stays beside the heap slice.** The value
+`sl`, a byte slice over `State.store`, is kept unchanged, together with
+everything that uses it. `ConstantTimeCompare`, `ConstantTimeCopy` and the
+aliasing proofs are stated over it today, and their evaluation and theorems
+must not change. The heap slice `hslice cell path off len cap` is a second
+value beside it, used by every new form. When `ConstantTimeCompare` is
+translated from source, it uses the heap slice.
+
+**Correction.** "No existing program slices" above should read: no existing
+program uses the new heap slice. Existing programs do use the store slice
+`sl`, and their evaluation is unchanged.

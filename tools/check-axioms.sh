@@ -309,11 +309,12 @@ THEOREMS=(
   # reachable from the root; the module check covers the rest). Grouped by the
   # file that declares them.
   #
-  # Go/Loop.lean: the two absorbing accumulators of the fold — a panic and a
-  # `return` each absorb the rest of the fold, which is what makes `stepFold`'s
-  # short-circuit match `iterate`'s early exit.
+  # Go/Loop.lean: the absorbing accumulators of the fold — a panic, a
+  # `return` and a `break` each absorb the rest of the fold, which is what
+  # makes `stepFold`'s short-circuit match `iterate`'s early exit.
   "Go.foldl_stepFold_error"
   "Go.foldl_stepFold_returned"
+  "Go.foldl_stepFold_broke"
   # Go/Idioms.lean: the UInt64 borrow idiom (`(u - 1) >> 63` decides `u = 0`
   # for a 32-bit-range `u`, the shape `ConstantTimeEq` uses; the `UInt64`
   # counterpart of `sub_one_shiftRight_31`), and the injectivity of
@@ -991,6 +992,16 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  d3d738ca... 2026-10-31: heap slices (`hslice`): index,
+#                   `len`, `cap`, slicing a heap pointer or slice with
+#                   Go's bound checks (a frame pointer is refused), the
+#                   `sliceIdx` place, `copy` reading before writing, and
+#                   `make` as a whole right-hand side; errors compared
+#                   with nil only; unsigned `/` and `%` (A5), a zero
+#                   divisor refused; the pointer conversion; `break` as
+#                   `Flow.broke`, absorbed by the list holding the loop;
+#                   `forRange`, `store2` and `varDeclHeap`. The store
+#                   slice `sl` is unchanged. Before that:
 #   Semantics.lean  e2fe846f... 2026-10-31: the heap and calls that return
 #                   values. Places resolve to a `Loc` (a frame location or
 #                   a heap cell and path); `reqNoPtr` refuses frame pointers
@@ -1017,6 +1028,9 @@ check_declared() {
 #                   (no stored pointer, no dangling return). It was
 #                   360ad512... before that, behaviourally identical to 349babf
 #                   (5172b56f...) apart from header/docstring text.
+#   Value.lean      fc7ce3db... 2026-10-31: `GoValue.hslice` (a slice of a
+#                   heap cell's array) and `GoValue.err` (an `error`, `none`
+#                   being nil). Before that:
 #   Value.lean      10daabc7... 2026-10-31: `GoValue.hptr` (a heap cell and
 #                   a path), and `State.heap` and `State.globals`, both
 #                   defaulting to empty. Before that:
@@ -1028,6 +1042,15 @@ check_declared() {
 #                   Before that:
 #   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
 #                   `math/bits` stand-ins, as they stand.
+#   Analysis.lean   3da03e76... 2026-10-31: an arm for each new syntax form,
+#                   forced by the exhaustive matches, each over-
+#                   approximating: `forRange` walks its body and counts its
+#                   variables as declared and assigned; `store2` counts
+#                   both targets; a write to a heap slice element, `copy`
+#                   and `varDeclHeap` are store writes and indirect writes;
+#                   slicing, the pointer conversion and `make` read the
+#                   store; `varDeclHeap` declares its name. `loopBoundSafe`
+#                   is unchanged. Before that:
 #   Analysis.lean   94d24485... 2026-10-31: `loopBoundSafe` admits a loop
 #                   body that calls or writes through a pointer when the
 #                   bound is a constant (`GoExpr.isLitBound`) and the body
@@ -1040,12 +1063,20 @@ check_declared() {
 #                   plain local on the left, as a declaration. Before that:
 #   Analysis.lean   fe5976cb... 2026-10-30: first pinned, after a comment-only
 #                   change (`addrShadowFree` described as defensive).
+#   Program.lean    5f781537... 2026-10-31: programs made of several
+#                   packages: `GoPackage`, and `linkFuncs`, `linkGlobals`
+#                   and `runPkgs`, which qualify each name with its package.
+#                   `runProg` and `runProgWith` are unchanged. Before that:
 #   Program.lean    469ecc05... 2026-10-31: `callWith` passes the callee's
 #                   value back; `runProgWith` allocates package variables in
 #                   the heap and then runs `runProg`, which is unchanged.
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      e183d2d6... 2026-10-31: minimal arms for the new syntax
+#                   forms in `stmtReads`, `stmtMentions`, `stable` and the
+#                   place walks: every operand read, never stable. No new
+#                   form is lowered. Before that:
 #   Lower.lean      d56e593f... 2026-10-31: the order check also covers the
 #                   reads a statement makes before its first lifted call
 #                   (the fields of an `&T{…}` built ahead of a call in a
@@ -1078,12 +1109,12 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "0e0228dd14562095548f4ed87832da1c762c1f646e17eefea2754dbdf0f60429  GoFips140Lean/Go/Prelude.lean"
-  "e2fe846fcfc7bee430859d950682f5db3fefde85996c2419d7983493346ade92  GoFips140Lean/Go/Semantics.lean"
-  "10daabc75b7e9a25b6e249176e2b330266e26a4620db105e2fe20efc4f7c7ab5  GoFips140Lean/Go/Value.lean"
+  "d3d738ca65bd0258fc0cbf5450a351202741a7592a55a1d183af765cffd052b5  GoFips140Lean/Go/Semantics.lean"
+  "fc7ce3db31ef40622f5540171c6f48a65fe463c5da29c4844d36cac792eec378  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
-  "94d24485f9486e0d95c8880a4b607cd46f5e3bced2447a6b6ff11f8e88eb014e  GoFips140Lean/Go/Analysis.lean"
-  "469ecc0575a27ddef01029297050bdb0e2a5e0f8cfab85c6c5c7330f2f34bcac  GoFips140Lean/Go/Program.lean"
-  "d56e593fe8e469d538da1b52db4df00453f2d416c4d0d6406d51d697976a3d96  GoFips140Lean/Go/Lower.lean"
+  "3da03e764315d164e2dacea9f968fe01a7fe7a380958d0066dc7638752879b0f  GoFips140Lean/Go/Analysis.lean"
+  "5f781537bfdcffbf0bc74f62cfb24189ecef8dd81863d0146e689574754f06dd  GoFips140Lean/Go/Program.lean"
+  "e183d2d685042376ac4f69fd21e2675a38cd93bb15a8655ba761f3f9eda5d7e6  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

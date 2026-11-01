@@ -10,6 +10,10 @@
   through any `hptr` the callee returned or stored. The callee's returned
   value goes back to the caller with the state, for `callTo` to write.
 
+  A program made of several packages is one table under package-qualified
+  names, built by linking (`linkFuncs`, `linkGlobals`, `runPkgs`, at the
+  end of this file).
+
   Evaluation is a total Lean function, so calls carry FUEL: each call made by
   `callWith prog n` runs its callee with `callWith prog (n - 1)`, and
   `callWith prog 0` refuses with `GoPanic.outOfFuel`. Fuel bounds the call
@@ -114,5 +118,46 @@ def runProgWith (globals : List (String × GoExpr)) (prog : Program) (fuel : Nat
     Except GoPanic (Option GoValue × State) := do
   let st' ← allocGlobals st globals
   runProg prog fuel f args st'
+
+/-! ## Programs made of several packages
+
+  A package is a function table and a list of package variables, each under
+  its name within the package. Linking several packages qualifies every name
+  with its package's (`subtle.ConstantTimeCompare`,
+  `fiat.P256Element.Equal`, `edwards25519.feOne`) and joins the results into
+  one `Program` and one list of package variables, so each package keeps its
+  own variables and a call into another package is a call by its qualified
+  name. Bodies already refer to functions and package variables by their
+  qualified names; linking does not rewrite them. Two packages with the
+  same name are refused, so no qualified name is defined twice by linking. -/
+
+/-- A package: its name, its functions and its package variables, each keyed
+    by its name within the package. -/
+structure GoPackage where
+  name : String
+  funcs : Program
+  globals : List (String × GoExpr) := []
+
+/-- `pkg.x`, the qualified name of `x` in package `pkg`. -/
+def qualify (pkg x : String) : String := pkg ++ "." ++ x
+
+/-- The functions of `pkgs`, each under its qualified name, in order. -/
+def linkFuncs : List GoPackage → Program
+  | [] => []
+  | p :: ps => p.funcs.map (fun (f, fn) => (qualify p.name f, fn)) ++ linkFuncs ps
+
+/-- The package variables of `pkgs`, each under its qualified name, in
+    order: the merged list `runProgWith` takes. -/
+def linkGlobals : List GoPackage → List (String × GoExpr)
+  | [] => []
+  | p :: ps => p.globals.map (fun (x, e) => (qualify p.name x, e)) ++ linkGlobals ps
+
+/-- Run the function with qualified name `f` of the program the packages
+    `pkgs` make, after allocating all their package variables. Duplicate
+    package names are a refusal. -/
+def runPkgs (pkgs : List GoPackage) (fuel : Nat) (f : String) (args : List GoValue)
+    (st : State) : Except GoPanic (Option GoValue × State) :=
+  if !allDistinct (pkgs.map GoPackage.name) then .error .typeError
+  else runProgWith (linkGlobals pkgs) (linkFuncs pkgs) fuel f args st
 
 end Go

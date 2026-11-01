@@ -891,6 +891,7 @@ def placeLocal : GoPlace → Bool
   | .idx p _ => placeLocal p
   | .fld p _ => placeLocal p
   | .deref _ => false
+  | .sliceIdx _ _ => false
 
 /-- The value at a place: a local is read by name, any other place loaded. -/
 def placeValue : GoPlace → GoExpr
@@ -1382,6 +1383,12 @@ def stmtReads : GoStmt → List GoExpr
   | .callTo lhs _ args => (lhs.map GoExpr.addr).toList ++ args
   | .tuple lhs _ args => lhs.filterMap (fun t => t.map GoExpr.addr) ++ args
   | .varDecl _ _ | .forCount _ _ _ | .retVoid => []
+  -- Forms lowering does not yet produce: every operand they hold. A range
+  -- loop's operand is listed; its body is walked by `stmtMentions`.
+  | .store2 p1 p2 e1 e2 => [.addr p1, .addr p2, e1, e2]
+  | .copyTo lhs d s => (lhs.map GoExpr.addr).toList ++ [d, s]
+  | .forRange _ _ e _ => [e]
+  | .brk | .varDeclHeap _ _ => []
 
 /-- Is the statement a call? -/
 def isCallStmt : GoStmt → Bool
@@ -1418,6 +1425,9 @@ def stable (addr : List String) : GoExpr → Bool
   | .load p => stableLocal addr p
   | .addr p => stablePlace addr p
   | .strctLit fs => stableFields addr fs
+  -- Forms lowering does not yet produce: not stable, conservatively.
+  | .slice _ _ _ | .cap _ | .makeSlice _ _ | .errNew _ | .errNil
+  | .convPtr _ _ => false
 
 /-- Is the place part of a local not in `addr`, reached through no pointer,
     with stable operands? -/
@@ -1426,6 +1436,7 @@ def stableLocal (addr : List String) : GoPlace → Bool
   | .idx p i => stableLocal addr p && stable addr i
   | .fld p _ => stableLocal addr p
   | .deref _ => false
+  | .sliceIdx _ _ => false
 
 /-- `stable` for a place's operands. -/
 def stablePlace (addr : List String) : GoPlace → Bool
@@ -1433,6 +1444,7 @@ def stablePlace (addr : List String) : GoPlace → Bool
   | .idx p i => stablePlace addr p && stable addr i
   | .fld p _ => stablePlace addr p
   | .deref e => stable addr e
+  | .sliceIdx _ _ => false
 
 /-- `stable` over a struct literal's fields. -/
 def stableFields (addr : List String) : List (String × GoExpr) → Bool
@@ -1446,6 +1458,8 @@ mutual
 /-- Does the statement read or write the name `x`? -/
 def stmtMentions (x : String) : GoStmt → Bool
   | .forCount j b body => j == x || b.vars.contains x || stmtsMention x body
+  | .forRange j y e body =>
+      j == x || y == some x || e.vars.contains x || stmtsMention x body
   | s => (stmtReads s).any (fun e => e.vars.contains x) || s.assigned.contains x
       || s.declared.contains x
 

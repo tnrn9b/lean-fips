@@ -374,7 +374,8 @@ theorem iterate_acc (x y : Array UInt8) :
       have h63k : k < 2 ^ 63 := by omega
       show (do match ← accStep k { env := accEnv x y acc, store := twoStore x y } with
         | (st', .returned v) => .ok (st', Flow.returned v)
-        | (st', .fallthrough) => iterate accStep (k + 1) m st') = _
+        | (st', .fallthrough) => iterate accStep (k + 1) m st'
+        | (st', .broke) => .ok (st', Flow.broke)) = _
       rw [accStep_eq x y acc k hkx hky h63k]
       show iterate accStep (k + 1) m
           { env := accEnv x y (acc ||| (x[k] ^^^ y[k])),
@@ -430,7 +431,9 @@ theorem list_cons (st : State) (s : GoStmt) (rest : List GoStmt) :
     evalStmtList st (s :: rest)
       = (do match ← evalStmt st s with
             | (st', .returned v) => Except.ok (st', Flow.returned v)
-            | (st', .fallthrough) => evalStmtList st' rest) := by
+            | (st', .fallthrough) => evalStmtList st' rest
+            | (st', .broke) =>
+                if s.isLoop then evalStmtList st' rest else Except.ok (st', Flow.broke)) := by
   rfl
 
 /-- A head that falls through is dropped, and the rest runs from the new
@@ -1610,7 +1613,8 @@ theorem iterate_alias (v : Int64) (a : Array UInt8) (n : Nat) (hn : n ≤ a.size
       have h63k : k < 2 ^ 63 := by omega
       show (do match ← aliasStep k { env := aliasEnv v n, store := oneStore a } with
         | (st', .returned w) => .ok (st', Flow.returned w)
-        | (st', .fallthrough) => iterate aliasStep (k + 1) p st') = _
+        | (st', .fallthrough) => iterate aliasStep (k + 1) p st'
+        | (st', .broke) => .ok (st', Flow.broke)) = _
       rw [aliasStep_eq v a n k hka hkn h63k]
       exact ih (k + 1) (by omega)
 
