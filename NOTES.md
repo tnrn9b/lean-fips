@@ -5446,3 +5446,98 @@ reaches lowering; no trusted file changed for this.
   incomparable, so `==` on two Points does not compile. The pinned source
   never compares two Points (it could not), so no evaluated program can
   observe the field's absence.
+
+### The point functions translated whole
+
+The 25 point functions and `checkInitialized` are link functions of
+edwards25519.go (the manifest's `link` list), translated by `lowerProgFn`
+in the section "Linked functions" of
+GoFips140Lean/Phase1/Edwards25519Src.lean, and every refusal line they had
+in tools/refusals.tsv is gone. They are linked with the field under
+unqualified names (the manifest key `link_with`, `emit_link_with_fns` in
+tools/normalize-go.py): the section imports the field's generated module and
+reads from it the type declarations and the signatures of the 12 field
+methods the bodies call (`Zero`, `One`, `Add`, `Subtract`, `Negate`,
+`Invert`, `Set`, `Select`, `Swap`, `Multiply`, `Square`, `Equal`).
+
+* **One list each.** The type table and the declarations the package is
+  given as written (`Pkg.withTypes`) are built from one constant,
+  `edwards25519LinkTypes`; the signature table and the package from one
+  list, `edwards25519LinkSigs`, and a `#guard` holds `Pkg.variadic` to the
+  variadic signatures of that list (exactly `checkInitialized`). The
+  package moves struct locals to the heap (`Pkg.withHeapStructs`).
+* **The program.** `edPointProg` (GoFips140Lean/Phase1/Edwards25519Prog.lean)
+  is the 26 functions and `edFieldLinkProg`; `#guard`s check that every key
+  is distinct (60), that each point function's key is the one lowering
+  derives from its signature, and that no type of the linked set is named
+  `byteorder` or `subtle`. Tests/Lower.lean checks that five of the
+  generated translations equal the ones it pins by hand.
+* **The harness.** `runPoint` and `runPointAt` follow `runField` (receiver
+  and operands by index, the receiver read back, the call required to
+  return the receiver pointer), but the operands are heap cells 0, 1, …,
+  allocated before the package variables, and each argument is `.hptr i
+  []`: `checkInitialized`'s slice literal holds heap pointers only, as Go's
+  escape analysis would put such an operand on the heap. The deepest chain
+  is seven calls (`Point.Add` → `projP1xP1.Add` → `Multiply` → … →
+  `carryPropagateGeneric`, and `affineCached.FromP3` through `Invert`);
+  `edPointFuel` is eight, and `#guard`s show seven returns and six runs out.
+
+### The package variables
+
+`edwards25519.go` sets `identity`, `generator` and `d` with `SetBytes` on 32
+bytes written in the file, and `d2` with `new(field.Element).Add(d, d)`.
+`SetBytes` is not translated (it belongs with the decoders), so these
+declarations are not translated either:
+
+* **Types.** The link section types each variable `*T` from its initialiser
+  `new(T).M(…)`, and the normalizer holds `M`'s head in the pinned files to
+  returning `*T` first (`(*T, error)` for `SetBytes`). The declarations are
+  kept as text (`edwards25519LinkVarsSrc`).
+* **Bytes.** The normalizer copies the 32 bytes of each `SetBytes` from the
+  pinned file token by token (`edwards25519LinkIdentityBytes`, `…Generator…`,
+  `…DBytes`); none is typed by hand.
+* **Values.** tools/gen-points-vars.sh runs a Go test inside the pinned
+  package (`-tags purego`, after checking the sha256 of every file the
+  initialisers run) and writes the limbs Go's initialisers leave to
+  GoFips140Lean/Phase1/PointVars.lean; `--check` regenerates and compares.
+  The limbs of `field.Element` are unexported, so the test reads them
+  through `unsafe.Pointer` as `[5]uint64`, after checking that reading on
+  `One` and `Zero`. `d2` is not generated: Edwards25519Prog.lean evaluates
+  its initialiser, `return new(Element).Add(d, d)` translated in the link
+  section's package as the body of a function written there, `initD2`.
+* **Checks** (Tests/PointVars.lean, translated functions only): `Element.Bytes`
+  of `d` is `d`'s bytes; `d2` is `initD2`'s result and what `Element.Add`
+  gives on `d` and `d`; `identity`'s coordinates encode as 0, 1, 1, 0, and
+  its encoding is its bytes; `generator`'s encoding is its bytes. The
+  encoding is `Point.bytes`'s: y/z with the sign of x/z in bit 255, by
+  `Invert`, `Multiply`, `Bytes` and `IsNegative`. Go leaves `identity`'s x
+  and t as the limbs of 2^255 - 19, 0 but not reduced, so its coordinates
+  are compared by their encodings, not their limbs.
+* **The kernel.** `point_vars_kernel` checks the four facts by `decide
+  +kernel`, except that it does not run `Invert`: reducing `Invert` (about
+  265 field operations) in the kernel passed 16 GB in under five minutes
+  and was stopped. For each point it takes the inverse of z that `Invert`
+  returns as given, checks that it is the inverse (z·w encodes as 1, by
+  `Multiply` and `Bytes`), and encodes with it; that `Invert` returns
+  exactly that value is a `#guard`, run by the interpreter. A field element
+  has one inverse, so the kernel's encoding is y/z with the sign of x/z.
+* **What is assumed.** A field element has one encoding, and a point on
+  the curve one encoding, so the checks pin the values. What is left is that
+  Go's `SetBytes` returns the element or point whose encoding is its input:
+  the round trip Go's own tests check. If it did not (if `SetBytes` returned
+  another representative of the same point), the program would still run
+  on the value Go computes, since the limbs are Go's own.
+
+### Kernel times and memory
+
+The profiler's "type checking" figure, in a scratch copy of the file with
+the declaration alone, two runs, one job at a time:
+
+| check | before the points | now |
+|---|---|---|
+| `eval_mul_lit` | 3.99 s | 3.98 s, 3.94 s |
+| `p256Mul_eval` | 3.97 s | 3.91 s, 3.94 s |
+| `add64_source` | 45.5 ms | 44.8 ms, 45.8 ms |
+| `point_vars_kernel` | (new) | 9.21 s, 9.28 s; the whole `lean` process 3.95 GB |
+
+`p256_kat_kernel` keeps its limit of 400000 heartbeats.

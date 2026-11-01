@@ -12,10 +12,17 @@
     that they reach. The package has no variables these use, so
     `edScalarGlobals` is empty.
 
+  Beside them, the linked field program `edFieldLinkProg` and, at the end,
+  the linked point program `edPointProg`: the point functions of
+  edwards25519.go with the linked field program, their package variables
+  `edPointGlobals` (`d2` evaluated here from its translated initialiser), and
+  the harness `runPoint`, whose operands are on the heap.
+
   Methods are keyed `"Element.Add"` and `"Scalar.Add"`, functions by their Go
   name, as `Go.Program` keys them. Nothing here is translated or written by
-  hand except the tables, the harness, and `negateTwiceFn`, a two-call caller
-  written by hand (not translated) for the package-variable test.
+  hand except the tables, the harnesses, `negateTwiceFn`, a two-call caller
+  written by hand (not translated) for the package-variable test, and
+  `d2InitSig`, the head of the function whose body is `d2`'s initialiser.
 
   The harness, `runIn`, runs one function of a program the way Go code in
   the package calls it: the operands are variables of the caller's frame
