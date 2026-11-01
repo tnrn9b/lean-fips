@@ -1388,6 +1388,7 @@ def stmtReads : GoStmt → List GoExpr
   | .store2 p1 p2 e1 e2 => [.addr p1, .addr p2, e1, e2]
   | .copyTo lhs d s => (lhs.map GoExpr.addr).toList ++ [d, s]
   | .forRange _ _ e _ => [e]
+  | .brkIf c => [c]
   | .brk | .varDeclHeap _ _ => []
 
 /-- Is the statement a call? -/

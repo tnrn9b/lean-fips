@@ -202,6 +202,8 @@ def GoStmt.assigned : GoStmt → List String
   | .call _ _ => []
   | .callTo lhs _ _ => (lhs.bind GoPlace.root?).toList
   | .brk => []
+  -- A conditional `break` reads its condition and writes nothing.
+  | .brkIf _ => []
   -- A range loop's variables are bound afresh each iteration; they are
   -- counted as assigned, conservatively, with everything its body assigns.
   | .forRange i x _ body => i :: x.toList ++ GoStmt.assignedList body
@@ -251,7 +253,7 @@ def GoStmt.writesStore : GoStmt → Bool
   | .tuple _ _ _ => true
   | .call _ _ => true
   | .callTo _ _ _ => true
-  | .brk => false
+  | .brk | .brkIf _ => false
   | .forRange _ _ _ body => GoStmt.writesStoreList body
   -- A tuple assignment writes locations, a copy writes heap elements, and a
   -- heap declaration allocates a cell. All count as store writes.
@@ -301,7 +303,7 @@ def GoStmt.writesIndirect : GoStmt → Bool
   | .tuple lhs _ _ => lhs.any (fun t => match t with | some p => p.indirect | none => false)
   | .call _ _ => true
   | .callTo _ _ _ => true
-  | .brk => false
+  | .brk | .brkIf _ => false
   | .forRange _ _ _ body => GoStmt.writesIndirectList body
   | .store2 p1 p2 _ _ => p1.indirect || p2.indirect
   -- A copy writes heap elements through its destination slice, and a heap
@@ -386,6 +388,7 @@ def GoStmt.addrRoots : GoStmt → List String
   | .callTo lhs _ args =>
       GoPlace.addrRootsTargets [lhs] ++ GoExpr.addrRootsList args
   | .brk | .varDeclHeap _ _ => []
+  | .brkIf c => c.addrRoots
   | .forRange _ _ e body => e.addrRoots ++ GoStmt.addrRootsList body
   | .store2 p1 p2 e1 e2 =>
       p1.addrRoots ++ p2.addrRoots ++ e1.addrRoots ++ e2.addrRoots
@@ -417,7 +420,7 @@ def GoStmt.declared : GoStmt → List String
   | .copyTo _ _ _ => []
   | .assign _ _ | .assignIdx _ _ _ | .compound _ _ _ | .ifReturn _ _
   | .ifPanic _ _ | .ret _ | .retVoid | .store _ _ | .tuple _ _ _ | .call _ _
-  | .brk | .store2 _ _ _ _ => []
+  | .brk | .brkIf _ | .store2 _ _ _ _ => []
 
 /-- `GoStmt.declared` over a statement list. -/
 def GoStmt.declaredList : List GoStmt → List String

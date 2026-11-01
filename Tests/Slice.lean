@@ -242,12 +242,83 @@ def rangeSlice : List GoStmt :=
 #guard refused (evalStmts st0 [.brk])
 #guard refused (evalStmts st0 [.varDecl "c" .uint64, .brk, .compound .add "c" (u64 1)])
 
+/-! ## `if c { break }`
+
+  The inner `range` breaks once `j ≥ 2`, after two increments; the outer
+  loop runs all three times. -/
+
+#guard varOf (evalStmts st0
+    [ .varDecl "arr" (.array 4 .uint64)
+    , .varDecl "c" .uint64
+    , .forCount "i" (int 3)
+        [ .forRange "j" none (.var "arr")
+            [.brkIf (.bin .ge (.var "j") (int 2)), .compound .add "c" (u64 1)]
+        , .compound .add "c" (u64 10) ] ]) "c"
+  = some (.u64 36)
+-- A false condition carries on: all four iterations run.
+#guard varOf (evalStmts st0
+    [ .varDecl "arr" (.array 4 .uint64)
+    , .varDecl "c" .uint64
+    , .forRange "j" none (.var "arr")
+        [.brkIf (.bin .eq (.var "j") (int 9)), .compound .add "c" (u64 1)] ]) "c"
+  = some (.u64 4)
+-- A true conditional `break` outside any loop is refused, as `break` is; a
+-- false one carries on.
+#guard refused (evalStmts st0 [.brkIf (.bin .eq (int 1) (int 1))])
+#guard varOf (evalStmts st0
+    [.varDecl "c" .uint64, .brkIf (.bin .eq (int 1) (int 2)), .compound .add "c" (u64 1)])
+    "c" = some (.u64 1)
+-- The condition must be a `bool`.
+#guard refused (evalStmts st0
+    [.varDecl "arr" (.array 2 .uint64), .forRange "j" none (.var "arr") [.brkIf (int 1)]])
+-- The analysis: it reads its condition and writes nothing.
+#guard GoStmt.assigned (.brkIf (.bin .ge (.var "j") (int 2))) = []
+#guard !GoStmt.writesStore (.brkIf (.bin .ge (.var "j") (int 2)))
+#guard !GoStmt.writesIndirect (.brkIf (.bin .ge (.var "j") (int 2)))
+
+/-! ## A `break` in a callee does not reach the caller's loop
+
+  `f`'s body is a bare `break`. Called inside the caller's loop it is a
+  `break` outside any loop of `f`, and it is refused. -/
+
+def brkProg : Program :=
+  [ ("f", { params := [], body := [.brk] })
+  , ("main", { params := []
+               body := [ .varDecl "c" .uint64
+                       , .forCount "i" (int 2) [.call "f" [], .compound .add "c" (u64 1)]
+                       , .ret (.var "c") ] }) ]
+
+#guard runProg brkProg 3 "main" [] st0 matches .error .typeError
+
+/-! ## The `range` count is fixed even when the body re-slices -/
+
+#guard varOf (evalStmts st0 (bytes1234 ++
+    [ .varDecl "c" .uint64
+    , .forRange "i" none (.var "s")
+        [ .assign "s" (.slice (.var "s") (.lit 0) (.lit 1))
+        , .compound .add "c" (u64 1) ] ])) "c"
+  = some (.u64 4)
+
+/-! ## Element types are kept -/
+
+-- A `uint64` written into a `[]byte` element is refused.
+#guard refused (evalStmts st0 (bytes1234 ++ [.store (sAt "s" (.lit 0)) (u64 1)]))
+-- `copy` between a `[]uint64` and a `[]byte` is refused.
+#guard refused (evalStmts st0 (bytes1234 ++
+    [.define "w" (.makeSlice .uint64 2), .copyTo none (.var "s") (.var "w")]))
+
 /-! ## Two-target assignment -/
 
 def v12 : List GoStmt :=
   [ .varDecl "v" (.array 2 .uint64)
   , .store (.idx (.var "v") (.lit 0)) (u64 1)
   , .store (.idx (.var "v") (.lit 1)) (u64 2) ]
+
+-- Both targets the same location: the writes are made left to right, so
+-- the second wins, as in Go.
+#guard varOf (evalStmts st0 (v12 ++
+    [ .store2 (.idx (.var "v") (.lit 0)) (.idx (.var "v") (.lit 0)) (u64 5) (u64 6) ])) "v"
+  = some (.arr [.u64 6, .u64 2])
 
 -- `v[0], v[1] = v[1], v[0]` swaps.
 #guard varOf (evalStmts st0 (v12 ++
@@ -306,6 +377,11 @@ def v12 : List GoStmt :=
     [.define "q" (.convPtr (.ptr (.array 3 .byte)) (.var "a"))]))
 #guard refused (evalStmts st0 (bytes1234 ++
     [.define "q" (.convPtr (.ptr (.array 4 .uint64)) (.var "a"))]))
+-- Only pointers to arrays convert: a struct-pointer conversion is refused,
+-- even to the struct's own type.
+#guard refused (evalStmts st0
+    [ .define "p" (.newObj (.strct [("n", .uint64)]))
+    , .define "q" (.convPtr (.ptr (.strct [("n", .uint64)])) (.var "p")) ])
 
 /-! ## Slicing through a frame pointer stops evaluation
 
@@ -389,6 +465,12 @@ def pkgA : GoPackage :=
 #guard (linkGlobals [pkgA, pkgB]).map Prod.fst = ["a.g", "b.g"]
 -- Two packages with one name are refused.
 #guard runPkgs [pkgA, pkgA] 3 "a.Main" [] st0 matches .error .typeError
+-- So are names that meet across the dot: function `b.F` of package `a` and
+-- function `F` of package `a.b` are both `a.b.F`.
+#guard runPkgs
+    [ { name := "a", funcs := [("b.F", { params := [], body := [.ret (u64 1)] })] }
+    , { name := "a.b", funcs := [("F", { params := [], body := [.ret (u64 2)] })] } ]
+    3 "a.b.F" [] st0 matches .error .typeError
 
 /-! ## The static analysis sees the new forms -/
 

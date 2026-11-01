@@ -208,6 +208,7 @@ def GoStmt.toSexp : GoStmt → String
       "(callto " ++ optPlaceToSexp lhs ++ " " ++ sexpQuote f ++ " ("
         ++ " ".intercalate (args.map GoExpr.toSexp) ++ "))"
   | .brk => "(break)"
+  | .brkIf c => "(breakif " ++ c.toSexp ++ ")"
   | .forRange i x e body =>
       "(forrange " ++ sexpQuote i ++ " "
         ++ (match x with | none => "_" | some y => sexpQuote y)

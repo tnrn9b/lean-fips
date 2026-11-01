@@ -66,7 +66,8 @@
       `copy` through a temporary — the "Heap slices" section. A slice is
       made only from a heap cell, never from a frame location;
     * what an `error` is and the one comparison on it, with `nil` — `binVal`;
-    * how `break` leaves exactly one loop — `Flow`;
+    * how `break`, and the conditional `if c { break }`, leave exactly one
+      loop — `Flow`;
     * how `range` fixes its count and what its second variable sees, and
       the order of a two-target assignment — `evalStmt`'s `forRange` and
       `store2` cases.
@@ -819,13 +820,14 @@ def sliceElemLoc : GoValue → Nat → Option Loc
   | _, _ => none
 
 /-- Go `t(v)` for a pointer type `t`. The pointer is unchanged; the
-    conversion is allowed only when the value it points to has the type `t`
-    points to, which is the identical-underlying-type rule for the array
-    types the fragment converts between. -/
+    conversion is allowed only between pointers to arrays, and only when the
+    value it points to has the array type `t` points to: the
+    identical-underlying-type rule for the array types the fragment converts
+    between. Any other pointer conversion is refused. -/
 def convPtrVal (st : State) (t : GoType) (v : GoValue) : Option GoValue :=
   match t with
-  | .ptr pt => do
-      let z ← zeroVal pt
+  | .ptr (.array n et) => do
+      let z ← zeroVal (.array n et)
       let l ← match v with
         | .ptr q => some (Loc.frame q)
         | .hptr c path => some (Loc.heap c path)
@@ -1621,6 +1623,12 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
       .ok (st3, .fallthrough)
   -- `break`. See `Flow` on how it leaves exactly the innermost loop.
   | .brk, _ => .ok (st, .broke)
+  -- `if c { break }`. The condition must be a `bool`, as for `ifReturn`.
+  | .brkIf c, _ => do
+      match ← reqVal (evalExpr st c) with
+      | .bool true => .ok (st, .broke)
+      | .bool false => .ok (st, .fallthrough)
+      | _ => .error .typeError
   -- `for i, x := range e { body }`. The operand is evaluated ONCE, before
   -- the first iteration, and the iteration count is fixed then: the array's
   -- length, or the slice's `len`. Each iteration binds `i` (an `int`, as

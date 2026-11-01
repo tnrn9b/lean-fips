@@ -128,8 +128,10 @@ def runProgWith (globals : List (String × GoExpr)) (prog : Program) (fuel : Nat
   one `Program` and one list of package variables, so each package keeps its
   own variables and a call into another package is a call by its qualified
   name. Bodies already refer to functions and package variables by their
-  qualified names; linking does not rewrite them. Two packages with the
-  same name are refused, so no qualified name is defined twice by linking. -/
+  qualified names; linking does not rewrite them. Linking that defines a
+  qualified function name twice is refused (`runPkgs`), whether by two
+  packages of one name or by names that meet across the dot (a function
+  `b.F` of package `a` and a function `F` of package `a.b`). -/
 
 /-- A package: its name, its functions and its package variables, each keyed
     by its name within the package. -/
@@ -154,10 +156,13 @@ def linkGlobals : List GoPackage → List (String × GoExpr)
 
 /-- Run the function with qualified name `f` of the program the packages
     `pkgs` make, after allocating all their package variables. Duplicate
-    package names are a refusal. -/
+    package names, and any qualified function name that linking defines
+    twice, are refusals. A qualified package variable defined twice is
+    refused by `allocGlobals`. -/
 def runPkgs (pkgs : List GoPackage) (fuel : Nat) (f : String) (args : List GoValue)
     (st : State) : Except GoPanic (Option GoValue × State) :=
-  if !allDistinct (pkgs.map GoPackage.name) then .error .typeError
+  if !allDistinct (pkgs.map GoPackage.name)
+      || !allDistinct ((linkFuncs pkgs).map Prod.fst) then .error .typeError
   else runProgWith (linkGlobals pkgs) (linkFuncs pkgs) fuel f args st
 
 end Go

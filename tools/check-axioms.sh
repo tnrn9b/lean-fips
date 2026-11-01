@@ -992,6 +992,9 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  d5b91844... 2026-10-31: the conditional break `brkIf c`
+#                   (`broke` when `c` is true); the pointer conversion
+#                   accepts only pointers to arrays. Before that:
 #   Semantics.lean  d3d738ca... 2026-10-31: heap slices (`hslice`): index,
 #                   `len`, `cap`, slicing a heap pointer or slice with
 #                   Go's bound checks (a frame pointer is refused), the
@@ -1042,6 +1045,9 @@ check_declared() {
 #                   Before that:
 #   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
 #                   `math/bits` stand-ins, as they stand.
+#   Analysis.lean   b14969ef... 2026-10-31: arms for `brkIf`: it reads its
+#                   condition (`addrRoots`) and assigns, writes and
+#                   declares nothing. Before that:
 #   Analysis.lean   3da03e76... 2026-10-31: an arm for each new syntax form,
 #                   forced by the exhaustive matches, each over-
 #                   approximating: `forRange` walks its body and counts its
@@ -1063,6 +1069,9 @@ check_declared() {
 #                   plain local on the left, as a declaration. Before that:
 #   Analysis.lean   fe5976cb... 2026-10-30: first pinned, after a comment-only
 #                   change (`addrShadowFree` described as defensive).
+#   Program.lean    2f813864... 2026-10-31: `runPkgs` also refuses a
+#                   qualified function name that linking defines twice.
+#                   Before that:
 #   Program.lean    5f781537... 2026-10-31: programs made of several
 #                   packages: `GoPackage`, and `linkFuncs`, `linkGlobals`
 #                   and `runPkgs`, which qualify each name with its package.
@@ -1073,6 +1082,8 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      a73af639... 2026-10-31: a `stmtReads` arm for `brkIf`
+#                   (its condition). No new form is lowered. Before that:
 #   Lower.lean      e183d2d6... 2026-10-31: minimal arms for the new syntax
 #                   forms in `stmtReads`, `stmtMentions`, `stable` and the
 #                   place walks: every operand read, never stable. No new
@@ -1109,12 +1120,12 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "0e0228dd14562095548f4ed87832da1c762c1f646e17eefea2754dbdf0f60429  GoFips140Lean/Go/Prelude.lean"
-  "d3d738ca65bd0258fc0cbf5450a351202741a7592a55a1d183af765cffd052b5  GoFips140Lean/Go/Semantics.lean"
+  "d5b91844f19bfb3e9cbc82703b7e15439a924a3e77107848795188d29cae3b5f  GoFips140Lean/Go/Semantics.lean"
   "fc7ce3db31ef40622f5540171c6f48a65fe463c5da29c4844d36cac792eec378  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
-  "3da03e764315d164e2dacea9f968fe01a7fe7a380958d0066dc7638752879b0f  GoFips140Lean/Go/Analysis.lean"
-  "5f781537bfdcffbf0bc74f62cfb24189ecef8dd81863d0146e689574754f06dd  GoFips140Lean/Go/Program.lean"
-  "e183d2d685042376ac4f69fd21e2675a38cd93bb15a8655ba761f3f9eda5d7e6  GoFips140Lean/Go/Lower.lean"
+  "b14969ef190653f1fc442d7a2c0b411198179ddd6bc17a8ecc763469dfd82827  GoFips140Lean/Go/Analysis.lean"
+  "2f8138648fe04d843bee86837cfc7b610e1e724b0ceba26591b134d31d67e17f  GoFips140Lean/Go/Program.lean"
+  "a73af63942e165fc865d709e9fd40fbb6575f46bb1e4eeaceffbc03307e405b3  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

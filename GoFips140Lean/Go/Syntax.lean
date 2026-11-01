@@ -439,6 +439,8 @@ inductive GoStmt where
   | callTo (lhs : Option GoPlace) (f : String) (args : List GoExpr)
   /-- `break`: leave the innermost enclosing `for` or `range` loop. -/
   | brk
+  /-- `if c { break }`. -/
+  | brkIf (c : GoExpr)
   /-- `for i, x := range e { body }`, or `for i := range e { body }` when
       `x` is `none`, over an array or a heap slice. -/
   | forRange (i : String) (x : Option String) (e : GoExpr) (body : List GoStmt)
@@ -563,6 +565,12 @@ def GoStmt.eqDec : (a b : GoStmt) → Decidable (a = b)
   | .brk, b => by
       cases b
       case brk => exact isTrue rfl
+      all_goals exact isFalse nofun
+  | .brkIf c, b => by
+      cases b
+      case brkIf c' =>
+        exact decidable_of_iff (c = c')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
       all_goals exact isFalse nofun
   | .forRange i x e body, b => by
       cases b
