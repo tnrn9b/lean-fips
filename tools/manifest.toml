@@ -704,6 +704,14 @@ name = "CondNeg"
 receiver = "affineCached"
 prefix = "affineCachedCondNeg"
 
+# Outside the Phase 1 set: the helper `Point.Add`, `Point.Subtract`,
+# `Point.Negate` and `Point.Equal` call, listed so that its body and its
+# variadic head are parsed with theirs (SCOPE_DEFERRED_CALLEES in
+# tools/normalize-go.py).
+[[file.function]]
+name = "checkInitialized"
+prefix = "checkInitialized"
+
 [[file]]
 path = "reference/go1.24.7/edwards25519/scalar.go"
 sha256 = "30d0eb5d57d0c9f2dab796e06690f4fa6c8ffc06d31bfeedd3ed9daa9de3ed92"

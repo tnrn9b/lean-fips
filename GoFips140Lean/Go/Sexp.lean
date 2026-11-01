@@ -368,10 +368,24 @@ def stmtsToSexp (ss : List SStmt) : String :=
 def SParam.toSexp (p : SParam) : String :=
   "(" ++ sexpList (p.names.map sexpQuote) ++ " " ++ p.ty.toSexp ++ ")"
 
+/-- The parameter groups of a variadic head: the last group's type, held as
+    `[]T`, prints as `(variadic T)`. A last group whose type is not a slice
+    cannot come from the grammar; it prints as `(variadic ?)`, which
+    go-oracle never prints. -/
+def SParam.variadicSexps : List SParam → List String
+  | [] => []
+  | [p] =>
+      match p.ty with
+      | .slice t => ["(" ++ sexpList (p.names.map sexpQuote) ++ " (variadic " ++ t.toSexp ++ "))"]
+      | _ => ["(" ++ sexpList (p.names.map sexpQuote) ++ " (variadic ?))"]
+  | p :: ps => p.toSexp :: SParam.variadicSexps ps
+
 /-- A signature, `(sig recv "name" (param ...) (type ...))`, the receiver
     `("name" type)` or `nil`: the `line` payload of a `#sig` line. A head
     with named results carries them as a sixth item, in the parameters'
-    format: `(sig recv "name" (param ...) () (param ...))`. -/
+    format: `(sig recv "name" (param ...) () (param ...))`. In a variadic
+    head (`SSig.variadic`) the last group's type, held as `[]T`, prints as
+    `(variadic T)`, as go-oracle prints Go's `...T`. -/
 def SSig.toSexp (s : SSig) : String :=
   let recv := match s.recv with
     | none => "nil"
@@ -379,7 +393,8 @@ def SSig.toSexp (s : SSig) : String :=
   let named := match s.namedResults with
     | [] => ""
     | ps => " " ++ sexpList (ps.map SParam.toSexp)
-  "(sig " ++ recv ++ " " ++ sexpQuote s.name ++ " " ++ sexpList (s.params.map SParam.toSexp)
+  let params := if s.variadic then SParam.variadicSexps s.params else s.params.map SParam.toSexp
+  "(sig " ++ recv ++ " " ++ sexpQuote s.name ++ " " ++ sexpList params
     ++ " " ++ sexpList (s.results.map SType.toSexp) ++ named ++ ")"
 
 /-- A type declaration, `(defn "name" type)` or `(alias "name" type)`. -/

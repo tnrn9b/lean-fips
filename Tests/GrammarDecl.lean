@@ -114,7 +114,7 @@ private def ptrN (n : String) : SType := .ptr (.named none n)
 
 -- Parameters with no names: a list that ends in a bare name.
 /-- error: Type mismatch when filling in blank 'ps': failed to synthesize
-  ParamRight SExpr
+  ParamRight SExpr ?m.10
 
 Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
 #guard_msgs(error) in

@@ -949,36 +949,74 @@ class ParamLeft {α : Type} (a : α) where
 instance (x : String) : ParamLeft (SExpr.ident x) := ⟨.name x⟩
 instance (p : NameType) : ParamLeft p := ⟨.named p⟩
 
-/-- What the right operand of a parameter comma may be: a `NameType`, or the
-    groups a comma to its right already built. Never a bare name: a list
-    that ends in one has no instance. `groups` is never empty. -/
-class ParamRight (β : Type) where
-  groups : β → List SParam
+/-- A variadic parameter, `x ...T`: the name and the element type `T`. It
+    may stand only last in a parameter list: it has a `ParamRight` and a
+    `ParamList` instance and no `ParamLeft` one. -/
+structure VarParam where
+  name : String
+  elem : SType
 
-instance : ParamRight NameType := ⟨fun p => [⟨[p.name], p.ty⟩]⟩
-instance : ParamRight (List SParam) := ⟨id⟩
+/-- The variadic parameter rule's target, `x ...T`. -/
+def varParam (x : SExpr) [h : IdentName x] {α : Type} (t : α) [ht : TypeOf t false] :
+    VarParam :=
+  ⟨h.name, ht.toSType⟩
+
+/-- The groups of a parameter list whose last group is variadic. Its own
+    type, so that the variadic mark reaches the signature (`sigOf`). -/
+structure VarParams where
+  groups : List SParam
+
+/-- What the right operand of a parameter comma may be: a `NameType`, or the
+    groups a comma to its right already built, and the same two ending in a
+    variadic parameter. Never a bare name: a list that ends in one has no
+    instance. `groups` is never empty. `γ` is what the join builds: plain
+    groups, or `VarParams` once a variadic parameter is at the end. A
+    variadic parameter's group holds the slice type `[]T` (see
+    `Surface.SSig.variadic`). -/
+class ParamRight (β : Type) (γ : outParam Type) where
+  groups : β → List SParam
+  wrap : List SParam → γ
+
+instance : ParamRight NameType (List SParam) := ⟨fun p => [⟨[p.name], p.ty⟩], id⟩
+instance : ParamRight (List SParam) (List SParam) := ⟨id, id⟩
+instance : ParamRight VarParam VarParams := ⟨fun p => [⟨[p.name], .slice p.elem⟩], VarParams.mk⟩
+instance : ParamRight VarParams VarParams := ⟨VarParams.groups, VarParams.mk⟩
 
 /-- The parameter comma's target. A bare name on the left joins the first
     group on the right; a `NameType` on the left is a group of its own. The
     `[]` case cannot arise (`ParamRight.groups` is never empty) and returns
     the empty list. -/
-def paramJoin {α : Type} (a : α) [ha : ParamLeft a] {β : Type} (b : β) [hb : ParamRight β] :
-    List SParam :=
-  match ha.item, hb.groups b with
-  | .name x, g :: gs => ⟨x :: g.names, g.ty⟩ :: gs
-  | .name _, [] => []
-  | .named p, gs => ⟨[p.name], p.ty⟩ :: gs
+def paramJoin {α : Type} (a : α) [ha : ParamLeft a] {β γ : Type} (b : β)
+    [hb : ParamRight β γ] : γ :=
+  hb.wrap <|
+    match ha.item, hb.groups b with
+    | .name x, g :: gs => ⟨x :: g.names, g.ty⟩ :: gs
+    | .name _, [] => []
+    | .named p, gs => ⟨[p.name], p.ty⟩ :: gs
 
 /-- What a signature's parameter list may be: one `x T`, or the groups the
-    comma built. A bare name or a list ending in one has no instance. -/
+    comma built, either of them possibly ending in a variadic parameter
+    (`variadic` says which). A bare name or a list ending in one has no
+    instance. -/
 class ParamList (α : Type) where
   params : α → List SParam
+  variadic : α → Bool
 
-instance : ParamList NameType := ⟨fun p => [⟨[p.name], p.ty⟩]⟩
-instance : ParamList (List SParam) := ⟨id⟩
+instance : ParamList NameType := ⟨fun p => [⟨[p.name], p.ty⟩], fun _ => false⟩
+instance : ParamList (List SParam) := ⟨id, fun _ => false⟩
+instance : ParamList VarParam := ⟨fun p => [⟨[p.name], .slice p.elem⟩], fun _ => true⟩
+instance : ParamList VarParams := ⟨VarParams.groups, fun _ => true⟩
 
 /-- A parameter list. See `ParamList`. -/
 def paramList {α : Type} (ps : α) [h : ParamList α] : List SParam := h.params ps
+
+/-- A head with a parameter list: the receiver, the name, the parameter
+    groups, the unnamed results and the named results, with the variadic
+    mark taken from the parameter list (`ParamList.variadic`). -/
+def sigOf (recv : Option (String × SType)) (name : String) {α : Type} (ps : α)
+    [h : ParamList α] (results : List SType) (named : List SParam) : SSig :=
+  { recv := recv, name := name, params := h.params ps, results := results,
+    namedResults := named, variadic := h.variadic ps }
 
 /-- A receiver, `(e *P256Element)`: exactly one `x T`. -/
 def recvOf (r : NameType) : Option (String × SType) := some (r.name, r.ty)

@@ -46,6 +46,7 @@ fips140/ecdsa/ecdsa.go	-	P521	call	callee or arity (want len(e), min(a, b) or T(
 fips140/ecdsa/ecdsa.go	PrivateKey	PublicKey	addrOf	address-of
 fips140/edwards25519/edwards25519.go	-	NewGeneratorPoint	call	callee or arity (want len(e), min(a, b) or T(e))
 fips140/edwards25519/edwards25519.go	-	NewIdentityPoint	call	callee or arity (want len(e), min(a, b) or T(e))
+fips140/edwards25519/edwards25519.go	-	checkInitialized	forRange	a range loop (only `lowerFn`, which knows the operand's type, translates one)
 fips140/edwards25519/edwards25519.go	Point	Add	exprStmt	expression statement
 fips140/edwards25519/edwards25519.go	Point	Equal	exprStmt	expression statement
 fips140/edwards25519/edwards25519.go	Point	Negate	exprStmt	expression statement
@@ -61,11 +62,11 @@ fips140/edwards25519/edwards25519.go	projCached	CondNeg	exprStmt	expression stat
 fips140/edwards25519/edwards25519.go	projCached	FromP3	exprStmt	expression statement
 fips140/edwards25519/edwards25519.go	projCached	Select	exprStmt	expression statement
 fips140/edwards25519/edwards25519.go	projCached	Zero	exprStmt	expression statement
-fips140/edwards25519/edwards25519.go	projP1xP1	Add	varSpec	a var declaration other than `var x T` (several names, or initial values)
-fips140/edwards25519/edwards25519.go	projP1xP1	AddAffine	varSpec	a var declaration other than `var x T` (several names, or initial values)
-fips140/edwards25519/edwards25519.go	projP1xP1	Double	varSpec	a var declaration other than `var x T` (several names, or initial values)
-fips140/edwards25519/edwards25519.go	projP1xP1	Sub	varSpec	a var declaration other than `var x T` (several names, or initial values)
-fips140/edwards25519/edwards25519.go	projP1xP1	SubAffine	varSpec	a var declaration other than `var x T` (several names, or initial values)
+fips140/edwards25519/edwards25519.go	projP1xP1	Add	varDecl	type (want one of the seven basic types)
+fips140/edwards25519/edwards25519.go	projP1xP1	AddAffine	varDecl	type (want one of the seven basic types)
+fips140/edwards25519/edwards25519.go	projP1xP1	Double	varDecl	type (want one of the seven basic types)
+fips140/edwards25519/edwards25519.go	projP1xP1	Sub	varDecl	type (want one of the seven basic types)
+fips140/edwards25519/edwards25519.go	projP1xP1	SubAffine	varDecl	type (want one of the seven basic types)
 fips140/edwards25519/edwards25519.go	projP2	FromP1xP1	exprStmt	expression statement
 fips140/edwards25519/edwards25519.go	projP2	FromP3	exprStmt	expression statement
 fips140/edwards25519/edwards25519.go	projP2	Zero	exprStmt	expression statement

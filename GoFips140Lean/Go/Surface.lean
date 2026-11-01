@@ -583,13 +583,21 @@ structure SParam where
     are unnamed; `namedResults` are the result groups when they are named,
     as in `func Add64(x, y, carry uint64) (sum, carryOut uint64)`, grouped
     as `params` are. Go names either every result or none, so at most one of
-    `results` and `namedResults` is non-empty. -/
+    `results` and `namedResults` is non-empty.
+
+    `variadic` says that the last parameter group is variadic, as in
+    `func checkInitialized(points ...*Point)`. That group's type is held as
+    the slice type `[]T`, the type the parameter has in the body, so a
+    reader that ignores the flag sees a function taking a slice; only a
+    call site differs, where Go packs the trailing arguments into a fresh
+    slice. -/
 structure SSig where
   recv : Option (String × SType)
   name : String
   params : List SParam
   results : List SType
   namedResults : List SParam := []
+  variadic : Bool := false
   deriving DecidableEq, Repr
 
 /-- A `type` declaration: a definition `type T U`, which makes a new defined

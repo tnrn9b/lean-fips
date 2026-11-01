@@ -5347,3 +5347,58 @@ was seen once before during the translations and did not reproduce. The
 clean `lake build` of the library, one module at a time, took 374 s with no
 warnings, and the test modules one at a time 193 s. Every kernel check stays
 under 60 s and 16 GB.
+
+## The edwards25519 points
+
+### The front end
+
+The 25 point functions of `reference/go1.24.7/edwards25519/edwards25519.go`
+and their helper `checkInitialized` now parse and normalize, so each
+reaches lowering; no trusted file changed for this.
+
+* **`checkInitialized` in the manifest.** It is outside the Phase 1 set,
+  so `--check-scope` accepts it as a deferred callee
+  (`SCOPE_DEFERRED_CALLEES` in tools/normalize-go.py): it has a line in
+  tools/refusals.tsv, and the set functions that call it (`Point.Add`,
+  `Subtract`, `Negate`, `Equal`) have lines there too.
+* **The variadic head.** `go_sig` reads `x ...T` last in a parameter list
+  (and `...*T`, which the scanner does not split, by a rule of its own).
+  The head is marked `SSig.variadic` and the group's type is held as `[]T`,
+  the type the parameter has in the body. Lowering does not read the mark
+  yet: a call `checkInitialized(p, q)` lowers as a call with two arguments
+  to a function of one parameter, which evaluation refuses (the arity check
+  of `bindParams`), so no wrong value can come of it; packing the trailing
+  arguments into a fresh slice is the lowering's to add. The heads of the
+  point file are emitted (`SIG_FILES`) and compared by
+  `oracle-check.sh asts` with go/parser's reading, which prints a variadic
+  group as `(variadic T)`.
+* **The second panic message.** The guard rule for
+  `panic("edwards25519: use of uninitialized Point")` sits beside the one for
+  the subtle message. DSLean has no string leaf, so each admitted message is
+  spelled out as atoms, and `use`, `of` and `uninitialized` are now keywords
+  while the `go` category parses (no parsed body uses them as names). The
+  guard lowers to the existing `GoStmt.ifPanic`, so no `panic` statement is
+  added to the evaluated tree.
+* **Already parsed.** The blank range key (`for _, p := range points`),
+  `&&` and the empty literal `T{}` parse as they did; lowering refuses the
+  first two and an empty struct literal, and the evaluator has no `==` on
+  structs and no `&&` yet.
+* **Three rewrites of the point file** (`REWRITE_FILES` in
+  tools/normalize-go.py), each a rewrite tag, as `const-len` is:
+  `field-qual` writes `field.Element` as `Element` (in bodies and type
+  declarations; any other selector on `field` is refused); `var-split`
+  writes `var a, b, c T` as one declaration per name; and
+  `drop-incomparable` removes Point's field `_ incomparable` and the
+  declaration `type incomparable [0]func()` from the type declarations.
+  `oracle-check.sh asts` compares the rewritten bodies with their originals,
+  go-oracle making the same two body rewrites in the original
+  (`stripqual`, `splitvars`), as it resolves constants for `const-len`. The
+  type declarations of the point file are not emitted yet; their rewrites
+  are pinned by the normalizer's selftest (`selftest_point_types`) and the
+  rewritten text is parsed in Tests/Point.lean.
+* **Why dropping `_ incomparable` cannot change a meaning.** The field has
+  type `[0]func()`: zero size, no storage, and a blank name that no program
+  can read or write. Its one effect in Go is at compile time: it makes Point
+  incomparable, so `==` on two Points does not compile. The pinned source
+  never compares two Points (it could not), so no evaluated program can
+  observe the field's absence.

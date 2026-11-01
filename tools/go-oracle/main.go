@@ -175,6 +175,13 @@ type fragmentEntry struct {
 	// rewrite is `const-len`, names the pinned file whose integer constants
 	// an array length in the body may name (see converter.consts).
 	ConstsFile string `json:"constsfile,omitempty"`
+	// StripQual and SplitVars, set by tools/oracle-check.sh on an original
+	// body whose rewrites include `field-qual` or `var-split`, render the
+	// original with the same rewrite made: a type `q.T` (and `q.T` as an
+	// operand) as `T` when q is StripQual, and `var a, b T` as one
+	// declaration per name (see converter.stripQual and converter.splitVars).
+	StripQual string `json:"stripqual,omitempty"`
+	SplitVars bool   `json:"splitvars,omitempty"`
 }
 
 // asts prints, in order: one body line per function entry (an entry without
@@ -228,6 +235,7 @@ func asts(path string) {
 //	        | (sig recv "name" (param ...) () (param ...))   named results
 //	recv  ::= nil | ("name" type)
 //	param ::= (("name" ...) type)
+//	        | (("name" ...) (variadic type))      `x ...T`, last only
 //	decl  ::= (defn "name" type) | (alias "name" type)
 //	types ::= (decl ...)
 //
@@ -334,16 +342,22 @@ func (c *converter) sig(fn *ast.FuncDecl) string {
 		recv = "(" + quote(c.name(r.Names[0], "receiver name")) + " " + c.typ(r.Type) + ")"
 	}
 	params := make([]string, 0, len(fn.Type.Params.List))
-	for _, p := range fn.Type.Params.List {
+	for i, p := range fn.Type.Params.List {
 		if len(p.Names) == 0 {
 			c.refuse(p, "parameter with no name")
-		}
-		if _, ok := p.Type.(*ast.Ellipsis); ok {
-			c.refuse(p, "variadic parameter")
 		}
 		names := make([]string, 0, len(p.Names))
 		for _, n := range p.Names {
 			names = append(names, quote(c.name(n, "parameter name")))
+		}
+		// A variadic parameter `x ...T`, last in the list, prints its type as
+		// (variadic T), as Go.Surface.SSig.toSexp prints a variadic head.
+		if el, ok := p.Type.(*ast.Ellipsis); ok {
+			if i != len(fn.Type.Params.List)-1 || el.Elt == nil {
+				c.refuse(p, "variadic parameter (want `x ...T` last)")
+			}
+			params = append(params, "(("+strings.Join(names, " ")+") (variadic "+c.typ(el.Elt)+"))")
+			continue
 		}
 		params = append(params, "(("+strings.Join(names, " ")+") "+c.typ(p.Type)+")")
 	}
@@ -671,7 +685,7 @@ func astLine(e fragmentEntry) string {
 	if !ok || fn.Recv != nil || fn.Name.Name != "F" || fn.Body == nil {
 		fail("asts: %s: the signature does not make a plain function F", e.Name)
 	}
-	c := &converter{fset: fset, fn: e.Name}
+	c := &converter{fset: fset, fn: e.Name, stripQual: e.StripQual, splitVars: e.SplitVars}
 	if e.ConstsFile != "" {
 		_, pf := parsePinned(e.ConstsFile)
 		c.consts = fileConsts(pf)
@@ -690,6 +704,18 @@ type converter struct {
 	// tools/normalize-go.py), and a normalized text is read with no
 	// constants, so a name left there is refused.
 	consts map[string]*big.Int
+	// stripQual, set only when reading an original body named with it
+	// (StripQual), is a package qualifier written away: `field.Element`
+	// renders as `Element` does, in a type and as an operand (`new(…)`).
+	// The normalizer writes the name unqualified (`field-qual` in
+	// tools/normalize-go.py), and refuses any other selector on the
+	// qualifier, so both readings name the same thing.
+	stripQual string
+	// splitVars, set only when reading an original body named with it
+	// (SplitVars), renders `var a, b T` (several names, a type, no value)
+	// as the declarations `var a T` and `var b T`, as the normalizer writes
+	// it (`var-split`).
+	splitVars bool
 }
 
 // fileConsts collects f's top-level `const NAME = <integer literal>`
@@ -828,6 +854,9 @@ func (c *converter) typ(e ast.Expr) string {
 		if !ok {
 			c.refuse(t, fmt.Sprintf("qualified type %T (want pkg.T)", t.X))
 		}
+		if c.stripQual != "" && pkg.Name == c.stripQual {
+			return "(named nil " + quote(t.Sel.Name) + ")"
+		}
 		return "(named " + quote(pkg.Name) + " " + quote(t.Sel.Name) + ")"
 	case *ast.ArrayType:
 		if t.Len == nil {
@@ -933,6 +962,13 @@ func (c *converter) stmt(s ast.Stmt) string {
 		// (varspec ...), as Go.Surface.mkVarDecl and mkVarInit build them.
 		if len(vs.Names) == 1 && len(vs.Values) == 0 {
 			return "(vardecl " + quote(c.name(vs.Names[0], "var name")) + " " + c.typ(vs.Type) + ")"
+		}
+		if c.splitVars && len(vs.Values) == 0 {
+			decls := make([]string, 0, len(vs.Names))
+			for _, n := range vs.Names {
+				decls = append(decls, "(vardecl "+quote(c.name(n, "var name"))+" "+c.typ(vs.Type)+")")
+			}
+			return strings.Join(decls, " ")
 		}
 		names := make([]string, 0, len(vs.Names))
 		for _, n := range vs.Names {
@@ -1155,6 +1191,9 @@ func (c *converter) expr(e ast.Expr) string {
 		}
 		return "(call " + c.expr(e.Fun) + " " + c.exprs(e.Args) + ")"
 	case *ast.SelectorExpr:
+		if id, isId := e.X.(*ast.Ident); isId && c.stripQual != "" && id.Name == c.stripQual {
+			return "(ident " + quote(e.Sel.Name) + ")"
+		}
 		return "(sel " + c.expr(e.X) + " " + quote(e.Sel.Name) + ")"
 	case *ast.IndexExpr:
 		return "(index " + c.expr(e.X) + " " + c.expr(e.Index) + ")"

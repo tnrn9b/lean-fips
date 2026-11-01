@@ -727,22 +727,41 @@ def emit_phase1(group):
             sys.exit("normalize-go: the Phase 1 header no longer opens as expected")
         out[0] = out[0].replace(fips, "Package %s at go1.24.7, outside fips140: the bodies of the\n"
                                 "  functions the manifest lists for it and" % pf0.package)
-    if any(r.applied for _pf, records in group for r in records):
+    if any(pf.path in SIG_FILES for pf, _records in group):
+        old = "\n\n  **A Phase 1 `<prefix>Ast` is a translation"
+        if old not in out[0]:
+            sys.exit("normalize-go: the Phase 1 header no longer reads as expected")
+        out[0] = out[0].replace(old, (
+            "\n  * `<prefix>SigSrc` and `<prefix>Sig` — also for every function of a file\n"
+            "    in `SIG_FILES` (tools/normalize-go.py), whole or not: the head after\n"
+            "    the mechanical normalization of a declaration, and its parse by the\n"
+            "    `go_sig` grammar, ahead of the function's translation." + old))
+    tags = {a for _pf, records in group for r in records for a in r.applied}
+    if tags:
         old = ("    No function in this module has a fragment rewrite, so this is also the\n"
                "    text that is parsed.")
         if old not in out[0]:
             sys.exit("normalize-go: the Phase 1 header no longer reads as expected")
-        out[0] = out[0].replace(old, (
-            "    This is also the text that is parsed, except where `<prefix>Fragment`\n"
-            "    is given: there the one rewrite `%s` (`CONST_LEN_TAG` in\n"
-            "    tools/normalize-go.py) has written a package constant used as an\n"
-            "    array length as its literal value, and `<prefix>Fragment` is parsed." % CONST_LEN_TAG))
+        if tags == {CONST_LEN_TAG}:
+            new = ("    This is also the text that is parsed, except where `<prefix>Fragment`\n"
+                   "    is given: there the one rewrite `%s` (`CONST_LEN_TAG` in\n"
+                   "    tools/normalize-go.py) has written a package constant used as an\n"
+                   "    array length as its literal value, and `<prefix>Fragment` is parsed."
+                   % CONST_LEN_TAG)
+        else:
+            new = ("    This is also the text that is parsed, except where `<prefix>Fragment`\n"
+                   "    is given: there the rewrites named beside it (`REWRITE_FILES` and\n"
+                   "    `REWRITE_DOCS` in tools/normalize-go.py) have been applied, and\n"
+                   "    `<prefix>Fragment` is parsed.")
+        out[0] = out[0].replace(old, new)
     for pf, records in group:
         for r in records:
             key, prefix = r.fn.key, r.fn.prefix
-            if r.applied and (r.applied != [CONST_LEN_TAG] or not r.link):
-                sys.exit("normalize-go: %s: %s: a Phase 1 module has no fragment rewrites but %s, "
-                         "and only in a link function" % (pf.path, key, CONST_LEN_TAG))
+            point = (VAR_SPLIT_TAG, FIELD_QUAL_TAG) if pf.path in REWRITE_FILES else ()
+            if any(a not in point and not (a == CONST_LEN_TAG and r.link) for a in r.applied):
+                sys.exit("normalize-go: %s: %s: a Phase 1 module has no fragment rewrites but %s "
+                         "in a link function and those of REWRITE_FILES"
+                         % (pf.path, key, CONST_LEN_TAG))
             out.append("")
             out.append("/-! ### `%s` (%s) -/" % (key, os.path.basename(pf.path)))
             out.append("")
@@ -754,14 +773,21 @@ def emit_phase1(group):
             out.append("def %sSrc : String :=" % prefix)
             out.append("  " + lean_str(r.src))
             out.append("")
-            if r.applied and r.frag != r.src:
+            if r.applied and r.frag != r.src and r.applied == [CONST_LEN_TAG]:
                 out.append("/-- `%s`'s body after the rewrite `%s`: each package constant used as"
                            % (key, CONST_LEN_TAG))
                 out.append("    an array length written as its value. -/")
+            elif r.applied and r.frag != r.src:
+                out.append("/-- `%s`'s body after the rewrite%s %s:"
+                           % (key, "" if len(r.applied) == 1 else "s",
+                              ", ".join("`%s`" % a for a in r.applied)))
+                out.append("    %s. -/" % "; ".join(REWRITE_DOCS[a] for a in r.applied))
+            if r.applied and r.frag != r.src:
                 out.append("def %sFragment : String :=" % prefix)
                 out.append("  " + lean_str(r.frag))
                 out.append("")
-                out.append("-- The rewrite changed the text.")
+                out.append("-- The rewrite changed the text." if len(r.applied) == 1 else
+                           "-- The rewrites changed the text.")
                 out.append("#guard %sFragment ≠ %sSrc" % (prefix, prefix))
                 out.append("")
             if r.src != "":
@@ -787,6 +813,11 @@ def emit_phase1(group):
                                % (key, "lowerProgFn" if prog or r.link else "lowerFn"))
                 out.append("    translates it with the signature into `%sFn`, at the end. -/"
                            % prefix)
+            elif r.applied:
+                out.append("/-- `%s`'s body after the rewrite%s above, parsed into the surface"
+                           % (key, "" if len(r.applied) == 1 else "s"))
+                out.append("    tree. `Go.lower` refuses it at `%s` (tools/refusals.tsv): %s. -/"
+                           % (r.refusal, r.detail))
             else:
                 out.append("/-- `%s`'s body, parsed into the surface tree. `Go.lower` refuses"
                            % key)
@@ -829,7 +860,7 @@ def emit_phase1(group):
                 out.append("")
                 out.append("/-- `%s`'s head, from `func` to the body's `{`, after the mechanical"
                            % key)
-                if r.applied:
+                if CONST_LEN_TAG in r.applied:
                     out.append("    normalization of a declaration (`decl_text` in tools/normalize-go.py)")
                     out.append("    and the rewrite `%s`. -/" % CONST_LEN_TAG)
                 else:
@@ -1341,6 +1372,173 @@ def const_len(text, consts):
     return out.decode("utf-8"), True
 
 
+# The rewrites of the edwards25519 point file (`REWRITE_FILES`), applied to
+# every function of the file after its manifest rewrites, each recorded in
+# the function's rewrite tags when it changes the text:
+#
+# * `field-qual` (FIELD_QUAL_TAG): the qualified type `field.Element` is
+#   written `Element`, in a body (`var t field.Element`, `new(field.Element)`,
+#   `field.Element{}`) and in a type declaration. The point functions are
+#   linked with the field's functions under unqualified names, keyed by
+#   receiver type (`Element.Multiply`), so the field's type is named as the
+#   field package names it. Only the names in the file's entry are rewritten;
+#   any other `field.X` is refused, so nothing else of the package is read
+#   through the qualifier unnoticed.
+# * `var-split` (VAR_SPLIT_TAG): `var a, b, c T` (several names, a type and
+#   no value) is written as one declaration per name, `var a T; var b T;
+#   var c T`, each on its own line at the original indentation. By the Go
+#   specification the two declare the same variables with the same type and
+#   zero value.
+# * `drop-incomparable` (DROP_INCOMPARABLE_TAG), in the type declarations
+#   only: Point's zero-size field `_ incomparable` and the declaration
+#   `type incomparable [0]func()` are removed. The field has no storage and
+#   no name a program can use; its one effect is that Go refuses `==` on a
+#   Point at compile time, and the pinned source never compares two Points,
+#   since it would not compile. NOTES.md records this.
+#
+# `go-oracle asts` renders an original body with the same two body rewrites
+# made (`stripqual`, `splitvars`, set by tools/oracle-check.sh from the
+# tags), so these functions are compared with their originals as the
+# `const-len` ones are.
+FIELD_QUAL_TAG = "field-qual"
+VAR_SPLIT_TAG = "var-split"
+DROP_INCOMPARABLE_TAG = "drop-incomparable"
+
+POINT_FILE = "reference/go1.24.7/edwards25519/edwards25519.go"
+
+# Per file: the qualifier `field-qual` removes, the type names it may stand
+# before, and the zero-size field `drop-incomparable` removes (struct, field,
+# field type).
+REWRITE_FILES = {
+    POINT_FILE: {"qualifier": "field", "names": ("Element",),
+                 "incomparable": ("Point", "_", "incomparable")},
+}
+
+# What each fragment rewrite does, for the docstrings of a generated module.
+REWRITE_DOCS = {
+    CONST_LEN_TAG: "each package constant used as an array length written as its value",
+    FIELD_QUAL_TAG: "the qualified type `field.Element` written `Element`",
+    VAR_SPLIT_TAG: "each `var a, b T` written as one declaration per name",
+}
+
+
+def field_qual(text, qualifier, names, where):
+    """`text` with every `qualifier.N`, N in `names`, written `N` (see
+    FIELD_QUAL_TAG), and whether anything changed. Any other selector on the
+    qualifier is refused, naming `where`."""
+    data = text.encode("utf-8")
+    toks = goscan.tokens(data)
+    q = qualifier.encode("utf-8")
+    cuts = []
+    for k, t in enumerate(toks):
+        if t.kind != "ident" or t.text != q:
+            continue
+        if k > 0 and toks[k - 1].kind == "punct" and toks[k - 1].text == b".":
+            continue  # a field or method named like the qualifier
+        if k + 1 < len(toks) and toks[k + 1].kind == "punct" and toks[k + 1].text == b".":
+            if k + 2 < len(toks) and toks[k + 2].kind == "ident" \
+                    and toks[k + 2].text.decode("utf-8") in names \
+                    and t.end == toks[k + 1].start and toks[k + 1].end == toks[k + 2].start:
+                cuts.append((t.start, toks[k + 1].end))
+                continue
+            sys.exit("normalize-go: %s: `%s.` before something other than %s is not rewritten "
+                     "(%s)" % (where, qualifier, ", ".join(names), FIELD_QUAL_TAG))
+    if not cuts:
+        return text, False
+    out, prev = bytearray(), 0
+    for s, e in cuts:
+        out += data[prev:s]
+        prev = e
+    out += data[prev:]
+    return out.decode("utf-8"), True
+
+
+def var_split(text):
+    """`text` with every `var a, b, c T` statement (several names, a type and
+    no value) written as one declaration per name, each on its own line at
+    the original indentation (see VAR_SPLIT_TAG), and whether anything
+    changed. A statement starts at the start of the text, after a `;` or
+    after a `{`, and ends at the first `;` or `}` outside brackets, or at the
+    end of the text."""
+    data = text.encode("utf-8")
+    toks = goscan.tokens(data)
+    cuts = []
+    k = 0
+    while k < len(toks):
+        t = toks[k]
+        starts = k == 0 or (toks[k - 1].kind == "punct" and toks[k - 1].text in (b";", b"{"))
+        if not (starts and t.kind == "ident" and t.text == b"var"):
+            k += 1
+            continue
+        names, j = [], k + 1
+        while j < len(toks) and toks[j].kind == "ident":
+            names.append(toks[j].text.decode("utf-8"))
+            if j + 1 < len(toks) and toks[j + 1].kind == "punct" and toks[j + 1].text == b",":
+                j += 2
+            else:
+                j += 1
+                break
+        end, depth, value = j, 0, False
+        while end < len(toks):
+            u = toks[end]
+            if u.kind == "punct" and u.text in (b"(", b"["):
+                depth += 1
+            elif u.kind == "punct" and u.text in (b")", b"]"):
+                depth -= 1
+            elif depth == 0 and u.kind == "punct" and u.text in (b";", b"}", b"{"):
+                break
+            elif depth == 0 and u.kind == "punct" and u.text == b"=":
+                value = True
+            end += 1
+        if len(names) < 2 or value or end == j:
+            k = end
+            continue
+        ty = data[toks[j].start:toks[end - 1].end].decode("utf-8")
+        line_start = data.rfind(b"\n", 0, t.start) + 1
+        indent = data[line_start:t.start].decode("utf-8")
+        if indent.strip():
+            sys.exit("normalize-go: var_split: `var %s` does not start its line" % ", ".join(names))
+        new = (";\n" + indent).join("var %s %s" % (n, ty) for n in names)
+        cuts.append((t.start, toks[end - 1].end, new))
+        k = end
+    if not cuts:
+        return text, False
+    out, prev = bytearray(), 0
+    for s, e, new in cuts:
+        out += data[prev:s] + new.encode("utf-8")
+        prev = e
+    out += data[prev:]
+    return out.decode("utf-8"), True
+
+
+def drop_incomparable(decls, struct, field, ftype):
+    """The normalized type declarations `decls` with the zero-size field
+    `field ftype` removed from `struct` and the declaration of `ftype`
+    removed (see DROP_INCOMPARABLE_TAG), and whether anything changed. The
+    declaration of `ftype` must be `[0]…` (zero size), and nothing else may
+    name `ftype`."""
+    out, changed = [], False
+    prefix = "type %s " % ftype
+    for d in decls:
+        if d.startswith(prefix):
+            if not d[len(prefix):].startswith("[0]"):
+                sys.exit("normalize-go: drop_incomparable: %r is not a zero-size type" % d)
+            changed = True
+            continue
+        if d.startswith("type %s struct { " % struct):
+            item = "%s %s; " % (field, ftype)
+            if d.count(item) != 1:
+                sys.exit("normalize-go: drop_incomparable: %r has no field %r" % (d, item))
+            d = d.replace(item, "")
+            changed = True
+        out.append(d)
+    for d in out:
+        if any(t.kind == "ident" and t.text.decode("utf-8") == ftype
+               for t in goscan.tokens(d.encode("utf-8"))):
+            sys.exit("normalize-go: drop_incomparable: %r still names %s" % (d, ftype))
+    return out, changed
+
+
 def link_records(group):
     """[(pf, record)] of the link functions of `group`, in manifest order."""
     return [(pf, r) for pf, records in group for r in records if r.link]
@@ -1588,13 +1786,25 @@ def build(pf, root, refusals=None):
         refusal, detail = (None, None) if tr or whole or refusals is None else \
             refusals[(pf.set_path, fn.receiver, fn.name)]
         sig_src = extract_sig_src(text, fn.name, pf.path, fn.receiver) \
-            if pf.package in SIG_PACKAGES or whole else None
+            if pf.package in SIG_PACKAGES or whole or pf.path in SIG_FILES else None
         if link:
             consts = package_int_consts([(pf, None)], root)
             frag, ch_body = const_len(frag, consts)
             sig_src, ch_sig = const_len(sig_src, consts)
             if ch_body or ch_sig:
                 applied = applied + [CONST_LEN_TAG]
+        rw = REWRITE_FILES.get(pf.path)
+        if rw is not None:
+            where = "%s: %s" % (pf.path, fn.key)
+            frag, ch_split = var_split(frag)
+            if ch_split:
+                applied = applied + [VAR_SPLIT_TAG]
+            frag, ch_qual = field_qual(frag, rw["qualifier"], rw["names"], where)
+            if ch_qual:
+                applied = applied + [FIELD_QUAL_TAG]
+            if sig_src is not None and field_qual(sig_src, rw["qualifier"], rw["names"], where)[1]:
+                sys.exit("normalize-go: %s: a head with a qualified type is not rewritten here"
+                         % where)
         records.append(Record(pf, fn, go_src, src, frag, applied, tr, refusal, detail, sig_src,
                               whole, link))
     return records
@@ -1658,6 +1868,27 @@ SCOPE_CALLEES = frozenset(
      "fips140/edwards25519/field/fe.go\tElement\tbytes"}
     | {"fips140/nistec/fiat/p%s.go\tP%sElement\t%s" % (c, c, m)
        for c in ("224", "256", "384", "521") for m in ("Bytes", "bytes")})
+
+
+# The callees `--check-scope` accepts outside the Phase 1 set before they
+# are whole: each is named, in the set file's format, and is accepted only
+# when it has a line in tools/refusals.tsv (its translation is deferred, with
+# the construct lowering refuses recorded) and is called by name in the body
+# of a function of the set that is whole or has a line there too, as for
+# SCOPE_CALLEES. `checkInitialized` is called by the point methods `Add`,
+# `Subtract`, `Negate` and `Equal`. Adding to this set must be a deliberate
+# edit.
+SCOPE_DEFERRED_CALLEES = frozenset(
+    {"fips140/edwards25519/edwards25519.go\t-\tcheckInitialized"})
+
+
+def refused_keys():
+    """The (file, receiver, name) keys of tools/refusals.tsv."""
+    try:
+        with open(REFUSALS) as f:
+            return {tuple(l.split("\t")[:3]) for l in f.read().splitlines() if l}
+    except FileNotFoundError:
+        return set()
 
 
 def called_in_set(pf, fn, files, want_set, callees=None, seen=()):
@@ -1745,6 +1976,13 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES):
                 and called_in_set(pf, fn, files, want_set, callees):
             print("normalize-go: --check-scope: note: %s is outside the set but "
                   "whole, a callee of a function of the set" % line.replace("\t", " "))
+            continue
+        if line in SCOPE_DEFERRED_CALLEES and pf.out is not None and not is_whole(pf, fn) \
+                and (pf.set_path, fn.receiver, fn.name) in refused_keys() \
+                and called_in_set(pf, fn, files, want_set, callees):
+            print("normalize-go: --check-scope: note: %s is outside the set, a callee of a "
+                  "function of the set whose translation is deferred (tools/refusals.tsv)"
+                  % line.replace("\t", " "))
             continue
         print("normalize-go: --check-scope: in the manifest but not in the set: %s"
               % line.replace("\t", " "))
@@ -1903,6 +2141,12 @@ DECL_PACKAGES = frozenset({"nistec/fiat"})
 # section and no package entry in `--fragments`).
 SIG_PACKAGES = DECL_PACKAGES | frozenset({"math/bits"})
 
+# The pinned files whose functions' heads are emitted though the functions
+# are not whole: the edwards25519 point file, whose heads (one of them
+# variadic, `checkInitialized(points ...*Point)`) are parsed, and checked by
+# `go-oracle asts` against the pinned file, ahead of their translation.
+SIG_FILES = frozenset({POINT_FILE})
+
 
 def decl_prefix(package):
     """The Lean name prefix of a package's declarations: the path in camel
@@ -2042,6 +2286,13 @@ def extract_type_decls(text, source="the pinned source"):
             sys.exit("normalize-go: %s: a grouped `type ( … )` declaration at byte offset %d "
                      "is not supported" % (source, toks[0].start))
         out.append(split_field_names(decl_text(data, toks), source))
+    rw = REWRITE_FILES.get(source)
+    if rw is not None:
+        # The point file's declarations, with its two declaration rewrites
+        # (`drop-incomparable`, then `field-qual`; see REWRITE_FILES).
+        out, _ = drop_incomparable(out, *rw["incomparable"])
+        out = [field_qual(d, rw["qualifier"], rw["names"], "%s: %s" % (source, d))[0]
+               for d in out]
     return out
 
 
@@ -2996,8 +3247,9 @@ def selftest_manifest(failures, expect):
     expect("selftest_manifest_roundtrip: a standard-library file's path below GOROOT/src",
            [pf.set_path for pf in files if pf.std],
            ["math/bits/bits.go", "internal/byteorder/byteorder.go"])
-    expect("selftest_manifest_roundtrip: function count",
-           sum(len(pf.functions) for pf in files), 339)
+    expect("selftest_manifest_roundtrip: function count (the Phase 1 set, the Phase 0 "
+           "derivation, the accepted callees and the deferred callee checkInitialized)",
+           sum(len(pf.functions) for pf in files), 340)
     expect("selftest_manifest_roundtrip: functions",
            [f.name for f in files[0].functions],
            ["ConstantTimeCompare", "ConstantTimeSelect", "ConstantTimeByteEq",
@@ -3061,7 +3313,7 @@ def selftest_manifest(failures, expect):
                                     [p for p in files if p.out is not None]], ROOT))
     fr_pkgs = [e for e in fr if "fragment" not in e]
     fr = [e for e in fr if "fragment" in e]
-    expect("selftest_fragments: one entry per function", len(fr), 339)
+    expect("selftest_fragments: one entry per function", len(fr), 340)
     expect("selftest_fragments: keys", sorted(fr[0]),
            ["fragment", "name", "original", "rewrites", "sigfile", "signature", "sigsrc"])
     fiat_add = [e for e in fr if e["name"] == "nistec/fiat.P256Element.Add"]
@@ -3069,15 +3321,15 @@ def selftest_manifest(failures, expect):
            [(e["sigsrc"], os.path.relpath(e["sigfile"], ROOT)) for e in fiat_add],
            [("func (e *P256Element) Add(t1, t2 *P256Element) *P256Element",
              "reference/go1.24.7/nistec/fiat/p256.go")])
-    expect("selftest_fragments: one head per nistec/fiat and math/bits function and per whole "
-           "or link function, none elsewhere",
+    expect("selftest_fragments: one head per nistec/fiat and math/bits function, per whole "
+           "or link function and per function of the point file (SIG_FILES), none elsewhere",
            (len([e for e in fr if "sigsrc" in e]),
             all(e["name"].startswith(("nistec/fiat.", "math/bits.", "edwards25519/field.",
                                       "edwards25519.", "subtle.", "internal/byteorder."))
                 for e in fr if "sigsrc" in e),
             [e["name"] for e in fr if e["name"].startswith("edwards25519/field.Element.")
              and "sigsrc" not in e]),
-           (91 + 31 + 18 + 2 + 1, True, []))
+           (91 + 31 + 18 + 2 + 1 + 26, True, []))
     expect("selftest_fragments: a head with named results",
            [e["sigsrc"] for e in fr if e["name"] == "math/bits.Add64"],
            ["func Add64(x, y, carry uint64) (sum, carryOut uint64)"])
@@ -3124,10 +3376,58 @@ def selftest_manifest(failures, expect):
            swap_sig_params("func (e *P) Square(t *P) *P"), None)
     expect("selftest_fragments: the original is the body between the braces, tabs kept",
            fr[0]["original"].startswith("\n\t"), True)
-    expect("selftest_fragments: only the fiat encoders are rewritten, by const-len",
+    expect("selftest_fragments: only the point file's functions (var-split, field-qual) and "
+           "the fiat encoders (const-len) are rewritten",
            [(e["name"], e["rewrites"]) for e in fr if e["rewrites"]],
-           [("nistec/fiat.P%sElement.%s" % (c, m), [CONST_LEN_TAG])
-            for c in ("224", "256", "384", "521") for m in ("Bytes", "bytes")])
+           [("edwards25519.affineCached.FromP3", [FIELD_QUAL_TAG])]
+           + [("edwards25519.projP1xP1.%s" % m, [VAR_SPLIT_TAG, FIELD_QUAL_TAG])
+              for m in ("Add", "Sub", "AddAffine", "SubAffine", "Double")]
+           + [("edwards25519.Point.Equal", [VAR_SPLIT_TAG, FIELD_QUAL_TAG]),
+              ("edwards25519.projCached.CondNeg", [FIELD_QUAL_TAG]),
+              ("edwards25519.affineCached.CondNeg", [FIELD_QUAL_TAG]),
+              ("edwards25519.checkInitialized", [FIELD_QUAL_TAG])]
+           + [("nistec/fiat.P%sElement.%s" % (c, m), [CONST_LEN_TAG])
+              for c in ("224", "256", "384", "521") for m in ("Bytes", "bytes")])
+    pts = {e["name"]: e for e in fr if e["name"].startswith("edwards25519.")}
+    expect("selftest_fragments: checkInitialized's head is variadic and its body unqualified",
+           (pts["edwards25519.checkInitialized"]["sigsrc"],
+            pts["edwards25519.checkInitialized"]["fragment"]),
+           ("func checkInitialized(points ...*Point)",
+            "for _, p := range points {\n    if p.x == (Element{}) && p.y == (Element{}) {\n"
+            "        panic(\"edwards25519: use of uninitialized Point\")\n    }\n}"))
+    expect("selftest_fragments: Point.Equal's `var t1, t2, t3, t4` is split, one per line",
+           pts["edwards25519.Point.Equal"]["fragment"].split(";\n")[1:5],
+           ["\nvar t1 Element", "var t2 Element", "var t3 Element", "var t4 Element"])
+    expect("selftest_var_split: several names, indented, in a block; a value or one name is kept",
+           var_split("var a, b uint64;\nfor i := range s {\n    var c, d [2]T;\n    x = c\n};\n"
+                     "var e, f T = g, h;\nvar k T"),
+           ("var a uint64;\nvar b uint64;\nfor i := range s {\n    var c [2]T;\n    var d [2]T;\n"
+            "    x = c\n};\nvar e, f T = g, h;\nvar k T", True))
+    expect("selftest_var_split: nothing to split", var_split("var a T;\nx := a"), ("var a T;\nx := a", False))
+    expect("selftest_field_qual: a type, an operand and a literal; a field named field is kept",
+           field_qual("var t field.Element;\nx := new(field.Element);\ny := v.field.l0 == "
+                      "(field.Element{}).l0", "field", ("Element",), "selftest"),
+           ("var t Element;\nx := new(Element);\ny := v.field.l0 == (Element{}).l0", True))
+    raises("selftest_field_qual: any other selector on the qualifier is refused",
+           lambda: field_qual("x := field.One()", "field", ("Element",), "selftest"),
+           SystemExit, "before something other than Element")
+    pt_text = read_pinned([q for q in files if q.path == POINT_FILE][0], ROOT)
+    expect("selftest_point_types: the point file's type declarations, without the zero-size "
+           "field and its type (drop-incomparable) and with field.Element unqualified",
+           extract_type_decls(pt_text, POINT_FILE),
+           ["type projP1xP1 struct { X Element; Y Element; Z Element; T Element }",
+            "type projP2 struct { X Element; Y Element; Z Element }",
+            "type Point struct { x Element; y Element; z Element; t Element }",
+            "type projCached struct { YplusX Element; YminusX Element; Z Element; T2d Element }",
+            "type affineCached struct { YplusX Element; YminusX Element; T2d Element }"])
+    expect("selftest_drop_incomparable: the declaration list without the field and its type",
+           drop_incomparable(["type P struct { _ inc; x T }", "type inc [0]func()", "type Q [2]T"],
+                             "P", "_", "inc"),
+           (["type P struct { x T }", "type Q [2]T"], True))
+    raises("selftest_drop_incomparable: a type that is not zero-size is refused",
+           lambda: drop_incomparable(["type P struct { _ inc; x T }", "type inc [1]byte"],
+                                     "P", "_", "inc"),
+           SystemExit, "not a zero-size type")
     expect("selftest_fragments: ConstantTimeCompare is not rewritten", fr[0]["rewrites"], [])
     expect("selftest_const_len: a package constant as an array length",
            const_len("var out [p256ElementLen]byte;\nreturn e.bytes(&out)", {"p256ElementLen": "32"}),
@@ -3167,7 +3467,7 @@ def selftest_manifest(failures, expect):
             [("ConstantTimeCompare", "compare"), ("ConstantTimeSelect", "select"),
              ("ConstantTimeByteEq", "byteEq"), ("ConstantTimeEq", "eq"),
              ("ConstantTimeCopy", "copy"), ("ConstantTimeLessOrEq", "lessOrEq")]])
-    expect("selftest_ast_table: one entry per manifest function", len(entries), 339)
+    expect("selftest_ast_table: one entry per manifest function", len(entries), 340)
     expect("selftest_ast_table: a method, package-qualified",
            '("nistec/fiat.P256Element.Add", Go.Phase1.NistecFiat.Src.p256ElementAddSurface)'
            in entries, True)
@@ -3175,8 +3475,9 @@ def selftest_manifest(failures, expect):
            table.count("import GoFips140Lean.Phase1.NistecFiatSrc\n"), 1)
     expect("selftest_ast_table: one signature per nistec/fiat and math/bits function, "
            "per whole edwards25519 function (25 field, 18 scalar) and per link function "
-           "(6 field, 2 subtle, 1 byteorder; the fiat ones are among its 91)",
-           len([l for l in table.splitlines() if l.endswith("Sig)")]), 91 + 31 + 18 + 2 + 1)
+           "(6 field, 2 subtle, 1 byteorder; the fiat ones are among its 91), and per function "
+           "of the point file (25 targets and checkInitialized)",
+           len([l for l in table.splitlines() if l.endswith("Sig)")]), 91 + 31 + 18 + 2 + 1 + 26)
     expect("selftest_ast_table: the package's declarations and name",
            ('("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)' in table,
             '("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)' in table), (True, True))

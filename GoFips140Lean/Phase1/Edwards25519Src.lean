@@ -26,8 +26,10 @@
     tools/normalize-go.py: tabs expanded, comments removed, common
     indentation removed, `;` between statements, and a slash that touches
     a following minus sign spaced apart from it.
-    No function in this module has a fragment rewrite, so this is also the
-    text that is parsed.
+    This is also the text that is parsed, except where `<prefix>Fragment`
+    is given: there the rewrites named beside it (`REWRITE_FILES` and
+    `REWRITE_DOCS` in tools/normalize-go.py) have been applied, and
+    `<prefix>Fragment` is parsed.
   * `<prefix>Surface` — `<prefix>Src` parsed by the `go` grammar. A body the
     grammar refuses fails to elaborate here, at the definition that names it.
     Each is declared under `set_option maxRecDepth`, for the code generator
@@ -41,6 +43,10 @@
     together by `Go.lowerProgFn` into a `Go.GoFunc`, against the package's
     type table and declarations. These are at the end of the module; see
     the section there.
+  * `<prefix>SigSrc` and `<prefix>Sig` — also for every function of a file
+    in `SIG_FILES` (tools/normalize-go.py), whole or not: the head after
+    the mechanical normalization of a declaration, and its parse by the
+    `go_sig` grammar, ahead of the function's translation.
 
   **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
   ignores types and scope: a pointer parameter written through (`*out1 = x`,
@@ -76,17 +82,18 @@
   | affineCached.FromP3        | affineCachedFromP3        | exprStmt    |
   | Point.Add                  | pointAdd                  | exprStmt    |
   | Point.Subtract             | pointSubtract             | exprStmt    |
-  | projP1xP1.Add              | projP1xP1Add              | varSpec     |
-  | projP1xP1.Sub              | projP1xP1Sub              | varSpec     |
-  | projP1xP1.AddAffine        | projP1xP1AddAffine        | varSpec     |
-  | projP1xP1.SubAffine        | projP1xP1SubAffine        | varSpec     |
-  | projP1xP1.Double           | projP1xP1Double           | varSpec     |
+  | projP1xP1.Add              | projP1xP1Add              | varDecl     |
+  | projP1xP1.Sub              | projP1xP1Sub              | varDecl     |
+  | projP1xP1.AddAffine        | projP1xP1AddAffine        | varDecl     |
+  | projP1xP1.SubAffine        | projP1xP1SubAffine        | varDecl     |
+  | projP1xP1.Double           | projP1xP1Double           | varDecl     |
   | Point.Negate               | pointNegate               | exprStmt    |
   | Point.Equal                | pointEqual                | exprStmt    |
   | projCached.Select          | projCachedSelect          | exprStmt    |
   | affineCached.Select        | affineCachedSelect        | exprStmt    |
   | projCached.CondNeg         | projCachedCondNeg         | exprStmt    |
   | affineCached.CondNeg       | affineCachedCondNeg       | exprStmt    |
+  | checkInitialized           | checkInitialized          | forRange    |
   | NewScalar                  | newScalar                 | lowerProgFn |
   | Scalar.MultiplyAdd         | scalarMultiplyAdd         | lowerProgFn |
   | Scalar.Add                 | scalarAdd                 | lowerProgFn |
@@ -140,6 +147,15 @@ def projP2ZeroSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `projP2.Zero`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projP2ZeroSigSrc : String :=
+  "func (v *projP2) Zero() *projP2"
+
+/-- `projP2.Zero`'s signature, parsed by the `go_sig` grammar. -/
+def projP2ZeroSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projP2) Zero() *projP2"
+
 /-! ### `NewIdentityPoint` (edwards25519.go) -/
 
 /-- `NewIdentityPoint`'s body, byte-exact from the pinned file. -/
@@ -161,6 +177,15 @@ def newIdentityPointSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower newIdentityPointSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
+
+/-- `NewIdentityPoint`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def newIdentityPointSigSrc : String :=
+  "func NewIdentityPoint() *Point"
+
+/-- `NewIdentityPoint`'s signature, parsed by the `go_sig` grammar. -/
+def newIdentityPointSig : Go.Surface.SSig :=
+  fromExternal go_sig "func NewIdentityPoint() *Point"
 
 /-! ### `NewGeneratorPoint` (edwards25519.go) -/
 
@@ -184,6 +209,15 @@ def newGeneratorPointSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
+/-- `NewGeneratorPoint`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def newGeneratorPointSigSrc : String :=
+  "func NewGeneratorPoint() *Point"
+
+/-- `NewGeneratorPoint`'s signature, parsed by the `go_sig` grammar. -/
+def newGeneratorPointSig : Go.Surface.SSig :=
+  fromExternal go_sig "func NewGeneratorPoint() *Point"
+
 /-! ### `projCached.Zero` (edwards25519.go) -/
 
 /-- `projCached.Zero`'s body, byte-exact from the pinned file. -/
@@ -205,6 +239,15 @@ def projCachedZeroSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower projCachedZeroSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `projCached.Zero`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projCachedZeroSigSrc : String :=
+  "func (v *projCached) Zero() *projCached"
+
+/-- `projCached.Zero`'s signature, parsed by the `go_sig` grammar. -/
+def projCachedZeroSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projCached) Zero() *projCached"
 
 /-! ### `affineCached.Zero` (edwards25519.go) -/
 
@@ -228,6 +271,15 @@ def affineCachedZeroSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `affineCached.Zero`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def affineCachedZeroSigSrc : String :=
+  "func (v *affineCached) Zero() *affineCached"
+
+/-- `affineCached.Zero`'s signature, parsed by the `go_sig` grammar. -/
+def affineCachedZeroSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *affineCached) Zero() *affineCached"
+
 /-! ### `Point.Set` (edwards25519.go) -/
 
 /-- `Point.Set`'s body, byte-exact from the pinned file. -/
@@ -249,6 +301,15 @@ def pointSetSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower pointSetSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `Point.Set`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def pointSetSigSrc : String :=
+  "func (v *Point) Set(u *Point) *Point"
+
+/-- `Point.Set`'s signature, parsed by the `go_sig` grammar. -/
+def pointSetSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Point) Set(u *Point) *Point"
 
 /-! ### `projP2.FromP1xP1` (edwards25519.go) -/
 
@@ -272,6 +333,15 @@ def projP2FromP1xP1Surface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `projP2.FromP1xP1`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projP2FromP1xP1SigSrc : String :=
+  "func (v *projP2) FromP1xP1(p *projP1xP1) *projP2"
+
+/-- `projP2.FromP1xP1`'s signature, parsed by the `go_sig` grammar. -/
+def projP2FromP1xP1Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projP2) FromP1xP1(p *projP1xP1) *projP2"
+
 /-! ### `projP2.FromP3` (edwards25519.go) -/
 
 /-- `projP2.FromP3`'s body, byte-exact from the pinned file. -/
@@ -293,6 +363,15 @@ def projP2FromP3Surface : List Go.Surface.SStmt :=
 #guard (match Go.lower projP2FromP3Surface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `projP2.FromP3`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projP2FromP3SigSrc : String :=
+  "func (v *projP2) FromP3(p *Point) *projP2"
+
+/-- `projP2.FromP3`'s signature, parsed by the `go_sig` grammar. -/
+def projP2FromP3Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projP2) FromP3(p *Point) *projP2"
 
 /-! ### `Point.fromP1xP1` (edwards25519.go) -/
 
@@ -316,6 +395,15 @@ def pointFromP1xP1Surface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `Point.fromP1xP1`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def pointFromP1xP1SigSrc : String :=
+  "func (v *Point) fromP1xP1(p *projP1xP1) *Point"
+
+/-- `Point.fromP1xP1`'s signature, parsed by the `go_sig` grammar. -/
+def pointFromP1xP1Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Point) fromP1xP1(p *projP1xP1) *Point"
+
 /-! ### `Point.fromP2` (edwards25519.go) -/
 
 /-- `Point.fromP2`'s body, byte-exact from the pinned file. -/
@@ -337,6 +425,15 @@ def pointFromP2Surface : List Go.Surface.SStmt :=
 #guard (match Go.lower pointFromP2Surface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `Point.fromP2`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def pointFromP2SigSrc : String :=
+  "func (v *Point) fromP2(p *projP2) *Point"
+
+/-- `Point.fromP2`'s signature, parsed by the `go_sig` grammar. -/
+def pointFromP2Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Point) fromP2(p *projP2) *Point"
 
 /-! ### `projCached.FromP3` (edwards25519.go) -/
 
@@ -360,6 +457,15 @@ def projCachedFromP3Surface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `projCached.FromP3`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projCachedFromP3SigSrc : String :=
+  "func (v *projCached) FromP3(p *Point) *projCached"
+
+/-- `projCached.FromP3`'s signature, parsed by the `go_sig` grammar. -/
+def projCachedFromP3Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projCached) FromP3(p *Point) *projCached"
+
 /-! ### `affineCached.FromP3` (edwards25519.go) -/
 
 /-- `affineCached.FromP3`'s body, byte-exact from the pinned file. -/
@@ -370,17 +476,34 @@ def affineCachedFromP3GoSrc : String :=
 def affineCachedFromP3Src : String :=
   "v.YplusX.Add(&p.y, &p.x);\nv.YminusX.Subtract(&p.y, &p.x);\nv.T2d.Multiply(&p.t, d2);\n\nvar invZ field.Element;\ninvZ.Invert(&p.z);\nv.YplusX.Multiply(&v.YplusX, &invZ);\nv.YminusX.Multiply(&v.YminusX, &invZ);\nv.T2d.Multiply(&v.T2d, &invZ);\nreturn v"
 
+/-- `affineCached.FromP3`'s body after the rewrite `field-qual`:
+    the qualified type `field.Element` written `Element`. -/
+def affineCachedFromP3Fragment : String :=
+  "v.YplusX.Add(&p.y, &p.x);\nv.YminusX.Subtract(&p.y, &p.x);\nv.T2d.Multiply(&p.t, d2);\n\nvar invZ Element;\ninvZ.Invert(&p.z);\nv.YplusX.Multiply(&v.YplusX, &invZ);\nv.YminusX.Multiply(&v.YminusX, &invZ);\nv.T2d.Multiply(&v.T2d, &invZ);\nreturn v"
+
+-- The rewrite changed the text.
+#guard affineCachedFromP3Fragment ≠ affineCachedFromP3Src
+
 set_option maxRecDepth 100000 in
-/-- `affineCached.FromP3`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `affineCached.FromP3`'s body after the rewrite above, parsed into the surface
+    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def affineCachedFromP3Surface : List Go.Surface.SStmt :=
-  fromExternal go "v.YplusX.Add(&p.y, &p.x);\nv.YminusX.Subtract(&p.y, &p.x);\nv.T2d.Multiply(&p.t, d2);\n\nvar invZ field.Element;\ninvZ.Invert(&p.z);\nv.YplusX.Multiply(&v.YplusX, &invZ);\nv.YminusX.Multiply(&v.YminusX, &invZ);\nv.T2d.Multiply(&v.T2d, &invZ);\nreturn v"
+  fromExternal go "v.YplusX.Add(&p.y, &p.x);\nv.YminusX.Subtract(&p.y, &p.x);\nv.T2d.Multiply(&p.t, d2);\n\nvar invZ Element;\ninvZ.Invert(&p.z);\nv.YplusX.Multiply(&v.YplusX, &invZ);\nv.YminusX.Multiply(&v.YminusX, &invZ);\nv.T2d.Multiply(&v.T2d, &invZ);\nreturn v"
 
 -- `Go.lower` refuses `affineCached.FromP3` at `exprStmt`, as tools/refusals.tsv records:
 -- expression statement.
 #guard (match Go.lower affineCachedFromP3Surface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `affineCached.FromP3`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def affineCachedFromP3SigSrc : String :=
+  "func (v *affineCached) FromP3(p *Point) *affineCached"
+
+/-- `affineCached.FromP3`'s signature, parsed by the `go_sig` grammar. -/
+def affineCachedFromP3Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *affineCached) FromP3(p *Point) *affineCached"
 
 /-! ### `Point.Add` (edwards25519.go) -/
 
@@ -404,6 +527,15 @@ def pointAddSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `Point.Add`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def pointAddSigSrc : String :=
+  "func (v *Point) Add(p, q *Point) *Point"
+
+/-- `Point.Add`'s signature, parsed by the `go_sig` grammar. -/
+def pointAddSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Point) Add(p, q *Point) *Point"
+
 /-! ### `Point.Subtract` (edwards25519.go) -/
 
 /-- `Point.Subtract`'s body, byte-exact from the pinned file. -/
@@ -426,6 +558,15 @@ def pointSubtractSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `Point.Subtract`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def pointSubtractSigSrc : String :=
+  "func (v *Point) Subtract(p, q *Point) *Point"
+
+/-- `Point.Subtract`'s signature, parsed by the `go_sig` grammar. -/
+def pointSubtractSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Point) Subtract(p, q *Point) *Point"
+
 /-! ### `projP1xP1.Add` (edwards25519.go) -/
 
 /-- `projP1xP1.Add`'s body, byte-exact from the pinned file. -/
@@ -436,17 +577,34 @@ def projP1xP1AddGoSrc : String :=
 def projP1xP1AddSrc : String :=
   "var YplusX, YminusX, PP, MM, TT2d, ZZ2 field.Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YplusX);\nMM.Multiply(&YminusX, &q.YminusX);\nTT2d.Multiply(&p.t, &q.T2d);\nZZ2.Multiply(&p.z, &q.Z);\n\nZZ2.Add(&ZZ2, &ZZ2);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Add(&ZZ2, &TT2d);\nv.T.Subtract(&ZZ2, &TT2d);\nreturn v"
 
-set_option maxRecDepth 100000 in
-/-- `projP1xP1.Add`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `varSpec` (tools/refusals.tsv): a var declaration other than `var x T` (several names, or initial values). -/
-def projP1xP1AddSurface : List Go.Surface.SStmt :=
-  fromExternal go "var YplusX, YminusX, PP, MM, TT2d, ZZ2 field.Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YplusX);\nMM.Multiply(&YminusX, &q.YminusX);\nTT2d.Multiply(&p.t, &q.T2d);\nZZ2.Multiply(&p.z, &q.Z);\n\nZZ2.Add(&ZZ2, &ZZ2);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Add(&ZZ2, &TT2d);\nv.T.Subtract(&ZZ2, &TT2d);\nreturn v"
+/-- `projP1xP1.Add`'s body after the rewrites `var-split`, `field-qual`:
+    each `var a, b T` written as one declaration per name; the qualified type `field.Element` written `Element`. -/
+def projP1xP1AddFragment : String :=
+  "var YplusX Element;\nvar YminusX Element;\nvar PP Element;\nvar MM Element;\nvar TT2d Element;\nvar ZZ2 Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YplusX);\nMM.Multiply(&YminusX, &q.YminusX);\nTT2d.Multiply(&p.t, &q.T2d);\nZZ2.Multiply(&p.z, &q.Z);\n\nZZ2.Add(&ZZ2, &ZZ2);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Add(&ZZ2, &TT2d);\nv.T.Subtract(&ZZ2, &TT2d);\nreturn v"
 
--- `Go.lower` refuses `projP1xP1.Add` at `varSpec`, as tools/refusals.tsv records:
--- a var declaration other than `var x T` (several names, or initial values).
+-- The rewrites changed the text.
+#guard projP1xP1AddFragment ≠ projP1xP1AddSrc
+
+set_option maxRecDepth 100000 in
+/-- `projP1xP1.Add`'s body after the rewrites above, parsed into the surface
+    tree. `Go.lower` refuses it at `varDecl` (tools/refusals.tsv): type (want one of the seven basic types). -/
+def projP1xP1AddSurface : List Go.Surface.SStmt :=
+  fromExternal go "var YplusX Element;\nvar YminusX Element;\nvar PP Element;\nvar MM Element;\nvar TT2d Element;\nvar ZZ2 Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YplusX);\nMM.Multiply(&YminusX, &q.YminusX);\nTT2d.Multiply(&p.t, &q.T2d);\nZZ2.Multiply(&p.z, &q.Z);\n\nZZ2.Add(&ZZ2, &ZZ2);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Add(&ZZ2, &TT2d);\nv.T.Subtract(&ZZ2, &TT2d);\nreturn v"
+
+-- `Go.lower` refuses `projP1xP1.Add` at `varDecl`, as tools/refusals.tsv records:
+-- type (want one of the seven basic types).
 #guard (match Go.lower projP1xP1AddSurface with
   | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("varSpec", "a var declaration other than `var x T` (several names, or initial values)")
+  | .ok _ => none) = some ("varDecl", "type (want one of the seven basic types)")
+
+/-- `projP1xP1.Add`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projP1xP1AddSigSrc : String :=
+  "func (v *projP1xP1) Add(p *Point, q *projCached) *projP1xP1"
+
+/-- `projP1xP1.Add`'s signature, parsed by the `go_sig` grammar. -/
+def projP1xP1AddSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projP1xP1) Add(p *Point, q *projCached) *projP1xP1"
 
 /-! ### `projP1xP1.Sub` (edwards25519.go) -/
 
@@ -458,17 +616,34 @@ def projP1xP1SubGoSrc : String :=
 def projP1xP1SubSrc : String :=
   "var YplusX, YminusX, PP, MM, TT2d, ZZ2 field.Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YminusX);\nMM.Multiply(&YminusX, &q.YplusX);\nTT2d.Multiply(&p.t, &q.T2d);\nZZ2.Multiply(&p.z, &q.Z);\n\nZZ2.Add(&ZZ2, &ZZ2);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Subtract(&ZZ2, &TT2d);\nv.T.Add(&ZZ2, &TT2d);\nreturn v"
 
-set_option maxRecDepth 100000 in
-/-- `projP1xP1.Sub`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `varSpec` (tools/refusals.tsv): a var declaration other than `var x T` (several names, or initial values). -/
-def projP1xP1SubSurface : List Go.Surface.SStmt :=
-  fromExternal go "var YplusX, YminusX, PP, MM, TT2d, ZZ2 field.Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YminusX);\nMM.Multiply(&YminusX, &q.YplusX);\nTT2d.Multiply(&p.t, &q.T2d);\nZZ2.Multiply(&p.z, &q.Z);\n\nZZ2.Add(&ZZ2, &ZZ2);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Subtract(&ZZ2, &TT2d);\nv.T.Add(&ZZ2, &TT2d);\nreturn v"
+/-- `projP1xP1.Sub`'s body after the rewrites `var-split`, `field-qual`:
+    each `var a, b T` written as one declaration per name; the qualified type `field.Element` written `Element`. -/
+def projP1xP1SubFragment : String :=
+  "var YplusX Element;\nvar YminusX Element;\nvar PP Element;\nvar MM Element;\nvar TT2d Element;\nvar ZZ2 Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YminusX);\nMM.Multiply(&YminusX, &q.YplusX);\nTT2d.Multiply(&p.t, &q.T2d);\nZZ2.Multiply(&p.z, &q.Z);\n\nZZ2.Add(&ZZ2, &ZZ2);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Subtract(&ZZ2, &TT2d);\nv.T.Add(&ZZ2, &TT2d);\nreturn v"
 
--- `Go.lower` refuses `projP1xP1.Sub` at `varSpec`, as tools/refusals.tsv records:
--- a var declaration other than `var x T` (several names, or initial values).
+-- The rewrites changed the text.
+#guard projP1xP1SubFragment ≠ projP1xP1SubSrc
+
+set_option maxRecDepth 100000 in
+/-- `projP1xP1.Sub`'s body after the rewrites above, parsed into the surface
+    tree. `Go.lower` refuses it at `varDecl` (tools/refusals.tsv): type (want one of the seven basic types). -/
+def projP1xP1SubSurface : List Go.Surface.SStmt :=
+  fromExternal go "var YplusX Element;\nvar YminusX Element;\nvar PP Element;\nvar MM Element;\nvar TT2d Element;\nvar ZZ2 Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YminusX);\nMM.Multiply(&YminusX, &q.YplusX);\nTT2d.Multiply(&p.t, &q.T2d);\nZZ2.Multiply(&p.z, &q.Z);\n\nZZ2.Add(&ZZ2, &ZZ2);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Subtract(&ZZ2, &TT2d);\nv.T.Add(&ZZ2, &TT2d);\nreturn v"
+
+-- `Go.lower` refuses `projP1xP1.Sub` at `varDecl`, as tools/refusals.tsv records:
+-- type (want one of the seven basic types).
 #guard (match Go.lower projP1xP1SubSurface with
   | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("varSpec", "a var declaration other than `var x T` (several names, or initial values)")
+  | .ok _ => none) = some ("varDecl", "type (want one of the seven basic types)")
+
+/-- `projP1xP1.Sub`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projP1xP1SubSigSrc : String :=
+  "func (v *projP1xP1) Sub(p *Point, q *projCached) *projP1xP1"
+
+/-- `projP1xP1.Sub`'s signature, parsed by the `go_sig` grammar. -/
+def projP1xP1SubSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projP1xP1) Sub(p *Point, q *projCached) *projP1xP1"
 
 /-! ### `projP1xP1.AddAffine` (edwards25519.go) -/
 
@@ -480,17 +655,34 @@ def projP1xP1AddAffineGoSrc : String :=
 def projP1xP1AddAffineSrc : String :=
   "var YplusX, YminusX, PP, MM, TT2d, Z2 field.Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YplusX);\nMM.Multiply(&YminusX, &q.YminusX);\nTT2d.Multiply(&p.t, &q.T2d);\n\nZ2.Add(&p.z, &p.z);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Add(&Z2, &TT2d);\nv.T.Subtract(&Z2, &TT2d);\nreturn v"
 
-set_option maxRecDepth 100000 in
-/-- `projP1xP1.AddAffine`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `varSpec` (tools/refusals.tsv): a var declaration other than `var x T` (several names, or initial values). -/
-def projP1xP1AddAffineSurface : List Go.Surface.SStmt :=
-  fromExternal go "var YplusX, YminusX, PP, MM, TT2d, Z2 field.Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YplusX);\nMM.Multiply(&YminusX, &q.YminusX);\nTT2d.Multiply(&p.t, &q.T2d);\n\nZ2.Add(&p.z, &p.z);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Add(&Z2, &TT2d);\nv.T.Subtract(&Z2, &TT2d);\nreturn v"
+/-- `projP1xP1.AddAffine`'s body after the rewrites `var-split`, `field-qual`:
+    each `var a, b T` written as one declaration per name; the qualified type `field.Element` written `Element`. -/
+def projP1xP1AddAffineFragment : String :=
+  "var YplusX Element;\nvar YminusX Element;\nvar PP Element;\nvar MM Element;\nvar TT2d Element;\nvar Z2 Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YplusX);\nMM.Multiply(&YminusX, &q.YminusX);\nTT2d.Multiply(&p.t, &q.T2d);\n\nZ2.Add(&p.z, &p.z);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Add(&Z2, &TT2d);\nv.T.Subtract(&Z2, &TT2d);\nreturn v"
 
--- `Go.lower` refuses `projP1xP1.AddAffine` at `varSpec`, as tools/refusals.tsv records:
--- a var declaration other than `var x T` (several names, or initial values).
+-- The rewrites changed the text.
+#guard projP1xP1AddAffineFragment ≠ projP1xP1AddAffineSrc
+
+set_option maxRecDepth 100000 in
+/-- `projP1xP1.AddAffine`'s body after the rewrites above, parsed into the surface
+    tree. `Go.lower` refuses it at `varDecl` (tools/refusals.tsv): type (want one of the seven basic types). -/
+def projP1xP1AddAffineSurface : List Go.Surface.SStmt :=
+  fromExternal go "var YplusX Element;\nvar YminusX Element;\nvar PP Element;\nvar MM Element;\nvar TT2d Element;\nvar Z2 Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YplusX);\nMM.Multiply(&YminusX, &q.YminusX);\nTT2d.Multiply(&p.t, &q.T2d);\n\nZ2.Add(&p.z, &p.z);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Add(&Z2, &TT2d);\nv.T.Subtract(&Z2, &TT2d);\nreturn v"
+
+-- `Go.lower` refuses `projP1xP1.AddAffine` at `varDecl`, as tools/refusals.tsv records:
+-- type (want one of the seven basic types).
 #guard (match Go.lower projP1xP1AddAffineSurface with
   | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("varSpec", "a var declaration other than `var x T` (several names, or initial values)")
+  | .ok _ => none) = some ("varDecl", "type (want one of the seven basic types)")
+
+/-- `projP1xP1.AddAffine`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projP1xP1AddAffineSigSrc : String :=
+  "func (v *projP1xP1) AddAffine(p *Point, q *affineCached) *projP1xP1"
+
+/-- `projP1xP1.AddAffine`'s signature, parsed by the `go_sig` grammar. -/
+def projP1xP1AddAffineSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projP1xP1) AddAffine(p *Point, q *affineCached) *projP1xP1"
 
 /-! ### `projP1xP1.SubAffine` (edwards25519.go) -/
 
@@ -502,17 +694,34 @@ def projP1xP1SubAffineGoSrc : String :=
 def projP1xP1SubAffineSrc : String :=
   "var YplusX, YminusX, PP, MM, TT2d, Z2 field.Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YminusX);\nMM.Multiply(&YminusX, &q.YplusX);\nTT2d.Multiply(&p.t, &q.T2d);\n\nZ2.Add(&p.z, &p.z);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Subtract(&Z2, &TT2d);\nv.T.Add(&Z2, &TT2d);\nreturn v"
 
-set_option maxRecDepth 100000 in
-/-- `projP1xP1.SubAffine`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `varSpec` (tools/refusals.tsv): a var declaration other than `var x T` (several names, or initial values). -/
-def projP1xP1SubAffineSurface : List Go.Surface.SStmt :=
-  fromExternal go "var YplusX, YminusX, PP, MM, TT2d, Z2 field.Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YminusX);\nMM.Multiply(&YminusX, &q.YplusX);\nTT2d.Multiply(&p.t, &q.T2d);\n\nZ2.Add(&p.z, &p.z);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Subtract(&Z2, &TT2d);\nv.T.Add(&Z2, &TT2d);\nreturn v"
+/-- `projP1xP1.SubAffine`'s body after the rewrites `var-split`, `field-qual`:
+    each `var a, b T` written as one declaration per name; the qualified type `field.Element` written `Element`. -/
+def projP1xP1SubAffineFragment : String :=
+  "var YplusX Element;\nvar YminusX Element;\nvar PP Element;\nvar MM Element;\nvar TT2d Element;\nvar Z2 Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YminusX);\nMM.Multiply(&YminusX, &q.YplusX);\nTT2d.Multiply(&p.t, &q.T2d);\n\nZ2.Add(&p.z, &p.z);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Subtract(&Z2, &TT2d);\nv.T.Add(&Z2, &TT2d);\nreturn v"
 
--- `Go.lower` refuses `projP1xP1.SubAffine` at `varSpec`, as tools/refusals.tsv records:
--- a var declaration other than `var x T` (several names, or initial values).
+-- The rewrites changed the text.
+#guard projP1xP1SubAffineFragment ≠ projP1xP1SubAffineSrc
+
+set_option maxRecDepth 100000 in
+/-- `projP1xP1.SubAffine`'s body after the rewrites above, parsed into the surface
+    tree. `Go.lower` refuses it at `varDecl` (tools/refusals.tsv): type (want one of the seven basic types). -/
+def projP1xP1SubAffineSurface : List Go.Surface.SStmt :=
+  fromExternal go "var YplusX Element;\nvar YminusX Element;\nvar PP Element;\nvar MM Element;\nvar TT2d Element;\nvar Z2 Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YminusX);\nMM.Multiply(&YminusX, &q.YplusX);\nTT2d.Multiply(&p.t, &q.T2d);\n\nZ2.Add(&p.z, &p.z);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Subtract(&Z2, &TT2d);\nv.T.Add(&Z2, &TT2d);\nreturn v"
+
+-- `Go.lower` refuses `projP1xP1.SubAffine` at `varDecl`, as tools/refusals.tsv records:
+-- type (want one of the seven basic types).
 #guard (match Go.lower projP1xP1SubAffineSurface with
   | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("varSpec", "a var declaration other than `var x T` (several names, or initial values)")
+  | .ok _ => none) = some ("varDecl", "type (want one of the seven basic types)")
+
+/-- `projP1xP1.SubAffine`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projP1xP1SubAffineSigSrc : String :=
+  "func (v *projP1xP1) SubAffine(p *Point, q *affineCached) *projP1xP1"
+
+/-- `projP1xP1.SubAffine`'s signature, parsed by the `go_sig` grammar. -/
+def projP1xP1SubAffineSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projP1xP1) SubAffine(p *Point, q *affineCached) *projP1xP1"
 
 /-! ### `projP1xP1.Double` (edwards25519.go) -/
 
@@ -524,17 +733,34 @@ def projP1xP1DoubleGoSrc : String :=
 def projP1xP1DoubleSrc : String :=
   "var XX, YY, ZZ2, XplusYsq field.Element;\n\nXX.Square(&p.X);\nYY.Square(&p.Y);\nZZ2.Square(&p.Z);\nZZ2.Add(&ZZ2, &ZZ2);\nXplusYsq.Add(&p.X, &p.Y);\nXplusYsq.Square(&XplusYsq);\n\nv.Y.Add(&YY, &XX);\nv.Z.Subtract(&YY, &XX);\n\nv.X.Subtract(&XplusYsq, &v.Y);\nv.T.Subtract(&ZZ2, &v.Z);\nreturn v"
 
-set_option maxRecDepth 100000 in
-/-- `projP1xP1.Double`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `varSpec` (tools/refusals.tsv): a var declaration other than `var x T` (several names, or initial values). -/
-def projP1xP1DoubleSurface : List Go.Surface.SStmt :=
-  fromExternal go "var XX, YY, ZZ2, XplusYsq field.Element;\n\nXX.Square(&p.X);\nYY.Square(&p.Y);\nZZ2.Square(&p.Z);\nZZ2.Add(&ZZ2, &ZZ2);\nXplusYsq.Add(&p.X, &p.Y);\nXplusYsq.Square(&XplusYsq);\n\nv.Y.Add(&YY, &XX);\nv.Z.Subtract(&YY, &XX);\n\nv.X.Subtract(&XplusYsq, &v.Y);\nv.T.Subtract(&ZZ2, &v.Z);\nreturn v"
+/-- `projP1xP1.Double`'s body after the rewrites `var-split`, `field-qual`:
+    each `var a, b T` written as one declaration per name; the qualified type `field.Element` written `Element`. -/
+def projP1xP1DoubleFragment : String :=
+  "var XX Element;\nvar YY Element;\nvar ZZ2 Element;\nvar XplusYsq Element;\n\nXX.Square(&p.X);\nYY.Square(&p.Y);\nZZ2.Square(&p.Z);\nZZ2.Add(&ZZ2, &ZZ2);\nXplusYsq.Add(&p.X, &p.Y);\nXplusYsq.Square(&XplusYsq);\n\nv.Y.Add(&YY, &XX);\nv.Z.Subtract(&YY, &XX);\n\nv.X.Subtract(&XplusYsq, &v.Y);\nv.T.Subtract(&ZZ2, &v.Z);\nreturn v"
 
--- `Go.lower` refuses `projP1xP1.Double` at `varSpec`, as tools/refusals.tsv records:
--- a var declaration other than `var x T` (several names, or initial values).
+-- The rewrites changed the text.
+#guard projP1xP1DoubleFragment ≠ projP1xP1DoubleSrc
+
+set_option maxRecDepth 100000 in
+/-- `projP1xP1.Double`'s body after the rewrites above, parsed into the surface
+    tree. `Go.lower` refuses it at `varDecl` (tools/refusals.tsv): type (want one of the seven basic types). -/
+def projP1xP1DoubleSurface : List Go.Surface.SStmt :=
+  fromExternal go "var XX Element;\nvar YY Element;\nvar ZZ2 Element;\nvar XplusYsq Element;\n\nXX.Square(&p.X);\nYY.Square(&p.Y);\nZZ2.Square(&p.Z);\nZZ2.Add(&ZZ2, &ZZ2);\nXplusYsq.Add(&p.X, &p.Y);\nXplusYsq.Square(&XplusYsq);\n\nv.Y.Add(&YY, &XX);\nv.Z.Subtract(&YY, &XX);\n\nv.X.Subtract(&XplusYsq, &v.Y);\nv.T.Subtract(&ZZ2, &v.Z);\nreturn v"
+
+-- `Go.lower` refuses `projP1xP1.Double` at `varDecl`, as tools/refusals.tsv records:
+-- type (want one of the seven basic types).
 #guard (match Go.lower projP1xP1DoubleSurface with
   | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("varSpec", "a var declaration other than `var x T` (several names, or initial values)")
+  | .ok _ => none) = some ("varDecl", "type (want one of the seven basic types)")
+
+/-- `projP1xP1.Double`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projP1xP1DoubleSigSrc : String :=
+  "func (v *projP1xP1) Double(p *projP2) *projP1xP1"
+
+/-- `projP1xP1.Double`'s signature, parsed by the `go_sig` grammar. -/
+def projP1xP1DoubleSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projP1xP1) Double(p *projP2) *projP1xP1"
 
 /-! ### `Point.Negate` (edwards25519.go) -/
 
@@ -558,6 +784,15 @@ def pointNegateSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `Point.Negate`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def pointNegateSigSrc : String :=
+  "func (v *Point) Negate(p *Point) *Point"
+
+/-- `Point.Negate`'s signature, parsed by the `go_sig` grammar. -/
+def pointNegateSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Point) Negate(p *Point) *Point"
+
 /-! ### `Point.Equal` (edwards25519.go) -/
 
 /-- `Point.Equal`'s body, byte-exact from the pinned file. -/
@@ -568,17 +803,34 @@ def pointEqualGoSrc : String :=
 def pointEqualSrc : String :=
   "checkInitialized(v, u);\n\nvar t1, t2, t3, t4 field.Element;\nt1.Multiply(&v.x, &u.z);\nt2.Multiply(&u.x, &v.z);\nt3.Multiply(&v.y, &u.z);\nt4.Multiply(&u.y, &v.z);\n\nreturn t1.Equal(&t2) & t3.Equal(&t4)"
 
+/-- `Point.Equal`'s body after the rewrites `var-split`, `field-qual`:
+    each `var a, b T` written as one declaration per name; the qualified type `field.Element` written `Element`. -/
+def pointEqualFragment : String :=
+  "checkInitialized(v, u);\n\nvar t1 Element;\nvar t2 Element;\nvar t3 Element;\nvar t4 Element;\nt1.Multiply(&v.x, &u.z);\nt2.Multiply(&u.x, &v.z);\nt3.Multiply(&v.y, &u.z);\nt4.Multiply(&u.y, &v.z);\n\nreturn t1.Equal(&t2) & t3.Equal(&t4)"
+
+-- The rewrites changed the text.
+#guard pointEqualFragment ≠ pointEqualSrc
+
 set_option maxRecDepth 100000 in
-/-- `Point.Equal`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `Point.Equal`'s body after the rewrites above, parsed into the surface
+    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def pointEqualSurface : List Go.Surface.SStmt :=
-  fromExternal go "checkInitialized(v, u);\n\nvar t1, t2, t3, t4 field.Element;\nt1.Multiply(&v.x, &u.z);\nt2.Multiply(&u.x, &v.z);\nt3.Multiply(&v.y, &u.z);\nt4.Multiply(&u.y, &v.z);\n\nreturn t1.Equal(&t2) & t3.Equal(&t4)"
+  fromExternal go "checkInitialized(v, u);\n\nvar t1 Element;\nvar t2 Element;\nvar t3 Element;\nvar t4 Element;\nt1.Multiply(&v.x, &u.z);\nt2.Multiply(&u.x, &v.z);\nt3.Multiply(&v.y, &u.z);\nt4.Multiply(&u.y, &v.z);\n\nreturn t1.Equal(&t2) & t3.Equal(&t4)"
 
 -- `Go.lower` refuses `Point.Equal` at `exprStmt`, as tools/refusals.tsv records:
 -- expression statement.
 #guard (match Go.lower pointEqualSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `Point.Equal`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def pointEqualSigSrc : String :=
+  "func (v *Point) Equal(u *Point) int"
+
+/-- `Point.Equal`'s signature, parsed by the `go_sig` grammar. -/
+def pointEqualSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Point) Equal(u *Point) int"
 
 /-! ### `projCached.Select` (edwards25519.go) -/
 
@@ -602,6 +854,15 @@ def projCachedSelectSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `projCached.Select`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projCachedSelectSigSrc : String :=
+  "func (v *projCached) Select(a, b *projCached, cond int) *projCached"
+
+/-- `projCached.Select`'s signature, parsed by the `go_sig` grammar. -/
+def projCachedSelectSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projCached) Select(a, b *projCached, cond int) *projCached"
+
 /-! ### `affineCached.Select` (edwards25519.go) -/
 
 /-- `affineCached.Select`'s body, byte-exact from the pinned file. -/
@@ -624,6 +885,15 @@ def affineCachedSelectSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `affineCached.Select`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def affineCachedSelectSigSrc : String :=
+  "func (v *affineCached) Select(a, b *affineCached, cond int) *affineCached"
+
+/-- `affineCached.Select`'s signature, parsed by the `go_sig` grammar. -/
+def affineCachedSelectSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *affineCached) Select(a, b *affineCached, cond int) *affineCached"
+
 /-! ### `projCached.CondNeg` (edwards25519.go) -/
 
 /-- `projCached.CondNeg`'s body, byte-exact from the pinned file. -/
@@ -634,17 +904,34 @@ def projCachedCondNegGoSrc : String :=
 def projCachedCondNegSrc : String :=
   "v.YplusX.Swap(&v.YminusX, cond);\nv.T2d.Select(new(field.Element).Negate(&v.T2d), &v.T2d, cond);\nreturn v"
 
+/-- `projCached.CondNeg`'s body after the rewrite `field-qual`:
+    the qualified type `field.Element` written `Element`. -/
+def projCachedCondNegFragment : String :=
+  "v.YplusX.Swap(&v.YminusX, cond);\nv.T2d.Select(new(Element).Negate(&v.T2d), &v.T2d, cond);\nreturn v"
+
+-- The rewrite changed the text.
+#guard projCachedCondNegFragment ≠ projCachedCondNegSrc
+
 set_option maxRecDepth 100000 in
-/-- `projCached.CondNeg`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `projCached.CondNeg`'s body after the rewrite above, parsed into the surface
+    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def projCachedCondNegSurface : List Go.Surface.SStmt :=
-  fromExternal go "v.YplusX.Swap(&v.YminusX, cond);\nv.T2d.Select(new(field.Element).Negate(&v.T2d), &v.T2d, cond);\nreturn v"
+  fromExternal go "v.YplusX.Swap(&v.YminusX, cond);\nv.T2d.Select(new(Element).Negate(&v.T2d), &v.T2d, cond);\nreturn v"
 
 -- `Go.lower` refuses `projCached.CondNeg` at `exprStmt`, as tools/refusals.tsv records:
 -- expression statement.
 #guard (match Go.lower projCachedCondNegSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `projCached.CondNeg`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projCachedCondNegSigSrc : String :=
+  "func (v *projCached) CondNeg(cond int) *projCached"
+
+/-- `projCached.CondNeg`'s signature, parsed by the `go_sig` grammar. -/
+def projCachedCondNegSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projCached) CondNeg(cond int) *projCached"
 
 /-! ### `affineCached.CondNeg` (edwards25519.go) -/
 
@@ -656,17 +943,73 @@ def affineCachedCondNegGoSrc : String :=
 def affineCachedCondNegSrc : String :=
   "v.YplusX.Swap(&v.YminusX, cond);\nv.T2d.Select(new(field.Element).Negate(&v.T2d), &v.T2d, cond);\nreturn v"
 
+/-- `affineCached.CondNeg`'s body after the rewrite `field-qual`:
+    the qualified type `field.Element` written `Element`. -/
+def affineCachedCondNegFragment : String :=
+  "v.YplusX.Swap(&v.YminusX, cond);\nv.T2d.Select(new(Element).Negate(&v.T2d), &v.T2d, cond);\nreturn v"
+
+-- The rewrite changed the text.
+#guard affineCachedCondNegFragment ≠ affineCachedCondNegSrc
+
 set_option maxRecDepth 100000 in
-/-- `affineCached.CondNeg`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `affineCached.CondNeg`'s body after the rewrite above, parsed into the surface
+    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
 def affineCachedCondNegSurface : List Go.Surface.SStmt :=
-  fromExternal go "v.YplusX.Swap(&v.YminusX, cond);\nv.T2d.Select(new(field.Element).Negate(&v.T2d), &v.T2d, cond);\nreturn v"
+  fromExternal go "v.YplusX.Swap(&v.YminusX, cond);\nv.T2d.Select(new(Element).Negate(&v.T2d), &v.T2d, cond);\nreturn v"
 
 -- `Go.lower` refuses `affineCached.CondNeg` at `exprStmt`, as tools/refusals.tsv records:
 -- expression statement.
 #guard (match Go.lower affineCachedCondNegSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `affineCached.CondNeg`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def affineCachedCondNegSigSrc : String :=
+  "func (v *affineCached) CondNeg(cond int) *affineCached"
+
+/-- `affineCached.CondNeg`'s signature, parsed by the `go_sig` grammar. -/
+def affineCachedCondNegSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *affineCached) CondNeg(cond int) *affineCached"
+
+/-! ### `checkInitialized` (edwards25519.go) -/
+
+/-- `checkInitialized`'s body, byte-exact from the pinned file. -/
+def checkInitializedGoSrc : String :=
+  "\n\tfor _, p := range points {\n\t\tif p.x == (field.Element{}) && p.y == (field.Element{}) {\n\t\t\tpanic(\"edwards25519: use of uninitialized Point\")\n\t\t}\n\t}\n"
+
+/-- `checkInitialized`'s body after mechanical normalization. -/
+def checkInitializedSrc : String :=
+  "for _, p := range points {\n    if p.x == (field.Element{}) && p.y == (field.Element{}) {\n        panic(\"edwards25519: use of uninitialized Point\")\n    }\n}"
+
+/-- `checkInitialized`'s body after the rewrite `field-qual`:
+    the qualified type `field.Element` written `Element`. -/
+def checkInitializedFragment : String :=
+  "for _, p := range points {\n    if p.x == (Element{}) && p.y == (Element{}) {\n        panic(\"edwards25519: use of uninitialized Point\")\n    }\n}"
+
+-- The rewrite changed the text.
+#guard checkInitializedFragment ≠ checkInitializedSrc
+
+set_option maxRecDepth 100000 in
+/-- `checkInitialized`'s body after the rewrite above, parsed into the surface
+    tree. `Go.lower` refuses it at `forRange` (tools/refusals.tsv): a range loop (only `lowerFn`, which knows the operand's type, translates one). -/
+def checkInitializedSurface : List Go.Surface.SStmt :=
+  fromExternal go "for _, p := range points {\n    if p.x == (Element{}) && p.y == (Element{}) {\n        panic(\"edwards25519: use of uninitialized Point\")\n    }\n}"
+
+-- `Go.lower` refuses `checkInitialized` at `forRange`, as tools/refusals.tsv records:
+-- a range loop (only `lowerFn`, which knows the operand's type, translates one).
+#guard (match Go.lower checkInitializedSurface with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none) = some ("forRange", "a range loop (only `lowerFn`, which knows the operand's type, translates one)")
+
+/-- `checkInitialized`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def checkInitializedSigSrc : String :=
+  "func checkInitialized(points ...*Point)"
+
+/-- `checkInitialized`'s signature, parsed by the `go_sig` grammar. -/
+def checkInitializedSig : Go.Surface.SSig :=
+  fromExternal go_sig "func checkInitialized(points ...*Point)"
 
 /-! ### `NewScalar` (scalar.go) -/
 
