@@ -3535,7 +3535,8 @@ contract is that callers do not alias.
 
 `ConstantTimeCompare` cannot observe aliasing, and that is **proved for every
 caller**, not claimed: `runCompare_eq` holds for any heap and any two cells,
-the same cell included, and says the run returns
+the same cell included, holding byte arrays of fewer than 2^63 bytes each
+(its hypotheses `x.size < 2 ^ 63` and `y.size < 2 ^ 63`), and says the run returns
 `Legacy.constantTimeCompare x y` and leaves the heap exactly as it was;
 `compare_alias_heap_eq` is the aliased case. (Before `ConstantTimeCompare` was
 translated from source this rested on `writesStoreList cmpList = false`,
@@ -4947,11 +4948,15 @@ globals and `ed25519_kat_kernel` unchanged. Packages with a `link_name`
 (`subtle`, `byteorder`) are linked under qualified names; fiat and the field
 keep unqualified names, and their linked programs (`p256LinkProg` and the
 like, `edFieldLinkProg`) guard that every key is distinct and that no type
-name is a linked package name.
+name is a linked package name. The fiat encoders `Bytes` and `bytes` carry
+the one text rewrite among the link functions, `const-len` (a package
+constant array length written as its value, checked by `oracle-check.sh
+asts` against Go's reading of the pinned file); nothing else is rewritten.
 
 `ConstantTimeCompare` is now one: it is translated from source with no
 rewrite, as `subtle.ConstantTimeCompare` calling `subtle.ConstantTimeByteEq`.
-`runCompare_eq` gives its result on any heap (with the heap unchanged),
+`runCompare_eq` gives its result on any heap (with the heap unchanged), for
+arrays of fewer than 2^63 bytes,
 `compare_derived_eq` keeps its statement, and `compare_derived_spec` states
 `constantTimeCompare_spec` over the derived function.
 
@@ -4978,6 +4983,14 @@ The callees brought in are the field's and each curve's `Bytes` and `bytes`,
 and `byteorder.LEPutUint64` of internal/byteorder. Each lowers with no
 refusal, checked `by decide +kernel` in its generated module, and their 20
 rows are gone from tools/refusals.tsv (`ConstantTimeCompare` had none).
+
+"Whole" carries one text rewrite. The fiat encoders `Bytes` and `bytes` are
+translated with `const-len`: a package constant used as an array length is
+written as its literal, `[p256ElementLen]byte` as `[32]byte` (the value read
+from the pinned file's own `const`), in their heads and bodies. It is
+recorded on each `<prefix>Fragment`, and `oracle-check.sh asts` compares
+those originals with go/parser's reading of the pinned file, constants
+resolved. Nothing else in the targets is rewritten.
 
 ### The heap slice, beside the store slice
 
@@ -5120,7 +5133,8 @@ The `inline-call` and `typed-zero` rewrites and the hand-written bridge are
 gone. `compareFn` and `byteEqFn` are translated from constant_time.go under
 the package name `subtle`, and `compareFn_eq` and `byteEqFn_eq` pin them
 (`kernel_rfl`). `runCompare_eq` gives, for any heap and any two cells that
-hold byte arrays (the same cell included), the result
+hold byte arrays of fewer than 2^63 bytes each (the same cell included; the
+hypotheses `x.size < 2 ^ 63` and `y.size < 2 ^ 63`), the result
 `Legacy.constantTimeCompare x y` with the heap unchanged: the "writes
 nothing a caller sees" guarantee for every caller. `compare_derived_eq`,
 `_of_size` and `_of_ne` keep their statements and follow from it;
@@ -5142,6 +5156,14 @@ GoFips140Lean/Phase1/SliceHarness.lean. A byte slice argument is a window
 after the call every cell is read back, so a write outside the window would
 show. An Element operand is a variable of the caller's frame, passed by
 pointer. Each harness takes the program it runs as its first argument.
+`ConstantTimeCompare` must leave its arrays as they were, and `Bytes`,
+`Equal`, `IsNegative` and `Absolute` (its argument) their operands; a run
+that changes one gives `none`. The evaluator stops with the same fault for
+an index out of range as for an unknown function or an ill-typed argument,
+so a panic vector (`lePutUint64Panics`) counts only when a control call of
+the same function, on an eight-byte window, returns normally; a guard in
+SliceHarness.lean checks that an unknown function is not taken for a
+panic.
 
 | function | vectors |
 |---|---|

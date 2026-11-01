@@ -94,9 +94,12 @@ function without fragment rewrites it renders the original body (byte-exact
 from the pinned file, carried by `--fragments`) and the normalized fragment
 with go/parser, each in the function's real signature, and requires the two to
 be equal; this checks comment stripping, `;` insertion, dedent and slash-minus
-spacing against Go's own reading. A function with rewrites
-(the fiat encoders `Bytes` and `bytes`, whose array length `const-len` writes
-as a number) is skipped, and the run names it. `bodies` and
+spacing against Go's own reading. A function with any other rewrite would be
+skipped and named; none is today. A function whose only rewrite is
+`const-len` (the fiat encoders `Bytes` and `bytes`, whose array length is a
+package constant written as its number) is compared too, with the pinned
+file's integer constants resolved, so every original is compared (0
+skipped). `bodies` and
 `mutation-bodies` read the real standard library and need a go1.24.7 GOROOT.
 
 The manifest (`tools/manifest.toml`) holds exactly the Phase 1 function set

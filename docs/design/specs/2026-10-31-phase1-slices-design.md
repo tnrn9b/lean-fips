@@ -246,3 +246,57 @@ evaluation. These are the rules Prelude assumption (A5) already states and
 was probed against; Prelude does not change. The "Unsigned `/` and `%`"
 entry above and the refusal of signed operands in lowering no longer
 apply.
+
+## Amendment 2 (2026-11-01): how the targets were linked and pinned, `int(b)`, and the re-pins
+
+Translating the targets changed four things the sections above state.
+NOTES.md ("Linked functions" and "Fixed slices, errors and calls between
+packages") has the detail.
+
+**byteorder.** `internal/byteorder/byteorder.go` is pinned under
+`reference/go1.24.7/` with its sha256, and only `LEPutUint64` is translated.
+The field's fe.go imports `crypto/internal/fips140deps/byteorder` instead, a
+forwarding package whose `LEPutUint64` is one call of `internal/byteorder`'s.
+It is not pinned: it is recorded as skipped, with its sha256, in
+`reference/go1.24.7/README.md`, and the field's `byteorder.LEPutUint64`
+resolves to `internal/byteorder`'s function. Two packages named `byteorder`
+would collide in linking.
+
+**Names, and the manifest `link` key.** The section "Programs made of
+several packages" says functions keep package-qualified names. That holds
+for `subtle` and `byteorder`, which are linked under their names
+(`subtle.ConstantTimeCompare`, `byteorder.LEPutUint64`). The fiat and field
+functions keep their unqualified names: qualifying them would change the
+programs that `p256Mul_eval`, `eval_mul_lit` and `ed25519_kat_kernel` rest
+on. The targets are translated through a new manifest key, `link`, in a
+section of their own per module, and each linked program is the existing
+unqualified table, the new functions and the qualified packages, as one flat
+`Program`. Two guards on every linked program stand in for qualification:
+every key is distinct, and no fiat or field type name is the name of a
+linked package (a method call is keyed by its receiver's type name).
+
+**`int(b)` of a byte, and Prelude.** The field's `IsNegative` converts a
+`uint8` to `int`. That needed a twelfth conversion, `u8_to_int` (zero
+extension), in Prelude's (A4) and in `Semantics.convVal`. So, contrary to
+"Trusted core" and Amendment 1, `Prelude.lean` did change, once. `Bits.lean`
+did not.
+
+**The re-pins.** This replaces the statements above about how often each
+trusted file is re-pinned. Each re-pin is in the commit of its change, with
+a history line in `tools/check-axioms.sh`:
+
+- `Value.lean` once (the slice and error values).
+- `Semantics.lean` four times: the slice forms, errors, `break`, `range`,
+  two-target assignment, `copy`, heap declarations, unsigned `/` and `%`
+  and the pointer conversion; the conditional break, with the pointer
+  conversion narrowed to arrays; signed `/` and `%`; `int(b)` of a byte.
+- `Program.lean` twice: programs of several packages; the refusal of a
+  qualified function name defined twice.
+- `Analysis.lean` three times: arms for the new forms; arms for the
+  conditional break; the loop-bound rule and the heap-promotion marking.
+- `Lower.lean` five times: minimal arms for the new forms; an arm for the
+  conditional break; the lowering of the new forms; the element read of a
+  single call's result and named pointer or slice results left undeclared
+  in a program; every named result checked so none can shadow a package
+  variable.
+- `Prelude.lean` once: `u8_to_int`.
