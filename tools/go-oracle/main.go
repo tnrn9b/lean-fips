@@ -281,7 +281,7 @@ func sigLine(e fragmentEntry) string {
 		fail("asts: %s: a signature with no pinned file", e.Name)
 	}
 	pfset, pf := parsePinned(e.SigFile)
-	pc := &converter{fset: pfset, fn: e.Name + " (pinned file)"}
+	pc := &converter{fset: pfset, fn: e.Name + " (pinned file)", consts: fileConsts(pf)}
 	var match []*ast.FuncDecl
 	for _, d := range pf.Decls {
 		g, ok := d.(*ast.FuncDecl)
@@ -674,6 +674,38 @@ func astLine(e fragmentEntry) string {
 type converter struct {
 	fset *token.FileSet
 	fn   string
+	// consts holds the package-level `const NAME = <integer literal>`
+	// declarations of a pinned file, set only when reading one (sigLine),
+	// so that an array length written as such a name, `[p256ElementLen]byte`,
+	// renders as its value, as the type checker reads it. The normalizer
+	// writes the value in place of the name (`const-len` in
+	// tools/normalize-go.py), and a normalized text is read with no
+	// constants, so a name left there is refused.
+	consts map[string]*big.Int
+}
+
+// fileConsts collects f's top-level `const NAME = <integer literal>`
+// declarations (ungrouped, untyped, one name), for converter.consts.
+func fileConsts(f *ast.File) map[string]*big.Int {
+	out := map[string]*big.Int{}
+	for _, d := range f.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.CONST || gd.Lparen.IsValid() || len(gd.Specs) != 1 {
+			continue
+		}
+		vs := gd.Specs[0].(*ast.ValueSpec)
+		if vs.Type != nil || len(vs.Names) != 1 || len(vs.Values) != 1 {
+			continue
+		}
+		lit, ok := vs.Values[0].(*ast.BasicLit)
+		if !ok || lit.Kind != token.INT {
+			continue
+		}
+		if n, ok := new(big.Int).SetString(lit.Value, 0); ok {
+			out[vs.Names[0].Name] = n
+		}
+	}
+	return out
 }
 
 func (c *converter) refuse(n ast.Node, what string) {
@@ -792,6 +824,9 @@ func (c *converter) typ(e ast.Expr) string {
 	case *ast.ArrayType:
 		if t.Len == nil {
 			return "(slice " + c.typ(t.Elt) + ")"
+		}
+		if id, isId := t.Len.(*ast.Ident); isId && c.consts[id.Name] != nil {
+			return "(array " + c.consts[id.Name].String() + " " + c.typ(t.Elt) + ")"
 		}
 		lit, ok := t.Len.(*ast.BasicLit)
 		if !ok || lit.Kind != token.INT {
@@ -940,6 +975,14 @@ func (c *converter) stmt(s ast.Stmt) string {
 		}
 		cond := c.expr(s.Cond)
 		switch b := s.Body.List[0].(type) {
+		case *ast.BranchStmt:
+			// `if c { break }`, as Go.Surface.SStmt.ifThen holds it; a label,
+			// `continue` and any other branch are refused, as the grammar
+			// has no rule for them in an if.
+			if b.Tok != token.BREAK || b.Label != nil {
+				c.refuse(b, "branch in an if (want `if c { break }`)")
+			}
+			return "(ifthen " + cond + " ((break nil)))"
 		case *ast.ReturnStmt:
 			if len(b.Results) == 0 {
 				c.refuse(b, "return in an if (want at least one result)")
@@ -990,6 +1033,33 @@ func (c *converter) stmt(s ast.Stmt) string {
 		}
 		return "(forfrom " + quote(i) + " " + k.String() + " " + c.expr(cond.Y) + " " +
 			c.stmts(s.Body.List) + ")"
+	case *ast.RangeStmt:
+		// `for k := range e` and `for k, v := range e`, as
+		// Go.Surface.SStmt.forRange holds them: the key is a name, `:=`
+		// declares it (and the value), and `for range e` and `=` are refused.
+		if s.Key == nil || s.Tok != token.DEFINE {
+			c.refuse(s, "range (want `for k := range e` or `for k, v := range e`)")
+		}
+		k := quote(c.ident(s.Key, "range key"))
+		v := "nil"
+		if s.Value != nil {
+			v = quote(c.ident(s.Value, "range value"))
+		}
+		return "(forrange " + k + " " + v + " " + c.expr(s.X) + " " + c.stmts(s.Body.List) + ")"
+	case *ast.BranchStmt:
+		// `break` and `continue`, with or without a label; `goto` and
+		// `fallthrough` are refused.
+		label := "nil"
+		if s.Label != nil {
+			label = quote(s.Label.Name)
+		}
+		switch s.Tok {
+		case token.BREAK:
+			return "(break " + label + ")"
+		case token.CONTINUE:
+			return "(continue " + label + ")"
+		}
+		c.refuse(s, "branch statement "+s.Tok.String())
 	case *ast.ReturnStmt:
 		return "(ret " + c.exprs(s.Results) + ")"
 	case *ast.IncDecStmt:
@@ -1080,6 +1150,21 @@ func (c *converter) expr(e ast.Expr) string {
 		return "(sel " + c.expr(e.X) + " " + quote(e.Sel.Name) + ")"
 	case *ast.IndexExpr:
 		return "(index " + c.expr(e.X) + " " + c.expr(e.Index) + ")"
+	case *ast.SliceExpr:
+		// `s[lo:hi]` with either bound absent (nil), as
+		// Go.Surface.SExpr.sliceExpr holds it; the three-index form has no
+		// rule in the grammar.
+		if e.Slice3 {
+			c.refuse(e, "three-index slice expression")
+		}
+		lo, hi := "nil", "nil"
+		if e.Low != nil {
+			lo = c.expr(e.Low)
+		}
+		if e.High != nil {
+			hi = c.expr(e.High)
+		}
+		return "(sliceexpr " + c.expr(e.X) + " " + lo + " " + hi + ")"
 	case *ast.CompositeLit:
 		// `T{…}`, `pkg.T{…}`, `[N]T{…}`, `[]T{…}`, and an inner literal with
 		// its type elided, which go/parser produces only inside an outer

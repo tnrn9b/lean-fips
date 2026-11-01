@@ -451,9 +451,9 @@ HEADER = '''/-
     at input position 0; the generator's docstring has the measured table.
   * `<name>Fragment` — after the per-function FRAGMENT REWRITES, which are
     deliberate substitutions forced by holes in the `GoExpr` fragment rather
-    than mechanical steps. Only `ConstantTimeCompare` needs any. The `#guard`s
-    below assert which functions have `Fragment = Src` and which do not, so
-    the deviation set is CHECKED here and not merely described.
+    than mechanical steps. No function of this file needs one now, which
+    the `#guard`s below assert (`Fragment = Src` for each), so the deviation
+    set is CHECKED here and not merely described.
 
   ## The two trees per function
 
@@ -465,7 +465,11 @@ HEADER = '''/-
   * `<name>Ast` is `<name>Surface` translated by `Go.lower` onto the evaluated
     forms (`Go/Syntax.lean`). The `by decide` is the translation's check: a
     refused translation fails to elaborate there, at the definition that
-    names the function.
+    names the function. `Go.lower` translates no call, so a function whose
+    body makes one (`ConstantTimeCompare`, which calls `ConstantTimeByteEq`)
+    has no `<name>Ast`; it is translated whole, with its signature
+    `<name>Sig`, by `Go.lowerProgFn`, in the section "Linked functions" at
+    the end, as are the functions it calls.
 -/
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Lower
@@ -493,6 +497,7 @@ class Record:
     detail: str | None = None
     sig_src: str | None = None  # the normalized head, for a DECL_PACKAGES function
     whole: bool = False  # translated with its signature into `<prefix>Fn` (`is_whole`)
+    link: bool = False  # its `<prefix>Fn` is in the link section (`is_link`)
 
     @property
     def table_name(self):
@@ -543,10 +548,16 @@ def emit(pf, records):
         out.append("def %sSurface : List Go.Surface.SStmt :=" % prefix)
         out.append("  fromExternal go " + lean_str(frag))
         out.append("")
-        out.append("/-- `%s`'s body, translated onto the evaluated forms. -/" % name)
-        out.append("def %sAst : List Go.GoStmt :=" % prefix)
-        out.append("  Go.lowered %sSurface (by decide)" % prefix)
-        out.append("")
+        if r.translate:
+            out.append("/-- `%s`'s body, translated onto the evaluated forms. -/" % name)
+            out.append("def %sAst : List Go.GoStmt :=" % prefix)
+            out.append("  Go.lowered %sSurface (by decide)" % prefix)
+            out.append("")
+        else:
+            out.append("-- `%s` is translated only whole, with its signature, by" % name)
+            out.append("-- `Go.lowerProgFn` into `%sFn` (the section at the end): `Go.lower`," % prefix)
+            out.append("-- which translates no call, has no `<prefix>Ast` for it.")
+            out.append("")
         if applied:
             out.append(
                 "-- `%s` DOES deviate: the rewrites above are real substitutions."
@@ -575,6 +586,17 @@ def emit(pf, records):
             "def %sParams : List String := [%s]"
             % (prefix, ", ".join('"%s"' % p for p in params))
         )
+        if r.link:
+            out.append("")
+            out.append("/-- `%s`'s head, from `func` to the body's `{`, after the mechanical" % name)
+            out.append("    normalization of a declaration (`decl_text` in tools/normalize-go.py). -/")
+            out.append("def %sSigSrc : String :=" % prefix)
+            out.append("  " + lean_str(r.sig_src))
+            out.append("")
+            out.append("/-- `%s`'s signature, parsed by the `go_sig` grammar. -/" % name)
+            out.append("def %sSig : Go.Surface.SSig :=" % prefix)
+            out.append("  fromExternal go_sig " + lean_str(r.sig_src))
+    out.extend(emit_link_fns([(pf, records)]))
     out.append("")
     out.append(FOOTER % pf.lean_namespace)
     return "\n".join(out)
@@ -666,7 +688,7 @@ def emit_phase1(group):
     for _pf, records in group:
         for r in records:
             rows.append((r.fn.key, r.fn.prefix,
-                         ("lowerProgFn" if prog else "lowerFn") if r.whole
+                         ("lowerProgFn" if prog or r.link else "lowerFn") if r.whole
                          else "translated" if r.translate else r.refusal))
     w1 = max(len("function"), max(len(k) for k, _, _ in rows))
     w2 = max(len("prefix"), max(len(p) for _, p, _ in rows))
@@ -676,6 +698,10 @@ def emit_phase1(group):
     for k, p, c in rows:
         table.append("  | %s | %s | %s |" % (k.ljust(w1), p.ljust(w2), c.ljust(w3)))
     out = [PHASE1_HEADER % (pkg, prov, "\n".join(table), pf0.lean_namespace)]
+    extra = link_import_modules(group)
+    if extra:
+        out[0] = out[0].replace("import GoFips140Lean.Go.Lower\n", "import GoFips140Lean.Go.Lower\n"
+                                + "".join("import %s\n" % m for m in extra))
     if prog:
         # A program package's whole functions are translated by
         # `Go.lowerProgFn`; say so where the header names the translation.
@@ -701,12 +727,22 @@ def emit_phase1(group):
             sys.exit("normalize-go: the Phase 1 header no longer opens as expected")
         out[0] = out[0].replace(fips, "Package %s at go1.24.7, outside fips140: the bodies of the\n"
                                 "  functions the manifest lists for it and" % pf0.package)
+    if any(r.applied for _pf, records in group for r in records):
+        old = ("    No function in this module has a fragment rewrite, so this is also the\n"
+               "    text that is parsed.")
+        if old not in out[0]:
+            sys.exit("normalize-go: the Phase 1 header no longer reads as expected")
+        out[0] = out[0].replace(old, (
+            "    This is also the text that is parsed, except where `<prefix>Fragment`\n"
+            "    is given: there the one rewrite `%s` (`CONST_LEN_TAG` in\n"
+            "    tools/normalize-go.py) has written a package constant used as an\n"
+            "    array length as its literal value, and `<prefix>Fragment` is parsed." % CONST_LEN_TAG))
     for pf, records in group:
         for r in records:
             key, prefix = r.fn.key, r.fn.prefix
-            if r.applied:
-                sys.exit("normalize-go: %s: %s: a Phase 1 module has no fragment rewrites"
-                         % (pf.path, key))
+            if r.applied and (r.applied != [CONST_LEN_TAG] or not r.link):
+                sys.exit("normalize-go: %s: %s: a Phase 1 module has no fragment rewrites but %s, "
+                         "and only in a link function" % (pf.path, key, CONST_LEN_TAG))
             out.append("")
             out.append("/-! ### `%s` (%s) -/" % (key, os.path.basename(pf.path)))
             out.append("")
@@ -718,6 +754,16 @@ def emit_phase1(group):
             out.append("def %sSrc : String :=" % prefix)
             out.append("  " + lean_str(r.src))
             out.append("")
+            if r.applied and r.frag != r.src:
+                out.append("/-- `%s`'s body after the rewrite `%s`: each package constant used as"
+                           % (key, CONST_LEN_TAG))
+                out.append("    an array length written as its value. -/")
+                out.append("def %sFragment : String :=" % prefix)
+                out.append("  " + lean_str(r.frag))
+                out.append("")
+                out.append("-- The rewrite changed the text.")
+                out.append("#guard %sFragment ≠ %sSrc" % (prefix, prefix))
+                out.append("")
             if r.src != "":
                 # Before the docstring: `set_option … in` takes the whole
                 # declaration, docstring included, and may not follow one.
@@ -731,8 +777,14 @@ def emit_phase1(group):
             elif r.translate:
                 out.append("/-- `%s`'s body, parsed into the surface tree. -/" % key)
             elif r.whole:
-                out.append("/-- `%s`'s body, parsed into the surface tree. `Go.%s`"
-                           % (key, "lowerProgFn" if prog else "lowerFn"))
+                if r.applied:
+                    out.append("/-- `%s`'s body after the rewrites %s (see `CONST_LEN_TAG` in"
+                               % (key, ", ".join("`%s`" % a for a in r.applied)))
+                    out.append("    tools/normalize-go.py), parsed into the surface tree. `Go.%s`"
+                               % ("lowerProgFn" if prog or r.link else "lowerFn"))
+                else:
+                    out.append("/-- `%s`'s body, parsed into the surface tree. `Go.%s`"
+                               % (key, "lowerProgFn" if prog or r.link else "lowerFn"))
                 out.append("    translates it with the signature into `%sFn`, at the end. -/"
                            % prefix)
             else:
@@ -746,7 +798,7 @@ def emit_phase1(group):
                 out.append("def %sSurface : List Go.Surface.SStmt := []" % prefix)
             else:
                 out.append("def %sSurface : List Go.Surface.SStmt :=" % prefix)
-                out.append("  fromExternal go " + lean_str(r.src))
+                out.append("  fromExternal go " + lean_str(r.frag))
             if not r.whole:
                 out.append("")
             if r.translate:
@@ -777,9 +829,13 @@ def emit_phase1(group):
                 out.append("")
                 out.append("/-- `%s`'s head, from `func` to the body's `{`, after the mechanical"
                            % key)
-                out.append("    normalization of a declaration (see the section at the end). -/"
-                           if is_decl_package(group) else
-                           "    normalization of a declaration (`decl_text` in tools/normalize-go.py). -/")
+                if r.applied:
+                    out.append("    normalization of a declaration (`decl_text` in tools/normalize-go.py)")
+                    out.append("    and the rewrite `%s`. -/" % CONST_LEN_TAG)
+                else:
+                    out.append("    normalization of a declaration (see the section at the end). -/"
+                               if is_decl_package(group) else
+                               "    normalization of a declaration (`decl_text` in tools/normalize-go.py). -/")
                 out.append("def %sSigSrc : String :=" % prefix)
                 out.append("  " + lean_str(r.sig_src))
                 out.append("")
@@ -789,6 +845,7 @@ def emit_phase1(group):
     if is_decl_package(group):
         out.extend(emit_package_decls(group))
     out.extend(emit_whole_fns(group))
+    out.extend(emit_link_fns(group))
     out.append("")
     out.append(FOOTER % pf0.lean_namespace)
     return "\n".join(out)
@@ -909,9 +966,19 @@ WHOLE_RECEIVERS = frozenset({"P224Element", "P256Element", "P384Element", "P521E
 WHOLE_BITS = frozenset({"Add64", "Sub64", "Mul64"})
 
 
+def is_link(pf, fn):
+    """Is `fn` of `pf` a LINK function: one the manifest lists under `link`,
+    translated whole by `Go.lowerProgFn` in the module's link section (see
+    `emit_link_fns`), for a program linked from several packages?"""
+    return pf.link is not None and fn.key in pf.link
+
+
 def is_whole(pf, fn):
     """Is `fn` of `pf` a whole function (see WHOLE_METHODS, and the
-    manifest's `whole` lists)?"""
+    manifest's `whole` and `link` lists)? A link function is whole: its
+    `<prefix>Fn` is emitted, in the link section."""
+    if is_link(pf, fn):
+        return True
     if pf.whole is not None:
         return fn.key in pf.whole
     if pf.package == "math/bits":
@@ -1053,7 +1120,7 @@ def emit_whole_fns(group):
     any other package's is empty."""
     pf0 = group[0][0]
     pre = decl_prefix(pf0.package)
-    wholes = [(pf, r) for pf, records in group for r in records if r.whole]
+    wholes = [(pf, r) for pf, records in group for r in records if r.whole and not r.link]
     if not wholes:
         return []
     if is_prog_package(group):
@@ -1203,6 +1270,240 @@ def emit_prog_fns(group, pre, wholes):
     return out
 
 
+# ---------------------------------------------------------------------------
+# Link functions: the functions a manifest file lists under `link`, translated
+# whole by `Go.lowerProgFn` in a section of their own at the end of the
+# module, for a program linked from several packages (`Go.linkFuncs` and
+# `Go.runPkgs` in Go/Program.lean).
+#
+# The section has its own signature table and `Go.Pkg`, so the whole
+# functions above it, their tables and the programs built from them are
+# unchanged by it. A package with a `link_name` (subtle, byteorder) is named
+# with it (`Go.Pkg.withName`): its functions call one another by their
+# qualified names, as linking keys them. A package without one (nistec/fiat,
+# edwards25519/field) keeps its functions' unqualified names, so its link
+# functions join the package's existing program table unchanged, and the
+# named packages are linked beside it. A file's `link_imports` names, by
+# `link_name`, the packages the link functions call into; each is given to
+# `Go.Pkg.withImports` as the parameter and result types of that package's
+# link functions (`Go.extTabled`), and the generated module imports theirs.
+
+# The one rewrite of a link function's text: a package constant used as an
+# array length, `[p256ElementLen]byte`, written as its value, `[32]byte`. The
+# `go` and `go_sig` grammars read an array length as a numeral (the surface
+# type holds a number), so the name is replaced by the literal that the
+# package's own declaration `const p256ElementLen = 32` gives it, read from
+# the pinned files of the package (`package_int_consts`): only a top-level
+# `const NAME = <integer literal>`, untyped and ungrouped, is used. The array
+# type is the same by the Go specification. It is applied to a link
+# function's body and head only, recorded in the function's rewrite tags,
+# and `go-oracle asts` resolves the same constants when it reads a pinned
+# file's head.
+CONST_LEN_TAG = "const-len"
+
+# Set by `emit_outs`: for each `link_name`, the generated module, namespace,
+# declaration prefix and link-function prefixes of the package that has it.
+LINK_PKGS = {}
+
+
+def package_int_consts(group, root):
+    """{name: literal text} for every top-level `const NAME = <integer
+    literal>` of the pinned files of `group`."""
+    out = {}
+    for pf, _records in group:
+        data = read_pinned(pf, root).encode("utf-8")
+        for kw, toks in _top_level_decls(data, pf.path):
+            if kw == "const" and len(toks) == 4 and toks[1].kind == "ident" \
+                    and toks[2].text == b"=" and toks[3].kind == "lit" \
+                    and toks[3].text[:1].isdigit():
+                out[toks[1].text.decode("utf-8")] = toks[3].text.decode("utf-8")
+    return out
+
+
+def const_len(text, consts):
+    """`text` with every `[NAME]` whose NAME is in `consts` written `[k]`
+    (see CONST_LEN_TAG), and whether anything changed."""
+    data = text.encode("utf-8")
+    toks = goscan.tokens(data)
+    cuts = []
+    for k in range(1, len(toks) - 1):
+        t = toks[k]
+        if t.kind == "ident" and t.text.decode("utf-8") in consts \
+                and toks[k - 1].text == b"[" and toks[k + 1].text == b"]":
+            cuts.append((t.start, t.end, consts[t.text.decode("utf-8")]))
+    if not cuts:
+        return text, False
+    out, prev = bytearray(), 0
+    for s, e, v in cuts:
+        out += data[prev:s] + v.encode("utf-8")
+        prev = e
+    out += data[prev:]
+    return out.decode("utf-8"), True
+
+
+def link_records(group):
+    """[(pf, record)] of the link functions of `group`, in manifest order."""
+    return [(pf, r) for pf, records in group for r in records if r.link]
+
+
+def group_link(group, key):
+    """The value of the file key `key` (`link_name` or `link_imports`) for the
+    package of `group`: the files that set it must agree."""
+    vals = {repr(getattr(pf, key)) for pf, _rs in group if getattr(pf, key) is not None}
+    if len(vals) > 1:
+        sys.exit("normalize-go: package %s: its files disagree on %s" % (group[0][0].package, key))
+    for pf, _rs in group:
+        if getattr(pf, key) is not None:
+            return getattr(pf, key)
+    return None
+
+
+def link_import_modules(group):
+    """The generated modules of the packages `group`'s link functions call
+    into, for the module's imports."""
+    out = []
+    for n in group_link(group, "link_imports") or []:
+        if n not in LINK_PKGS:
+            sys.exit("normalize-go: package %s: link_imports names %r, which no file's link_name is"
+                     % (group[0][0].package, n))
+        out.append(LINK_PKGS[n]["module"])
+    return out
+
+
+def link_callees(group):
+    """[(pf, record)] of the whole functions of `group` (not link functions)
+    whose name a link function's body names: the callees whose signatures
+    the link section's tables hold."""
+    names = set()
+    for _pf, r in link_records(group):
+        if r.frag:
+            names |= {t.text.decode("utf-8") for t in goscan.tokens(r.frag.encode("utf-8"))
+                      if t.kind == "ident"}
+    return [(pf, r) for pf, records in group for r in records
+            if r.whole and not r.link and r.fn.name in names and r.sig_src is not None]
+
+
+LINK_SECTION = '''
+/-! ## Linked functions
+
+  Each link function (the manifest's `link` lists), translated whole with
+  its signature by `Go.lowerProgFn` into a `Go.GoFunc`, `<prefix>Fn`, for a
+  program linked from several packages (`Go.linkFuncs`), against:
+
+  * the package's type table, `%(pre)sLinkTypeTable`;
+  * the signature table `%(pre)sLinkSigTable`, from the link functions'
+    signatures and those of the package's whole functions that they call
+    by name (`link_callees` in tools/normalize-go.py);
+  * the package `%(pre)sLinkPkg`: `Go.pkgOfd` over the same
+    signatures and the package-level declarations `%(pre)sLinkDecls`
+    that the package's whole and link functions use.%(named)s%(imports)s
+
+  This section has its own tables, so the whole functions above it and the
+  programs built from them do not change. `%(pre)sLinkGlobals` is the
+  package's variables with their initialisers, in declaration order. Each
+  `<prefix>Fn` is `Go.loweredProgFn …`, with the proof that `lowerProgFn`
+  succeeds checked `by decide +kernel`.
+-/'''
+
+
+def link_decls(group, root):
+    """The package-level declarations of `group` that its whole and link
+    functions use (see `prog_decls`), for the link section; `[]` when the
+    package is not a program package and its link functions use none."""
+    return prog_decls(group, root, with_link=True)[0]
+
+
+def emit_link_fns(group):
+    """The `## Linked functions` section of a module (see LINK_SECTION)."""
+    links = link_records(group)
+    if not links:
+        return []
+    pf0 = group[0][0]
+    pre = decl_prefix(pf0.package)
+    name = group_link(group, "link_name")
+    imports = group_link(group, "link_imports") or []
+    named = ("\n    It is named `%s` (`Go.Pkg.withName`), so its functions call one\n"
+             "    another by their qualified names, as linking keys them." % name) if name else \
+        ("\n    It has no name, so its functions keep their unqualified names and\n"
+         "    join the package's program table as they are.")
+    imp = ("\n    It calls into %s, through `%sLinkImports`."
+           % (", ".join("`%s`" % n for n in imports), pre)) if imports else ""
+    out = [LINK_SECTION % {"pre": pre, "named": named, "imports": imp}, ""]
+    has_types = is_decl_package(group)
+    out.append("/-- The package's type table%s. -/"
+               % (" (the one above)" if has_types else ": empty, as the package declares no types"))
+    out.append("def %sLinkTypeTable : Go.TypeTable := %s"
+               % (pre, "%sTypeTable" % pre if has_types else "[]"))
+    sigs = [r for _pf, r in links] + [r for _pf, r in link_callees(group)]
+    sig_list = "    [ " + "\n    , ".join("%sSig" % r.fn.prefix for r in sigs) + " ]"
+    out.append("")
+    out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+    out.append("/-- The link functions' signature table, with the whole functions they call. -/")
+    out.append("def %sLinkSigTable : Go.SigTable :=" % pre)
+    out.append("  Go.sigTabled %sLinkTypeTable" % pre)
+    out.append(sig_list)
+    out.append("    (by decide)")
+    decls = link_decls(group, ROOT)
+    out.append("")
+    out.append("/-- The %d package-level declarations the whole and link functions use,"
+               % len(decls))
+    out.append("    normalized as `%sDeclsSrc` is, and joined with `; `. -/" % pre
+               if is_prog_package(group) else
+               "    normalized by `decl_text`, each `var x = e` written `x := e`. -/")
+    out.append("def %sLinkDeclsSrc : String :=" % pre)
+    out.append("  " + lean_str("; ".join(decls)))
+    out.append("")
+    if decls:
+        out.append("/-- The package-level declarations, parsed by the `go` grammar. -/")
+        out.append("def %sLinkDecls : List Go.Surface.SStmt :=" % pre)
+        out.append("  fromExternal go " + lean_str("; ".join(decls)))
+    else:
+        out.append("/-- No whole or link function uses a package-level declaration. -/")
+        out.append("def %sLinkDecls : List Go.Surface.SStmt := []" % pre)
+    out.append("")
+    if imports:
+        out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+        out.append("/-- The packages the link functions call into, each with its link functions'")
+        out.append("    parameter and result types. -/")
+        out.append("def %sLinkImports : Go.PkgTable :=" % pre)
+        items = []
+        for n in imports:
+            lp = LINK_PKGS[n]
+            items.append('("%s", Go.extTabled %s.%sLinkTypeTable\n      [ %s ]\n      (by decide))'
+                         % (n, lp["namespace"], lp["pre"],
+                            "\n      , ".join("%s.%sSig" % (lp["namespace"], p) for p in lp["prefixes"])))
+        out.append("  [ " + "\n  , ".join(items) + " ]")
+        out.append("")
+    out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+    out.append("/-- The package of the link functions. -/")
+    out.append("def %sLinkPkg : Go.Pkg :=" % pre)
+    body = "Go.pkgOfd %sLinkTypeTable\n%s\n    %sLinkDecls (by decide)" % (pre, sig_list, pre)
+    if imports:
+        body = "(%s).withImports %sLinkImports" % (body, pre)
+    if name:
+        body = "(%s).withName \"%s\"" % (body, name)
+    out.append("  " + body)
+    out.append("")
+    out.append("/-- The package variables with their initialisers, in declaration order. -/")
+    out.append("def %sLinkGlobals : List (String × Go.GoExpr) := %sLinkPkg.inits" % (pre, pre))
+    for pf, r in links:
+        n = stmt_count(r.frag)
+        if n > FN_DECIDE_MAX_STMTS:
+            sys.exit("normalize-go: %s: %s: a link function is longer than FN_DECIDE_MAX_STMTS"
+                     % (pf0.package, r.fn.key))
+        args = "%sLinkPkg %sLinkTypeTable %sLinkSigTable %sSig %sSurface" % (
+            pre, pre, pre, r.fn.prefix, r.fn.prefix)
+        out.append("")
+        out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+        out.append("set_option maxHeartbeats %d in" % FN_MAX_HEARTBEATS)
+        out.append("/-- `%s` (%s), translated whole by `Go.lowerProgFn` for linking: %d statement%s"
+                   % (r.fn.key, os.path.basename(pf.path), n, "" if n == 1 else "s"))
+        out.append("    in the source body. -/")
+        out.append("def %sFn : Go.GoFunc :=" % r.fn.prefix)
+        out.append("  Go.loweredProgFn %s (by decide +kernel)" % args)
+    return out
+
+
 REFUSALS = os.path.join(ROOT, "tools", "refusals.tsv")
 
 
@@ -1277,15 +1578,25 @@ def build(pf, root, refusals=None):
         frag, applied = fragment(fn, src, pf.path)
         tr = pf.translates(fn)
         whole = is_whole(pf, fn)
-        if whole and tr:
+        link = is_link(pf, fn)
+        # A link function of a file in the Phase 0 form keeps its
+        # `<prefix>Ast` unless it is `link_only`; anywhere else a whole
+        # function is never translated.
+        if whole and tr and not (link and pf.translate is None):
             sys.exit("normalize-go: %s: %s is whole (its <prefix>Fn is emitted), so it "
                      "may not be listed under translate" % (pf.path, fn.key))
         refusal, detail = (None, None) if tr or whole or refusals is None else \
             refusals[(pf.set_path, fn.receiver, fn.name)]
         sig_src = extract_sig_src(text, fn.name, pf.path, fn.receiver) \
             if pf.package in SIG_PACKAGES or whole else None
+        if link:
+            consts = package_int_consts([(pf, None)], root)
+            frag, ch_body = const_len(frag, consts)
+            sig_src, ch_sig = const_len(sig_src, consts)
+            if ch_body or ch_sig:
+                applied = applied + [CONST_LEN_TAG]
         records.append(Record(pf, fn, go_src, src, frag, applied, tr, refusal, detail, sig_src,
-                              whole))
+                              whole, link))
     return records
 
 
@@ -1296,6 +1607,16 @@ def emit_outs(built):
     groups = {}
     for pf, records in built:
         groups.setdefault(pf.out, []).append((pf, records))
+    LINK_PKGS.clear()
+    for out, group in groups.items():
+        name = group_link(group, "link_name")
+        if name is not None:
+            if name in LINK_PKGS:
+                sys.exit("normalize-go: two packages have the link_name %r" % name)
+            LINK_PKGS[name] = {
+                "module": group[0][0].lean_module, "namespace": group[0][0].lean_namespace,
+                "pre": decl_prefix(group[0][0].package),
+                "prefixes": [r.fn.prefix for _pf, r in link_records(group)]}
     result = []
     for out, group in groups.items():
         if len(group) == 1 and group[0][0].translate is None:
@@ -1322,17 +1643,34 @@ SCOPE_EXEMPT = frozenset({"fips140/subtle/constant_time.go\t-\tConstantTimeCopy"
 # never accepted on the word of a caller that is neither translated nor
 # recorded as refused. Adding to this set must be a deliberate edit.
 #
-# `Element.Pow22523`'s one caller in the set is `Element.SqrtRatio`, which is
-# deferred (it reaches `Bytes`, which uses slices) and has a refusal line.
-# No whole function calls Pow22523 today. It is kept whole for its known
-# answers, and because it is SqrtRatio's callee when SqrtRatio is translated.
-SCOPE_CALLEES = frozenset({"fips140/edwards25519/field/fe.go\tElement\tPow22523"})
+# A callee may also be accepted on the word of another accepted callee that
+# calls it (`bytes`, whose one caller is `Bytes`), so long as that chain ends
+# at a function of the set that qualifies.
+#
+# `Element.Pow22523`'s one caller in the set is `Element.SqrtRatio`, whole
+# (a link function). The encoders `Bytes` and `bytes` of the edwards25519
+# field element and of the four fiat Element types are called by `Equal`
+# (and in the field by `IsNegative`), which are whole; `bytes` is called by
+# `Bytes`.
+SCOPE_CALLEES = frozenset(
+    {"fips140/edwards25519/field/fe.go\tElement\tPow22523",
+     "fips140/edwards25519/field/fe.go\tElement\tBytes",
+     "fips140/edwards25519/field/fe.go\tElement\tbytes"}
+    | {"fips140/nistec/fiat/p%s.go\tP%sElement\t%s" % (c, c, m)
+       for c in ("224", "256", "384", "521") for m in ("Bytes", "bytes")})
 
 
-def called_in_set(pf, fn, files, want_set):
+def called_in_set(pf, fn, files, want_set, callees=None, seen=()):
     """Is `fn` (of `pf`) called by name, `fn.name(`, in the body of a
     function of the set in the same package that is whole or has a line in
-    tools/refusals.tsv (see SCOPE_CALLEES)?"""
+    tools/refusals.tsv, or of a whole function of `callees` that is itself
+    so called (see SCOPE_CALLEES)?"""
+    if callees is None:
+        callees = SCOPE_CALLEES
+    key = "%s\t%s\t%s" % (pf.set_path, fn.receiver, fn.name)
+    if key in seen:
+        return False
+    seen = seen + (key,)
     refused = set()
     try:
         with open(REFUSALS) as f:
@@ -1344,9 +1682,12 @@ def called_in_set(pf, fn, files, want_set):
             continue
         text = read_pinned(q, ROOT)
         for g in q.functions:
-            if "%s\t%s\t%s" % (q.set_path, g.receiver, g.name) not in want_set:
-                continue
-            if not is_whole(q, g) and (q.set_path, g.receiver, g.name) not in refused:
+            gkey = "%s\t%s\t%s" % (q.set_path, g.receiver, g.name)
+            if gkey in want_set:
+                if not is_whole(q, g) and (q.set_path, g.receiver, g.name) not in refused:
+                    continue
+            elif not (gkey in callees and is_whole(q, g)
+                      and called_in_set(q, g, files, want_set, callees, seen)):
                 continue
             toks = goscan.tokens(extract_body(text, g.name, q.path, g.receiver).encode("utf-8"))
             for k in range(len(toks) - 1):
@@ -1401,7 +1742,7 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES):
                   "translated (a Phase 0 derivation)" % line.replace("\t", " "))
             continue
         if line in callees and pf.out is not None and is_whole(pf, fn) \
-                and called_in_set(pf, fn, files, want_set):
+                and called_in_set(pf, fn, files, want_set, callees):
             print("normalize-go: --check-scope: note: %s is outside the set but "
                   "whole, a callee of a function of the set" % line.replace("\t", " "))
             continue
@@ -1467,7 +1808,9 @@ def emit_ast_table(built):
             pre = decl_prefix(pf.package)
             types.append('("%s", %s.%sTypes)' % (pf.package, pf.lean_namespace, pre))
             pkgs.append('("%s", %s.%sPackage)' % (pf.package, pf.lean_namespace, pre))
-            if is_prog_package(group) and prog_decls(group, ROOT)[0]:
+            if link_records(group) and link_decls(group, ROOT):
+                decls.append('("%s", %s.%sLinkDecls)' % (pf.package, pf.lean_namespace, pre))
+            elif is_prog_package(group) and prog_decls(group, ROOT)[0]:
                 decls.append('("%s", %s.%sDecls)' % (pf.package, pf.lean_namespace, pre))
     def table(name, ty, items):
         out.append("")
@@ -1743,7 +2086,7 @@ def body_names(src):
                                           and toks[k - 1].text == b".")}
 
 
-def prog_decls(group, root):
+def prog_decls(group, root, with_link=False):
     """([normalized declaration], [file path]) for a program package
     (`is_prog_package`): the package-level `const` and `var` declarations its
     whole functions use, in file order (manifest order) and source order,
@@ -1761,11 +2104,20 @@ def prog_decls(group, root):
     `x` with the type and value of `e`. `go-oracle asts` checks each text
     against the pinned file's declaration with this one change made. A
     `const` declaration is kept as written. Any other used form (a grouped
-    declaration, `var x T = e`, several names) is refused here."""
-    wholes = [r for _pf, rs in group for r in rs if r.whole]
+    declaration, `var x T = e`, several names) is refused here.
+
+    With `with_link`, for the link section (`emit_link_fns`): the bodies of
+    the link functions (after their rewrites) are read too, and those of the
+    whole functions only when the package is a program package."""
+    wholes = [r for _pf, rs in group for r in rs if r.whole and not r.link]
+    if with_link and not is_prog_package(group):
+        wholes = []
     used = set()
     for r in wholes:
         used |= body_names(r.src)
+    if with_link:
+        for _pf, r in link_records(group):
+            used |= body_names(r.frag)
     found, paths = [], []
     for pf, _records in group:
         paths.append(pf.path)
@@ -1961,8 +2313,10 @@ def fragments_json(built, root):
             "package": clause,
             "declfiles": [os.path.join(root, p) for p in paths],
         }
-        if is_prog_package(group):
-            vs, vpaths = prog_decls(group, root)
+        if is_prog_package(group) or (link_records(group) and link_decls(group, root)):
+            # With link functions, the declarations are the link section's
+            # (`<pkg>LinkDecls`), which hold the whole functions' too.
+            vs, vpaths = prog_decls(group, root, with_link=bool(link_records(group)))
             if mutate in ("bump-vars", "drop-vars"):
                 m = mutate_vars(vs, mutate)
                 if m is not None:
@@ -1973,7 +2327,8 @@ def fragments_json(built, root):
             if vs:
                 entry["vars"] = "; ".join(vs)
             entry["varfiles"] = [os.path.join(root, p) for p in vpaths]
-            entry["varusers"] = [r.table_name for _q, rs in group for r in rs if r.whole]
+            entry["varusers"] = [r.table_name for _q, rs in group for r in rs
+                                 if r.whole and (r.link or is_prog_package(group))]
         out.append(entry)
     if mutate:
         sys.exit("normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS=%s: no fragment to change" % mutate)
@@ -2637,17 +2992,20 @@ def selftest_manifest(failures, expect):
 
     # selftest_manifest_roundtrip
     files = mf.load_manifest(os.path.join(ROOT, "tools", "manifest.toml"))
-    expect("selftest_manifest_roundtrip: file count", len(files), 58)
+    expect("selftest_manifest_roundtrip: file count", len(files), 59)
     expect("selftest_manifest_roundtrip: a standard-library file's path below GOROOT/src",
-           [pf.set_path for pf in files if pf.std], ["math/bits/bits.go"])
+           [pf.set_path for pf in files if pf.std],
+           ["math/bits/bits.go", "internal/byteorder/byteorder.go"])
     expect("selftest_manifest_roundtrip: function count",
-           sum(len(pf.functions) for pf in files), 328)
+           sum(len(pf.functions) for pf in files), 339)
     expect("selftest_manifest_roundtrip: functions",
            [f.name for f in files[0].functions],
            ["ConstantTimeCompare", "ConstantTimeSelect", "ConstantTimeByteEq",
             "ConstantTimeEq", "ConstantTimeCopy", "ConstantTimeLessOrEq"])
-    expect("selftest_manifest_roundtrip: compare rewrites",
-           len(files[0].functions[0].rewrites), 2)
+    expect("selftest_manifest_roundtrip: compare has no rewrite and is a link function",
+           (len(files[0].functions[0].rewrites), is_link(files[0], files[0].functions[0]),
+            files[0].translates(files[0].functions[0]),
+            files[0].translates(files[0].functions[2])), (0, True, False, True))
     expect("selftest_manifest_roundtrip: xor.go is pinned only",
            (files[1].out, files[1].functions), (None, []))
     bits_pf = [pf for pf in files if pf.std][0]
@@ -2703,25 +3061,23 @@ def selftest_manifest(failures, expect):
                                     [p for p in files if p.out is not None]], ROOT))
     fr_pkgs = [e for e in fr if "fragment" not in e]
     fr = [e for e in fr if "fragment" in e]
-    expect("selftest_fragments: one entry per function", len(fr), 328)
+    expect("selftest_fragments: one entry per function", len(fr), 339)
     expect("selftest_fragments: keys", sorted(fr[0]),
-           ["fragment", "name", "original", "rewrites", "signature"])
+           ["fragment", "name", "original", "rewrites", "sigfile", "signature", "sigsrc"])
     fiat_add = [e for e in fr if e["name"] == "nistec/fiat.P256Element.Add"]
     expect("selftest_fragments: a declaration package's function carries its head",
            [(e["sigsrc"], os.path.relpath(e["sigfile"], ROOT)) for e in fiat_add],
            [("func (e *P256Element) Add(t1, t2 *P256Element) *P256Element",
              "reference/go1.24.7/nistec/fiat/p256.go")])
     expect("selftest_fragments: one head per nistec/fiat and math/bits function and per whole "
-           "edwards25519 function, none elsewhere",
+           "or link function, none elsewhere",
            (len([e for e in fr if "sigsrc" in e]),
             all(e["name"].startswith(("nistec/fiat.", "math/bits.", "edwards25519/field.",
-                                      "edwards25519.")) for e in fr if "sigsrc" in e),
+                                      "edwards25519.", "subtle.", "internal/byteorder."))
+                for e in fr if "sigsrc" in e),
             [e["name"] for e in fr if e["name"].startswith("edwards25519/field.Element.")
              and "sigsrc" not in e]),
-           (83 + 25 + 18, True, ["edwards25519/field.Element.Equal",
-                                 "edwards25519/field.Element.IsNegative",
-                                 "edwards25519/field.Element.Absolute",
-                                 "edwards25519/field.Element.SqrtRatio"]))
+           (91 + 31 + 18 + 2 + 1, True, []))
     expect("selftest_fragments: a head with named results",
            [e["sigsrc"] for e in fr if e["name"] == "math/bits.Add64"],
            ["func Add64(x, y, carry uint64) (sum, carryOut uint64)"])
@@ -2739,7 +3095,8 @@ def selftest_manifest(failures, expect):
            "`var x = e` written `x := e`",
            fr_pkgs[1]["vars"],
            "const maskLow51Bits uint64 = (1 << 51) - 1; feZero := &Element{0, 0, 0, 0, 0}; "
-           "feOne := &Element{1, 0, 0, 0, 0}")
+           "feOne := &Element{1, 0, 0, 0, 0}; sqrtM1 := &Element{1718705420411056, "
+           "234908883556509, 2233514472574048, 2117202627021982, 765476049583133}")
 
     # The declaration normalization: comments removed, line breaks made `; `
     # where Go's semicolon rule puts one and a space elsewhere.
@@ -2767,9 +3124,21 @@ def selftest_manifest(failures, expect):
            swap_sig_params("func (e *P) Square(t *P) *P"), None)
     expect("selftest_fragments: the original is the body between the braces, tabs kept",
            fr[0]["original"].startswith("\n\t"), True)
-    expect("selftest_fragments: only ConstantTimeCompare is rewritten",
-           [e["name"] for e in fr if e["rewrites"]], ["subtle.ConstantTimeCompare"])
-    expect("selftest_fragments: its rewrite tags", fr[0]["rewrites"], ["inline-call", "typed-zero"])
+    expect("selftest_fragments: only the fiat encoders are rewritten, by const-len",
+           [(e["name"], e["rewrites"]) for e in fr if e["rewrites"]],
+           [("nistec/fiat.P%sElement.%s" % (c, m), [CONST_LEN_TAG])
+            for c in ("224", "256", "384", "521") for m in ("Bytes", "bytes")])
+    expect("selftest_fragments: ConstantTimeCompare is not rewritten", fr[0]["rewrites"], [])
+    expect("selftest_const_len: a package constant as an array length",
+           const_len("var out [p256ElementLen]byte;\nreturn e.bytes(&out)", {"p256ElementLen": "32"}),
+           ("var out [32]byte;\nreturn e.bytes(&out)", True))
+    expect("selftest_const_len: a name that is not a length, and an unknown name, are kept",
+           const_len("x := p256ElementLen + n[k]", {"p256ElementLen": "32"}),
+           ("x := p256ElementLen + n[k]", False))
+    expect("selftest_package_int_consts: p256.go's element length",
+           package_int_consts([(f, None) for f in files
+                               if f.path.endswith("nistec/fiat/p256.go")], ROOT),
+           {"p256ElementLen": "32"})
     expect("selftest_mutate_fragment: drops the first simple statement",
            mutate_fragment("a := 1;\nb := 2;\nreturn a"), ("b := 2;\nreturn a", "a := 1;"))
     expect("selftest_mutate_fragment: not a block opener or a split call",
@@ -2798,20 +3167,21 @@ def selftest_manifest(failures, expect):
             [("ConstantTimeCompare", "compare"), ("ConstantTimeSelect", "select"),
              ("ConstantTimeByteEq", "byteEq"), ("ConstantTimeEq", "eq"),
              ("ConstantTimeCopy", "copy"), ("ConstantTimeLessOrEq", "lessOrEq")]])
-    expect("selftest_ast_table: one entry per manifest function", len(entries), 328)
+    expect("selftest_ast_table: one entry per manifest function", len(entries), 339)
     expect("selftest_ast_table: a method, package-qualified",
            '("nistec/fiat.P256Element.Add", Go.Phase1.NistecFiat.Src.p256ElementAddSurface)'
            in entries, True)
     expect("selftest_ast_table: a shared module is imported once",
            table.count("import GoFips140Lean.Phase1.NistecFiatSrc\n"), 1)
     expect("selftest_ast_table: one signature per nistec/fiat and math/bits function, "
-           "and per whole edwards25519 function (25 field, 18 scalar)",
-           len([l for l in table.splitlines() if l.endswith("Sig)")]), 83 + 25 + 18)
+           "per whole edwards25519 function (25 field, 18 scalar) and per link function "
+           "(6 field, 2 subtle, 1 byteorder; the fiat ones are among its 91)",
+           len([l for l in table.splitlines() if l.endswith("Sig)")]), 91 + 31 + 18 + 2 + 1)
     expect("selftest_ast_table: the package's declarations and name",
            ('("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)' in table,
             '("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)' in table), (True, True))
     expect("selftest_ast_table: a program package's package-level declarations",
-           '("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldDecls)'
+           '("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldLinkDecls)'
            in table, True)
     expect("selftest_ast_table: none for a program package that uses none",
            "edwards25519Decls)" in table, False)
@@ -2834,7 +3204,7 @@ def selftest_manifest(failures, expect):
            ["const m uint64 = 7"])
     expect("selftest_fragments: a program package names its whole functions",
            (len(fr_pkgs[1]["varusers"]), "edwards25519/field.Element.Pow22523" in fr_pkgs[1]["varusers"],
-            "edwards25519/field.Element.Equal" in fr_pkgs[1]["varusers"]), (25, True, False))
+            "edwards25519/field.Element.Equal" in fr_pkgs[1]["varusers"]), (31, True, True))
     # The oracle's two-way package-declaration check trusts `varusers`: an
     # emptied list would let a dropped declaration pass. So the scalar
     # package's 18 whole functions are pinned by name here too.

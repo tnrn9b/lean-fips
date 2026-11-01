@@ -38,8 +38,8 @@ open Go.Fips140.Subtle.Src
 #guard Go.stmtsToSexp lessOrEqAst =
   "((define \"x32\" (conv int32 (var \"x\"))) (define \"y32\" (conv int32 (var \"y\"))) (ret (conv int (bin and (bin shr (bin sub (bin sub (var \"x32\") (var \"y32\")) (lit 1)) (lit 31)) (lit 1)))))"
 
-#guard Go.stmtsToSexp compareAst =
-  "((ifreturn (bin ne (len (var \"x\")) (len (var \"y\"))) (conv int (lit 0))) (vardecl \"v\" byte) (forcount \"i\" (len (var \"x\")) ((compound or \"v\" (bin xor (index (var \"x\") (var \"i\")) (index (var \"y\") (var \"i\")))))) (ret (conv int (bin shr (bin sub (conv uint32 (bin xor (var \"v\") (lit 0))) (lit 1)) (lit 31)))))"
+#guard Go.stmtsToSexp compareFn.body =
+  "((ifreturn (bin ne (len (var \"x\")) (len (var \"y\"))) (conv int (lit 0))) (vardecl \"v\" byte) (forcount \"i\" (len (var \"x\")) ((compound or \"v\" (bin xor (index (var \"x\") (var \"i\")) (index (var \"y\") (var \"i\")))))) (callto (pvar \"%t0\") \"subtle.ConstantTimeByteEq\" ((var \"v\") (conv uint8 (lit 0)))) (ret (var \"%t0\")))"
 
 #guard Go.stmtsToSexp copyAst =
   "((ifpanic (bin ne (len (var \"x\")) (len (var \"y\"))) \"subtle: slices have different lengths\") (define \"xmask\" (conv byte (bin sub (var \"v\") (lit 1)))) (define \"ymask\" (conv byte (bnot (bin sub (var \"v\") (lit 1))))) (forcount \"i\" (len (var \"x\")) ((assignidx (var \"x\") (var \"i\") (bin or (bin and (index (var \"x\") (var \"i\")) (var \"xmask\")) (bin and (index (var \"y\") (var \"i\")) (var \"ymask\")))))))"

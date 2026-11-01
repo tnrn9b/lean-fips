@@ -70,11 +70,36 @@ derived, each translated whole with its signature. The copy was
 taken from a go1.24.13 GOROOT after checking that its sha256 is the
 go1.24.7 one above: the file is byte-identical across the two releases.
 
+## internal/byteorder/byteorder.go — outside fips140
+
+    file     internal/byteorder/byteorder.go
+    go       go1.24.7
+    sha256   c31dade373ba9a6970fdec0943cdf95b2a8ae1f0e057fdd581e50165aca26fbb
+
+Like `math/bits/bits.go`, it sits at its path below `GOROOT/src` and is
+marked `std = true` in the manifest. It is pinned whole; only
+`LEPutUint64`, which the edwards25519 field's `Element.bytes` calls, is
+derived, translated whole as the function `byteorder.LEPutUint64` of the
+package `byteorder`. The copy was taken from a go1.24.13 GOROOT after
+checking that its sha256 is the go1.24.7 one above, read from the
+`go1.24.7` tag: the file is byte-identical across the two releases.
+
+**Skipped: `crypto/internal/fips140deps/byteorder`.** `edwards25519/field`
+imports this package, not `internal/byteorder`. It is a forwarding package
+(go1.24.7 sha256 `0d162e306577f27a6f0bb14258205abc1a60ab424b6a42620625e897d412a1c3`,
+the same in go1.24.13): its `LEPutUint64(b, v)` is the one statement
+`byteorder.LEPutUint64(b, v)`, a call of `internal/byteorder`'s function with
+the same arguments, and it declares nothing else the field uses. It is not
+pinned, and the field's `byteorder.LEPutUint64` is resolved to
+`internal/byteorder`'s function under the package name `byteorder`. The
+forwarding call is the only step left out; Go's inliner removes it too.
+
 ## Licence
 
 The files in this directory are copied unmodified from the Go source tree,
 go1.24.7, `src/crypto/internal/fips140` (and `src/math/bits` for
-`math/bits/bits.go`). They are distributed under the Go
+`math/bits/bits.go`, `src/internal/byteorder` for
+`internal/byteorder/byteorder.go`). They are distributed under the Go
 licence (the `LICENSE` file at the root of the Go tree), reproduced here:
 
     Copyright 2009 The Go Authors.

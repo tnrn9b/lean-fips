@@ -34,8 +34,10 @@
     tools/normalize-go.py: tabs expanded, comments removed, common
     indentation removed, `;` between statements, and a slash that touches
     a following minus sign spaced apart from it.
-    No function in this module has a fragment rewrite, so this is also the
-    text that is parsed.
+    This is also the text that is parsed, except where `<prefix>Fragment`
+    is given: there the one rewrite `const-len` (`CONST_LEN_TAG` in
+    tools/normalize-go.py) has written a package constant used as an
+    array length as its literal value, and `<prefix>Fragment` is parsed.
   * `<prefix>Surface` — `<prefix>Src` parsed by the `go` grammar. A body the
     grammar refuses fails to elaborate here, at the definition that names it.
     Each is declared under `set_option maxRecDepth`, for the code generator
@@ -67,91 +69,100 @@
   `translated` for a function with a `<prefix>Ast` and `lowerFn` for a whole
   function.
 
-  | function             | prefix               | lower    |
-  |----------------------|----------------------|----------|
-  | P224Element.One      | p224ElementOne       | exprStmt |
-  | P224Element.Equal    | p224ElementEqual     | call     |
-  | P224Element.Set      | p224ElementSet       | assign   |
-  | P224Element.Add      | p224ElementAdd       | lowerFn  |
-  | P224Element.Sub      | p224ElementSub       | lowerFn  |
-  | P224Element.Mul      | p224ElementMul       | lowerFn  |
-  | P224Element.Square   | p224ElementSquare    | lowerFn  |
-  | P224Element.Select   | p224ElementSelect    | lowerFn  |
-  | p224InvertEndianness | p224InvertEndianness | binop    |
-  | p224CmovznzU64       | p224CmovznzU64       | lowerFn  |
-  | p224Mul              | p224Mul              | lowerFn  |
-  | p224Square           | p224Square           | lowerFn  |
-  | p224Add              | p224Add              | lowerFn  |
-  | p224Sub              | p224Sub              | lowerFn  |
-  | p224SetOne           | p224SetOne           | lowerFn  |
-  | p224FromMontgomery   | p224FromMontgomery   | lowerFn  |
-  | p224ToMontgomery     | p224ToMontgomery     | lowerFn  |
-  | p224Selectznz        | p224Selectznz        | lowerFn  |
-  | p224ToBytes          | p224ToBytes          | lowerFn  |
-  | p224FromBytes        | p224FromBytes        | lowerFn  |
-  | P256Element.One      | p256ElementOne       | exprStmt |
-  | P256Element.Equal    | p256ElementEqual     | call     |
-  | P256Element.Set      | p256ElementSet       | assign   |
-  | P256Element.Add      | p256ElementAdd       | lowerFn  |
-  | P256Element.Sub      | p256ElementSub       | lowerFn  |
-  | P256Element.Mul      | p256ElementMul       | lowerFn  |
-  | P256Element.Square   | p256ElementSquare    | lowerFn  |
-  | P256Element.Select   | p256ElementSelect    | lowerFn  |
-  | p256InvertEndianness | p256InvertEndianness | binop    |
-  | p256CmovznzU64       | p256CmovznzU64       | lowerFn  |
-  | p256Mul              | p256Mul              | lowerFn  |
-  | p256Square           | p256Square           | lowerFn  |
-  | p256Add              | p256Add              | lowerFn  |
-  | p256Sub              | p256Sub              | lowerFn  |
-  | p256SetOne           | p256SetOne           | lowerFn  |
-  | p256FromMontgomery   | p256FromMontgomery   | lowerFn  |
-  | p256ToMontgomery     | p256ToMontgomery     | lowerFn  |
-  | p256Selectznz        | p256Selectznz        | lowerFn  |
-  | p256ToBytes          | p256ToBytes          | lowerFn  |
-  | p256FromBytes        | p256FromBytes        | lowerFn  |
-  | P384Element.One      | p384ElementOne       | exprStmt |
-  | P384Element.Equal    | p384ElementEqual     | call     |
-  | P384Element.Set      | p384ElementSet       | assign   |
-  | P384Element.Add      | p384ElementAdd       | lowerFn  |
-  | P384Element.Sub      | p384ElementSub       | lowerFn  |
-  | P384Element.Mul      | p384ElementMul       | lowerFn  |
-  | P384Element.Square   | p384ElementSquare    | lowerFn  |
-  | P384Element.Select   | p384ElementSelect    | lowerFn  |
-  | p384InvertEndianness | p384InvertEndianness | binop    |
-  | p384CmovznzU64       | p384CmovznzU64       | lowerFn  |
-  | p384Mul              | p384Mul              | lowerFn  |
-  | p384Square           | p384Square           | lowerFn  |
-  | p384Add              | p384Add              | lowerFn  |
-  | p384Sub              | p384Sub              | lowerFn  |
-  | p384SetOne           | p384SetOne           | lowerFn  |
-  | p384FromMontgomery   | p384FromMontgomery   | lowerFn  |
-  | p384ToMontgomery     | p384ToMontgomery     | lowerFn  |
-  | p384Selectznz        | p384Selectznz        | lowerFn  |
-  | p384ToBytes          | p384ToBytes          | lowerFn  |
-  | p384FromBytes        | p384FromBytes        | lowerFn  |
-  | P521Element.One      | p521ElementOne       | exprStmt |
-  | P521Element.Equal    | p521ElementEqual     | call     |
-  | P521Element.Set      | p521ElementSet       | assign   |
-  | P521Element.Add      | p521ElementAdd       | lowerFn  |
-  | P521Element.Sub      | p521ElementSub       | lowerFn  |
-  | P521Element.Mul      | p521ElementMul       | lowerFn  |
-  | P521Element.Square   | p521ElementSquare    | lowerFn  |
-  | P521Element.Select   | p521ElementSelect    | lowerFn  |
-  | p521InvertEndianness | p521InvertEndianness | binop    |
-  | p521CmovznzU64       | p521CmovznzU64       | lowerFn  |
-  | p521Mul              | p521Mul              | lowerFn  |
-  | p521Square           | p521Square           | lowerFn  |
-  | p521Add              | p521Add              | lowerFn  |
-  | p521Sub              | p521Sub              | lowerFn  |
-  | p521SetOne           | p521SetOne           | lowerFn  |
-  | p521FromMontgomery   | p521FromMontgomery   | lowerFn  |
-  | p521ToMontgomery     | p521ToMontgomery     | lowerFn  |
-  | p521Selectznz        | p521Selectznz        | lowerFn  |
-  | p521ToBytes          | p521ToBytes          | lowerFn  |
-  | p521FromBytes        | p521FromBytes        | lowerFn  |
+  | function             | prefix               | lower       |
+  |----------------------|----------------------|-------------|
+  | P224Element.One      | p224ElementOne       | lowerProgFn |
+  | P224Element.Equal    | p224ElementEqual     | lowerProgFn |
+  | P224Element.Set      | p224ElementSet       | lowerProgFn |
+  | P224Element.Bytes    | p224ElementBytes     | lowerProgFn |
+  | P224Element.bytes    | p224ElementBytes2    | lowerProgFn |
+  | P224Element.Add      | p224ElementAdd       | lowerFn     |
+  | P224Element.Sub      | p224ElementSub       | lowerFn     |
+  | P224Element.Mul      | p224ElementMul       | lowerFn     |
+  | P224Element.Square   | p224ElementSquare    | lowerFn     |
+  | P224Element.Select   | p224ElementSelect    | lowerFn     |
+  | p224InvertEndianness | p224InvertEndianness | lowerProgFn |
+  | p224CmovznzU64       | p224CmovznzU64       | lowerFn     |
+  | p224Mul              | p224Mul              | lowerFn     |
+  | p224Square           | p224Square           | lowerFn     |
+  | p224Add              | p224Add              | lowerFn     |
+  | p224Sub              | p224Sub              | lowerFn     |
+  | p224SetOne           | p224SetOne           | lowerFn     |
+  | p224FromMontgomery   | p224FromMontgomery   | lowerFn     |
+  | p224ToMontgomery     | p224ToMontgomery     | lowerFn     |
+  | p224Selectznz        | p224Selectznz        | lowerFn     |
+  | p224ToBytes          | p224ToBytes          | lowerFn     |
+  | p224FromBytes        | p224FromBytes        | lowerFn     |
+  | P256Element.One      | p256ElementOne       | lowerProgFn |
+  | P256Element.Equal    | p256ElementEqual     | lowerProgFn |
+  | P256Element.Set      | p256ElementSet       | lowerProgFn |
+  | P256Element.Bytes    | p256ElementBytes     | lowerProgFn |
+  | P256Element.bytes    | p256ElementBytes2    | lowerProgFn |
+  | P256Element.Add      | p256ElementAdd       | lowerFn     |
+  | P256Element.Sub      | p256ElementSub       | lowerFn     |
+  | P256Element.Mul      | p256ElementMul       | lowerFn     |
+  | P256Element.Square   | p256ElementSquare    | lowerFn     |
+  | P256Element.Select   | p256ElementSelect    | lowerFn     |
+  | p256InvertEndianness | p256InvertEndianness | lowerProgFn |
+  | p256CmovznzU64       | p256CmovznzU64       | lowerFn     |
+  | p256Mul              | p256Mul              | lowerFn     |
+  | p256Square           | p256Square           | lowerFn     |
+  | p256Add              | p256Add              | lowerFn     |
+  | p256Sub              | p256Sub              | lowerFn     |
+  | p256SetOne           | p256SetOne           | lowerFn     |
+  | p256FromMontgomery   | p256FromMontgomery   | lowerFn     |
+  | p256ToMontgomery     | p256ToMontgomery     | lowerFn     |
+  | p256Selectznz        | p256Selectznz        | lowerFn     |
+  | p256ToBytes          | p256ToBytes          | lowerFn     |
+  | p256FromBytes        | p256FromBytes        | lowerFn     |
+  | P384Element.One      | p384ElementOne       | lowerProgFn |
+  | P384Element.Equal    | p384ElementEqual     | lowerProgFn |
+  | P384Element.Set      | p384ElementSet       | lowerProgFn |
+  | P384Element.Bytes    | p384ElementBytes     | lowerProgFn |
+  | P384Element.bytes    | p384ElementBytes2    | lowerProgFn |
+  | P384Element.Add      | p384ElementAdd       | lowerFn     |
+  | P384Element.Sub      | p384ElementSub       | lowerFn     |
+  | P384Element.Mul      | p384ElementMul       | lowerFn     |
+  | P384Element.Square   | p384ElementSquare    | lowerFn     |
+  | P384Element.Select   | p384ElementSelect    | lowerFn     |
+  | p384InvertEndianness | p384InvertEndianness | lowerProgFn |
+  | p384CmovznzU64       | p384CmovznzU64       | lowerFn     |
+  | p384Mul              | p384Mul              | lowerFn     |
+  | p384Square           | p384Square           | lowerFn     |
+  | p384Add              | p384Add              | lowerFn     |
+  | p384Sub              | p384Sub              | lowerFn     |
+  | p384SetOne           | p384SetOne           | lowerFn     |
+  | p384FromMontgomery   | p384FromMontgomery   | lowerFn     |
+  | p384ToMontgomery     | p384ToMontgomery     | lowerFn     |
+  | p384Selectznz        | p384Selectznz        | lowerFn     |
+  | p384ToBytes          | p384ToBytes          | lowerFn     |
+  | p384FromBytes        | p384FromBytes        | lowerFn     |
+  | P521Element.One      | p521ElementOne       | lowerProgFn |
+  | P521Element.Equal    | p521ElementEqual     | lowerProgFn |
+  | P521Element.Set      | p521ElementSet       | lowerProgFn |
+  | P521Element.Bytes    | p521ElementBytes     | lowerProgFn |
+  | P521Element.bytes    | p521ElementBytes2    | lowerProgFn |
+  | P521Element.Add      | p521ElementAdd       | lowerFn     |
+  | P521Element.Sub      | p521ElementSub       | lowerFn     |
+  | P521Element.Mul      | p521ElementMul       | lowerFn     |
+  | P521Element.Square   | p521ElementSquare    | lowerFn     |
+  | P521Element.Select   | p521ElementSelect    | lowerFn     |
+  | p521InvertEndianness | p521InvertEndianness | lowerProgFn |
+  | p521CmovznzU64       | p521CmovznzU64       | lowerFn     |
+  | p521Mul              | p521Mul              | lowerFn     |
+  | p521Square           | p521Square           | lowerFn     |
+  | p521Add              | p521Add              | lowerFn     |
+  | p521Sub              | p521Sub              | lowerFn     |
+  | p521SetOne           | p521SetOne           | lowerFn     |
+  | p521FromMontgomery   | p521FromMontgomery   | lowerFn     |
+  | p521ToMontgomery     | p521ToMontgomery     | lowerFn     |
+  | p521Selectznz        | p521Selectznz        | lowerFn     |
+  | p521ToBytes          | p521ToBytes          | lowerFn     |
+  | p521FromBytes        | p521FromBytes        | lowerFn     |
 -/
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Lower
+import GoFips140Lean.Fips140.SubtleSrc
 
 namespace Go.Phase1.NistecFiat.Src
 
@@ -167,16 +178,10 @@ def p224ElementOneSrc : String :=
   "p224SetOne(&e.x);\nreturn e"
 
 set_option maxRecDepth 100000 in
-/-- `P224Element.One`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `P224Element.One`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p224ElementOneFn`, at the end. -/
 def p224ElementOneSurface : List Go.Surface.SStmt :=
   fromExternal go "p224SetOne(&e.x);\nreturn e"
-
--- `Go.lower` refuses `P224Element.One` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p224ElementOneSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `P224Element.One`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -198,16 +203,10 @@ def p224ElementEqualSrc : String :=
   "eBytes := e.Bytes();\ntBytes := t.Bytes();\nreturn subtle.ConstantTimeCompare(eBytes, tBytes)"
 
 set_option maxRecDepth 100000 in
-/-- `P224Element.Equal`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
+/-- `P224Element.Equal`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p224ElementEqualFn`, at the end. -/
 def p224ElementEqualSurface : List Go.Surface.SStmt :=
   fromExternal go "eBytes := e.Bytes();\ntBytes := t.Bytes();\nreturn subtle.ConstantTimeCompare(eBytes, tBytes)"
-
--- `Go.lower` refuses `P224Element.Equal` at `call`, as tools/refusals.tsv records:
--- callee or arity (want len(e), min(a, b) or T(e)).
-#guard (match Go.lower p224ElementEqualSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-- `P224Element.Equal`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -229,16 +228,10 @@ def p224ElementSetSrc : String :=
   "e.x = t.x;\nreturn e"
 
 set_option maxRecDepth 100000 in
-/-- `P224Element.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
+/-- `P224Element.Set`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p224ElementSetFn`, at the end. -/
 def p224ElementSetSurface : List Go.Surface.SStmt :=
   fromExternal go "e.x = t.x;\nreturn e"
-
--- `Go.lower` refuses `P224Element.Set` at `assign`, as tools/refusals.tsv records:
--- one target (a name or x[i]) and one value.
-#guard (match Go.lower p224ElementSetSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 /-- `P224Element.Set`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -248,6 +241,68 @@ def p224ElementSetSigSrc : String :=
 /-- `P224Element.Set`'s signature, parsed by the `go_sig` grammar. -/
 def p224ElementSetSig : Go.Surface.SSig :=
   fromExternal go_sig "func (e *P224Element) Set(t *P224Element) *P224Element"
+
+/-! ### `P224Element.Bytes` (p224.go) -/
+
+/-- `P224Element.Bytes`'s body, byte-exact from the pinned file. -/
+def p224ElementBytesGoSrc : String :=
+  "\n\t// This function is outlined to make the allocations inline in the caller\n\t// rather than happen on the heap.\n\tvar out [p224ElementLen]byte\n\treturn e.bytes(&out)\n"
+
+/-- `P224Element.Bytes`'s body after mechanical normalization. -/
+def p224ElementBytesSrc : String :=
+  "var out [p224ElementLen]byte;\nreturn e.bytes(&out)"
+
+/-- `P224Element.Bytes`'s body after the rewrite `const-len`: each package constant used as
+    an array length written as its value. -/
+def p224ElementBytesFragment : String :=
+  "var out [28]byte;\nreturn e.bytes(&out)"
+
+-- The rewrite changed the text.
+#guard p224ElementBytesFragment ≠ p224ElementBytesSrc
+
+set_option maxRecDepth 100000 in
+/-- `P224Element.Bytes`'s body after the rewrites `const-len` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p224ElementBytesFn`, at the end. -/
+def p224ElementBytesSurface : List Go.Surface.SStmt :=
+  fromExternal go "var out [28]byte;\nreturn e.bytes(&out)"
+
+/-- `P224Element.Bytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py)
+    and the rewrite `const-len`. -/
+def p224ElementBytesSigSrc : String :=
+  "func (e *P224Element) Bytes() []byte"
+
+/-- `P224Element.Bytes`'s signature, parsed by the `go_sig` grammar. -/
+def p224ElementBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P224Element) Bytes() []byte"
+
+/-! ### `P224Element.bytes` (p224.go) -/
+
+/-- `P224Element.bytes`'s body, byte-exact from the pinned file. -/
+def p224ElementBytes2GoSrc : String :=
+  "\n\tvar tmp p224NonMontgomeryDomainFieldElement\n\tp224FromMontgomery(&tmp, &e.x)\n\tp224ToBytes(out, (*p224UntypedFieldElement)(&tmp))\n\tp224InvertEndianness(out[:])\n\treturn out[:]\n"
+
+/-- `P224Element.bytes`'s body after mechanical normalization. -/
+def p224ElementBytes2Src : String :=
+  "var tmp p224NonMontgomeryDomainFieldElement;\np224FromMontgomery(&tmp, &e.x);\np224ToBytes(out, (*p224UntypedFieldElement)(&tmp));\np224InvertEndianness(out[:]);\nreturn out[:]"
+
+set_option maxRecDepth 100000 in
+/-- `P224Element.bytes`'s body after the rewrites `const-len` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p224ElementBytes2Fn`, at the end. -/
+def p224ElementBytes2Surface : List Go.Surface.SStmt :=
+  fromExternal go "var tmp p224NonMontgomeryDomainFieldElement;\np224FromMontgomery(&tmp, &e.x);\np224ToBytes(out, (*p224UntypedFieldElement)(&tmp));\np224InvertEndianness(out[:]);\nreturn out[:]"
+
+/-- `P224Element.bytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py)
+    and the rewrite `const-len`. -/
+def p224ElementBytes2SigSrc : String :=
+  "func (e *P224Element) bytes(out *[28]byte) []byte"
+
+/-- `P224Element.bytes`'s signature, parsed by the `go_sig` grammar. -/
+def p224ElementBytes2Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P224Element) bytes(out *[28]byte) []byte"
 
 /-! ### `P224Element.Add` (p224.go) -/
 
@@ -385,16 +440,10 @@ def p224InvertEndiannessSrc : String :=
   "for i := 0; i < len(v)/2; i++ {\n    v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]\n}"
 
 set_option maxRecDepth 100000 in
-/-- `p224InvertEndianness`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `binop` (tools/refusals.tsv): operator /. -/
+/-- `p224InvertEndianness`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p224InvertEndiannessFn`, at the end. -/
 def p224InvertEndiannessSurface : List Go.Surface.SStmt :=
   fromExternal go "for i := 0; i < len(v)/2; i++ {\n    v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]\n}"
-
--- `Go.lower` refuses `p224InvertEndianness` at `binop`, as tools/refusals.tsv records:
--- operator /.
-#guard (match Go.lower p224InvertEndiannessSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("binop", "operator /")
 
 /-- `p224InvertEndianness`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -691,16 +740,10 @@ def p256ElementOneSrc : String :=
   "p256SetOne(&e.x);\nreturn e"
 
 set_option maxRecDepth 100000 in
-/-- `P256Element.One`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `P256Element.One`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256ElementOneFn`, at the end. -/
 def p256ElementOneSurface : List Go.Surface.SStmt :=
   fromExternal go "p256SetOne(&e.x);\nreturn e"
-
--- `Go.lower` refuses `P256Element.One` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p256ElementOneSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `P256Element.One`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -722,16 +765,10 @@ def p256ElementEqualSrc : String :=
   "eBytes := e.Bytes();\ntBytes := t.Bytes();\nreturn subtle.ConstantTimeCompare(eBytes, tBytes)"
 
 set_option maxRecDepth 100000 in
-/-- `P256Element.Equal`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
+/-- `P256Element.Equal`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256ElementEqualFn`, at the end. -/
 def p256ElementEqualSurface : List Go.Surface.SStmt :=
   fromExternal go "eBytes := e.Bytes();\ntBytes := t.Bytes();\nreturn subtle.ConstantTimeCompare(eBytes, tBytes)"
-
--- `Go.lower` refuses `P256Element.Equal` at `call`, as tools/refusals.tsv records:
--- callee or arity (want len(e), min(a, b) or T(e)).
-#guard (match Go.lower p256ElementEqualSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-- `P256Element.Equal`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -753,16 +790,10 @@ def p256ElementSetSrc : String :=
   "e.x = t.x;\nreturn e"
 
 set_option maxRecDepth 100000 in
-/-- `P256Element.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
+/-- `P256Element.Set`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256ElementSetFn`, at the end. -/
 def p256ElementSetSurface : List Go.Surface.SStmt :=
   fromExternal go "e.x = t.x;\nreturn e"
-
--- `Go.lower` refuses `P256Element.Set` at `assign`, as tools/refusals.tsv records:
--- one target (a name or x[i]) and one value.
-#guard (match Go.lower p256ElementSetSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 /-- `P256Element.Set`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -772,6 +803,68 @@ def p256ElementSetSigSrc : String :=
 /-- `P256Element.Set`'s signature, parsed by the `go_sig` grammar. -/
 def p256ElementSetSig : Go.Surface.SSig :=
   fromExternal go_sig "func (e *P256Element) Set(t *P256Element) *P256Element"
+
+/-! ### `P256Element.Bytes` (p256.go) -/
+
+/-- `P256Element.Bytes`'s body, byte-exact from the pinned file. -/
+def p256ElementBytesGoSrc : String :=
+  "\n\t// This function is outlined to make the allocations inline in the caller\n\t// rather than happen on the heap.\n\tvar out [p256ElementLen]byte\n\treturn e.bytes(&out)\n"
+
+/-- `P256Element.Bytes`'s body after mechanical normalization. -/
+def p256ElementBytesSrc : String :=
+  "var out [p256ElementLen]byte;\nreturn e.bytes(&out)"
+
+/-- `P256Element.Bytes`'s body after the rewrite `const-len`: each package constant used as
+    an array length written as its value. -/
+def p256ElementBytesFragment : String :=
+  "var out [32]byte;\nreturn e.bytes(&out)"
+
+-- The rewrite changed the text.
+#guard p256ElementBytesFragment ≠ p256ElementBytesSrc
+
+set_option maxRecDepth 100000 in
+/-- `P256Element.Bytes`'s body after the rewrites `const-len` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256ElementBytesFn`, at the end. -/
+def p256ElementBytesSurface : List Go.Surface.SStmt :=
+  fromExternal go "var out [32]byte;\nreturn e.bytes(&out)"
+
+/-- `P256Element.Bytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py)
+    and the rewrite `const-len`. -/
+def p256ElementBytesSigSrc : String :=
+  "func (e *P256Element) Bytes() []byte"
+
+/-- `P256Element.Bytes`'s signature, parsed by the `go_sig` grammar. -/
+def p256ElementBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P256Element) Bytes() []byte"
+
+/-! ### `P256Element.bytes` (p256.go) -/
+
+/-- `P256Element.bytes`'s body, byte-exact from the pinned file. -/
+def p256ElementBytes2GoSrc : String :=
+  "\n\tvar tmp p256NonMontgomeryDomainFieldElement\n\tp256FromMontgomery(&tmp, &e.x)\n\tp256ToBytes(out, (*p256UntypedFieldElement)(&tmp))\n\tp256InvertEndianness(out[:])\n\treturn out[:]\n"
+
+/-- `P256Element.bytes`'s body after mechanical normalization. -/
+def p256ElementBytes2Src : String :=
+  "var tmp p256NonMontgomeryDomainFieldElement;\np256FromMontgomery(&tmp, &e.x);\np256ToBytes(out, (*p256UntypedFieldElement)(&tmp));\np256InvertEndianness(out[:]);\nreturn out[:]"
+
+set_option maxRecDepth 100000 in
+/-- `P256Element.bytes`'s body after the rewrites `const-len` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256ElementBytes2Fn`, at the end. -/
+def p256ElementBytes2Surface : List Go.Surface.SStmt :=
+  fromExternal go "var tmp p256NonMontgomeryDomainFieldElement;\np256FromMontgomery(&tmp, &e.x);\np256ToBytes(out, (*p256UntypedFieldElement)(&tmp));\np256InvertEndianness(out[:]);\nreturn out[:]"
+
+/-- `P256Element.bytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py)
+    and the rewrite `const-len`. -/
+def p256ElementBytes2SigSrc : String :=
+  "func (e *P256Element) bytes(out *[32]byte) []byte"
+
+/-- `P256Element.bytes`'s signature, parsed by the `go_sig` grammar. -/
+def p256ElementBytes2Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P256Element) bytes(out *[32]byte) []byte"
 
 /-! ### `P256Element.Add` (p256.go) -/
 
@@ -909,16 +1002,10 @@ def p256InvertEndiannessSrc : String :=
   "for i := 0; i < len(v)/2; i++ {\n    v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]\n}"
 
 set_option maxRecDepth 100000 in
-/-- `p256InvertEndianness`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `binop` (tools/refusals.tsv): operator /. -/
+/-- `p256InvertEndianness`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256InvertEndiannessFn`, at the end. -/
 def p256InvertEndiannessSurface : List Go.Surface.SStmt :=
   fromExternal go "for i := 0; i < len(v)/2; i++ {\n    v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]\n}"
-
--- `Go.lower` refuses `p256InvertEndianness` at `binop`, as tools/refusals.tsv records:
--- operator /.
-#guard (match Go.lower p256InvertEndiannessSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("binop", "operator /")
 
 /-- `p256InvertEndianness`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1215,16 +1302,10 @@ def p384ElementOneSrc : String :=
   "p384SetOne(&e.x);\nreturn e"
 
 set_option maxRecDepth 100000 in
-/-- `P384Element.One`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `P384Element.One`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384ElementOneFn`, at the end. -/
 def p384ElementOneSurface : List Go.Surface.SStmt :=
   fromExternal go "p384SetOne(&e.x);\nreturn e"
-
--- `Go.lower` refuses `P384Element.One` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p384ElementOneSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `P384Element.One`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1246,16 +1327,10 @@ def p384ElementEqualSrc : String :=
   "eBytes := e.Bytes();\ntBytes := t.Bytes();\nreturn subtle.ConstantTimeCompare(eBytes, tBytes)"
 
 set_option maxRecDepth 100000 in
-/-- `P384Element.Equal`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
+/-- `P384Element.Equal`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384ElementEqualFn`, at the end. -/
 def p384ElementEqualSurface : List Go.Surface.SStmt :=
   fromExternal go "eBytes := e.Bytes();\ntBytes := t.Bytes();\nreturn subtle.ConstantTimeCompare(eBytes, tBytes)"
-
--- `Go.lower` refuses `P384Element.Equal` at `call`, as tools/refusals.tsv records:
--- callee or arity (want len(e), min(a, b) or T(e)).
-#guard (match Go.lower p384ElementEqualSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-- `P384Element.Equal`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1277,16 +1352,10 @@ def p384ElementSetSrc : String :=
   "e.x = t.x;\nreturn e"
 
 set_option maxRecDepth 100000 in
-/-- `P384Element.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
+/-- `P384Element.Set`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384ElementSetFn`, at the end. -/
 def p384ElementSetSurface : List Go.Surface.SStmt :=
   fromExternal go "e.x = t.x;\nreturn e"
-
--- `Go.lower` refuses `P384Element.Set` at `assign`, as tools/refusals.tsv records:
--- one target (a name or x[i]) and one value.
-#guard (match Go.lower p384ElementSetSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 /-- `P384Element.Set`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1296,6 +1365,68 @@ def p384ElementSetSigSrc : String :=
 /-- `P384Element.Set`'s signature, parsed by the `go_sig` grammar. -/
 def p384ElementSetSig : Go.Surface.SSig :=
   fromExternal go_sig "func (e *P384Element) Set(t *P384Element) *P384Element"
+
+/-! ### `P384Element.Bytes` (p384.go) -/
+
+/-- `P384Element.Bytes`'s body, byte-exact from the pinned file. -/
+def p384ElementBytesGoSrc : String :=
+  "\n\t// This function is outlined to make the allocations inline in the caller\n\t// rather than happen on the heap.\n\tvar out [p384ElementLen]byte\n\treturn e.bytes(&out)\n"
+
+/-- `P384Element.Bytes`'s body after mechanical normalization. -/
+def p384ElementBytesSrc : String :=
+  "var out [p384ElementLen]byte;\nreturn e.bytes(&out)"
+
+/-- `P384Element.Bytes`'s body after the rewrite `const-len`: each package constant used as
+    an array length written as its value. -/
+def p384ElementBytesFragment : String :=
+  "var out [48]byte;\nreturn e.bytes(&out)"
+
+-- The rewrite changed the text.
+#guard p384ElementBytesFragment ≠ p384ElementBytesSrc
+
+set_option maxRecDepth 100000 in
+/-- `P384Element.Bytes`'s body after the rewrites `const-len` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384ElementBytesFn`, at the end. -/
+def p384ElementBytesSurface : List Go.Surface.SStmt :=
+  fromExternal go "var out [48]byte;\nreturn e.bytes(&out)"
+
+/-- `P384Element.Bytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py)
+    and the rewrite `const-len`. -/
+def p384ElementBytesSigSrc : String :=
+  "func (e *P384Element) Bytes() []byte"
+
+/-- `P384Element.Bytes`'s signature, parsed by the `go_sig` grammar. -/
+def p384ElementBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P384Element) Bytes() []byte"
+
+/-! ### `P384Element.bytes` (p384.go) -/
+
+/-- `P384Element.bytes`'s body, byte-exact from the pinned file. -/
+def p384ElementBytes2GoSrc : String :=
+  "\n\tvar tmp p384NonMontgomeryDomainFieldElement\n\tp384FromMontgomery(&tmp, &e.x)\n\tp384ToBytes(out, (*p384UntypedFieldElement)(&tmp))\n\tp384InvertEndianness(out[:])\n\treturn out[:]\n"
+
+/-- `P384Element.bytes`'s body after mechanical normalization. -/
+def p384ElementBytes2Src : String :=
+  "var tmp p384NonMontgomeryDomainFieldElement;\np384FromMontgomery(&tmp, &e.x);\np384ToBytes(out, (*p384UntypedFieldElement)(&tmp));\np384InvertEndianness(out[:]);\nreturn out[:]"
+
+set_option maxRecDepth 100000 in
+/-- `P384Element.bytes`'s body after the rewrites `const-len` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384ElementBytes2Fn`, at the end. -/
+def p384ElementBytes2Surface : List Go.Surface.SStmt :=
+  fromExternal go "var tmp p384NonMontgomeryDomainFieldElement;\np384FromMontgomery(&tmp, &e.x);\np384ToBytes(out, (*p384UntypedFieldElement)(&tmp));\np384InvertEndianness(out[:]);\nreturn out[:]"
+
+/-- `P384Element.bytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py)
+    and the rewrite `const-len`. -/
+def p384ElementBytes2SigSrc : String :=
+  "func (e *P384Element) bytes(out *[48]byte) []byte"
+
+/-- `P384Element.bytes`'s signature, parsed by the `go_sig` grammar. -/
+def p384ElementBytes2Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P384Element) bytes(out *[48]byte) []byte"
 
 /-! ### `P384Element.Add` (p384.go) -/
 
@@ -1433,16 +1564,10 @@ def p384InvertEndiannessSrc : String :=
   "for i := 0; i < len(v)/2; i++ {\n    v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]\n}"
 
 set_option maxRecDepth 100000 in
-/-- `p384InvertEndianness`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `binop` (tools/refusals.tsv): operator /. -/
+/-- `p384InvertEndianness`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384InvertEndiannessFn`, at the end. -/
 def p384InvertEndiannessSurface : List Go.Surface.SStmt :=
   fromExternal go "for i := 0; i < len(v)/2; i++ {\n    v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]\n}"
-
--- `Go.lower` refuses `p384InvertEndianness` at `binop`, as tools/refusals.tsv records:
--- operator /.
-#guard (match Go.lower p384InvertEndiannessSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("binop", "operator /")
 
 /-- `p384InvertEndianness`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1739,16 +1864,10 @@ def p521ElementOneSrc : String :=
   "p521SetOne(&e.x);\nreturn e"
 
 set_option maxRecDepth 100000 in
-/-- `P521Element.One`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `P521Element.One`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521ElementOneFn`, at the end. -/
 def p521ElementOneSurface : List Go.Surface.SStmt :=
   fromExternal go "p521SetOne(&e.x);\nreturn e"
-
--- `Go.lower` refuses `P521Element.One` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p521ElementOneSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `P521Element.One`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1770,16 +1889,10 @@ def p521ElementEqualSrc : String :=
   "eBytes := e.Bytes();\ntBytes := t.Bytes();\nreturn subtle.ConstantTimeCompare(eBytes, tBytes)"
 
 set_option maxRecDepth 100000 in
-/-- `P521Element.Equal`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
+/-- `P521Element.Equal`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521ElementEqualFn`, at the end. -/
 def p521ElementEqualSurface : List Go.Surface.SStmt :=
   fromExternal go "eBytes := e.Bytes();\ntBytes := t.Bytes();\nreturn subtle.ConstantTimeCompare(eBytes, tBytes)"
-
--- `Go.lower` refuses `P521Element.Equal` at `call`, as tools/refusals.tsv records:
--- callee or arity (want len(e), min(a, b) or T(e)).
-#guard (match Go.lower p521ElementEqualSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-- `P521Element.Equal`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1801,16 +1914,10 @@ def p521ElementSetSrc : String :=
   "e.x = t.x;\nreturn e"
 
 set_option maxRecDepth 100000 in
-/-- `P521Element.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
+/-- `P521Element.Set`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521ElementSetFn`, at the end. -/
 def p521ElementSetSurface : List Go.Surface.SStmt :=
   fromExternal go "e.x = t.x;\nreturn e"
-
--- `Go.lower` refuses `P521Element.Set` at `assign`, as tools/refusals.tsv records:
--- one target (a name or x[i]) and one value.
-#guard (match Go.lower p521ElementSetSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 /-- `P521Element.Set`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1820,6 +1927,68 @@ def p521ElementSetSigSrc : String :=
 /-- `P521Element.Set`'s signature, parsed by the `go_sig` grammar. -/
 def p521ElementSetSig : Go.Surface.SSig :=
   fromExternal go_sig "func (e *P521Element) Set(t *P521Element) *P521Element"
+
+/-! ### `P521Element.Bytes` (p521.go) -/
+
+/-- `P521Element.Bytes`'s body, byte-exact from the pinned file. -/
+def p521ElementBytesGoSrc : String :=
+  "\n\t// This function is outlined to make the allocations inline in the caller\n\t// rather than happen on the heap.\n\tvar out [p521ElementLen]byte\n\treturn e.bytes(&out)\n"
+
+/-- `P521Element.Bytes`'s body after mechanical normalization. -/
+def p521ElementBytesSrc : String :=
+  "var out [p521ElementLen]byte;\nreturn e.bytes(&out)"
+
+/-- `P521Element.Bytes`'s body after the rewrite `const-len`: each package constant used as
+    an array length written as its value. -/
+def p521ElementBytesFragment : String :=
+  "var out [66]byte;\nreturn e.bytes(&out)"
+
+-- The rewrite changed the text.
+#guard p521ElementBytesFragment ≠ p521ElementBytesSrc
+
+set_option maxRecDepth 100000 in
+/-- `P521Element.Bytes`'s body after the rewrites `const-len` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521ElementBytesFn`, at the end. -/
+def p521ElementBytesSurface : List Go.Surface.SStmt :=
+  fromExternal go "var out [66]byte;\nreturn e.bytes(&out)"
+
+/-- `P521Element.Bytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py)
+    and the rewrite `const-len`. -/
+def p521ElementBytesSigSrc : String :=
+  "func (e *P521Element) Bytes() []byte"
+
+/-- `P521Element.Bytes`'s signature, parsed by the `go_sig` grammar. -/
+def p521ElementBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P521Element) Bytes() []byte"
+
+/-! ### `P521Element.bytes` (p521.go) -/
+
+/-- `P521Element.bytes`'s body, byte-exact from the pinned file. -/
+def p521ElementBytes2GoSrc : String :=
+  "\n\tvar tmp p521NonMontgomeryDomainFieldElement\n\tp521FromMontgomery(&tmp, &e.x)\n\tp521ToBytes(out, (*p521UntypedFieldElement)(&tmp))\n\tp521InvertEndianness(out[:])\n\treturn out[:]\n"
+
+/-- `P521Element.bytes`'s body after mechanical normalization. -/
+def p521ElementBytes2Src : String :=
+  "var tmp p521NonMontgomeryDomainFieldElement;\np521FromMontgomery(&tmp, &e.x);\np521ToBytes(out, (*p521UntypedFieldElement)(&tmp));\np521InvertEndianness(out[:]);\nreturn out[:]"
+
+set_option maxRecDepth 100000 in
+/-- `P521Element.bytes`'s body after the rewrites `const-len` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521ElementBytes2Fn`, at the end. -/
+def p521ElementBytes2Surface : List Go.Surface.SStmt :=
+  fromExternal go "var tmp p521NonMontgomeryDomainFieldElement;\np521FromMontgomery(&tmp, &e.x);\np521ToBytes(out, (*p521UntypedFieldElement)(&tmp));\np521InvertEndianness(out[:]);\nreturn out[:]"
+
+/-- `P521Element.bytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py)
+    and the rewrite `const-len`. -/
+def p521ElementBytes2SigSrc : String :=
+  "func (e *P521Element) bytes(out *[66]byte) []byte"
+
+/-- `P521Element.bytes`'s signature, parsed by the `go_sig` grammar. -/
+def p521ElementBytes2Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (e *P521Element) bytes(out *[66]byte) []byte"
 
 /-! ### `P521Element.Add` (p521.go) -/
 
@@ -1957,16 +2126,10 @@ def p521InvertEndiannessSrc : String :=
   "for i := 0; i < len(v)/2; i++ {\n    v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]\n}"
 
 set_option maxRecDepth 100000 in
-/-- `p521InvertEndianness`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `binop` (tools/refusals.tsv): operator /. -/
+/-- `p521InvertEndianness`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521InvertEndiannessFn`, at the end. -/
 def p521InvertEndiannessSurface : List Go.Surface.SStmt :=
   fromExternal go "for i := 0; i < len(v)/2; i++ {\n    v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]\n}"
-
--- `Go.lower` refuses `p521InvertEndianness` at `binop`, as tools/refusals.tsv records:
--- operator /.
-#guard (match Go.lower p521InvertEndiannessSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("binop", "operator /")
 
 /-- `p521InvertEndianness`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -2787,5 +2950,304 @@ set_option maxHeartbeats 800000 in
 /-- `p521FromBytes` (p521_fiat64.go), translated whole: 132 statements. -/
 def p521FromBytesFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p521FromBytesSig p521FromBytesSurface (by decide +kernel)
+
+/-! ## Linked functions
+
+  Each link function (the manifest's `link` lists), translated whole with
+  its signature by `Go.lowerProgFn` into a `Go.GoFunc`, `<prefix>Fn`, for a
+  program linked from several packages (`Go.linkFuncs`), against:
+
+  * the package's type table, `nistecFiatLinkTypeTable`;
+  * the signature table `nistecFiatLinkSigTable`, from the link functions'
+    signatures and those of the package's whole functions that they call
+    by name (`link_callees` in tools/normalize-go.py);
+  * the package `nistecFiatLinkPkg`: `Go.pkgOfd` over the same
+    signatures and the package-level declarations `nistecFiatLinkDecls`
+    that the package's whole and link functions use.
+    It has no name, so its functions keep their unqualified names and
+    join the package's program table as they are.
+    It calls into `subtle`, through `nistecFiatLinkImports`.
+
+  This section has its own tables, so the whole functions above it and the
+  programs built from them do not change. `nistecFiatLinkGlobals` is the
+  package's variables with their initialisers, in declaration order. Each
+  `<prefix>Fn` is `Go.loweredProgFn …`, with the proof that `lowerProgFn`
+  succeeds checked `by decide +kernel`.
+-/
+
+/-- The package's type table (the one above). -/
+def nistecFiatLinkTypeTable : Go.TypeTable := nistecFiatTypeTable
+
+set_option maxRecDepth 100000 in
+/-- The link functions' signature table, with the whole functions they call. -/
+def nistecFiatLinkSigTable : Go.SigTable :=
+  Go.sigTabled nistecFiatLinkTypeTable
+    [ p224ElementOneSig
+    , p224ElementEqualSig
+    , p224ElementSetSig
+    , p224ElementBytesSig
+    , p224ElementBytes2Sig
+    , p224InvertEndiannessSig
+    , p256ElementOneSig
+    , p256ElementEqualSig
+    , p256ElementSetSig
+    , p256ElementBytesSig
+    , p256ElementBytes2Sig
+    , p256InvertEndiannessSig
+    , p384ElementOneSig
+    , p384ElementEqualSig
+    , p384ElementSetSig
+    , p384ElementBytesSig
+    , p384ElementBytes2Sig
+    , p384InvertEndiannessSig
+    , p521ElementOneSig
+    , p521ElementEqualSig
+    , p521ElementSetSig
+    , p521ElementBytesSig
+    , p521ElementBytes2Sig
+    , p521InvertEndiannessSig
+    , p224SetOneSig
+    , p224FromMontgomerySig
+    , p224ToBytesSig
+    , p256SetOneSig
+    , p256FromMontgomerySig
+    , p256ToBytesSig
+    , p384SetOneSig
+    , p384FromMontgomerySig
+    , p384ToBytesSig
+    , p521SetOneSig
+    , p521FromMontgomerySig
+    , p521ToBytesSig ]
+    (by decide)
+
+/-- The 0 package-level declarations the whole and link functions use,
+    normalized by `decl_text`, each `var x = e` written `x := e`. -/
+def nistecFiatLinkDeclsSrc : String :=
+  ""
+
+/-- No whole or link function uses a package-level declaration. -/
+def nistecFiatLinkDecls : List Go.Surface.SStmt := []
+
+set_option maxRecDepth 100000 in
+/-- The packages the link functions call into, each with its link functions'
+    parameter and result types. -/
+def nistecFiatLinkImports : Go.PkgTable :=
+  [ ("subtle", Go.extTabled Go.Fips140.Subtle.Src.subtleLinkTypeTable
+      [ Go.Fips140.Subtle.Src.compareSig
+      , Go.Fips140.Subtle.Src.byteEqSig ]
+      (by decide)) ]
+
+set_option maxRecDepth 100000 in
+/-- The package of the link functions. -/
+def nistecFiatLinkPkg : Go.Pkg :=
+  (Go.pkgOfd nistecFiatLinkTypeTable
+    [ p224ElementOneSig
+    , p224ElementEqualSig
+    , p224ElementSetSig
+    , p224ElementBytesSig
+    , p224ElementBytes2Sig
+    , p224InvertEndiannessSig
+    , p256ElementOneSig
+    , p256ElementEqualSig
+    , p256ElementSetSig
+    , p256ElementBytesSig
+    , p256ElementBytes2Sig
+    , p256InvertEndiannessSig
+    , p384ElementOneSig
+    , p384ElementEqualSig
+    , p384ElementSetSig
+    , p384ElementBytesSig
+    , p384ElementBytes2Sig
+    , p384InvertEndiannessSig
+    , p521ElementOneSig
+    , p521ElementEqualSig
+    , p521ElementSetSig
+    , p521ElementBytesSig
+    , p521ElementBytes2Sig
+    , p521InvertEndiannessSig
+    , p224SetOneSig
+    , p224FromMontgomerySig
+    , p224ToBytesSig
+    , p256SetOneSig
+    , p256FromMontgomerySig
+    , p256ToBytesSig
+    , p384SetOneSig
+    , p384FromMontgomerySig
+    , p384ToBytesSig
+    , p521SetOneSig
+    , p521FromMontgomerySig
+    , p521ToBytesSig ]
+    nistecFiatLinkDecls (by decide)).withImports nistecFiatLinkImports
+
+/-- The package variables with their initialisers, in declaration order. -/
+def nistecFiatLinkGlobals : List (String × Go.GoExpr) := nistecFiatLinkPkg.inits
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P224Element.One` (p224.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p224ElementOneFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementOneSig p224ElementOneSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P224Element.Equal` (p224.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
+    in the source body. -/
+def p224ElementEqualFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementEqualSig p224ElementEqualSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P224Element.Set` (p224.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p224ElementSetFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementSetSig p224ElementSetSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P224Element.Bytes` (p224.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p224ElementBytesFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementBytesSig p224ElementBytesSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P224Element.bytes` (p224.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
+    in the source body. -/
+def p224ElementBytes2Fn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementBytes2Sig p224ElementBytes2Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p224InvertEndianness` (p224.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def p224InvertEndiannessFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224InvertEndiannessSig p224InvertEndiannessSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P256Element.One` (p256.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p256ElementOneFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementOneSig p256ElementOneSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P256Element.Equal` (p256.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
+    in the source body. -/
+def p256ElementEqualFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementEqualSig p256ElementEqualSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P256Element.Set` (p256.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p256ElementSetFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementSetSig p256ElementSetSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P256Element.Bytes` (p256.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p256ElementBytesFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementBytesSig p256ElementBytesSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P256Element.bytes` (p256.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
+    in the source body. -/
+def p256ElementBytes2Fn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementBytes2Sig p256ElementBytes2Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p256InvertEndianness` (p256.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def p256InvertEndiannessFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256InvertEndiannessSig p256InvertEndiannessSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P384Element.One` (p384.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p384ElementOneFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementOneSig p384ElementOneSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P384Element.Equal` (p384.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
+    in the source body. -/
+def p384ElementEqualFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementEqualSig p384ElementEqualSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P384Element.Set` (p384.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p384ElementSetFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementSetSig p384ElementSetSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P384Element.Bytes` (p384.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p384ElementBytesFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementBytesSig p384ElementBytesSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P384Element.bytes` (p384.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
+    in the source body. -/
+def p384ElementBytes2Fn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementBytes2Sig p384ElementBytes2Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p384InvertEndianness` (p384.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def p384InvertEndiannessFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384InvertEndiannessSig p384InvertEndiannessSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P521Element.One` (p521.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p521ElementOneFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementOneSig p521ElementOneSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P521Element.Equal` (p521.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
+    in the source body. -/
+def p521ElementEqualFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementEqualSig p521ElementEqualSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P521Element.Set` (p521.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p521ElementSetFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementSetSig p521ElementSetSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P521Element.Bytes` (p521.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p521ElementBytesFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementBytesSig p521ElementBytesSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P521Element.bytes` (p521.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
+    in the source body. -/
+def p521ElementBytes2Fn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementBytes2Sig p521ElementBytes2Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p521InvertEndianness` (p521.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def p521InvertEndiannessFn : Go.GoFunc :=
+  Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521InvertEndiannessSig p521InvertEndiannessSurface (by decide +kernel)
 
 end Go.Phase1.NistecFiat.Src

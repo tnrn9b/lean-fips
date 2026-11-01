@@ -95,7 +95,10 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
           (.lit 31))
         (.lit 1))) ]
 
-#guard compareAst =
+-- `ConstantTimeCompare`, translated whole by `lowerProgFn` as a function of
+-- the package `subtle`: its tail call is a call of `subtle.ConstantTimeByteEq`
+-- into a temporary, and `return 0` takes the result type `int`.
+#guard compareFn.body =
   [ GoStmt.ifReturn (.bin .ne (.len (.var "x")) (.len (.var "y")))
       (.conv .int (.lit 0))
   , GoStmt.varDecl "v" .byte
@@ -103,10 +106,9 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
       [ .compound .or "v"
           (.bin .xor (.index (.var "x") (.var "i"))
                      (.index (.var "y") (.var "i"))) ]
-  , GoStmt.ret (.conv .int
-      (.bin .shr
-        (.bin .sub (.conv .uint32 (.bin .xor (.var "v") (.lit 0))) (.lit 1))
-        (.lit 31))) ]
+  , GoStmt.callTo (some (.var "%t0")) "subtle.ConstantTimeByteEq"
+      [.var "v", .conv .uint8 (.lit 0)]
+  , GoStmt.ret (.var "%t0") ]
 
 #guard copyAst =
   [ GoStmt.ifPanic (.bin .ne (.len (.var "x")) (.len (.var "y")))
@@ -128,7 +130,8 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
   `copyParsed` has no trailing `.retVoid`, matching the note in
   `Tests/GrammarStmt.lean`. -/
 
-#guard compareAst = compareParsed
+-- (`compareParsed` is the parse of the text with the tail call replaced by
+-- `ConstantTimeByteEq`'s body, which no derived definition uses now.)
 #guard copyAst = copyParsed
 
 /-! ## (b) No out-of-fragment statement anywhere, reachable or not
@@ -140,7 +143,7 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
 #guard Go.containsRejectList eqAst = false
 #guard Go.containsRejectList selectAst = false
 #guard Go.containsRejectList lessOrEqAst = false
-#guard Go.containsRejectList compareAst = false
+#guard Go.containsRejectList compareFn.body = false
 #guard Go.containsRejectList copyAst = false
 
 -- The sentinel is only absent because nothing in these bodies is out of
@@ -194,8 +197,9 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
 #guard compareDerived #[1] #[9] = some (.i64 0)
 -- a length mismatch returns 0 and does NOT panic: the guard fires.
 #guard compareDerived #[1, 2] #[1, 2, 3] = some (.i64 0)
-#guard panOf (runFn compareAst compareParams
-    [.sl ⟨0, 0, 2⟩, .sl ⟨1, 0, 3⟩] (twoStore #[1, 2] #[1, 2, 3])) = none
+#guard (runProg subtleProg 2 "subtle.ConstantTimeCompare" [hsl 0 #[1, 2], hsl 1 #[1, 2, 3]]
+    { env := [], store := noStore, heap := [bytesVal #[1, 2], bytesVal #[1, 2, 3]] })
+  matches .ok (some (.i64 0), _)
 
 /-! ### `ConstantTimeCopy`, through the derived definition
 
@@ -234,21 +238,15 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
   `Fragment = Src` or `≠` per function. Restated here so the deviation set is
   visible from the test file too.
 
-  Only `ConstantTimeCompare` deviates, by two rewrites:
+  None deviates now. `ConstantTimeCompare` used to, by two rewrites
+  (`inline-call`, which replaced the call `ConstantTimeByteEq(v, 0)` by that
+  function's body, and `typed-zero`, which wrote `return 0` as
+  `return int(0)`), because the translation then had no calls and no result
+  types. It is translated whole by `lowerProgFn` now, as a function of the
+  package `subtle` that calls `subtle.ConstantTimeByteEq`, and `return 0`
+  takes its result type, so neither rewrite is needed. -/
 
-  * `inline-call` — `ConstantTimeByteEq(v, 0)` becomes its own body, because
-    `GoExpr` has NO CALL CONSTRUCTOR. Discharged in Lean by `tail_eq`, which
-    proves the inlined tail really does compute `byteEqDerived acc 0` -- the
-    DERIVED definition, so the hand-written side is not in the argument at all;
-    `byteEq_derived_eq` bridges it to `Legacy.constantTimeByteEq` separately.
-    This rewrite is checked and not merely asserted.
-  * `typed-zero` — `return 0` becomes `return int(0)`, because an untyped
-    constant has no type under the fragment's leaf-determined typing rule
-    (the fail, do not default) and `evalStmts` refuses
-    the untyped tree. `Tests/GrammarStmt.lean` pins both the parse and the
-    refusal. -/
-
-#guard compareFragment ≠ compareSrc
+#guard compareFragment = compareSrc
 #guard selectFragment = selectSrc
 #guard byteEqFragment = byteEqSrc
 #guard eqFragment = eqSrc

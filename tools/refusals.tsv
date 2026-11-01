@@ -69,10 +69,6 @@ fips140/edwards25519/edwards25519.go	projP1xP1	SubAffine	varSpec	a var declarati
 fips140/edwards25519/edwards25519.go	projP2	FromP1xP1	exprStmt	expression statement
 fips140/edwards25519/edwards25519.go	projP2	FromP3	exprStmt	expression statement
 fips140/edwards25519/edwards25519.go	projP2	Zero	exprStmt	expression statement
-fips140/edwards25519/field/fe.go	Element	Absolute	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/edwards25519/field/fe.go	Element	Equal	define	one name and one value
-fips140/edwards25519/field/fe.go	Element	IsNegative	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/edwards25519/field/fe.go	Element	SqrtRatio	call	call of new (want len, min or a conversion)
 fips140/edwards25519/tables.go	affineLookupTable	FromP3	exprStmt	expression statement
 fips140/edwards25519/tables.go	nafLookupTable5	FromP3	exprStmt	expression statement
 fips140/edwards25519/tables.go	nafLookupTable5	SelectInto	assign	one target (a name or x[i]) and one value
@@ -98,22 +94,6 @@ fips140/mlkem/mlkem1024.go	-	GenerateKeyInternal1024	addrOf	address-of
 fips140/mlkem/mlkem1024.go	DecapsulationKey1024	EncapsulationKey	addrOf	address-of
 fips140/mlkem/mlkem768.go	-	GenerateKeyInternal768	addrOf	address-of
 fips140/mlkem/mlkem768.go	DecapsulationKey768	EncapsulationKey	addrOf	address-of
-fips140/nistec/fiat/p224.go	-	p224InvertEndianness	binop	operator /
-fips140/nistec/fiat/p224.go	P224Element	Equal	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/nistec/fiat/p224.go	P224Element	One	exprStmt	expression statement
-fips140/nistec/fiat/p224.go	P224Element	Set	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p256.go	-	p256InvertEndianness	binop	operator /
-fips140/nistec/fiat/p256.go	P256Element	Equal	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/nistec/fiat/p256.go	P256Element	One	exprStmt	expression statement
-fips140/nistec/fiat/p256.go	P256Element	Set	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p384.go	-	p384InvertEndianness	binop	operator /
-fips140/nistec/fiat/p384.go	P384Element	Equal	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/nistec/fiat/p384.go	P384Element	One	exprStmt	expression statement
-fips140/nistec/fiat/p384.go	P384Element	Set	assign	one target (a name or x[i]) and one value
-fips140/nistec/fiat/p521.go	-	p521InvertEndianness	binop	operator /
-fips140/nistec/fiat/p521.go	P521Element	Equal	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/nistec/fiat/p521.go	P521Element	One	exprStmt	expression statement
-fips140/nistec/fiat/p521.go	P521Element	Set	assign	one target (a name or x[i]) and one value
 fips140/nistec/p224.go	-	NewP224Point	addrOf	address-of
 fips140/nistec/p224.go	-	p224Polynomial	exprStmt	expression statement
 fips140/nistec/p224.go	-	p224Sqrt	sel	selector .P224Element

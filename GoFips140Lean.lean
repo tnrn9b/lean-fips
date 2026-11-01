@@ -20,6 +20,7 @@ import GoFips140Lean.Phase1.AesSrc
 import GoFips140Lean.Phase1.AliasSrc
 import GoFips140Lean.Phase1.BigmodSrc
 import GoFips140Lean.Phase1.BitsSrc
+import GoFips140Lean.Phase1.ByteorderSrc
 import GoFips140Lean.Phase1.EcdhSrc
 import GoFips140Lean.Phase1.EcdsaSrc
 import GoFips140Lean.Phase1.Edwards25519FieldSrc

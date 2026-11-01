@@ -48,8 +48,8 @@
 #                    renderings must be equal: that is what trusts comment
 #                    stripping, `;` insertion, dedent and slash-minus spacing
 #                    to Go's own reading of the text rather than to argument.
-#                    A function with fragment rewrites (ConstantTimeCompare)
-#                    differs from its original on purpose, so it is skipped,
+#                    A function with fragment rewrites (the fiat encoders,
+#                    `const-len`) differs from its original on purpose, so it is skipped,
 #                    and a line on stderr names it and the rewrite tags. A
 #                    mismatch exits 1 and names the function.
 #   mutation-asts    prove the asts comparison can fail, on all of its paths.

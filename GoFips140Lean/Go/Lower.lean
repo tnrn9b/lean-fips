@@ -1902,12 +1902,68 @@ def isCallStmt : GoStmt → Bool
   | .call _ _ | .callTo _ _ _ => true
   | _ => false
 
+mutual
+
+/-- `e` with every element read `t[i]` of the variable `t` replaced by its
+    index `i`: what is left for `stable` to check of a read made after the one
+    call whose result `t` holds, when no other call follows it (see
+    `afterCallReads`). -/
+def eraseRes (t : String) : GoExpr → GoExpr
+  | .index (.var x) i => if x == t then eraseRes t i else .index (.var x) (eraseRes t i)
+  | .index s i => .index (eraseRes t s) (eraseRes t i)
+  | .bnot e => .bnot (eraseRes t e)
+  | .neg e => .neg (eraseRes t e)
+  | .bin op l r => .bin op (eraseRes t l) (eraseRes t r)
+  | .conv ty e => .conv ty (eraseRes t e)
+  | .len e => .len (eraseRes t e)
+  | .min2 a b => .min2 (eraseRes t a) (eraseRes t b)
+  | .addr p => .addr (eraseResPlace t p)
+  | .load p => .load (eraseResPlace t p)
+  | .strctLit fs => .strctLit (eraseResFields t fs)
+  | .slice s lo hi => .slice (eraseRes t s) (eraseRes t lo) (eraseRes t hi)
+  | .cap e => .cap (eraseRes t e)
+  | .convPtr ty e => .convPtr ty (eraseRes t e)
+  | e@(.lit _) | e@(.var _) | e@(.newObj _) | e@(.global _) | e@(.makeSlice _ _)
+  | e@(.errNew _) | e@.errNil => e
+
+/-- `eraseRes` on a place's operands. -/
+def eraseResPlace (t : String) : GoPlace → GoPlace
+  | .var x => .var x
+  | .idx p i => .idx (eraseResPlace t p) (eraseRes t i)
+  | .fld p f => .fld (eraseResPlace t p) f
+  | .deref e => .deref (eraseRes t e)
+  | .sliceIdx s i => .sliceIdx (eraseRes t s) (eraseRes t i)
+
+/-- `eraseRes` over a struct literal's fields. -/
+def eraseResFields (t : String) : List (String × GoExpr) → List (String × GoExpr)
+  | [] => []
+  | (f, e) :: fs => (f, eraseRes t e) :: eraseResFields t fs
+
+end
+
+/-- The reads after a call `s` that the order check must see, given the
+    statements `ss` after it. When `s` is the only call, `t := f(…)`, and no
+    call follows, an element read `t[i]` of its result is ordered after the
+    call in Go too: it reads the value the call returned, and nothing runs
+    between the call's return and the read (as in `int(v.Bytes()[0] & 1)`).
+    So only its index is left to check (`eraseRes`). Any other read, and
+    every read when another call follows (`f()[0] + g()`, where Go leaves
+    the order of the element read and `g`'s call unspecified), is checked
+    whole. -/
+def afterCallReads (s : GoStmt) (ss : List GoStmt) : List GoExpr :=
+  match s with
+  | .callTo (some (.var t)) _ _ =>
+      if ss.any isCallStmt then ss.flatMap stmtReads
+      else (ss.flatMap stmtReads).map (eraseRes t)
+  | _ => ss.flatMap stmtReads
+
 /-- The reads of the statements before the first call among them, and
-    after it all reads of the rest; `none` when there is no call. -/
+    after it the reads of the rest (`afterCallReads`); `none` when there is
+    no call. -/
 def lateReadsAux : List GoStmt → Option (List GoExpr)
   | [] => none
   | s :: ss =>
-      if isCallStmt s then some (ss.flatMap stmtReads)
+      if isCallStmt s then some (afterCallReads s ss)
       else (lateReadsAux ss).map (stmtReads s ++ ·)
 
 /-- What the statements one surface statement became read, other than the
@@ -2650,6 +2706,20 @@ def resultDecls : List SParam → List SStmt
   | [] => []
   | p :: ps => p.names.map (fun r => SStmt.varDecl r p.ty) ++ resultDecls ps
 
+/-- The named results declared at the start of the body: all of them,
+    except, in a function of a program (`prog`), those of pointer or slice
+    type, whose zero value `nil` the evaluator has no value for (`varDecl`
+    refuses such a type). Such a result is then no local of the body: a body
+    that names it is refused, as it refuses any name it does not know, and a
+    bare `return`, which returns it, reads a name with no binding and stops
+    evaluation. So when the function returns, it returns Go's values, as in
+    `SqrtRatio`, whose `return r, …` names its results' values explicitly. -/
+def declaredResults (prog : Bool) (nrs : List SParam) : List SParam :=
+  if prog then nrs.filter (fun p => match p.ty with
+    | .ptr _ | .slice _ => false
+    | _ => true)
+  else nrs
+
 /-- Does the statement return a value (`return e…` or `if c { return e… }`)?
     With named results only a bare `return` is lowered by `lowerFn`. -/
 def returnsValue : SStmt → Bool
@@ -2766,8 +2836,9 @@ def resultNames (sig : Surface.SSig) : List String :=
 
     Named results (`func Add64(x, y, carry uint64) (sum, carryOut uint64)`)
     are locals: each becomes `varDecl r T` at the start of the body, in
-    order (`Lower.resultDecls`), so it holds its zero value until assigned.
-    Without `prog`, a bare `return` is `retVoid` and the results are read
+    order (`Lower.resultDecls`), so it holds its zero value until assigned;
+    with `prog`, one of pointer or slice type is not declared
+    (`Lower.declaredResults`). Without `prog`, a bare `return` is `retVoid` and the results are read
     from those locals (`resultNames`); a `return e` in such a function, and
     several unnamed results, are refused. With `prog`, the function is for a
     `Program`, whose callers need its results: a bare `return` returns the
@@ -2798,7 +2869,8 @@ def lowerFnCore (pk : Pkg) (prog : Bool) (tt : TypeTable) (st : SigTable) (sig :
     let sc : Lower.Scope :=
       { params := pts, locals := [], pkg := pk, prog := prog, resTypes := resTys,
         resNames := resultNames sig }
-    let (b, sc') ← Lower.fstmts tt st rt sc (Lower.resultDecls nrs ++ body)
+    let (b, sc') ← Lower.fstmts tt st rt sc
+      (Lower.resultDecls (Lower.declaredResults prog nrs) ++ body)
     let names := ps.map Prod.fst
     if Lower.distinct names && addrShadowFree names b then
       if sc'.late.all (Lower.stable (GoStmt.addrRootsList b)) then

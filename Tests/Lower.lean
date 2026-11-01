@@ -40,9 +40,15 @@ def exprLowersTo (e : SExpr) (g : GoExpr) : Bool :=
   | .ok g' => g' == g
   | .error _ => false
 
-/-! ## The six `subtle` bodies translate to their derived trees -/
+/-! ## The `subtle` bodies translate to their derived trees
 
-#guard lowersTo compareSurface compareAst
+  Five of the six: `ConstantTimeCompare` calls `ConstantTimeByteEq`, which
+  `lower` refuses (it translates no call); it is translated whole by
+  `lowerProgFn` (`compareFn`, pinned by `compareFn_eq`). -/
+
+#guard (match Go.lower compareSurface with
+  | .error r => r.construct == "call"
+  | .ok _ => false)
 #guard lowersTo selectSurface selectAst
 #guard lowersTo byteEqSurface byteEqAst
 #guard lowersTo eqSurface eqAst
@@ -199,7 +205,6 @@ end
 end GoTest
 
 -- The helpers agree with `lower` wherever `lower` succeeds.
-#guard GoTest.ls compareSurface == compareAst
 #guard GoTest.ls copySurface == copyAst
 -- And mark a refused statement, in a loop body too.
 #guard GoTest.ls [SStmt.exprStmt (.ident "x")] == [Go.rejectStmt]

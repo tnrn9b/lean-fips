@@ -63,11 +63,10 @@
   file executes it.
 
   The one argument of that shape still in play is about `ConstantTimeCompare`,
-  and it has been replaced by a decidable property of the body rather than a
-  claim about callers: `GoStmt.writesStoreList cmpList = false`, so no
-  execution of the compare body writes any backing array and no two slice
-  headers can interact through the store. `compare_writes_no_store` checks it,
-  with `cpyList`'s `true` alongside so the check is not vacuous.
+  whose derived body writes no element of either slice: its writes are to its
+  locals, and the call it makes is given two bytes. `compare_alias_heap`
+  checks the consequence by computation: one heap slice passed twice answers
+  as two equal arrays do.
 
   ## SCOPE
 
@@ -87,7 +86,7 @@ namespace Tests.Aliasing
 
   **The guard is opt-in and buys nothing unasserted**, so it is asserted here
   even though this file parses NO NEW GO TEXT: every aliasing claim below runs
-  `copyAst` or `compareAst`, the same parses the derivation produced, and
+  `copyAst` or `compareFn`, the translations the derivation produced, and
   `Tests/Derived.lean` already asserts this for all six. Re-asserting on the
   two this file actually executes means a regression that let a `.reject` node
   into either parse would fail HERE too, rather than only in a file a reader of
@@ -98,9 +97,9 @@ namespace Tests.Aliasing
   omission. -/
 
 #guard Go.containsRejectList copyAst = false
-#guard Go.containsRejectList compareAst = false
+#guard Go.containsRejectList compareFn.body = false
 -- And on the restated forms the aliasing proofs are actually stated against,
--- which `copyAst_eq` and `compareAst_eq` pin to the parses above:
+-- which `copyAst_eq` and `compareFn_eq` pin to the translations above:
 #guard Go.containsRejectList cpyList = false
 #guard Go.containsRejectList cmpList = false
 -- Not vacuous: the checker does find a `.reject` when one is present.
@@ -201,26 +200,22 @@ example : copyDerived 1 #[1, 2, 3] #[9, 9, 9] ≠ copyAliasSelf 1 #[1, 2, 3] :=
 example : copyAliasBackward 1 #[1, 2, 3, 4] 3 ≠ some #[1, 1, 2, 3] :=
   (copy_alias_backward_cascades).2.2
 
-/-! ## 4. `ConstantTimeCompare` cannot observe aliasing — a DECIDABLE fact
+/-! ## 4. `ConstantTimeCompare` on one slice passed twice
 
-  Not "no caller aliases compare's arguments", which would be a claim about
-  coverage. `GoStmt.writesStoreList cmpList = false`: the compare body
-  contains no `assignIdx`, so no execution of it writes any backing array, so
-  no two slice headers can interact through the store. True for every caller.
+  The derived compare body writes no element of either slice: its writes are
+  to its locals `v` and `%t0`, and its call of `ConstantTimeByteEq` is given
+  two bytes. (`writesStoreList` counts any call as a possible write, so it no
+  longer separates the two bodies; `cpyList`'s `true` is still checked.) The
+  consequence is checked on the run. -/
 
-  `cpyList`'s `true` is checked alongside so the first guard is not a vacuous
-  property of `writesStoreList` itself. -/
-
-#guard GoStmt.writesStoreList cmpList == false
 #guard GoStmt.writesStoreList cpyList == true
 
--- The observable consequence: a slice compared with ITSELF through one
--- backing array answers 1, exactly as two equal arrays in distinct bases do.
-#guard valOf (runFn compareAst compareParams
-  [.sl ⟨0, 0, 3⟩, .sl ⟨0, 0, 3⟩] (oneStore #[1, 2, 3])) == some (.i64 1)
+-- A slice compared with ITSELF through one heap cell answers 1, exactly as
+-- two equal arrays in distinct cells do.
+#guard compareSame #[1, 2, 3] == some (.i64 1)
 #guard compareDerived #[1, 2, 3] #[1, 2, 3] == some (.i64 1)
 
-example : GoStmt.writesStoreList cmpList = false := (compare_writes_no_store).1
+example : compareSame #[1, 2, 3] = some (.i64 1) := compare_alias_heap.1
 
 /-! ## 5. `XORBytes`: THE ALIASING PRECONDITION, AND NOTHING STRONGER
 

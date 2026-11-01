@@ -44,6 +44,15 @@
 # scalar). A whole function is never listed in `translate` and has no
 # refusal line.
 #
+# A file's `link` key lists LINK functions: whole functions translated by
+# `Go.lowerProgFn` in a section of their own at the end of the module, for a
+# program linked from several packages (`emit_link_fns` in
+# tools/normalize-go.py). `link_name` names a package whose functions are
+# linked under their qualified names (`subtle.ConstantTimeCompare`);
+# `link_imports` lists, by `link_name`, the packages the link functions call
+# into. In the Phase 0 form (no `translate` list), a link function keeps its
+# `<prefix>Ast` unless it is listed under `link_only`.
+#
 # Per function, `rewrite` entries are the FRAGMENT REWRITES: deliberate,
 # non-mechanical substitutions forced by holes in the `GoExpr` fragment. They
 # are applied in order, and each needle must occur EXACTLY ONCE or the
@@ -57,23 +66,18 @@ package = "subtle"
 out = "GoFips140Lean/Fips140/SubtleSrc.lean"
 lean_module = "GoFips140Lean.Fips140.SubtleSrc"
 lean_namespace = "Go.Fips140.Subtle.Src"
+# ConstantTimeCompare calls ConstantTimeByteEq, and `Go.lower` translates no
+# call, so ConstantTimeCompare is translated only whole, by `Go.lowerProgFn`,
+# as the package `subtle` of a linked program; ConstantTimeByteEq, its
+# callee, is translated whole there too and keeps its `<prefix>Ast`.
+link = ["ConstantTimeCompare", "ConstantTimeByteEq"]
+link_only = ["ConstantTimeCompare"]
+link_name = "subtle"
 
 [[file.function]]
 name = "ConstantTimeCompare"
 prefix = "compare"
 params = ["x", "y"]
-
-[[file.function.rewrite]]
-tag = "inline-call"
-needle = "return ConstantTimeByteEq(v, 0)"
-replacement = "return int((uint32(v^0) - 1) >> 31)"
-why = "GoExpr has no call constructor, so the tail call is replaced by ConstantTimeByteEq's own body with x := v and y := 0. The hand-built compareBody fixture makes the identical substitution."
-
-[[file.function.rewrite]]
-tag = "typed-zero"
-needle = "return 0\n"
-replacement = "return int(0)\n"
-why = "A bare `0` is an untyped constant and the fragment has no defaulting (the leaf-determined-types rule), so `return 0` parses to `.ret (.lit 0)` and evalStmts refuses it. The typed spelling is what the hand-built fixture carries."
 
 [[file.function]]
 name = "ConstantTimeSelect"
@@ -850,15 +854,20 @@ lean_module = "GoFips140Lean.Phase1.Edwards25519FieldSrc"
 lean_namespace = "Go.Phase1.Edwards25519Field.Src"
 translate = []
 # Element.Equal, Element.IsNegative, Element.Absolute and Element.SqrtRatio
-# are not whole: they reach Bytes, which uses slices (see tools/refusals.tsv).
-# Element.Pow22523 is outside the Phase 1 set and no whole function calls
-# it: it is whole as the callee of the deferred SqrtRatio, for its known
-# answers and for when SqrtRatio is translated (SCOPE_CALLEES in
-# tools/normalize-go.py).
+# are link functions, with the encoders Bytes and bytes they reach, which
+# call into `byteorder` and `subtle`. Bytes, bytes and Element.Pow22523 are
+# outside the Phase 1 set, accepted as callees (SCOPE_CALLEES in
+# tools/normalize-go.py). fe.go imports the forwarding package
+# crypto/internal/fips140deps/byteorder, whose LEPutUint64 only calls
+# internal/byteorder's; the call resolves to internal/byteorder's function
+# under the package name `byteorder` (see reference/go1.24.7/README.md).
 whole = ["Element.Zero", "Element.One", "Element.reduce", "Element.Add", "Element.Subtract",
          "Element.Negate", "Element.Invert", "Element.Set", "mask64Bits", "Element.Select",
          "Element.Swap", "Element.Multiply", "Element.Square", "Element.Mult32", "mul51",
          "Element.Pow22523"]
+link = ["Element.Equal", "Element.IsNegative", "Element.Absolute", "Element.SqrtRatio",
+        "Element.Bytes", "Element.bytes"]
+link_imports = ["byteorder", "subtle"]
 
 [[file.function]]
 name = "Zero"
@@ -899,6 +908,16 @@ prefix = "elementInvert"
 name = "Set"
 receiver = "Element"
 prefix = "elementSet"
+
+[[file.function]]
+name = "Bytes"
+receiver = "Element"
+prefix = "elementBytes"
+
+[[file.function]]
+name = "bytes"
+receiver = "Element"
+prefix = "elementBytes2"
 
 [[file.function]]
 name = "Equal"
@@ -1372,6 +1391,12 @@ out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
 lean_namespace = "Go.Phase1.NistecFiat.Src"
 translate = []
+# The Element methods One, Set and Equal and p224InvertEndianness are
+# link functions, with the encoders Bytes and bytes that Equal reaches
+# (outside the Phase 1 set: SCOPE_CALLEES in tools/normalize-go.py).
+link = ["p224InvertEndianness", "P224Element.Equal", "P224Element.One", "P224Element.Set",
+        "P224Element.Bytes", "P224Element.bytes"]
+link_imports = ["subtle"]
 
 [[file.function]]
 name = "One"
@@ -1387,6 +1412,16 @@ prefix = "p224ElementEqual"
 name = "Set"
 receiver = "P224Element"
 prefix = "p224ElementSet"
+
+[[file.function]]
+name = "Bytes"
+receiver = "P224Element"
+prefix = "p224ElementBytes"
+
+[[file.function]]
+name = "bytes"
+receiver = "P224Element"
+prefix = "p224ElementBytes2"
 
 [[file.function]]
 name = "Add"
@@ -1478,6 +1513,12 @@ out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
 lean_namespace = "Go.Phase1.NistecFiat.Src"
 translate = []
+# The Element methods One, Set and Equal and p256InvertEndianness are
+# link functions, with the encoders Bytes and bytes that Equal reaches
+# (outside the Phase 1 set: SCOPE_CALLEES in tools/normalize-go.py).
+link = ["p256InvertEndianness", "P256Element.Equal", "P256Element.One", "P256Element.Set",
+        "P256Element.Bytes", "P256Element.bytes"]
+link_imports = ["subtle"]
 
 [[file.function]]
 name = "One"
@@ -1493,6 +1534,16 @@ prefix = "p256ElementEqual"
 name = "Set"
 receiver = "P256Element"
 prefix = "p256ElementSet"
+
+[[file.function]]
+name = "Bytes"
+receiver = "P256Element"
+prefix = "p256ElementBytes"
+
+[[file.function]]
+name = "bytes"
+receiver = "P256Element"
+prefix = "p256ElementBytes2"
 
 [[file.function]]
 name = "Add"
@@ -1584,6 +1635,12 @@ out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
 lean_namespace = "Go.Phase1.NistecFiat.Src"
 translate = []
+# The Element methods One, Set and Equal and p384InvertEndianness are
+# link functions, with the encoders Bytes and bytes that Equal reaches
+# (outside the Phase 1 set: SCOPE_CALLEES in tools/normalize-go.py).
+link = ["p384InvertEndianness", "P384Element.Equal", "P384Element.One", "P384Element.Set",
+        "P384Element.Bytes", "P384Element.bytes"]
+link_imports = ["subtle"]
 
 [[file.function]]
 name = "One"
@@ -1599,6 +1656,16 @@ prefix = "p384ElementEqual"
 name = "Set"
 receiver = "P384Element"
 prefix = "p384ElementSet"
+
+[[file.function]]
+name = "Bytes"
+receiver = "P384Element"
+prefix = "p384ElementBytes"
+
+[[file.function]]
+name = "bytes"
+receiver = "P384Element"
+prefix = "p384ElementBytes2"
 
 [[file.function]]
 name = "Add"
@@ -1690,6 +1757,12 @@ out = "GoFips140Lean/Phase1/NistecFiatSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecFiatSrc"
 lean_namespace = "Go.Phase1.NistecFiat.Src"
 translate = []
+# The Element methods One, Set and Equal and p521InvertEndianness are
+# link functions, with the encoders Bytes and bytes that Equal reaches
+# (outside the Phase 1 set: SCOPE_CALLEES in tools/normalize-go.py).
+link = ["p521InvertEndianness", "P521Element.Equal", "P521Element.One", "P521Element.Set",
+        "P521Element.Bytes", "P521Element.bytes"]
+link_imports = ["subtle"]
 
 [[file.function]]
 name = "One"
@@ -1705,6 +1778,16 @@ prefix = "p521ElementEqual"
 name = "Set"
 receiver = "P521Element"
 prefix = "p521ElementSet"
+
+[[file.function]]
+name = "Bytes"
+receiver = "P521Element"
+prefix = "p521ElementBytes"
+
+[[file.function]]
+name = "bytes"
+receiver = "P521Element"
+prefix = "p521ElementBytes2"
 
 [[file.function]]
 name = "Add"
@@ -2088,3 +2171,25 @@ prefix = "bitsSub64"
 [[file.function]]
 name = "Mul64"
 prefix = "bitsMul64"
+
+# internal/byteorder is outside fips140 (`std = true`), like math/bits.
+# edwards25519/field calls `byteorder.LEPutUint64` through the forwarding
+# package crypto/internal/fips140deps/byteorder, which is not pinned: its
+# LEPutUint64 only calls this one (see reference/go1.24.7/README.md). Only
+# the functions the link functions call are listed; each is a link function
+# of the package `byteorder`.
+[[file]]
+path = "reference/go1.24.7/internal/byteorder/byteorder.go"
+sha256 = "c31dade373ba9a6970fdec0943cdf95b2a8ae1f0e057fdd581e50165aca26fbb"
+package = "internal/byteorder"
+std = true
+out = "GoFips140Lean/Phase1/ByteorderSrc.lean"
+lean_module = "GoFips140Lean.Phase1.ByteorderSrc"
+lean_namespace = "Go.Phase1.Byteorder"
+translate = []
+link = ["LEPutUint64"]
+link_name = "byteorder"
+
+[[file.function]]
+name = "LEPutUint64"
+prefix = "byteorderLEPutUint64"

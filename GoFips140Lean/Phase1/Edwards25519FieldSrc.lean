@@ -70,17 +70,19 @@
   | Element.Negate                | elementNegate                | lowerProgFn |
   | Element.Invert                | elementInvert                | lowerProgFn |
   | Element.Set                   | elementSet                   | lowerProgFn |
-  | Element.Equal                 | elementEqual                 | define      |
+  | Element.Bytes                 | elementBytes                 | lowerProgFn |
+  | Element.bytes                 | elementBytes2                | lowerProgFn |
+  | Element.Equal                 | elementEqual                 | lowerProgFn |
   | mask64Bits                    | mask64Bits                   | lowerProgFn |
   | Element.Select                | elementSelect                | lowerProgFn |
   | Element.Swap                  | elementSwap                  | lowerProgFn |
-  | Element.IsNegative            | elementIsNegative            | call        |
-  | Element.Absolute              | elementAbsolute              | call        |
+  | Element.IsNegative            | elementIsNegative            | lowerProgFn |
+  | Element.Absolute              | elementAbsolute              | lowerProgFn |
   | Element.Multiply              | elementMultiply              | lowerProgFn |
   | Element.Square                | elementSquare                | lowerProgFn |
   | Element.Mult32                | elementMult32                | lowerProgFn |
   | mul51                         | mul51                        | lowerProgFn |
-  | Element.SqrtRatio             | elementSqrtRatio             | call        |
+  | Element.SqrtRatio             | elementSqrtRatio             | lowerProgFn |
   | Element.Pow22523              | elementPow22523              | lowerProgFn |
   | feMul                         | feMul                        | lowerProgFn |
   | feSquare                      | feSquare                     | lowerProgFn |
@@ -94,6 +96,8 @@
 -/
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Lower
+import GoFips140Lean.Phase1.ByteorderSrc
+import GoFips140Lean.Fips140.SubtleSrc
 
 namespace Go.Phase1.Edwards25519Field.Src
 
@@ -298,6 +302,56 @@ def elementSetSigSrc : String :=
 def elementSetSig : Go.Surface.SSig :=
   fromExternal go_sig "func (v *Element) Set(a *Element) *Element"
 
+/-! ### `Element.Bytes` (fe.go) -/
+
+/-- `Element.Bytes`'s body, byte-exact from the pinned file. -/
+def elementBytesGoSrc : String :=
+  "\n\t// This function is outlined to make the allocations inline in the caller\n\t// rather than happen on the heap.\n\tvar out [32]byte\n\treturn v.bytes(&out)\n"
+
+/-- `Element.Bytes`'s body after mechanical normalization. -/
+def elementBytesSrc : String :=
+  "var out [32]byte;\nreturn v.bytes(&out)"
+
+set_option maxRecDepth 100000 in
+/-- `Element.Bytes`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `elementBytesFn`, at the end. -/
+def elementBytesSurface : List Go.Surface.SStmt :=
+  fromExternal go "var out [32]byte;\nreturn v.bytes(&out)"
+
+/-- `Element.Bytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementBytesSigSrc : String :=
+  "func (v *Element) Bytes() []byte"
+
+/-- `Element.Bytes`'s signature, parsed by the `go_sig` grammar. -/
+def elementBytesSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Bytes() []byte"
+
+/-! ### `Element.bytes` (fe.go) -/
+
+/-- `Element.bytes`'s body, byte-exact from the pinned file. -/
+def elementBytes2GoSrc : String :=
+  "\n\tt := *v\n\tt.reduce()\n\n\tvar buf [8]byte\n\tfor i, l := range [5]uint64{t.l0, t.l1, t.l2, t.l3, t.l4} {\n\t\tbitsOffset := i * 51\n\t\tbyteorder.LEPutUint64(buf[:], l<<uint(bitsOffset%8))\n\t\tfor i, bb := range buf {\n\t\t\toff := bitsOffset/8 + i\n\t\t\tif off >= len(out) {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\tout[off] |= bb\n\t\t}\n\t}\n\n\treturn out[:]\n"
+
+/-- `Element.bytes`'s body after mechanical normalization. -/
+def elementBytes2Src : String :=
+  "t := *v;\nt.reduce();\n\nvar buf [8]byte;\nfor i, l := range [5]uint64{t.l0, t.l1, t.l2, t.l3, t.l4} {\n    bitsOffset := i * 51;\n    byteorder.LEPutUint64(buf[:], l<<uint(bitsOffset%8));\n    for i, bb := range buf {\n        off := bitsOffset/8 + i;\n        if off >= len(out) {\n            break\n        };\n        out[off] |= bb\n    }\n};\n\nreturn out[:]"
+
+set_option maxRecDepth 100000 in
+/-- `Element.bytes`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `elementBytes2Fn`, at the end. -/
+def elementBytes2Surface : List Go.Surface.SStmt :=
+  fromExternal go "t := *v;\nt.reduce();\n\nvar buf [8]byte;\nfor i, l := range [5]uint64{t.l0, t.l1, t.l2, t.l3, t.l4} {\n    bitsOffset := i * 51;\n    byteorder.LEPutUint64(buf[:], l<<uint(bitsOffset%8));\n    for i, bb := range buf {\n        off := bitsOffset/8 + i;\n        if off >= len(out) {\n            break\n        };\n        out[off] |= bb\n    }\n};\n\nreturn out[:]"
+
+/-- `Element.bytes`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementBytes2SigSrc : String :=
+  "func (v *Element) bytes(out *[32]byte) []byte"
+
+/-- `Element.bytes`'s signature, parsed by the `go_sig` grammar. -/
+def elementBytes2Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) bytes(out *[32]byte) []byte"
+
 /-! ### `Element.Equal` (fe.go) -/
 
 /-- `Element.Equal`'s body, byte-exact from the pinned file. -/
@@ -309,16 +363,19 @@ def elementEqualSrc : String :=
   "sa, sv := u.Bytes(), v.Bytes();\nreturn subtle.ConstantTimeCompare(sa, sv)"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Equal`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `define` (tools/refusals.tsv): one name and one value. -/
+/-- `Element.Equal`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `elementEqualFn`, at the end. -/
 def elementEqualSurface : List Go.Surface.SStmt :=
   fromExternal go "sa, sv := u.Bytes(), v.Bytes();\nreturn subtle.ConstantTimeCompare(sa, sv)"
 
--- `Go.lower` refuses `Element.Equal` at `define`, as tools/refusals.tsv records:
--- one name and one value.
-#guard (match Go.lower elementEqualSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("define", "one name and one value")
+/-- `Element.Equal`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementEqualSigSrc : String :=
+  "func (v *Element) Equal(u *Element) int"
+
+/-- `Element.Equal`'s signature, parsed by the `go_sig` grammar. -/
+def elementEqualSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Equal(u *Element) int"
 
 /-! ### `mask64Bits` (fe.go) -/
 
@@ -406,16 +463,19 @@ def elementIsNegativeSrc : String :=
   "return int(v.Bytes()[0] & 1)"
 
 set_option maxRecDepth 100000 in
-/-- `Element.IsNegative`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
+/-- `Element.IsNegative`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `elementIsNegativeFn`, at the end. -/
 def elementIsNegativeSurface : List Go.Surface.SStmt :=
   fromExternal go "return int(v.Bytes()[0] & 1)"
 
--- `Go.lower` refuses `Element.IsNegative` at `call`, as tools/refusals.tsv records:
--- callee or arity (want len(e), min(a, b) or T(e)).
-#guard (match Go.lower elementIsNegativeSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
+/-- `Element.IsNegative`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementIsNegativeSigSrc : String :=
+  "func (v *Element) IsNegative() int"
+
+/-- `Element.IsNegative`'s signature, parsed by the `go_sig` grammar. -/
+def elementIsNegativeSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) IsNegative() int"
 
 /-! ### `Element.Absolute` (fe.go) -/
 
@@ -428,16 +488,19 @@ def elementAbsoluteSrc : String :=
   "return v.Select(new(Element).Negate(u), u, u.IsNegative())"
 
 set_option maxRecDepth 100000 in
-/-- `Element.Absolute`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
+/-- `Element.Absolute`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `elementAbsoluteFn`, at the end. -/
 def elementAbsoluteSurface : List Go.Surface.SStmt :=
   fromExternal go "return v.Select(new(Element).Negate(u), u, u.IsNegative())"
 
--- `Go.lower` refuses `Element.Absolute` at `call`, as tools/refusals.tsv records:
--- callee or arity (want len(e), min(a, b) or T(e)).
-#guard (match Go.lower elementAbsoluteSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
+/-- `Element.Absolute`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementAbsoluteSigSrc : String :=
+  "func (v *Element) Absolute(u *Element) *Element"
+
+/-- `Element.Absolute`'s signature, parsed by the `go_sig` grammar. -/
+def elementAbsoluteSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *Element) Absolute(u *Element) *Element"
 
 /-! ### `Element.Multiply` (fe.go) -/
 
@@ -550,16 +613,19 @@ def elementSqrtRatioSrc : String :=
   "t0 := new(Element);\n\n\nv2 := new(Element).Square(v);\nuv3 := new(Element).Multiply(u, t0.Multiply(v2, v));\nuv7 := new(Element).Multiply(uv3, t0.Square(v2));\nrr := new(Element).Multiply(uv3, t0.Pow22523(uv7));\n\ncheck := new(Element).Multiply(v, t0.Square(rr));\n\nuNeg := new(Element).Negate(u);\ncorrectSignSqrt := check.Equal(u);\nflippedSignSqrt := check.Equal(uNeg);\nflippedSignSqrtI := check.Equal(t0.Multiply(uNeg, sqrtM1));\n\nrPrime := new(Element).Multiply(rr, sqrtM1);\n\nrr.Select(rPrime, rr, flippedSignSqrt|flippedSignSqrtI);\n\nr.Absolute(rr);\nreturn r, correctSignSqrt | flippedSignSqrt"
 
 set_option maxRecDepth 100000 in
-/-- `Element.SqrtRatio`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): call of new (want len, min or a conversion). -/
+/-- `Element.SqrtRatio`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `elementSqrtRatioFn`, at the end. -/
 def elementSqrtRatioSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(Element);\n\n\nv2 := new(Element).Square(v);\nuv3 := new(Element).Multiply(u, t0.Multiply(v2, v));\nuv7 := new(Element).Multiply(uv3, t0.Square(v2));\nrr := new(Element).Multiply(uv3, t0.Pow22523(uv7));\n\ncheck := new(Element).Multiply(v, t0.Square(rr));\n\nuNeg := new(Element).Negate(u);\ncorrectSignSqrt := check.Equal(u);\nflippedSignSqrt := check.Equal(uNeg);\nflippedSignSqrtI := check.Equal(t0.Multiply(uNeg, sqrtM1));\n\nrPrime := new(Element).Multiply(rr, sqrtM1);\n\nrr.Select(rPrime, rr, flippedSignSqrt|flippedSignSqrtI);\n\nr.Absolute(rr);\nreturn r, correctSignSqrt | flippedSignSqrt"
 
--- `Go.lower` refuses `Element.SqrtRatio` at `call`, as tools/refusals.tsv records:
--- call of new (want len, min or a conversion).
-#guard (match Go.lower elementSqrtRatioSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "call of new (want len, min or a conversion)")
+/-- `Element.SqrtRatio`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def elementSqrtRatioSigSrc : String :=
+  "func (r *Element) SqrtRatio(u, v *Element) (R *Element, wasSquare int)"
+
+/-- `Element.SqrtRatio`'s signature, parsed by the `go_sig` grammar. -/
+def elementSqrtRatioSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (r *Element) SqrtRatio(u, v *Element) (R *Element, wasSquare int)"
 
 /-! ### `Element.Pow22523` (fe.go) -/
 
@@ -1143,5 +1209,134 @@ set_option maxHeartbeats 800000 in
     source body. -/
 def elementCarryPropagateGenericFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementCarryPropagateGenericSig elementCarryPropagateGenericSurface (by decide +kernel)
+
+/-! ## Linked functions
+
+  Each link function (the manifest's `link` lists), translated whole with
+  its signature by `Go.lowerProgFn` into a `Go.GoFunc`, `<prefix>Fn`, for a
+  program linked from several packages (`Go.linkFuncs`), against:
+
+  * the package's type table, `edwards25519FieldLinkTypeTable`;
+  * the signature table `edwards25519FieldLinkSigTable`, from the link functions'
+    signatures and those of the package's whole functions that they call
+    by name (`link_callees` in tools/normalize-go.py);
+  * the package `edwards25519FieldLinkPkg`: `Go.pkgOfd` over the same
+    signatures and the package-level declarations `edwards25519FieldLinkDecls`
+    that the package's whole and link functions use.
+    It has no name, so its functions keep their unqualified names and
+    join the package's program table as they are.
+    It calls into `byteorder`, `subtle`, through `edwards25519FieldLinkImports`.
+
+  This section has its own tables, so the whole functions above it and the
+  programs built from them do not change. `edwards25519FieldLinkGlobals` is the
+  package's variables with their initialisers, in declaration order. Each
+  `<prefix>Fn` is `Go.loweredProgFn …`, with the proof that `lowerProgFn`
+  succeeds checked `by decide +kernel`.
+-/
+
+/-- The package's type table (the one above). -/
+def edwards25519FieldLinkTypeTable : Go.TypeTable := edwards25519FieldTypeTable
+
+set_option maxRecDepth 100000 in
+/-- The link functions' signature table, with the whole functions they call. -/
+def edwards25519FieldLinkSigTable : Go.SigTable :=
+  Go.sigTabled edwards25519FieldLinkTypeTable
+    [ elementBytesSig
+    , elementBytes2Sig
+    , elementEqualSig
+    , elementIsNegativeSig
+    , elementAbsoluteSig
+    , elementSqrtRatioSig
+    , elementReduceSig
+    , elementNegateSig
+    , elementSelectSig
+    , elementMultiplySig
+    , elementSquareSig
+    , elementPow22523Sig ]
+    (by decide)
+
+/-- The 4 package-level declarations the whole and link functions use,
+    normalized as `edwards25519FieldDeclsSrc` is, and joined with `; `. -/
+def edwards25519FieldLinkDeclsSrc : String :=
+  "const maskLow51Bits uint64 = (1 << 51) - 1; feZero := &Element{0, 0, 0, 0, 0}; feOne := &Element{1, 0, 0, 0, 0}; sqrtM1 := &Element{1718705420411056, 234908883556509, 2233514472574048, 2117202627021982, 765476049583133}"
+
+/-- The package-level declarations, parsed by the `go` grammar. -/
+def edwards25519FieldLinkDecls : List Go.Surface.SStmt :=
+  fromExternal go "const maskLow51Bits uint64 = (1 << 51) - 1; feZero := &Element{0, 0, 0, 0, 0}; feOne := &Element{1, 0, 0, 0, 0}; sqrtM1 := &Element{1718705420411056, 234908883556509, 2233514472574048, 2117202627021982, 765476049583133}"
+
+set_option maxRecDepth 100000 in
+/-- The packages the link functions call into, each with its link functions'
+    parameter and result types. -/
+def edwards25519FieldLinkImports : Go.PkgTable :=
+  [ ("byteorder", Go.extTabled Go.Phase1.Byteorder.internalByteorderLinkTypeTable
+      [ Go.Phase1.Byteorder.byteorderLEPutUint64Sig ]
+      (by decide))
+  , ("subtle", Go.extTabled Go.Fips140.Subtle.Src.subtleLinkTypeTable
+      [ Go.Fips140.Subtle.Src.compareSig
+      , Go.Fips140.Subtle.Src.byteEqSig ]
+      (by decide)) ]
+
+set_option maxRecDepth 100000 in
+/-- The package of the link functions. -/
+def edwards25519FieldLinkPkg : Go.Pkg :=
+  (Go.pkgOfd edwards25519FieldLinkTypeTable
+    [ elementBytesSig
+    , elementBytes2Sig
+    , elementEqualSig
+    , elementIsNegativeSig
+    , elementAbsoluteSig
+    , elementSqrtRatioSig
+    , elementReduceSig
+    , elementNegateSig
+    , elementSelectSig
+    , elementMultiplySig
+    , elementSquareSig
+    , elementPow22523Sig ]
+    edwards25519FieldLinkDecls (by decide)).withImports edwards25519FieldLinkImports
+
+/-- The package variables with their initialisers, in declaration order. -/
+def edwards25519FieldLinkGlobals : List (String × Go.GoExpr) := edwards25519FieldLinkPkg.inits
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Bytes` (fe.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def elementBytesFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementBytesSig elementBytesSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.bytes` (fe.go), translated whole by `Go.lowerProgFn` for linking: 9 statements
+    in the source body. -/
+def elementBytes2Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementBytes2Sig elementBytes2Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Equal` (fe.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def elementEqualFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementEqualSig elementEqualSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.IsNegative` (fe.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def elementIsNegativeFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementIsNegativeSig elementIsNegativeSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.Absolute` (fe.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def elementAbsoluteFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementAbsoluteSig elementAbsoluteSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Element.SqrtRatio` (fe.go), translated whole by `Go.lowerProgFn` for linking: 14 statements
+    in the source body. -/
+def elementSqrtRatioFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementSqrtRatioSig elementSqrtRatioSurface (by decide +kernel)
 
 end Go.Phase1.Edwards25519Field.Src

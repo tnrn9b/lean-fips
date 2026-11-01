@@ -67,11 +67,26 @@ class PinnedFile:
     # The functions translated whole, with their signatures and the package's
     # declarations, by `Go.lowerProgFn` (`is_whole` in tools/normalize-go.py).
     whole: list[str] | None = None
+    # The functions translated whole by `Go.lowerProgFn` in the module's
+    # link section, for a program linked from several packages (`is_link` in
+    # tools/normalize-go.py), and how that section names its package
+    # (`link_name`, for `Go.Pkg.withName`; absent when the package's
+    # functions keep their unqualified names) and the packages it calls into
+    # (`link_imports`, by the `link_name` of their files).
+    link: list[str] | None = None
+    link_name: str | None = None
+    link_imports: list[str] | None = None
+    # In the Phase 0 form (no `translate` list), the link functions whose
+    # `<prefix>Ast` is not emitted: they are translated only whole.
+    link_only: list[str] | None = None
 
     def translates(self, fn: Function) -> bool:
         """Is `fn` one whose `<prefix>Ast` is emitted? With no `translate`
-        list, every function of the file is (the Phase 0 form)."""
-        return self.translate is None or fn.key in self.translate
+        list, every function of the file is (the Phase 0 form), except the
+        `link_only` ones."""
+        if self.translate is None:
+            return fn.key not in (self.link_only or [])
+        return fn.key in self.translate
 
     @property
     def set_path(self) -> str:
@@ -168,7 +183,7 @@ def _file(table, index):
     _no_unknown_keys(
         table,
         {"path", "sha256", "package", "out", "lean_module", "lean_namespace", "function",
-         "translate", "std", "whole"},
+         "translate", "std", "whole", "link", "link_name", "link_imports", "link_only"},
         where, "[[file]]",
     )
     functions = [
@@ -203,6 +218,22 @@ def _file(table, index):
         if translate is not None and t in translate:
             raise ManifestError(
                 "%s: %r is listed under both translate and whole" % (where, t))
+    link = _string_list(table, "link", where, required=False)
+    for t in link or []:
+        if t not in seen:
+            raise ManifestError(
+                "%s: link names %r, which is not a function of this file" % (where, t))
+        if t in (whole or []):
+            raise ManifestError("%s: %r is listed under both whole and link" % (where, t))
+        if translate is not None and t in translate:
+            raise ManifestError(
+                "%s: %r is listed under both translate and link" % (where, t))
+    link_only = _string_list(table, "link_only", where, required=False)
+    if link_only is not None and translate is not None:
+        raise ManifestError("%s: link_only is for a file with no translate list" % where)
+    for t in link_only or []:
+        if t not in (link or []):
+            raise ManifestError("%s: link_only names %r, which is not under link" % (where, t))
     return PinnedFile(
         path=path,
         sha256=_get(table, "sha256", str, where),
@@ -214,6 +245,10 @@ def _file(table, index):
         translate=translate,
         std=_get(table, "std", bool, where, required=False, default=False),
         whole=whole,
+        link=link,
+        link_name=_get(table, "link_name", str, where, required=False),
+        link_imports=_string_list(table, "link_imports", where, required=False),
+        link_only=link_only,
     )
 
 

@@ -136,5 +136,13 @@
   {"name": "defineAddrLit", "signature": "()", "fragment": "feZero := &Element{0, 0, 0, 0, 0}"},
   {"name": "defineAddrKeyed", "signature": "()", "fragment": "s := &Scalar{s: [4]uint64{1, 2, 3, 4}}"},
   {"name": "forFrom", "signature": "()", "fragment": "for i := 1; i < 5; i++ {\n    t1.Square(&t1)\n}"},
-  {"name": "callChain", "signature": "()", "fragment": "return s.Multiply(x, y).Add(s, new(Scalar).Set(z))"}
+  {"name": "callChain", "signature": "()", "fragment": "return s.Multiply(x, y).Add(s, new(Scalar).Set(z))"},
+  {"name": "rangeKV", "signature": "()", "fragment": "for i, l := range [5]uint64{a, b, c, d, e} {\n    s = s + l\n}"},
+  {"name": "rangeK", "signature": "()", "fragment": "for i := range v {\n    v[i] = 0\n}"},
+  {"name": "rangeBreakIf", "signature": "()", "fragment": "for i, bb := range buf {\n    off := k/8 + i;\n    if off >= len(out) {\n        break\n    };\n    out[off] |= bb\n}"},
+  {"name": "rangeBreak", "signature": "()", "fragment": "for i := range v {\n    break\n}"},
+  {"name": "rangeBreakLabel", "signature": "()", "fragment": "for i := range v {\n    break L\n}"},
+  {"name": "rangeContinue", "signature": "()", "fragment": "for i := range v {\n    continue\n}"},
+  {"name": "sliceExprs", "signature": "()", "fragment": "a := s[1:3];\nb := s[:n];\nc := s[k:];\nreturn out[:]"},
+  {"name": "swapHalf", "signature": "()", "fragment": "for i := 0; i < len(v)/2; i++ {\n    v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]\n}"}
 ]

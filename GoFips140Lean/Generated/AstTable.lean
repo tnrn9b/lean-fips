@@ -38,6 +38,7 @@ import GoFips140Lean.Phase1.Sha3Src
 import GoFips140Lean.Phase1.Sha512Src
 import GoFips140Lean.Phase1.Tls13Src
 import GoFips140Lean.Phase1.BitsSrc
+import GoFips140Lean.Phase1.ByteorderSrc
 
 def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   [ ("subtle.ConstantTimeCompare", Go.Fips140.Subtle.Src.compareSurface)
@@ -170,6 +171,8 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("edwards25519/field.Element.Negate", Go.Phase1.Edwards25519Field.Src.elementNegateSurface)
   , ("edwards25519/field.Element.Invert", Go.Phase1.Edwards25519Field.Src.elementInvertSurface)
   , ("edwards25519/field.Element.Set", Go.Phase1.Edwards25519Field.Src.elementSetSurface)
+  , ("edwards25519/field.Element.Bytes", Go.Phase1.Edwards25519Field.Src.elementBytesSurface)
+  , ("edwards25519/field.Element.bytes", Go.Phase1.Edwards25519Field.Src.elementBytes2Surface)
   , ("edwards25519/field.Element.Equal", Go.Phase1.Edwards25519Field.Src.elementEqualSurface)
   , ("edwards25519/field.mask64Bits", Go.Phase1.Edwards25519Field.Src.mask64BitsSurface)
   , ("edwards25519/field.Element.Select", Go.Phase1.Edwards25519Field.Src.elementSelectSurface)
@@ -251,6 +254,8 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("nistec/fiat.P224Element.One", Go.Phase1.NistecFiat.Src.p224ElementOneSurface)
   , ("nistec/fiat.P224Element.Equal", Go.Phase1.NistecFiat.Src.p224ElementEqualSurface)
   , ("nistec/fiat.P224Element.Set", Go.Phase1.NistecFiat.Src.p224ElementSetSurface)
+  , ("nistec/fiat.P224Element.Bytes", Go.Phase1.NistecFiat.Src.p224ElementBytesSurface)
+  , ("nistec/fiat.P224Element.bytes", Go.Phase1.NistecFiat.Src.p224ElementBytes2Surface)
   , ("nistec/fiat.P224Element.Add", Go.Phase1.NistecFiat.Src.p224ElementAddSurface)
   , ("nistec/fiat.P224Element.Sub", Go.Phase1.NistecFiat.Src.p224ElementSubSurface)
   , ("nistec/fiat.P224Element.Mul", Go.Phase1.NistecFiat.Src.p224ElementMulSurface)
@@ -271,6 +276,8 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("nistec/fiat.P256Element.One", Go.Phase1.NistecFiat.Src.p256ElementOneSurface)
   , ("nistec/fiat.P256Element.Equal", Go.Phase1.NistecFiat.Src.p256ElementEqualSurface)
   , ("nistec/fiat.P256Element.Set", Go.Phase1.NistecFiat.Src.p256ElementSetSurface)
+  , ("nistec/fiat.P256Element.Bytes", Go.Phase1.NistecFiat.Src.p256ElementBytesSurface)
+  , ("nistec/fiat.P256Element.bytes", Go.Phase1.NistecFiat.Src.p256ElementBytes2Surface)
   , ("nistec/fiat.P256Element.Add", Go.Phase1.NistecFiat.Src.p256ElementAddSurface)
   , ("nistec/fiat.P256Element.Sub", Go.Phase1.NistecFiat.Src.p256ElementSubSurface)
   , ("nistec/fiat.P256Element.Mul", Go.Phase1.NistecFiat.Src.p256ElementMulSurface)
@@ -291,6 +298,8 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("nistec/fiat.P384Element.One", Go.Phase1.NistecFiat.Src.p384ElementOneSurface)
   , ("nistec/fiat.P384Element.Equal", Go.Phase1.NistecFiat.Src.p384ElementEqualSurface)
   , ("nistec/fiat.P384Element.Set", Go.Phase1.NistecFiat.Src.p384ElementSetSurface)
+  , ("nistec/fiat.P384Element.Bytes", Go.Phase1.NistecFiat.Src.p384ElementBytesSurface)
+  , ("nistec/fiat.P384Element.bytes", Go.Phase1.NistecFiat.Src.p384ElementBytes2Surface)
   , ("nistec/fiat.P384Element.Add", Go.Phase1.NistecFiat.Src.p384ElementAddSurface)
   , ("nistec/fiat.P384Element.Sub", Go.Phase1.NistecFiat.Src.p384ElementSubSurface)
   , ("nistec/fiat.P384Element.Mul", Go.Phase1.NistecFiat.Src.p384ElementMulSurface)
@@ -311,6 +320,8 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("nistec/fiat.P521Element.One", Go.Phase1.NistecFiat.Src.p521ElementOneSurface)
   , ("nistec/fiat.P521Element.Equal", Go.Phase1.NistecFiat.Src.p521ElementEqualSurface)
   , ("nistec/fiat.P521Element.Set", Go.Phase1.NistecFiat.Src.p521ElementSetSurface)
+  , ("nistec/fiat.P521Element.Bytes", Go.Phase1.NistecFiat.Src.p521ElementBytesSurface)
+  , ("nistec/fiat.P521Element.bytes", Go.Phase1.NistecFiat.Src.p521ElementBytes2Surface)
   , ("nistec/fiat.P521Element.Add", Go.Phase1.NistecFiat.Src.p521ElementAddSurface)
   , ("nistec/fiat.P521Element.Sub", Go.Phase1.NistecFiat.Src.p521ElementSubSurface)
   , ("nistec/fiat.P521Element.Mul", Go.Phase1.NistecFiat.Src.p521ElementMulSurface)
@@ -368,10 +379,13 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("math/bits.Add64", Go.Phase1.Bits.bitsAdd64Surface)
   , ("math/bits.Sub64", Go.Phase1.Bits.bitsSub64Surface)
   , ("math/bits.Mul64", Go.Phase1.Bits.bitsMul64Surface)
+  , ("internal/byteorder.LEPutUint64", Go.Phase1.Byteorder.byteorderLEPutUint64Surface)
   ]
 
 def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
-  [ ("edwards25519.NewScalar", Go.Phase1.Edwards25519.Src.newScalarSig)
+  [ ("subtle.ConstantTimeCompare", Go.Fips140.Subtle.Src.compareSig)
+  , ("subtle.ConstantTimeByteEq", Go.Fips140.Subtle.Src.byteEqSig)
+  , ("edwards25519.NewScalar", Go.Phase1.Edwards25519.Src.newScalarSig)
   , ("edwards25519.Scalar.MultiplyAdd", Go.Phase1.Edwards25519.Src.scalarMultiplyAddSig)
   , ("edwards25519.Scalar.Add", Go.Phase1.Edwards25519.Src.scalarAddSig)
   , ("edwards25519.Scalar.Subtract", Go.Phase1.Edwards25519.Src.scalarSubtractSig)
@@ -397,13 +411,19 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   , ("edwards25519/field.Element.Negate", Go.Phase1.Edwards25519Field.Src.elementNegateSig)
   , ("edwards25519/field.Element.Invert", Go.Phase1.Edwards25519Field.Src.elementInvertSig)
   , ("edwards25519/field.Element.Set", Go.Phase1.Edwards25519Field.Src.elementSetSig)
+  , ("edwards25519/field.Element.Bytes", Go.Phase1.Edwards25519Field.Src.elementBytesSig)
+  , ("edwards25519/field.Element.bytes", Go.Phase1.Edwards25519Field.Src.elementBytes2Sig)
+  , ("edwards25519/field.Element.Equal", Go.Phase1.Edwards25519Field.Src.elementEqualSig)
   , ("edwards25519/field.mask64Bits", Go.Phase1.Edwards25519Field.Src.mask64BitsSig)
   , ("edwards25519/field.Element.Select", Go.Phase1.Edwards25519Field.Src.elementSelectSig)
   , ("edwards25519/field.Element.Swap", Go.Phase1.Edwards25519Field.Src.elementSwapSig)
+  , ("edwards25519/field.Element.IsNegative", Go.Phase1.Edwards25519Field.Src.elementIsNegativeSig)
+  , ("edwards25519/field.Element.Absolute", Go.Phase1.Edwards25519Field.Src.elementAbsoluteSig)
   , ("edwards25519/field.Element.Multiply", Go.Phase1.Edwards25519Field.Src.elementMultiplySig)
   , ("edwards25519/field.Element.Square", Go.Phase1.Edwards25519Field.Src.elementSquareSig)
   , ("edwards25519/field.Element.Mult32", Go.Phase1.Edwards25519Field.Src.elementMult32Sig)
   , ("edwards25519/field.mul51", Go.Phase1.Edwards25519Field.Src.mul51Sig)
+  , ("edwards25519/field.Element.SqrtRatio", Go.Phase1.Edwards25519Field.Src.elementSqrtRatioSig)
   , ("edwards25519/field.Element.Pow22523", Go.Phase1.Edwards25519Field.Src.elementPow22523Sig)
   , ("edwards25519/field.feMul", Go.Phase1.Edwards25519Field.Src.feMulSig)
   , ("edwards25519/field.feSquare", Go.Phase1.Edwards25519Field.Src.feSquareSig)
@@ -417,6 +437,8 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   , ("nistec/fiat.P224Element.One", Go.Phase1.NistecFiat.Src.p224ElementOneSig)
   , ("nistec/fiat.P224Element.Equal", Go.Phase1.NistecFiat.Src.p224ElementEqualSig)
   , ("nistec/fiat.P224Element.Set", Go.Phase1.NistecFiat.Src.p224ElementSetSig)
+  , ("nistec/fiat.P224Element.Bytes", Go.Phase1.NistecFiat.Src.p224ElementBytesSig)
+  , ("nistec/fiat.P224Element.bytes", Go.Phase1.NistecFiat.Src.p224ElementBytes2Sig)
   , ("nistec/fiat.P224Element.Add", Go.Phase1.NistecFiat.Src.p224ElementAddSig)
   , ("nistec/fiat.P224Element.Sub", Go.Phase1.NistecFiat.Src.p224ElementSubSig)
   , ("nistec/fiat.P224Element.Mul", Go.Phase1.NistecFiat.Src.p224ElementMulSig)
@@ -437,6 +459,8 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   , ("nistec/fiat.P256Element.One", Go.Phase1.NistecFiat.Src.p256ElementOneSig)
   , ("nistec/fiat.P256Element.Equal", Go.Phase1.NistecFiat.Src.p256ElementEqualSig)
   , ("nistec/fiat.P256Element.Set", Go.Phase1.NistecFiat.Src.p256ElementSetSig)
+  , ("nistec/fiat.P256Element.Bytes", Go.Phase1.NistecFiat.Src.p256ElementBytesSig)
+  , ("nistec/fiat.P256Element.bytes", Go.Phase1.NistecFiat.Src.p256ElementBytes2Sig)
   , ("nistec/fiat.P256Element.Add", Go.Phase1.NistecFiat.Src.p256ElementAddSig)
   , ("nistec/fiat.P256Element.Sub", Go.Phase1.NistecFiat.Src.p256ElementSubSig)
   , ("nistec/fiat.P256Element.Mul", Go.Phase1.NistecFiat.Src.p256ElementMulSig)
@@ -457,6 +481,8 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   , ("nistec/fiat.P384Element.One", Go.Phase1.NistecFiat.Src.p384ElementOneSig)
   , ("nistec/fiat.P384Element.Equal", Go.Phase1.NistecFiat.Src.p384ElementEqualSig)
   , ("nistec/fiat.P384Element.Set", Go.Phase1.NistecFiat.Src.p384ElementSetSig)
+  , ("nistec/fiat.P384Element.Bytes", Go.Phase1.NistecFiat.Src.p384ElementBytesSig)
+  , ("nistec/fiat.P384Element.bytes", Go.Phase1.NistecFiat.Src.p384ElementBytes2Sig)
   , ("nistec/fiat.P384Element.Add", Go.Phase1.NistecFiat.Src.p384ElementAddSig)
   , ("nistec/fiat.P384Element.Sub", Go.Phase1.NistecFiat.Src.p384ElementSubSig)
   , ("nistec/fiat.P384Element.Mul", Go.Phase1.NistecFiat.Src.p384ElementMulSig)
@@ -477,6 +503,8 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   , ("nistec/fiat.P521Element.One", Go.Phase1.NistecFiat.Src.p521ElementOneSig)
   , ("nistec/fiat.P521Element.Equal", Go.Phase1.NistecFiat.Src.p521ElementEqualSig)
   , ("nistec/fiat.P521Element.Set", Go.Phase1.NistecFiat.Src.p521ElementSetSig)
+  , ("nistec/fiat.P521Element.Bytes", Go.Phase1.NistecFiat.Src.p521ElementBytesSig)
+  , ("nistec/fiat.P521Element.bytes", Go.Phase1.NistecFiat.Src.p521ElementBytes2Sig)
   , ("nistec/fiat.P521Element.Add", Go.Phase1.NistecFiat.Src.p521ElementAddSig)
   , ("nistec/fiat.P521Element.Sub", Go.Phase1.NistecFiat.Src.p521ElementSubSig)
   , ("nistec/fiat.P521Element.Mul", Go.Phase1.NistecFiat.Src.p521ElementMulSig)
@@ -497,6 +525,7 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   , ("math/bits.Add64", Go.Phase1.Bits.bitsAdd64Sig)
   , ("math/bits.Sub64", Go.Phase1.Bits.bitsSub64Sig)
   , ("math/bits.Mul64", Go.Phase1.Bits.bitsMul64Sig)
+  , ("internal/byteorder.LEPutUint64", Go.Phase1.Byteorder.byteorderLEPutUint64Sig)
   ]
 
 def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=
@@ -512,5 +541,5 @@ def Go.Generated.packageTable : List (String × String) :=
   ]
 
 def Go.Generated.declsTable : List (String × List Go.Surface.SStmt) :=
-  [ ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldDecls)
+  [ ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldLinkDecls)
   ]

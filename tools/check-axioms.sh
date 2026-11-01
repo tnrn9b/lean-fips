@@ -120,10 +120,9 @@ THEOREMS=(
   "Go.Fips140.Subtle.KAT.copy_kat"
   # Phase 1: the translation from the surface tree. `Go.lower` is on
   # the derivation path (each `<prefix>Ast` is `Go.lowered <prefix>Surface _`),
-  # so these six pin its effect on every function proved today: each says the
+  # so these five pin its effect on every function proved today: each says the
   # parsed surface tree lowers to exactly the evaluated tree the grammar
   # produced before it was retargeted. In Fips140/SubtleLower.lean; `rfl`.
-  "Go.Fips140.Subtle.Src.compare_lower_eq"
   "Go.Fips140.Subtle.Src.select_lower_eq"
   "Go.Fips140.Subtle.Src.byteEq_lower_eq"
   "Go.Fips140.Subtle.Src.eq_lower_eq"
@@ -149,7 +148,6 @@ THEOREMS=(
   # The exact-AST assertions, in theorem form. These replace a
   # `toExternal` round-trip as the check that the derived ASTs are exactly the
   # expected ones; see Tests/Derived.lean.
-  "Go.Fips140.Subtle.Derived.compareAst_eq"
   "Go.Fips140.Subtle.Derived.copyAst_eq"
   # the loop-to-fold theorem — spec SUCCESS CRITERION 3. The headline is
   # `forCount_eq_foldl`; `iterate_eq_foldl` is the induction it rests on and is
@@ -275,13 +273,9 @@ THEOREMS=(
   # because the models agree there BY LUCK, which is why it is not evidence.
   "Go.Fips140.Subtle.Derived.copy_alias_shift_forward"
   "Go.Fips140.Subtle.Derived.copy_alias_backward_cascades"
-  # Compare cannot observe aliasing, and this is a DECIDABLE property of the
-  # body (`writesStoreList cmpList = false`) rather than a claim about what
-  # callers do. In the gate because it is the one place a "callers never do X"
-  # argument was REPLACED by a checkable fact, which is the discipline an earlier
-  # error demands.
-  "Go.Fips140.Subtle.Derived.compare_writes_no_store"
-  "Go.Fips140.Subtle.Derived.compare_alias_self"
+  # Compare on one heap slice passed twice answers as on two equal arrays,
+  # computed (`compare_alias_heap`).
+  "Go.Fips140.Subtle.Derived.compare_alias_heap"
   # `XORBytes`: the aliasing PRECONDITION and the length rule. There is no
   # derived definition and no panic theorem, because the body is outside the
   # fragment four times over (measured; see the assessment in
@@ -327,18 +321,38 @@ THEOREMS=(
   "Go.Fips140.Subtle.Derived.count_i"
   "Go.Fips140.Subtle.Derived.guard_eq"
   "Go.Fips140.Subtle.Derived.guard_ne"
-  "Go.Fips140.Subtle.Derived.guard_stmt_eq"
-  "Go.Fips140.Subtle.Derived.vardecl_stmt"
   "Go.Fips140.Subtle.Derived.stmts_fallthrough"
   "Go.Fips140.Subtle.Derived.stmts_panic"
   "Go.Fips140.Subtle.Derived.list_cons"
-  "Go.Fips140.Subtle.Derived.tail_eq"
   "Go.Fips140.Subtle.Derived.accStep_eq"
   "Go.Fips140.Subtle.Derived.iterate_acc"
   "Go.Fips140.Subtle.Derived.foldFrom_succ"
   "Go.Fips140.Subtle.Derived.foldFrom_eq_window"
-  "Go.Fips140.Subtle.Derived.loop_eq"
-  "Go.Fips140.Subtle.Derived.compareDerived_eq_evalStmts"
+  # `ConstantTimeCompare` translated from source by `lowerProgFn`, linked as
+  # the package `subtle` with `ConstantTimeByteEq`: the translations pinned
+  # (`kernel_rfl`), the run reduced to the body, and the body walked over
+  # heap slices, the loop by induction.
+  "Go.Fips140.Subtle.Derived.compareFn_eq"
+  "Go.Fips140.Subtle.Derived.byteEqFn_eq"
+  "Go.Fips140.Subtle.Derived.subtleProg_eq"
+  "Go.Fips140.Subtle.Derived.subtleProg_eq'"
+  "Go.Fips140.Subtle.Derived.lookup_cmp"
+  "Go.Fips140.Subtle.Derived.compareDerived_eq"
+  "Go.Fips140.Subtle.Derived.list_cons_c"
+  "Go.Fips140.Subtle.Derived.stmts_fallthrough_c"
+  "Go.Fips140.Subtle.Derived.nth?_map_u8"
+  "Go.Fips140.Subtle.Derived.len_hsl"
+  "Go.Fips140.Subtle.Derived.hguard_eq"
+  "Go.Fips140.Subtle.Derived.hguard_ne"
+  "Go.Fips140.Subtle.Derived.hvardecl"
+  "Go.Fips140.Subtle.Derived.readCell"
+  "Go.Fips140.Subtle.Derived.hidx_x"
+  "Go.Fips140.Subtle.Derived.hidx_y"
+  "Go.Fips140.Subtle.Derived.hStep_eq"
+  "Go.Fips140.Subtle.Derived.hIterate"
+  "Go.Fips140.Subtle.Derived.hloop"
+  "Go.Fips140.Subtle.Derived.hcall"
+  "Go.Fips140.Subtle.Derived.hret"
   # ... and the `Copy` bridge's: the mask polarity, the per-iteration right-hand
   # side and step, the loop and its iteration, and the partial-copy window.
   "Go.Fips140.Subtle.Derived.mask_polarity"
@@ -1105,6 +1119,17 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      b963c0ec... 2026-10-31: two changes the edwards25519
+#                   field's `IsNegative` and `SqrtRatio` need. The order
+#                   check leaves out an element read `t[i]` of the result
+#                   `t` of a statement's only call when no call follows it
+#                   (`int(v.Bytes()[0] & 1)`), since Go reads it after the
+#                   call too; its index is still checked (`afterCallReads`).
+#                   In a program, a named result of pointer or slice type
+#                   is not declared (`declaredResults`): its zero value is
+#                   `nil`, which no value models, so a body naming it is
+#                   refused and a bare `return` stops evaluation. Before
+#                   that:
 #   Lower.lean      0eaf2526... 2026-10-31: `lowerFn` and `lowerProgFn`
 #                   translate slice expressions, `len` of an array, `cap`,
 #                   `make([]T, k)` with a constant `k`, `copy`, `range` over
@@ -1164,7 +1189,7 @@ TRUSTED_SHA256=(
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "aa47809d0842271528f87b72d888d84f86f54a3cd3e1708fa7ee84824ece76cc  GoFips140Lean/Go/Analysis.lean"
   "2f8138648fe04d843bee86837cfc7b610e1e724b0ceba26591b134d31d67e17f  GoFips140Lean/Go/Program.lean"
-  "0eaf25269b7a84ceda89abb3d6d323c32873d2387dc9116b8c5db13486b3d3c8  GoFips140Lean/Go/Lower.lean"
+  "b963c0ecaa96632b1b42e03bf33805370a991a35068d6e6f6f501e6ab0a0df59  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

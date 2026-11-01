@@ -73,6 +73,8 @@ import GoFips140Lean.Fips140.Subtle
 import GoFips140Lean.Fips140.SubtleSrc
 import GoFips140Lean.Fips140.SubtleKAT
 import GoFips140Lean.Go.Loop
+import GoFips140Lean.Go.Program
+import GoFips140Lean.Go.KernelRfl
 
 namespace Go.Fips140.Subtle.Derived
 
@@ -414,12 +416,6 @@ theorem foldFrom_eq_window (x y : Array UInt8) :
       rw [hsplit]
       rfl
 
-/-- `ConstantTimeCompare`, derived: `runFn` on the parse of its Go body, with
-    `x` in backing array 0 and `y` in array 1. -/
-def compareDerived (x y : Array UInt8) : Option GoValue :=
-  valOf (runFn compareAst compareParams
-    [.sl ⟨0, 0, x.size⟩, .sl ⟨1, 0, y.size⟩] (twoStore x y))
-
 /-! ### Stepping through a statement list
 
   Three structural rewrites the two loop bridges share. Each is `rfl` after
@@ -454,134 +450,359 @@ theorem stmts_panic (st : State) (s : GoStmt) (rest : List GoStmt) (p : GoPanic)
   rw [list_cons, h]
   rfl
 
-/-! ### `ConstantTimeCompare`'s bridge, assembled
+/-! ### `ConstantTimeCompare`'s bridge, from the source
 
-  `compareAst`'s builders reduce away by `rfl`, so the body is spelled out
-  once as `cmpList` and every step below is stated against that. -/
+  `ConstantTimeCompare` is translated from its Go source, with no rewrite, by
+  `Go.lowerProgFn` (`compareFn` in `Fips140/SubtleSrc.lean`), as the function
+  `subtle.ConstantTimeCompare` of the package `subtle`, whose call of
+  `ConstantTimeByteEq` is a call of `subtle.ConstantTimeByteEq`, translated
+  from source too (`byteEqFn`). `compareDerived` runs it in the program those
+  two make (`subtleProg`), with `x` and `y` as heap slices over heap cells 0
+  and 1, which hold their bytes. The kernel checks that the translations are
+  the bodies spelled out below (`compareFn_eq`, `byteEqFn_eq`, by
+  `kernel_rfl`), and the proof walks the derived body statement by
+  statement: the length guard, `var v byte`, the loop by induction
+  (`hIterate`, through the same `foldFrom` as the window lemma above), the
+  call of `ConstantTimeByteEq`, run by the program (`hcall`), and the return.
 
-/-- `compareAst` with the grammar's partial builders evaluated away. Checked
-    against `compareAst` immediately below, so this is a restatement and not a
-    second source of truth. -/
+  `compareDerived x y = some (.i64 (Legacy.constantTimeCompare x y))`
+  (`compare_derived_eq`) is stated as it was for the earlier translation,
+  which replaced the tail call by `ConstantTimeByteEq`'s body; with
+  `Fips140/Subtle.lean`'s `constantTimeCompare_spec` it gives the derived
+  function's meaning, `if x = y then 1 else 0`. -/
+
+/-- The package `subtle` linked on its own. -/
+def subtleProg : Program :=
+  linkFuncs [{ name := "subtle",
+               funcs := [("ConstantTimeCompare", compareFn), ("ConstantTimeByteEq", byteEqFn)] }]
+
+/-- A byte array as the value of a heap cell. -/
+def bytesVal (x : Array UInt8) : GoValue := .arr (x.toList.map GoValue.u8)
+
+/-- A heap slice over all of cell `c`, which holds `x`. -/
+def hsl (c : Nat) (x : Array UInt8) : GoValue := .hslice c [] 0 x.size x.size
+
 def cmpList : List GoStmt :=
   [ .ifReturn (.bin .ne (.len (.var "x")) (.len (.var "y"))) (.conv .int (.lit 0))
   , .varDecl "v" .byte
   , .forCount "i" (.len (.var "x")) accBody
-  , .ret (.conv .int
-      (.bin .shr
-        (.bin .sub (.conv .uint32 (.bin .xor (.var "v") (.lit 0))) (.lit 1))
-        (.lit 31))) ]
+  , .callTo (some (.var "%t0")) "subtle.ConstantTimeByteEq" [.var "v", .conv .uint8 (.lit 0)]
+  , .ret (.var "%t0") ]
 
-/-- The parse really is `cmpList`. This is also the EXACT-AST assertion the
-    replacement for a `toExternal` round-trip asks for, in theorem form
-    rather than as a `#guard`. -/
-theorem compareAst_eq : compareAst = cmpList := by rfl
+def cmpFn : GoFunc :=
+  { params := [("x", .slice .byte), ("y", .slice .byte)], body := cmpList }
 
-/-- `runFn` on the compare body is `evalStmts` from `argEnv`: the arity and
-    distinctness checks pass, and the store comes out by projection. -/
-theorem compareDerived_eq_evalStmts (x y : Array UInt8) :
-    compareDerived x y
-      = (match evalStmts { env := argEnv x y, store := twoStore x y } cmpList with
-         | .ok (_, v) => v
-         | .error _ => none) := by
+#guard compareFn.body == cmpList && compareFn.params == cmpFn.params
+kernel_rfl compareFn_eq : compareFn = cmpFn
+
+def beFn : GoFunc :=
+  { params := [("x", .uint8), ("y", .uint8)],
+    body := [ .ret (.conv .int (.bin .shr (.bin .sub (.conv .uint32 (.bin .xor (.var "x") (.var "y"))) (.lit 1)) (.lit 31))) ] }
+
+#guard byteEqFn.body == beFn.body && byteEqFn.params == beFn.params
+kernel_rfl byteEqFn_eq : byteEqFn = beFn
+
+theorem subtleProg_eq : subtleProg =
+    [("subtle.ConstantTimeCompare", cmpFn), ("subtle.ConstantTimeByteEq", beFn)] := by
+  unfold subtleProg; rw [compareFn_eq, byteEqFn_eq]; rfl
+
+def prog0 : Program :=
+  [("subtle.ConstantTimeCompare", cmpFn), ("subtle.ConstantTimeByteEq", beFn)]
+
+theorem subtleProg_eq' : subtleProg = prog0 := subtleProg_eq
+
+def compareDerived (x y : Array UInt8) : Option GoValue :=
+  match runProg subtleProg 2 "subtle.ConstantTimeCompare" [hsl 0 x, hsl 1 y]
+      { env := [], store := noStore, heap := [bytesVal x, bytesVal y] } with
+  | .ok (v, _) => v
+  | .error _ => none
+
+/-- The callee's state with environment `e`. -/
+def cst (x y : Array UInt8) (e : List (String × GoValue)) : State :=
+  { env := e, store := noStore, frames := [[]], heap := [bytesVal x, bytesVal y] }
+
+def hArgs (x y : Array UInt8) : List (String × GoValue) := [("x", hsl 0 x), ("y", hsl 1 y)]
+
+def hAcc (x y : Array UInt8) (acc : UInt8) : List (String × GoValue) :=
+  ("v", GoValue.u8 acc) :: hArgs x y
+
+theorem lookup_cmp : prog0.lookup "subtle.ConstantTimeCompare" = some cmpFn := rfl
+
+theorem compareDerived_eq (x y : Array UInt8) :
+    compareDerived x y =
+      (match evalStmts (cst x y (hArgs x y)) cmpList (callWith prog0 1) with
+       | .ok (st', v) =>
+          match unsnoc? st'.frames with
+          | some _ => v
+          | none => none
+       | .error _ => none) := by
+  unfold compareDerived
+  rw [subtleProg_eq']
+  show (match invoke prog0 (callWith prog0 1) "subtle.ConstantTimeCompare" [hsl 0 x, hsl 1 y]
+      { env := [], store := noStore, heap := [bytesVal x, bytesVal y] } with
+    | .ok (v, _) => v | .error _ => none) = _
+  unfold invoke
+  rw [lookup_cmp]
   show (match (do
-      let (st', v) ← evalStmts { env := argEnv x y, store := twoStore x y } cmpList
-      pure (v, st'.store)) with
-    | .ok (v, _) => v
-    | .error _ => none) = _
-  cases h : evalStmts { env := argEnv x y, store := twoStore x y } cmpList with
+            let (st', v) ← evalStmts (cst x y (hArgs x y)) cmpList (callWith prog0 1)
+            let (frames, callerEnv) ← reqVal (unsnoc? st'.frames)
+            Except.ok (v, { st' with env := callerEnv, frames := frames })) with
+        | .ok (v, _) => v | .error _ => none) = _
+  cases h : evalStmts (cst x y (hArgs x y)) cmpList (callWith prog0 1) with
   | error e => rfl
-  | ok p => obtain ⟨st, v⟩ := p; rfl
+  | ok p =>
+      obtain ⟨st', v⟩ := p
+      show (match (do
+                let (frames, callerEnv) ← reqVal (unsnoc? st'.frames)
+                Except.ok (v, { st' with env := callerEnv, frames := frames })) with
+            | .ok (v, _) => v | .error _ => none) =
+          (match unsnoc? st'.frames with
+           | some _ => v
+           | none => none)
+      cases unsnoc? st'.frames <;> rfl
 
-/-- The guard statement falls through when the lengths agree. -/
-theorem guard_stmt_eq (x y : Array UInt8) (hxy : x.size = y.size) :
-    evalStmt { env := argEnv x y, store := twoStore x y }
-      (.ifReturn (.bin .ne (.len (.var "x")) (.len (.var "y"))) (.conv .int (.lit 0)))
-    = .ok ({ env := argEnv x y, store := twoStore x y }, .fallthrough) := by
+
+theorem list_cons_c (st : State) (s : GoStmt) (rest : List GoStmt) (c : Calls) :
+    evalStmtList st (s :: rest) c
+      = (do match ← evalStmt st s c with
+            | (st', .returned v) => Except.ok (st', Flow.returned v)
+            | (st', .fallthrough) => evalStmtList st' rest c
+            | (st', .broke) =>
+                if s.isLoop then evalStmtList st' rest c else Except.ok (st', Flow.broke)) := by
+  rfl
+
+theorem stmts_fallthrough_c (st st' : State) (s : GoStmt) (rest : List GoStmt) (c : Calls)
+    (h : evalStmt st s c = .ok (st', .fallthrough)) :
+    evalStmts st (s :: rest) c = evalStmts st' rest c := by
+  unfold evalStmts
+  rw [list_cons_c, h]
+  rfl
+
+theorem nth?_map_u8 (x : Array UInt8) (k : Nat) (hk : k < x.size) :
+    nth? (x.toList.map GoValue.u8) k = some (.u8 x[k]) := by
+  have : ∀ (l : List UInt8) (k : Nat) (hk : k < l.length),
+      nth? (l.map GoValue.u8) k = some (.u8 l[k]) := by
+    intro l
+    induction l with
+    | nil => intro k hk; simp at hk
+    | cons a l ih =>
+        intro k hk
+        cases k with
+        | zero => rfl
+        | succ k =>
+            show nth? (l.map GoValue.u8) k = _
+            rw [ih k (by simp at hk; omega)]
+            simp
+  rw [this x.toList k (by simpa using hk)]
+  simp
+
+theorem len_hsl (st : State) (nm : String) (c : Nat) (x : Array UInt8)
+    (h : st.env.lookup nm = some (hsl c x)) (h63 : x.size < 2 ^ 63) :
+    evalExpr st (.len (.var nm)) = some (.i64 (Int64.ofNat x.size)) := by
+  show (do match ← st.env.lookup nm with
+          | .sl r => some (GoValue.i64 (Int64.ofNat r.len))
+          | .hslice _ _ _ len _ => intOfLen len
+          | _ => none) = _
+  rw [h]
+  show intOfLen x.size = _
+  unfold intOfLen
+  rw [ite_eq_left h63]
+
+/-- The guard falls through when the lengths agree. -/
+theorem hguard_eq (x y : Array UInt8) (c : Calls) (hxy : x.size = y.size)
+    (h63 : x.size < 2 ^ 63) :
+    evalStmt (cst x y (hArgs x y))
+      (.ifReturn (.bin .ne (.len (.var "x")) (.len (.var "y"))) (.conv .int (.lit 0))) c
+    = .ok (cst x y (hArgs x y), .fallthrough) := by
+  have hx := len_hsl (cst x y (hArgs x y)) "x" 0 x rfl h63
+  have hy := len_hsl (cst x y (hArgs x y)) "y" 1 y rfl (hxy ▸ h63)
+  have hc : evalExpr (cst x y (hArgs x y)) (.bin .ne (.len (.var "x")) (.len (.var "y")))
+      = some (.bool false) := by
+    show (do binVal .ne (← evalExpr (cst x y (hArgs x y)) (.len (.var "x")))
+              (← evalExpr (cst x y (hArgs x y)) (.len (.var "y")))) = _
+    rw [hx, hy, hxy]
+    show some (GoValue.bool (!i64Ops.eq (Int64.ofNat y.size) (Int64.ofNat y.size))) = _
+    simp [i64Ops]
   unfold evalStmt
-  rw [guard_eq x y hxy]
+  rw [hc]
   rfl
 
-/-- `var v byte` prepends the zero accumulator, giving `accEnv … 0`. -/
-theorem vardecl_stmt (x y : Array UInt8) :
-    evalStmt { env := argEnv x y, store := twoStore x y } (.varDecl "v" .byte)
-    = .ok ({ env := accEnv x y 0, store := twoStore x y }, .fallthrough) := by
+/-- The guard returns 0 when the lengths differ. -/
+theorem hguard_ne (x y : Array UInt8) (c : Calls) (hxy : x.size ≠ y.size)
+    (hx63 : x.size < 2 ^ 63) (hy63 : y.size < 2 ^ 63) :
+    evalStmt (cst x y (hArgs x y))
+      (.ifReturn (.bin .ne (.len (.var "x")) (.len (.var "y"))) (.conv .int (.lit 0))) c
+    = .ok (cst x y (hArgs x y), .returned (some (.i64 0))) := by
+  have hx := len_hsl (cst x y (hArgs x y)) "x" 0 x rfl hx63
+  have hy := len_hsl (cst x y (hArgs x y)) "y" 1 y rfl hy63
+  have hne : Int64.ofNat x.size ≠ Int64.ofNat y.size := by
+    intro h
+    apply hxy
+    have := congrArg Int64.toInt h
+    rw [Int64.toInt_ofNat_of_lt hx63, Int64.toInt_ofNat_of_lt hy63] at this
+    omega
+  have hc : evalExpr (cst x y (hArgs x y)) (.bin .ne (.len (.var "x")) (.len (.var "y")))
+      = some (.bool true) := by
+    show (do binVal .ne (← evalExpr (cst x y (hArgs x y)) (.len (.var "x")))
+              (← evalExpr (cst x y (hArgs x y)) (.len (.var "y")))) = _
+    rw [hx, hy]
+    show some (GoValue.bool (!i64Ops.eq (Int64.ofNat x.size) (Int64.ofNat y.size))) = _
+    simp [i64Ops]
+    exact hne
+  unfold evalStmt
+  rw [hc]
   rfl
 
-/-- The loop, with `loopBoundSafe` discharged and `len(x)` supplying the
-    bound. `loopBoundSafe` holds by `rfl`: the body rebinds only `v`, which the
-    bound does not read, and the bound contains no `.index` so route 2 of the
-    guard is vacuous. -/
-theorem loop_eq (x y : Array UInt8) (acc : UInt8) (h63 : x.size < 2 ^ 63) :
-    evalStmt { env := accEnv x y acc, store := twoStore x y }
-      (.forCount "i" (.len (.var "x")) accBody)
-    = iterate accStep 0 x.size { env := accEnv x y acc, store := twoStore x y } := by
-  show (if !loopBoundSafe "i" (.len (.var "x")) accBody then .error GoPanic.typeError
-        else do
-          let bv ← reqVal (evalExpr { env := accEnv x y acc, store := twoStore x y }
-            (GoExpr.len (.var "x")))
-          let n ← reqVal (loopBound bv)
-          iterate (fun k stk => do
-              let stIn : State :=
-                { stk with env := ("i", GoValue.i64 (Int64.ofNat k)) :: stk.env }
-              let (stOut, fl) ← evalStmtList stIn accBody
-              .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl))
-            0 n { env := accEnv x y acc, store := twoStore x y }) = _
+theorem hvardecl (x y : Array UInt8) (c : Calls) :
+    evalStmt (cst x y (hArgs x y)) (.varDecl "v" .byte) c
+    = .ok (cst x y (hAcc x y 0), .fallthrough) := by
+  rfl
+
+/-- One iteration's step, as `forCount` builds it. -/
+def hStep (c : Calls) (k : Nat) (stk : State) : Except GoPanic (State × Flow) := do
+  let stIn : State := { stk with env := ("i", GoValue.i64 (Int64.ofNat k)) :: stk.env }
+  let (stOut, fl) ← evalStmtList stIn accBody c
+  .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl)
+
+/-- The state inside an iteration: `i` bound to `k` in front of `hAcc`. -/
+def iSt (x y : Array UInt8) (acc : UInt8) (k : Nat) : State :=
+  { env := ("i", GoValue.i64 (Int64.ofNat k)) :: (cst x y (hAcc x y acc)).env,
+    store := (cst x y (hAcc x y acc)).store, frames := (cst x y (hAcc x y acc)).frames,
+    heap := (cst x y (hAcc x y acc)).heap, globals := (cst x y (hAcc x y acc)).globals }
+
+theorem readCell (x y : Array UInt8) (acc : UInt8) (k cell : Nat) (a : Array UInt8)
+    (ha : nth? [bytesVal x, bytesVal y] cell = some (bytesVal a)) (hk : k < a.size) :
+    (do readLoc (iSt x y acc k) (← sliceElemLoc (hsl cell a) k)) = some (GoValue.u8 a[k]) := by
+  show (do readLoc (iSt x y acc k) (← (if k < a.size then some (Loc.heap cell ([] ++ [Step.idx (0 + k)])) else none))) = _
+  rw [ite_eq_left hk]
+  show (do readPath (← nth? [bytesVal x, bytesVal y] cell) ([] ++ [Step.idx (0 + k)])) = _
+  rw [ha]
+  show (do readPath (← nth? (a.toList.map GoValue.u8) (0 + k)) []) = _
+  rw [Nat.zero_add, nth?_map_u8 a k hk]
+  rfl
+
+theorem hidx_x (x y : Array UInt8) (acc : UInt8) (k : Nat) (hk : k < x.size) (h63 : k < 2 ^ 63) :
+    evalExpr (iSt x y acc k) (.index (.var "x") (.var "i")) = some (.u8 x[k]) := by
+  show (do
+      let n ← natOperand (GoExpr.var "i") (some (GoValue.i64 (Int64.ofNat k)))
+      readLoc (iSt x y acc k) (← sliceElemLoc (hsl 0 x) n)) = _
+  rw [count_i "i" k h63]
+  exact readCell x y acc k 0 x rfl hk
+
+theorem hidx_y (x y : Array UInt8) (acc : UInt8) (k : Nat) (hk : k < y.size) (h63 : k < 2 ^ 63) :
+    evalExpr (iSt x y acc k) (.index (.var "y") (.var "i")) = some (.u8 y[k]) := by
+  show (do
+      let n ← natOperand (GoExpr.var "i") (some (GoValue.i64 (Int64.ofNat k)))
+      readLoc (iSt x y acc k) (← sliceElemLoc (hsl 1 y) n)) = _
+  rw [count_i "i" k h63]
+  exact readCell x y acc k 1 y rfl hk
+
+theorem hStep_eq (x y : Array UInt8) (c : Calls) (acc : UInt8) (k : Nat)
+    (hkx : k < x.size) (hky : k < y.size) (h63 : k < 2 ^ 63) :
+    hStep c k (cst x y (hAcc x y acc))
+      = .ok (cst x y (hAcc x y (acc ||| (x[k] ^^^ y[k]))), .fallthrough) := by
+  have hrhs : evalExpr (iSt x y acc k)
+      (GoExpr.bin .or (.var "v")
+        (GoExpr.bin .xor (.index (.var "x") (.var "i")) (.index (.var "y") (.var "i"))))
+      = some (GoValue.u8 (acc ||| (x[k] ^^^ y[k]))) := by
+    have hxor : evalExpr (iSt x y acc k)
+        (GoExpr.bin .xor (.index (.var "x") (.var "i")) (.index (.var "y") (.var "i")))
+        = some (GoValue.u8 (x[k] ^^^ y[k])) := by
+      show (do binVal .xor (← evalExpr _ (GoExpr.index (.var "x") (.var "i")))
+                (← evalExpr _ (GoExpr.index (.var "y") (.var "i")))) = _
+      rw [hidx_x x y acc k hkx h63, hidx_y x y acc k hky h63]; rfl
+    show (do binVal .or (← evalExpr _ (GoExpr.var "v"))
+              (← evalExpr _ (GoExpr.bin .xor (.index (.var "x") (.var "i"))
+                                             (.index (.var "y") (.var "i"))))) = _
+    rw [hxor]
+    rfl
+  unfold hStep accBody evalStmtList evalStmt
+  simp only []
+  unfold iSt at hrhs
+  rw [hrhs]
+  rfl
+
+
+theorem hIterate (x y : Array UInt8) (c : Calls) :
+    ∀ (n k : Nat) (acc : UInt8),
+      k + n ≤ x.size → k + n ≤ y.size → k + n < 2 ^ 63 →
+      iterate (hStep c) k n (cst x y (hAcc x y acc))
+        = .ok (cst x y (hAcc x y (foldFrom x y acc k n)), .fallthrough) := by
+  intro n
+  induction n with
+  | zero => intro k acc _ _ _; rfl
+  | succ m ih =>
+      intro k acc hx hy h63
+      have hkx : k < x.size := by omega
+      have hky : k < y.size := by omega
+      have h63k : k < 2 ^ 63 := by omega
+      show (do match ← hStep c k (cst x y (hAcc x y acc)) with
+        | (st', .returned v) => .ok (st', Flow.returned v)
+        | (st', .fallthrough) => iterate (hStep c) (k + 1) m st'
+        | (st', .broke) => .ok (st', Flow.broke)) = _
+      rw [hStep_eq x y c acc k hkx hky h63k]
+      show iterate (hStep c) (k + 1) m (cst x y (hAcc x y (acc ||| (x[k] ^^^ y[k])))) = _
+      rw [ih (k + 1) (acc ||| (x[k] ^^^ y[k])) (by omega) (by omega) (by omega)]
+      rw [foldFrom_succ x y acc k m hkx hky]
+
+theorem hloop (x y : Array UInt8) (c : Calls) (acc : UInt8) (h63 : x.size < 2 ^ 63)
+    (hxy : x.size = y.size) :
+    evalStmt (cst x y (hAcc x y acc)) (.forCount "i" (.len (.var "x")) accBody) c
+    = .ok (cst x y (hAcc x y (foldFrom x y acc 0 x.size)), .fallthrough) := by
   have hsafe : loopBoundSafe "i" (GoExpr.len (.var "x")) accBody = true := by rfl
-  rw [hsafe]
-  have hlen : evalExpr { env := accEnv x y acc, store := twoStore x y }
-      (GoExpr.len (.var "x")) = some (GoValue.i64 (Int64.ofNat x.size)) := by rfl
-  rw [hlen]
+  have hlen := len_hsl (cst x y (hAcc x y acc)) "x" 0 x rfl h63
   have hb : loopBound (GoValue.i64 (Int64.ofNat x.size)) = some x.size := by
     show (some (if (Int64.ofNat x.size).toInt < 0 then 0
           else (Int64.ofNat x.size).toInt.toNat)) = _
     rw [Int64.toInt_ofNat_of_lt h63]
     simp
     omega
+  show (if !loopBoundSafe "i" (.len (.var "x")) accBody then .error GoPanic.typeError
+        else do
+          let bv ← reqVal (evalExpr (cst x y (hAcc x y acc)) (GoExpr.len (.var "x")))
+          let n ← reqVal (loopBound bv)
+          iterate (hStep c) 0 n (cst x y (hAcc x y acc))) = _
+  rw [hsafe, hlen]
   show (do
       let n ← reqVal (loopBound (GoValue.i64 (Int64.ofNat x.size)))
-      iterate accStep 0 n { env := accEnv x y acc, store := twoStore x y }) = _
+      iterate (hStep c) 0 n (cst x y (hAcc x y acc))) = _
   rw [hb]
+  exact hIterate x y c x.size 0 acc (by omega) (by omega) (by omega)
+
+/-- `ConstantTimeByteEq`'s body on `(a, b)`, as the linked call runs it. -/
+theorem hcall (x y : Array UInt8) (acc : UInt8) :
+    evalStmt (cst x y (hAcc x y acc))
+      (.callTo (some (.var "%t0")) "subtle.ConstantTimeByteEq" [.var "v", .conv .uint8 (.lit 0)])
+      (callWith prog0 1)
+    = .ok (cst x y (("%t0", GoValue.i64 (Legacy.constantTimeByteEq acc 0)) :: hAcc x y acc),
+           .fallthrough) := by
   rfl
 
-/-- The tail `return int((uint32(v^0) - 1) >> 31)` is exactly the inlined
-    `ConstantTimeByteEq(v, 0)` — which is the `inline-call` fragment rewrite
-    discharged IN LEAN rather than taken on trust from the generator.
-
-    The right-hand side is `byteEqDerived acc 0`, the DERIVED
-    `ConstantTimeByteEq` evaluated at `(acc, 0)`, so this statement says the
-    inlined tail equals the function it replaced as Go-derived text, with no
-    hand-written definition anywhere in it. (It used to be stated against
-    `Legacy.constantTimeByteEq`; `byteEq_derived_eq` turns this into that.) -/
-theorem tail_eq (x y : Array UInt8) (acc : UInt8) :
-    evalStmt { env := accEnv x y acc, store := twoStore x y }
-      (.ret (.conv .int
-        (.bin .shr
-          (.bin .sub (.conv .uint32 (.bin .xor (.var "v") (.lit 0))) (.lit 1))
-          (.lit 31))))
-    = .ok ({ env := accEnv x y acc, store := twoStore x y },
-           .returned (byteEqDerived acc 0)) := by
+theorem hret (x y : Array UInt8) (e : List (String × GoValue)) (v : GoValue)
+    (hv : e.lookup "%t0" = some v) (hp : v.ptrsBelow 1 = true) :
+    evalStmt (cst x y e) (.ret (.var "%t0")) (callWith prog0 1)
+    = .ok (cst x y e, .returned (some v)) := by
+  show (do let v ← reqRet (cst x y e) (← reqVal (e.lookup "%t0"))
+           .ok (cst x y e, Flow.returned (some v))) = _
+  rw [hv]
+  show (do let v ← (if v.ptrsBelow 1 then Except.ok v else Except.error GoPanic.typeError)
+           .ok (cst x y e, Flow.returned (some v))) = _
+  rw [hp]
   rfl
 
-/-- **`ConstantTimeCompare` derived = transliterated**, equal lengths. -/
 theorem compare_derived_eq_of_size (x y : Array UInt8)
     (hxy : x.size = y.size) (h63 : x.size < 2 ^ 63) :
     compareDerived x y = some (.i64 (Legacy.constantTimeCompare x y)) := by
-  rw [compareDerived_eq_evalStmts]
+  rw [compareDerived_eq]
   unfold cmpList
-  rw [stmts_fallthrough _ _ _ _ (guard_stmt_eq x y hxy)]
-  rw [stmts_fallthrough _ _ _ _ (vardecl_stmt x y)]
-  have hloop : evalStmt { env := accEnv x y 0, store := twoStore x y }
-      (GoStmt.forCount "i" (.len (.var "x")) accBody)
-      = .ok ({ env := accEnv x y (foldFrom x y 0 0 x.size),
-               store := twoStore x y }, .fallthrough) := by
-    rw [loop_eq x y 0 h63]
-    exact iterate_acc x y x.size 0 0 (by omega) (by omega) (by omega)
-  rw [stmts_fallthrough _ _ _ _ hloop]
+  rw [stmts_fallthrough_c _ _ _ _ _ (hguard_eq x y _ hxy h63)]
+  rw [stmts_fallthrough_c _ _ _ _ _ (hvardecl x y _)]
+  rw [stmts_fallthrough_c _ _ _ _ _ (hloop x y _ 0 h63 hxy)]
+  rw [stmts_fallthrough_c _ _ _ _ _ (hcall x y _)]
   unfold evalStmts
-  rw [list_cons, tail_eq x y (foldFrom x y 0 0 x.size)]
+  rw [list_cons_c, hret x y _ _ rfl rfl]
   show some (GoValue.i64 (Legacy.constantTimeByteEq (foldFrom x y 0 0 x.size) 0)) = _
   congr 2
-  show Legacy.constantTimeByteEq (foldFrom x y 0 0 x.size) 0 = _
   unfold Legacy.constantTimeCompare
   rw [ite_eq_right (by simp [hxy] : ¬x.size ≠ y.size)]
   congr 1
@@ -589,36 +810,24 @@ theorem compare_derived_eq_of_size (x y : Array UInt8)
   simp only [List.drop_zero]
   rw [List.take_of_length_le (by simp [List.length_zipWith, hxy])]
 
-/-- **`ConstantTimeCompare` derived = transliterated**, lengths differ: the
-    guard fires, returns 0, and the loop never runs. -/
 theorem compare_derived_eq_of_ne (x y : Array UInt8)
     (hxy : x.size ≠ y.size) (hx : x.size < 2 ^ 63) (hy : y.size < 2 ^ 63) :
     compareDerived x y = some (.i64 (Legacy.constantTimeCompare x y)) := by
-  rw [compareDerived_eq_evalStmts]
+  rw [compareDerived_eq]
   unfold cmpList evalStmts
-  rw [list_cons]
-  have hg : evalStmt { env := argEnv x y, store := twoStore x y }
-      (GoStmt.ifReturn (.bin .ne (.len (.var "x")) (.len (.var "y")))
-        (.conv .int (.lit 0)))
-      = .ok ({ env := argEnv x y, store := twoStore x y },
-             .returned (some (.i64 0))) := by
-    unfold evalStmt
-    rw [guard_ne x y hxy hx hy]
-    rfl
-  rw [hg]
+  rw [list_cons_c, hguard_ne x y _ hxy hx hy]
   show some (GoValue.i64 0) = _
   unfold Legacy.constantTimeCompare
   rw [ite_eq_left hxy]
 
-/-- **`ConstantTimeCompare` derived = transliterated**, both cases, with only
-    the `int64`-range side conditions. The headline bridge for this function:
-    `compare_derived_eq`, named accordingly. -/
 theorem compare_derived_eq (x y : Array UInt8)
     (hx : x.size < 2 ^ 63) (hy : y.size < 2 ^ 63) :
     compareDerived x y = some (.i64 (Legacy.constantTimeCompare x y)) := by
   by_cases h : x.size = y.size
   · exact compare_derived_eq_of_size x y h hx
   · exact compare_derived_eq_of_ne x y h hx hy
+
+
 /-! ## `ConstantTimeCopy`
 
   The second loop body, and the one where the `Store` problem is sharpest:
@@ -1825,42 +2034,36 @@ theorem copy_alias_self_undefined_v :
     ∧ copyAliasSelf 2 #[1, 2, 3] = some #[1, 2, 3] := by
   refine ⟨by decide +kernel, by decide +kernel⟩
 
-/-! ## `ConstantTimeCompare` cannot observe aliasing, and that is CHECKED
+/-! ## `ConstantTimeCompare` on one slice passed twice
 
-  `compare_derived_eq` is stated over `twoStore`, i.e. non-aliased. One might
-  expect an aliased counterpart. There is none needed, and the reason is a
-  DECIDABLE property of the body rather than an argument about what callers do:
+  The derived `ConstantTimeCompare` reads its two slices and writes no
+  element of either: its body's only writes are to its locals `v` and
+  `%t0`, and the call of `ConstantTimeByteEq` it makes is given two bytes,
+  not a slice. So two arguments that are one slice of one heap cell give the
+  answer two equal arrays in two cells give. `compare_alias_heap` checks it by
+  computation: `#[1, 2, 3]` compared with itself through one heap slice,
+  in the linked program `subtleProg`, answers 1, as `compareDerived` does
+  for two copies of it.
 
-      GoStmt.writesStoreList cmpList = false
+  (Before `ConstantTimeCompare` was translated from source this section
+  stated, over the store-slice translation, that the body wrote no backing
+  array, `writesStoreList`. The derived body now holds a call, which that
+  analysis counts as a possible write, so the check is made on the run
+  instead.) -/
 
-  The compare body contains no `assignIdx`, so no execution of it writes any
-  backing array, so no two slice headers can interact through the store. The
-  `#guard` below checks it, and `cpyList`'s `true` is checked alongside so the
-  guard is not vacuous.
+/-- `ConstantTimeCompare` of one heap slice with itself. -/
+def compareSame (a : Array UInt8) : Option GoValue :=
+  match runProg subtleProg 2 "subtle.ConstantTimeCompare" [hsl 0 a, hsl 0 a]
+      { env := [], store := noStore, heap := [bytesVal a] } with
+  | .ok (v, _) => v
+  | .error _ => none
 
-  **This is deliberately NOT phrased as "no caller aliases compare's
-  arguments".** That would be a claim about test coverage. `writesStore = false`
-  is a claim about the body, and it holds for every caller. -/
+#guard compareSame #[1, 2, 3] == some (.i64 1)
+#guard compareDerived #[1, 2, 3] #[1, 2, 3] == some (.i64 1)
 
-/-- The compare body writes no backing array; the copy body does. The second
-    conjunct is what keeps the first from being a vacuous property of
-    `writesStoreList`. -/
-theorem compare_writes_no_store :
-    GoStmt.writesStoreList cmpList = false
-    ∧ GoStmt.writesStoreList cpyList = true := by
-  refine ⟨by rfl, by rfl⟩
-
-/-- Compare really does give the same answer aliased and not, which is the
-    observable consequence of `compare_writes_no_store`: a slice compared with
-    itself through one backing array answers 1, exactly as two equal arrays in
-    distinct arrays do.
-
-    Both sides run the compare loop evaluator in the kernel
-    (`decide +kernel`). -/
-theorem compare_alias_self :
-    valOf (runFn compareAst compareParams
-      [.sl ⟨0, 0, 3⟩, .sl ⟨0, 0, 3⟩] (oneStore #[1, 2, 3]))
-      = some (.i64 1)
+/-- One slice passed twice answers as two equal arrays do. -/
+theorem compare_alias_heap :
+    compareSame #[1, 2, 3] = some (.i64 1)
     ∧ compareDerived #[1, 2, 3] #[1, 2, 3] = some (.i64 1) := by
   refine ⟨by decide +kernel, by decide +kernel⟩
 

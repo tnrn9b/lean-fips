@@ -72,6 +72,61 @@ open Go.Phase1.Edwards25519Field.Src in
     use, `feZero` and `feOne`, with their initialisers. -/
 def edFieldGlobals : List (String × GoExpr) := edwards25519FieldGlobals
 
+/-! ## The linked field program
+
+  The link functions of `edwards25519/field` (the section "Linked
+  functions" of GoFips140Lean/Phase1/Edwards25519FieldSrc.lean): `Equal`,
+  `IsNegative`, `Absolute` and `SqrtRatio`, with the encoders `Bytes` and
+  `bytes`, translated by `Go.lowerProgFn` with the field's names unqualified.
+  The linked program is `edFieldProg`, these six, and the packages
+  `byteorder` and `subtle`, whose functions linking qualifies, as `bytes` and
+  `Equal` call them. `edFieldProg` and `edFieldGlobals` are unchanged. -/
+
+open Go.Phase1.Byteorder in
+/-- The package `byteorder` as the field links it: `LEPutUint64` of
+    internal/byteorder, which the forwarding package
+    crypto/internal/fips140deps/byteorder that fe.go imports calls. -/
+def edByteorderPkg : GoPackage :=
+  { name := "byteorder", funcs := [("LEPutUint64", byteorderLEPutUint64Fn)] }
+
+open Go.Fips140.Subtle.Src in
+/-- The package `subtle`: `ConstantTimeCompare` and its callee
+    `ConstantTimeByteEq`. -/
+def edSubtlePkg : GoPackage :=
+  { name := "subtle",
+    funcs := [("ConstantTimeCompare", compareFn), ("ConstantTimeByteEq", byteEqFn)] }
+
+open Go.Phase1.Edwards25519Field.Src in
+/-- The linked field program. -/
+def edFieldLinkProg : Program :=
+  edFieldProg ++
+  [ ("Element.Bytes", elementBytesFn)
+  , ("Element.bytes", elementBytes2Fn)
+  , ("Element.Equal", elementEqualFn)
+  , ("Element.IsNegative", elementIsNegativeFn)
+  , ("Element.Absolute", elementAbsoluteFn)
+  , ("Element.SqrtRatio", elementSqrtRatioFn) ] ++
+  linkFuncs [edByteorderPkg, edSubtlePkg]
+
+open Go.Phase1.Edwards25519Field.Src in
+/-- The linked field program's package variables: the field's, those its
+    link functions use as well (`sqrtM1`), unqualified; `byteorder` and
+    `subtle` have none. -/
+def edFieldLinkGlobals : List (String × GoExpr) :=
+  edwards25519FieldLinkGlobals ++ linkGlobals [edByteorderPkg, edSubtlePkg]
+
+-- Every key of the linked program is distinct, so `Program.lookup` finds the
+-- one function of that name, and so is every package variable.
+#guard edFieldLinkProg.length == 34 && allDistinct (edFieldLinkProg.map Prod.fst)
+#guard allDistinct (edFieldLinkGlobals.map Prod.fst)
+
+-- No field type name is the name of a linked package. A method call `x.m(…)`
+-- is keyed by the receiver's type name, `T.m`, and a call into a package by
+-- `p.F`; were a type named `subtle` or `byteorder`, a method of it could
+-- resolve to a function of that package.
+#guard Go.Phase1.Edwards25519Field.Src.edwards25519FieldTypeTable.all fun (n, _) =>
+  n != edByteorderPkg.name && n != edSubtlePkg.name
+
 open Go.Phase1.Edwards25519.Src in
 /-- The whole functions of `edwards25519` for the scalar: `NewScalar`, the
     `Scalar` methods of scalar.go in scope, and the fiat functions of

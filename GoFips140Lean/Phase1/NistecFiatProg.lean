@@ -106,6 +106,79 @@ def p521Prog : Program :=
 #guard [p224Prog, p256Prog, p384Prog, p521Prog].all fun prog =>
   prog.length == 16 && allDistinct (prog.map Prod.fst)
 
+/-! ## The linked programs
+
+  The link functions of each curve (the section "Linked functions" of
+  GoFips140Lean/Phase1/NistecFiatSrc.lean): `One`, `Set`, `Equal`, `Bytes`
+  and `bytes` of the Element type and `<curve>InvertEndianness`, translated
+  by `Go.lowerProgFn` with the fiat names unqualified. Each linked program is
+  the curve's table above, these six, and the package `subtle`, whose
+  functions linking qualifies (`subtle.ConstantTimeCompare`), as `Equal`
+  calls them. The tables above are unchanged. -/
+
+open Go.Fips140.Subtle.Src in
+/-- The package `subtle` as the fiat code links it: `ConstantTimeCompare` and
+    its callee `ConstantTimeByteEq`, translated from source by
+    `Go.lowerProgFn` under the package name `subtle`. -/
+def fiatSubtlePkg : GoPackage :=
+  { name := "subtle",
+    funcs := [("ConstantTimeCompare", compareFn), ("ConstantTimeByteEq", byteEqFn)] }
+
+/-- P-224's linked program. -/
+def p224LinkProg : Program :=
+  p224Prog ++
+  [ ("P224Element.One", p224ElementOneFn)
+  , ("P224Element.Equal", p224ElementEqualFn)
+  , ("P224Element.Set", p224ElementSetFn)
+  , ("P224Element.Bytes", p224ElementBytesFn)
+  , ("P224Element.bytes", p224ElementBytes2Fn)
+  , ("p224InvertEndianness", p224InvertEndiannessFn) ] ++
+  linkFuncs [fiatSubtlePkg]
+
+/-- P-256's linked program. -/
+def p256LinkProg : Program :=
+  p256Prog ++
+  [ ("P256Element.One", p256ElementOneFn)
+  , ("P256Element.Equal", p256ElementEqualFn)
+  , ("P256Element.Set", p256ElementSetFn)
+  , ("P256Element.Bytes", p256ElementBytesFn)
+  , ("P256Element.bytes", p256ElementBytes2Fn)
+  , ("p256InvertEndianness", p256InvertEndiannessFn) ] ++
+  linkFuncs [fiatSubtlePkg]
+
+/-- P-384's linked program. -/
+def p384LinkProg : Program :=
+  p384Prog ++
+  [ ("P384Element.One", p384ElementOneFn)
+  , ("P384Element.Equal", p384ElementEqualFn)
+  , ("P384Element.Set", p384ElementSetFn)
+  , ("P384Element.Bytes", p384ElementBytesFn)
+  , ("P384Element.bytes", p384ElementBytes2Fn)
+  , ("p384InvertEndianness", p384InvertEndiannessFn) ] ++
+  linkFuncs [fiatSubtlePkg]
+
+/-- P-521's linked program. -/
+def p521LinkProg : Program :=
+  p521Prog ++
+  [ ("P521Element.One", p521ElementOneFn)
+  , ("P521Element.Equal", p521ElementEqualFn)
+  , ("P521Element.Set", p521ElementSetFn)
+  , ("P521Element.Bytes", p521ElementBytesFn)
+  , ("P521Element.bytes", p521ElementBytes2Fn)
+  , ("p521InvertEndianness", p521InvertEndiannessFn) ] ++
+  linkFuncs [fiatSubtlePkg]
+
+-- Every key of each linked program is distinct, so `Program.lookup` finds the
+-- one function of that name.
+#guard [p224LinkProg, p256LinkProg, p384LinkProg, p521LinkProg].all fun prog =>
+  prog.length == 24 && allDistinct (prog.map Prod.fst)
+
+-- No fiat type name is the name of a linked package. A method call `x.m(…)`
+-- is keyed by the receiver's type name, `T.m`, and a call into a package by
+-- `p.F`; were a type named `subtle`, a method of it could resolve to a
+-- function of the package `subtle`.
+#guard Go.Phase1.NistecFiat.Src.nistecFiatTypeTable.all fun (n, _) => n != fiatSubtlePkg.name
+
 /-- The call depth an Element method needs, plus one spare level: the method
     itself, the fiat function it calls, and `<curve>CmovznzU64`, which that
     function calls. -/

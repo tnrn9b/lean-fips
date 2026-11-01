@@ -42,9 +42,9 @@
     at input position 0; the generator's docstring has the measured table.
   * `<name>Fragment` — after the per-function FRAGMENT REWRITES, which are
     deliberate substitutions forced by holes in the `GoExpr` fragment rather
-    than mechanical steps. Only `ConstantTimeCompare` needs any. The `#guard`s
-    below assert which functions have `Fragment = Src` and which do not, so
-    the deviation set is CHECKED here and not merely described.
+    than mechanical steps. No function of this file needs one now, which
+    the `#guard`s below assert (`Fragment = Src` for each), so the deviation
+    set is CHECKED here and not merely described.
 
   ## The two trees per function
 
@@ -56,7 +56,11 @@
   * `<name>Ast` is `<name>Surface` translated by `Go.lower` onto the evaluated
     forms (`Go/Syntax.lean`). The `by decide` is the translation's check: a
     refused translation fails to elaborate there, at the definition that
-    names the function.
+    names the function. `Go.lower` translates no call, so a function whose
+    body makes one (`ConstantTimeCompare`, which calls `ConstantTimeByteEq`)
+    has no `<name>Ast`; it is translated whole, with its signature
+    `<name>Sig`, by `Go.lowerProgFn`, in the section "Linked functions" at
+    the end, as are the functions it calls.
 -/
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Lower
@@ -76,22 +80,21 @@ def compareGoSrc : String :=
 def compareSrc : String :=
   "if len(x) != len(y) {\n    return 0\n};\n\nvar v byte;\n\nfor i := 0; i < len(x); i++ {\n    v |= x[i] ^ y[i]\n};\n\nreturn ConstantTimeByteEq(v, 0)"
 
-/-- `ConstantTimeCompare`'s body after the fragment rewrites
-    `inline-call`, `typed-zero`. See the generator for each one's
-    justification; they are NOT mechanical. -/
+/-- `ConstantTimeCompare` needs no fragment rewrite, so this is `compareSrc`.
+    -/
 def compareFragment : String :=
-  "if len(x) != len(y) {\n    return int(0)\n};\n\nvar v byte;\n\nfor i := 0; i < len(x); i++ {\n    v |= x[i] ^ y[i]\n};\n\nreturn int((uint32(v^0) - 1) >> 31)"
+  "if len(x) != len(y) {\n    return 0\n};\n\nvar v byte;\n\nfor i := 0; i < len(x); i++ {\n    v |= x[i] ^ y[i]\n};\n\nreturn ConstantTimeByteEq(v, 0)"
 
 /-- `ConstantTimeCompare`'s body, parsed into the surface tree. -/
 def compareSurface : List Go.Surface.SStmt :=
-  fromExternal go "if len(x) != len(y) {\n    return int(0)\n};\n\nvar v byte;\n\nfor i := 0; i < len(x); i++ {\n    v |= x[i] ^ y[i]\n};\n\nreturn int((uint32(v^0) - 1) >> 31)"
+  fromExternal go "if len(x) != len(y) {\n    return 0\n};\n\nvar v byte;\n\nfor i := 0; i < len(x); i++ {\n    v |= x[i] ^ y[i]\n};\n\nreturn ConstantTimeByteEq(v, 0)"
 
-/-- `ConstantTimeCompare`'s body, translated onto the evaluated forms. -/
-def compareAst : List Go.GoStmt :=
-  Go.lowered compareSurface (by decide)
+-- `ConstantTimeCompare` is translated only whole, with its signature, by
+-- `Go.lowerProgFn` into `compareFn` (the section at the end): `Go.lower`,
+-- which translates no call, has no `<prefix>Ast` for it.
 
--- `ConstantTimeCompare` DOES deviate: the rewrites above are real substitutions.
-#guard compareFragment ≠ compareSrc
+-- `ConstantTimeCompare` is the mechanically normalized text and nothing more.
+#guard compareFragment = compareSrc
 
 -- The byte-exact text is NOT the normalized text: the mechanical
 -- pass acts on every body in the file. This is what makes `compareGoSrc`
@@ -100,6 +103,15 @@ def compareAst : List Go.GoStmt :=
 
 /-- The parameter names `runFn` binds, in Go's order. -/
 def compareParams : List String := ["x", "y"]
+
+/-- `ConstantTimeCompare`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py). -/
+def compareSigSrc : String :=
+  "func ConstantTimeCompare(x, y []byte) int"
+
+/-- `ConstantTimeCompare`'s signature, parsed by the `go_sig` grammar. -/
+def compareSig : Go.Surface.SSig :=
+  fromExternal go_sig "func ConstantTimeCompare(x, y []byte) int"
 
 /-! ### `ConstantTimeSelect` -/
 
@@ -170,6 +182,15 @@ def byteEqAst : List Go.GoStmt :=
 
 /-- The parameter names `runFn` binds, in Go's order. -/
 def byteEqParams : List String := ["x", "y"]
+
+/-- `ConstantTimeByteEq`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py). -/
+def byteEqSigSrc : String :=
+  "func ConstantTimeByteEq(x, y uint8) int"
+
+/-- `ConstantTimeByteEq`'s signature, parsed by the `go_sig` grammar. -/
+def byteEqSig : Go.Surface.SSig :=
+  fromExternal go_sig "func ConstantTimeByteEq(x, y uint8) int"
 
 /-! ### `ConstantTimeEq` -/
 
@@ -275,5 +296,72 @@ def lessOrEqAst : List Go.GoStmt :=
 
 /-- The parameter names `runFn` binds, in Go's order. -/
 def lessOrEqParams : List String := ["x", "y"]
+
+/-! ## Linked functions
+
+  Each link function (the manifest's `link` lists), translated whole with
+  its signature by `Go.lowerProgFn` into a `Go.GoFunc`, `<prefix>Fn`, for a
+  program linked from several packages (`Go.linkFuncs`), against:
+
+  * the package's type table, `subtleLinkTypeTable`;
+  * the signature table `subtleLinkSigTable`, from the link functions'
+    signatures and those of the package's whole functions that they call
+    by name (`link_callees` in tools/normalize-go.py);
+  * the package `subtleLinkPkg`: `Go.pkgOfd` over the same
+    signatures and the package-level declarations `subtleLinkDecls`
+    that the package's whole and link functions use.
+    It is named `subtle` (`Go.Pkg.withName`), so its functions call one
+    another by their qualified names, as linking keys them.
+
+  This section has its own tables, so the whole functions above it and the
+  programs built from them do not change. `subtleLinkGlobals` is the
+  package's variables with their initialisers, in declaration order. Each
+  `<prefix>Fn` is `Go.loweredProgFn …`, with the proof that `lowerProgFn`
+  succeeds checked `by decide +kernel`.
+-/
+
+/-- The package's type table: empty, as the package declares no types. -/
+def subtleLinkTypeTable : Go.TypeTable := []
+
+set_option maxRecDepth 100000 in
+/-- The link functions' signature table, with the whole functions they call. -/
+def subtleLinkSigTable : Go.SigTable :=
+  Go.sigTabled subtleLinkTypeTable
+    [ compareSig
+    , byteEqSig ]
+    (by decide)
+
+/-- The 0 package-level declarations the whole and link functions use,
+    normalized by `decl_text`, each `var x = e` written `x := e`. -/
+def subtleLinkDeclsSrc : String :=
+  ""
+
+/-- No whole or link function uses a package-level declaration. -/
+def subtleLinkDecls : List Go.Surface.SStmt := []
+
+set_option maxRecDepth 100000 in
+/-- The package of the link functions. -/
+def subtleLinkPkg : Go.Pkg :=
+  (Go.pkgOfd subtleLinkTypeTable
+    [ compareSig
+    , byteEqSig ]
+    subtleLinkDecls (by decide)).withName "subtle"
+
+/-- The package variables with their initialisers, in declaration order. -/
+def subtleLinkGlobals : List (String × Go.GoExpr) := subtleLinkPkg.inits
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `ConstantTimeCompare` (constant_time.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def compareFn : Go.GoFunc :=
+  Go.loweredProgFn subtleLinkPkg subtleLinkTypeTable subtleLinkSigTable compareSig compareSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `ConstantTimeByteEq` (constant_time.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def byteEqFn : Go.GoFunc :=
+  Go.loweredProgFn subtleLinkPkg subtleLinkTypeTable subtleLinkSigTable byteEqSig byteEqSurface (by decide +kernel)
 
 end Go.Fips140.Subtle.Src
