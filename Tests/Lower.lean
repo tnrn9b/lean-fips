@@ -1704,12 +1704,19 @@ def sigRes : SSig := fromExternal go_sig "func (v *Elt) G(u *Elt) (r *Elt, n int
 -- the body reads it.
 #guard lpRefusal sigShadow (fromExternal go "return cnt, 1")
   = some ("results", "a name, cnt, that shadows a package-level constant or variable")
-#guard lpRefusal sigShadow (fromExternal go "return u, 1") |>.isSome
--- An undeclared pointer result that the body reads, or that a bare return
--- returns, is refused.
-#guard lpRefusal sigRes (fromExternal go "n = 1; return r, n") |>.isSome
+#guard lpRefusal sigShadow (fromExternal go "return u, 1")
+  = some ("results", "a name, cnt, that shadows a package-level constant or variable")
+-- An undeclared pointer result that a bare return returns is refused by the
+-- named-result check, after a loop as well as alone.
+#guard lpRefusal sigRes (fromExternal go "for i := 0; i < 2; i++ {\n    n = n + i\n};\nreturn")
+  = some ("results",
+  "a named result of pointer or slice type that the body names, or that a bare return returns (its zero value nil is not modelled)")
 #guard lpRefusal sigRes (fromExternal go "n = 1; return") = some ("results",
   "a named result of pointer or slice type that the body names, or that a bare return returns (its zero value nil is not modelled)")
+-- Read by its name, it is refused earlier, as a name that is neither a
+-- parameter nor a local: an undeclared result is not in scope.
+#guard lpRefusal sigRes (fromExternal go "n = 1; return r, n")
+  = some ("ident", "r is not a parameter or a local (a package-level name, such as a named constant, is not lowered)")
 -- Returning values explicitly, without naming it, is accepted.
 #guard lpRefusal sigRes (fromExternal go "return v, 1") = none
 
