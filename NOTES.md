@@ -1461,18 +1461,20 @@ upstream rather than carrying forever.
 
 ## DSLean changes Phase 1 needed
 
-Phase 1 added **six** `-- GOFIPS` changes to DSLean, numbered 5 to
-10, which with the four of Phase 0 (1 to 4) make ten: 5, bounded elaboration
-depth for same-kind chains; 6, Go integer literals; 7, a dotted identifier
-re-parsed; 8, Go's lexical pre-scan; 9, forbidden-token scopes; 10, the
-block-body slot. (The design's list of four planned changes became 5, 9, 10
-and 6; 7 and 8 were found during implementation.) A seventh, 11, came with
-fixed slices: a `:` between the brackets of a slice expression is stepped
-over by the bracket-pair test, as a `,` is; see its section. Change 9 also added
-one further condition to change 5 (spine blank not under `.mdata`). Change 5 is not opt-in
-and applies to every DSL in the tree; changes 6, 8, 9 and 10 are opt-in;
-change 7 applies only to a DSL that declares `identCast`.
-The paragraph that follows is about changes 5 and 6; changes 7 to 10
+Phase 1 added **seven** `-- GOFIPS` changes to DSLean, numbered 5 to
+11, which with the four of Phase 0 (1 to 4) make eleven: 5, bounded
+elaboration depth for same-kind chains; 6, Go integer literals; 7, a dotted
+identifier re-parsed; 8, Go's lexical pre-scan; 9, forbidden-token scopes;
+10, the block-body slot; 11, a `:` between the brackets of a slice
+expression, stepped over by the bracket-pair test as a `,` is (it came with
+fixed slices; see its section). (The design's list of four planned changes
+became 5, 9, 10 and 6; 7 and 8 were found during implementation.) Change 9
+also added one further condition to change 5 (spine blank not under
+`.mdata`). Change 5 is not opt-in and applies to every DSL in the tree;
+changes 6, 8, 9, 10 and 11 are opt-in (11 acts only for a rule declared with
+`bracketForbids := ":"`); change 7 applies only to a DSL that declares
+`identCast`.
+The paragraph that follows is about changes 5 and 6; changes 7 to 11
 have their own sections, which say what was checked for them.
 `Tests/DSLeanSmoke.lean`, `Tests/InductiveTarget.lean` and
 `DSLean/Examples.lean` still pass, `DSLean/Examples.lean`'s output is
@@ -4398,6 +4400,10 @@ committed.
 
 ### `ConstantTimeCompare` keeps its two fragment rewrites, for now
 
+*Superseded: both rewrites are gone and the function is translated from
+source; see "Fixed slices, errors and calls between packages". The text
+below is kept as the record of why they existed.*
+
 `ConstantTimeCompare`'s two fragment rewrites, `inline-call` and
 `typed-zero`, stay for now, recorded and checked by the AST oracle as
 before; removing them moved to the work on the rest of the language, as
@@ -4581,7 +4587,9 @@ which is outside the set, is translated whole as well, so the field
 program has 25 functions and the scalar program 18.
 
 Four field functions are deferred to a later cluster that adds slices and
-calls into other packages. They keep their rows in tools/refusals.tsv:
+calls into other packages. They keep their rows in tools/refusals.tsv
+(since translated, and their rows removed; see "Fixed slices, errors and
+calls between packages"):
 
 * `Element.Equal` and `Element.IsNegative` call `Bytes`, which calls
   `bytes`. The body of `bytes` uses `range` loops, `break`, slice
@@ -4951,3 +4959,369 @@ The field's `IsNegative` returns `int(b)` of a byte, which needed a twelfth
 conversion, `u8_to_int` (Prelude (A4), probed by tools/goprobe-shift's
 check5 on go1.24.13 darwin/arm64), in `convVal`.
 
+
+## Fixed slices, errors and calls between packages
+
+The evaluator and the lowering gained fixed slices (no `append`), `range`,
+`break`, Go's `/` and `%` at every integer type, two-target assignment,
+pointer conversions between arrays of identical type, an `error` value, and
+programs made of several packages. With them 21 further Phase 1 functions,
+and their callees, are translated whole from the pinned go1.24.7 source, and
+`ConstantTimeCompare` is translated from source with no rewrite. The design
+is docs/design/specs/2026-10-31-phase1-slices-design.md, with its
+Amendment 1.
+
+The 21 are the field's `Element.Equal`, `IsNegative`, `Absolute` and
+`SqrtRatio`; for each of P-224, P-256, P-384 and P-521, `<c>InvertEndianness`
+and `<C>Element.Equal`, `One` and `Set`; and `subtle.ConstantTimeCompare`.
+The callees brought in are the field's and each curve's `Bytes` and `bytes`,
+and `byteorder.LEPutUint64` of internal/byteorder. Each lowers with no
+refusal, checked `by decide +kernel` in its generated module, and their 20
+rows are gone from tools/refusals.tsv (`ConstantTimeCompare` had none).
+
+### The heap slice, beside the store slice
+
+A slice is the value `GoValue.hslice cell path off len cap`: a window of
+`len` elements, starting at element `off`, on the array held in heap cell
+`cell` at `path`, which may be re-sliced up to `cap`. Index reads and
+writes check `i < len`; slicing checks Go's `0 ≤ a ≤ b ≤ cap`; `len` and
+`cap` read the header. `copy(dst, src)` reads all `min(len dst, len src)`
+source elements before it writes any, so overlapping operands behave as Go
+specifies, and gives the count. `make([]T, k)` with a constant `k` takes a
+fresh zeroed cell. An index or bound out of range, and any other fault,
+stops evaluation with no result.
+
+**Heap promotion.** Lowering marks each local array that is sliced, whose
+address a call receives, or whose address a value holds
+(`Analysis.heapArrays`), and declares it with `varDeclHeap`, which
+allocates the array in a fresh heap cell and binds the name to a heap
+pointer to it. So `Bytes`' `var out [32]byte; return v.bytes(&out)` passes
+a heap pointer, and the `out[:]` that `bytes` returns is a slice of a heap
+cell that outlives `Bytes`. This is Go's escape analysis made explicit.
+
+**Why it is sound.** A slice is built only from a heap pointer or another
+slice (`sliceVal`): slicing through a frame pointer stops evaluation. So if
+marking ever missed an array, the run would stop rather than produce a
+slice of a frame that can die. Heap cells are never freed, so no slice
+dangles. Every access is bounds-checked against `off + len`, within the
+array, and nothing grows a slice. Two slices of one cell read and write the
+same elements, so aliasing is real, not copied. The evaluator does not tell
+heap slices of different element types apart (`sameKind`); lowering keeps
+them apart, refusing a `[]uint64` wherever a `[]byte` is wanted (see the
+caveat below).
+
+**The store slice stays.** The older byte slice `GoValue.sl`, over
+`State.store`, is unchanged with everything that uses it:
+`ConstantTimeCopy`, its aliasing proofs and the Phase 0 theorems are stated
+over it, and their evaluation and statements did not move. Every new form
+uses the heap slice, and so does `ConstantTimeCompare` now that it is
+translated from source.
+
+### Errors
+
+`error` is a first-order value, `GoValue.err msg`, with `none` the nil
+error. `errors.New(s)` is accepted only for a constant string, and `e ==
+nil` and `e != nil` are the only operations. None of the 21 targets returns
+an error; the model is there for the byte decoders that come next.
+
+### The new statements and their order rules
+
+* **`break` and `brkIf`.** `break` gives `Flow.broke`; the statement list
+  holding the loop absorbs it, so only the innermost loop is left. The
+  fragment has no block `if`, so `if c { break }` (as in the field's
+  `bytes`) is its own statement, `brkIf c`: it evaluates `c` once, leaves
+  the loop if `c` is true and carries on if it is false. A block `if` is not
+  needed for these targets: every `if` with a block in them is of exactly
+  that shape, and the guarded `return` and `panic` were already statements.
+  Lowering emits both only inside a loop; outside one the evaluator treats a
+  `break`, and a `brkIf` whose condition is true, as a fault.
+* **`store2`**, the two-target assignment `a, b = e1, e2`: both targets are
+  resolved and both values evaluated in the state before the statement,
+  left to right, and then the targets are written left to right. So
+  `v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]` swaps. Calls in it are lifted
+  in Go's order: the targets' index operands, then the values.
+* **`forRange`**, `for i, x := range a` and `for i := range s`: the operand is
+  evaluated once and its length fixed before the first iteration; ranging
+  over an array ranges over a copy of it, as Go does.
+* **`copyTo`**, `copy(d, s)` as a statement or `n := copy(d, s)`.
+* **`varDeclHeap`**, the promoted array declaration above.
+
+**`list_cons`.** The third `Flow` constructor forced one statement change:
+`Go.Fips140.Subtle.Derived.list_cons` writes out `evalStmtList`'s match, and
+gained the arm for `broke` (carry on if the statement was a loop, else pass
+`broke` up). Its meaning is otherwise identical and it is still proved by
+`rfl`. No other theorem statement changed.
+
+### Go's `/` and `%`
+
+`/` and `%` follow Go at every integer type the evaluator has: unsigned, and
+signed `int32` and `int` (as `int64`). The signed quotient truncates toward
+zero, `x % y` has the sign of `x`, `MinInt / -1` is `MinInt` and `MinInt %
+-1` is 0 with no panic, and a zero divisor stops evaluation. These are the
+rules Prelude's (A5) states and was probed against, so Prelude did not
+change for them. They were brought in because the field's `bytes` divides a
+signed `int` (`bitsOffset/8`, `bitsOffset%8`).
+
+### `int(b)` of a byte
+
+The field's `IsNegative` returns `int(v.Bytes()[0] & 1)`, a `uint8`
+converted to `int`. That needed a twelfth conversion, `u8_to_int`, a zero
+extension, in Prelude (A4) and in `convVal`; tools/goprobe-shift's check5
+probes it at 0, 1, 127, 128 and 255.
+
+### The loop-bound rule
+
+A counted loop evaluates its bound once, so the model agrees with Go only
+when the body cannot change the bound. `loopBoundSafe` now also admits a
+body that calls or writes through a pointer when the bound reads no
+location and only names whose address the body never takes, as in
+`for i := 0; i < len(v)/2; i++` over a body that writes elements of `v`.
+The argument: such a bound is a function of the frame's bindings of its
+names; a binding changes only by an assignment that names it, which the
+rule refuses (this covers a re-slice `v = v[1:]`), or through a frame
+pointer to it, which can arise only from an `&` in the body, also refused;
+and a write into a heap cell changes no binding. A literal bound is still
+tried first, and a loop whose counter's address is taken is still refused.
+
+### Programs made of several packages
+
+A `GoPackage` is a name, a function table and package variables;
+`linkFuncs` and `linkGlobals` qualify every name with its package's
+(`subtle.ConstantTimeCompare`, `byteorder.LEPutUint64`) and join them into
+one `Program`, and a call into another package is a call by the qualified
+name. Linking refuses any qualified function name it would define twice,
+including names that meet across the dot.
+
+The targets are linked through the manifest's `link` key ("Linked
+functions" above). fiat and the field keep their unqualified names, so the
+links that `p256Mul_eval`, `eval_mul_lit` and `ed25519_kat_kernel` rest on
+are untouched; `subtle` and `byteorder` are linked under their names. Two
+guards close the gap this leaves, since a method call `x.m(…)` is keyed by
+the receiver's type name: every key of each linked program is distinct, and
+no fiat or field type name is the name of a linked package.
+
+### The byteorder pin
+
+internal/byteorder/byteorder.go is pinned under reference/go1.24.7/ (sha256
+c31dade3…, read from the go1.24.7 tag and equal in go1.24.13), and only
+`LEPutUint64` is translated. The field's fe.go imports
+crypto/internal/fips140deps/byteorder instead, a forwarding package whose
+`LEPutUint64(b, v)` is the one call `byteorder.LEPutUint64(b, v)` of
+internal/byteorder's. It is skipped, not pinned, and recorded so in
+reference/go1.24.7/README.md with its sha256 (0d162e30…); the field's
+`byteorder.LEPutUint64` resolves to internal/byteorder's function. Two
+packages named `byteorder` would collide in linking. The known-answer
+generator checks the forwarding file's sha256 too, since the field
+generator calls through it.
+
+### `ConstantTimeCompare` from source
+
+The `inline-call` and `typed-zero` rewrites and the hand-written bridge are
+gone. `compareFn` and `byteEqFn` are translated from constant_time.go under
+the package name `subtle`, and `compareFn_eq` and `byteEqFn_eq` pin them
+(`kernel_rfl`). `runCompare_eq` gives, for any heap and any two cells that
+hold byte arrays (the same cell included), the result
+`Legacy.constantTimeCompare x y` with the heap unchanged: the "writes
+nothing a caller sees" guarantee for every caller. `compare_derived_eq`,
+`_of_size` and `_of_ne` keep their statements and follow from it;
+`compare_derived_spec` restates `constantTimeCompare_spec` over the derived
+function; `compare_alias_heap_eq` and `compare_same` cover one slice passed
+twice. Nine theorems about the rewritten parse were removed with it
+(`compare_lower_eq`, `compareAst_eq`, `compareDerived_eq_evalStmts`,
+`tail_eq`, `loop_eq`, `guard_stmt_eq`, `vardecl_stmt`,
+`compare_writes_no_store` and `compare_alias_self`); the first could not be
+restated, and `compare_writes_no_store` would be false of the derived body,
+whose call the analysis counts as a store write.
+
+### Known answers from Go
+
+Tests/SlicesKAT.lean holds 364 vectors, generated by
+tools/gen-slices-kat.sh and run through the harnesses of
+GoFips140Lean/Phase1/SliceHarness.lean. A byte slice argument is a window
+`a[off:off+len]` on a byte array the harness puts in a heap cell of its own;
+after the call every cell is read back, so a write outside the window would
+show. An Element operand is a variable of the caller's frame, passed by
+pointer. Each harness takes the program it runs as its first argument.
+
+| function | vectors |
+|---|---|
+| field `Bytes`, `IsNegative` | 13 each |
+| field `Equal` | 33 (13 equal pairs, 13 unequal, 3 non-canonical, 4 aliased) |
+| field `Absolute` | 16 (3 aliased) |
+| field `SqrtRatio`, both results | 8 |
+| `byteorder.LEPutUint64` | 9 (3 that panic) |
+| per curve: `Bytes` | 10 |
+| per curve: `Equal` | 25 (10 equal, 10 unequal, 2 non-canonical, 3 aliased) |
+| per curve: `One`, `Set` | 5, 12 (2 aliased) |
+| per curve: `InvertEndianness`, in place | 9 (8 for P-256) |
+| `ConstantTimeCompare` | 15 |
+| `copy` | 14 |
+
+* **Inputs.** The field operands are those of Tests/Ed25519KAT.lean (0, 1,
+  p − 1, every limb 2^51 − 1, four draws from math/rand seed 1) and five
+  more: the limbs of p (a non-canonical 0), 18 (what 2^255 − 1 reduces
+  to), every limb 2^64 − 1, and 2 and 4, a non-square and a square for
+  `SqrtRatio`, which is also run on −1, 0/1, 1/0, 0/0 and pseudo-random
+  pairs. The fiat operands are those of Tests/FiatKAT.lean and the limbs p
+  and p + 1, set directly: non-canonical forms of 0 and of the limbs 1, so
+  `Equal` is tested across encodings. `InvertEndianness` runs at lengths
+  0, 1, 2, 31, 32 and the curve's length, on a window inside a longer
+  array, on an odd window and on an empty one. `ConstantTimeCompare` runs on
+  equal, unequal (first, middle, last byte), different-length and empty
+  slices, one slice passed twice, and overlapping windows of one array.
+  `copy` runs onto itself, onto overlapping halves both ways, onto disjoint
+  halves and into a short destination, on whole arrays and windows.
+* **`copy`.** The drivers are small Go functions in
+  tools/kat/zz_slices_subtle_kat_gen_test.go. The generator reads their
+  text from its own source with go/parser and go/printer and emits it, and
+  the Lean side translates that text with `Go.lowerProgFn`, so the function
+  run here is translated from the text Go ran.
+* **Kernel.** Every vector is a `#guard`. Fifteen, each measured alone
+  first (36 ms to 3.3 s), are checked again by the kernel in
+  `slices_kat_kernel`: one of `LEPutUint64` and its panic, two of
+  `ConstantTimeCompare`, `copyUp`, `copyHalvesUp`, P-256
+  `InvertEndianness` on 2 and 32 bytes, P-256 `One`, `Set`, `Bytes` and
+  `Equal` (of the limbs p + 1 and 1), and the field's `Bytes`, `IsNegative`
+  and `Equal` (of the limbs of p and 0). The theorem takes about 7 s of
+  kernel time (6.8 s and 7.3 s in two runs) at the default heartbeat limit;
+  the whole file takes about 30 s at 3.4 GB peak. `SqrtRatio` (through `Pow22523`) and the other curves are
+  `#guard` only, as in the earlier known-answer files.
+* **Call depth.** `#guard`s in SliceHarness.lean measure it: field
+  `SqrtRatio` returns with fuel 8 and runs out with 7 (`SqrtRatio` →
+  `Absolute` → `IsNegative` → `Bytes` → `bytes` → `reduce` →
+  `carryPropagate` → `carryPropagateGeneric`), field `Equal` and
+  `IsNegative` with 6 and 5, and fiat `Equal` with 5 and 4 on every curve
+  (`Equal` → `Bytes` → `bytes` → `FromMontgomery` → `CmovznzU64`). The
+  harnesses use 9 and 6, one spare level each.
+* **Provenance.** Three generators are compiled inside
+  crypto/internal/fips140/edwards25519/field, nistec/fiat and subtle in
+  GOROOT, with `-tags purego`, and removed afterwards. Before they run the
+  script checks the sha256 of every file they run against its pin (the Src
+  module headers, and reference/go1.24.7/README.md for constant_time.go and
+  the forwarding byteorder package), and each pin against the reference copy
+  where there is one. The vectors were made with go1.24.13 darwin/arm64,
+  whose 15 files are byte-identical to the go1.24.7 pins; the file header
+  records them. `tools/gen-slices-kat.sh --check` regenerates into a
+  temporary file and fails on any difference. The generators avoid a
+  `switch` with many cases, which compiles to a jump table that the linker
+  refuses in a FIPS module package (as it refuses a static table of funcs).
+
+### The mutation check
+
+On scratch copies of Tests/SlicesKAT.lean outside the checkout, each
+mutated function was translated from changed Go text (or changed in its
+translation), put in place of the original in a copy of the program, and
+the same vectors were run against that program:
+
+| mutation | vectors on the changed program | failed |
+|---|---|---|
+| P-256 `bytes`: `p256InvertEndianness(out[:])` → `out[1:]` | 60 | 8, all P-256 `Bytes` |
+| field `bytes`: `return out[:]` → `return out[:31]` | 83 | 13, all field `Bytes` |
+| `store2` written first (`store p e; store q f`) in each `InvertEndianness` | 243 | 55: `Bytes` 8 per curve, `InvertEndianness` 5 or 6 per curve |
+| `LEPutUint64` with its bytes reversed | 92 | 25: `LEPutUint64` 4, field `Bytes` 11, `IsNegative` 3, `Absolute` 4, `SqrtRatio` 3 |
+
+Each mutation fails known answers. The vectors that still pass are ones the
+change does not reach or happens to leave alone: a zero element encodes to
+zero bytes either way; reversing the eight bytes of 0 or of 2^64 − 1, or a
+window of 0 or 1 bytes, changes nothing; the short slices panic either way;
+`IsNegative` reads one bit, and so through it do `Absolute` and
+`SqrtRatio`, which the change often leaves as it was; and `Equal` compares
+two encodings changed in the same way, so it answers as before.
+The scratch copies were not committed.
+
+### Pinned files re-pinned in this work
+
+Each re-pin is in the same commit as its change, with a history line in
+tools/check-axioms.sh. The design asked for one re-pin per file; Amendment 1
+allows the second re-pins of Analysis and Lower, and each of the others was
+forced by a target or by soundness:
+
+* With the evaluator:
+  * `Value.lean` once (fc7ce3db…): `hslice` and `err`.
+  * `Semantics.lean` three times: the slice forms, errors, `break`,
+    `forRange`, `store2`, `copy`, `varDeclHeap`, unsigned `/` and `%` and the
+    pointer conversion (d3d738ca…); `brkIf`, and the pointer conversion
+    narrowed to arrays (d5b91844…); signed `/` and `%` (d8d6c2e5…).
+  * `Program.lean` twice: several packages (5f781537…); the refusal of a
+    qualified name defined twice (2f813864…).
+  * `Analysis.lean` twice: an over-approximating arm for each new form,
+    forced by its total matches (3da03e76…); the `brkIf` arms (b14969ef…).
+  * `Lower.lean` twice, for the same reason: minimal arms that lower
+    nothing new (e183d2d6…); the `brkIf` arm (a73af639…).
+* With the lowering: `Lower.lean` (0eaf2526…), the new forms, promotion and
+  the package table; `Analysis.lean` (aa47809d…), the loop-bound rule and
+  `heapArrays`.
+* With the target translations:
+  * `Lower.lean` twice: the element read of a single call's result
+    (`int(v.Bytes()[0] & 1)`) and named pointer or slice results left
+    undeclared in a program (b963c0ec…); every named result checked so none
+    can shadow a package variable, and a body that names an undeclared one
+    refused (29dbffb9…).
+  * `Prelude.lean` once (1272f0f5…): `u8_to_int`.
+  * `Semantics.lean` once (fced3f63…): `convVal` applies it.
+
+`Bits.lean` did not change.
+
+### Known over-refusals
+
+These are refused, or stop at run time, although Go gives them a meaning.
+None is needed by a target here.
+
+* A method with no parameters and one named result,
+  `func (v *T) F() (r *T)`, does not parse: the signature grammar refuses
+  it. With a parameter or a second result it parses.
+* `make([]T, k)` does not parse from source text, because the grammar does
+  not read a type as a call argument; the lowering accepts it when the tree
+  is built directly (Tests/Lower.lean does so).
+* `cap` of an array is not folded to a constant, as `len` of one is.
+* `return nil` for a slice result stops evaluation: `nil` lowers only to the
+  nil error.
+* An `if` block holding `break` beside other statements, any other `if`
+  block, a labelled `break`, and `continue` are refused by name.
+* Read by its name, an undeclared named result of pointer or slice type is
+  refused as an unknown name before the named-result check; a bare `return`
+  of one is refused by the named-result check (both pinned in
+  Tests/Lower.lean).
+
+### Caveats
+
+* **Element types of slices.** That a `[]uint64` never reaches a `[]byte`
+  slot rests on lowering (`sliceOk`), since the evaluator does not check it.
+  For a local defined from a slice without a type, `t := b`, lowering does
+  not know the element type and lets it pass; Go's type checker is what
+  refuses such source, and every target is Go that type-checks. The
+  docstring of `sliceOk` in Go/Lower.lean says "never" without this
+  qualification; it is recorded here rather than re-pinning Lower for
+  wording.
+* **Stale Semantics comments.** The note on the loop rule in
+  Go/Semantics.lean still says that `loopBoundSafe` refuses any body that
+  writes through a pointer or makes a call. It now admits one under a
+  constant bound, or under a bound that reads no location and only names
+  whose address the body never takes (see "The loop-bound rule" above and
+  Go/Analysis.lean). Left for the next change to that file.
+* **The vendored DSLean change 11** (a `:` inside slice brackets) is opt-in;
+  the count in "DSLean changes Phase 1 needed" is corrected to seven Phase 1
+  changes, eleven in all.
+
+### Kernel times
+
+The profiler's "type checking" figure for each declaration, taken in a
+scratch copy of its file with `set_option profiler true` on that declaration
+alone, one job at a time:
+
+| check | before this work | after the translations | now (two runs) |
+|---|---|---|---|
+| `eval_mul_lit` | 3.84 s | 3.96 s | 4.22 s, 4.32 s |
+| `p256Mul_eval` | 3.66 s | 3.87 s | 4.21 s, 4.24 s |
+| `add64_source` | 37 ms | 43.6 ms | 45.3 ms, 48.4 ms |
+| `slices_kat_kernel` | (new) | (new) | 6.8 s, 7.3 s |
+| `p256_kat_kernel`, limit 400000 | passes | passes | passes, limit unchanged |
+
+The last column was taken after the known answers were added, which change
+no file these three checks depend on (the evaluator, the lowering and the
+programs they run are as they were in the column before), so the rise of
+about 7 % is run-to-run variation on the machine; a rise of the same size
+was seen once before during the translations and did not reproduce. The
+clean `lake build` of the library, one module at a time, took 374 s with no
+warnings, and the test modules one at a time 193 s. Every kernel check stays
+under 60 s and 16 GB.
