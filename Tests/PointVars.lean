@@ -35,12 +35,15 @@
   fixes `d` and identity's coordinates. For `generator`, the encoding fixes
   y/z and the sign of x/z; the curve equation, with z ≠ 0 (z·z⁻¹ encodes as
   1), fixes (x/z)², so x/z is the one root with that sign; and X·Y = Z·T
-  fixes T/Z = (x/z)·(y/z). Each field value then has one limb vector with
-  limbs below 2^51 spelling an integer below p, and one spelling p (for
-  0), so the limb checks fix the limbs the program runs on, not only their
-  values. What is left assumed is that Go's `SetBytes` returns the element
-  or point whose encoding is its input, the round trip Go's own tests check
-  (NOTES.md); the values here are Go's own either way.
+  fixes T/Z = (x/z)·(y/z). These are ratios, but the coordinates themselves
+  are fixed as well: the inverse of z the checks use is the literal 1
+  (`identityZInv`, `generatorZInv`), and z·1 encoding as 1 gives z = 1, so
+  x, y and t are x/z, y/z and T/Z themselves. Each field value then has
+  one limb vector with limbs below 2^51 spelling an integer below p, and
+  one spelling p (for 0), so the limb checks fix the limbs the program runs
+  on, not only their values. What is left assumed is that Go's `SetBytes`
+  returns the element or point whose encoding is its input, the round trip
+  Go's own tests check (NOTES.md); the values here are Go's own either way.
 -/
 import GoFips140Lean.Phase1.Edwards25519Prog
 

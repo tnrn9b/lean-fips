@@ -33,6 +33,7 @@ import GoFips140Lean.Phase1.MlkemSrc
 import GoFips140Lean.Phase1.NistecFiatSrc
 import GoFips140Lean.Phase1.NistecFiatProg
 import GoFips140Lean.Phase1.SliceHarness
+import GoFips140Lean.Phase1.PointHarness
 import GoFips140Lean.Phase1.P256Ref
 import GoFips140Lean.Phase1.NistecSrc
 import GoFips140Lean.Phase1.Pbkdf2Src
