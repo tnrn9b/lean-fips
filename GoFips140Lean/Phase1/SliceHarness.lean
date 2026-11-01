@@ -73,15 +73,24 @@ def runSlices (prog : Program) (fuel : Nat) (f : String) (cells : List (List UIn
   | .ok (r, st) => (st.heap.mapM bytesOf?).map fun h => (r, h)
   | .error _ => none
 
-/-- `true` when the same run stops abnormally for a reason other than
-    running out of fuel: what a Go panic is here. -/
+/-- A Go panic of the call `f(args)` on the arrays `cells`, told apart from
+    any other fault. The evaluator gives one fault for every abnormal stop
+    other than running out of fuel (an index out of range as well as an
+    unknown function or an ill-typed argument), so the fault alone cannot
+    say which happened. A panic therefore counts only when the call stops
+    abnormally, not for lack of fuel, AND a control call of the same
+    function in the same program, `f(ctlArgs)` on `ctlCells`, which differs
+    from it only in the bounds of its slices, returns normally. A missing
+    function, a wrong argument kind or a translation that cannot run fails
+    the control, so it is never taken for a panic. -/
 def slicesPanic (prog : Program) (fuel : Nat) (f : String) (cells : List (List UInt8))
-    (args : List SArg) : Bool :=
-  match runProg prog fuel f (args.map (SArg.value (cells.map List.length)))
+    (args : List SArg) (ctlCells : List (List UInt8)) (ctlArgs : List SArg) : Bool :=
+  (match runProg prog fuel f (args.map (SArg.value (cells.map List.length)))
       (heapState (cells.map byteCell)) with
-  | .error .outOfFuel => false
-  | .error _ => true
-  | .ok _ => false
+    | .error .outOfFuel => false
+    | .error _ => true
+    | .ok _ => false)
+  && (runSlices prog fuel f ctlCells ctlArgs).isSome
 
 /-! ## `byteorder.LEPutUint64` and `subtle.ConstantTimeCompare` -/
 
@@ -103,9 +112,12 @@ def lePutUint64 (prog : Program) (a : List UInt8) (off len : Nat) (v : UInt64) :
   | some (none, [a']) => some a'
   | _ => none
 
-/-- `byteorder.LEPutUint64(a[off:off+len], v)` panics. -/
+/-- `byteorder.LEPutUint64(a[off:off+len], v)` panics: it stops abnormally,
+    and the same call on an eight-byte window at `off` of `a` padded with
+    eight zero bytes returns normally (the control of `slicesPanic`). -/
 def lePutUint64Panics (prog : Program) (a : List UInt8) (off len : Nat) (v : UInt64) : Bool :=
   slicesPanic prog 1 "byteorder.LEPutUint64" [a] [.sl 0 off len, .val (.u64 v)]
+    [a ++ List.replicate 8 0] [.sl 0 off 8, .val (.u64 v)]
 
 /-- `subtle.ConstantTimeCompare(x, y)`, with `x` and `y` slices
     `(cell, off, len)` of the byte arrays `cells` (the same cell, for an
@@ -118,6 +130,16 @@ def ctCompare (prog : Program) (cells : List (List UInt8)) (x y : Nat × Nat × 
       [.sl x.1 x.2.1 x.2.2, .sl y.1 y.2.1 y.2.2] with
   | some (some v, cells') => if cells' = cells then some v else none
   | _ => none
+
+-- A run that cannot start is not a panic: an unknown function, and a
+-- slice argument where a value is wanted, each fail the control.
+#guard slicesPanic byteorderProg 1 "byteorder.NoSuchFunction" [[0, 0, 0, 0]] [.sl 0 0 4]
+  [List.replicate 12 0] [.sl 0 0 8] = false
+#guard slicesPanic byteorderProg 1 "byteorder.LEPutUint64" [[0, 0, 0, 0]]
+  [.val (.u64 1), .val (.u64 1)] [[0, 0, 0, 0]] [.val (.u64 1), .val (.u64 1)] = false
+#guard lePutUint64Panics [] [0, 0, 0, 0] 0 4 1 = false
+-- A slice too short for it is one.
+#guard lePutUint64Panics byteorderProg [0, 0, 0, 0] 0 4 1 = true
 
 /-! ## The edwards25519 field -/
 
@@ -147,17 +169,23 @@ def fieldBytes (prog : Program) (v : Vector UInt64 5) : Option (List UInt8) := d
   let o ← runFieldLink prog [v] "Element.Bytes" [.ref 0]
   if o.vars = [elementValue v] then sliceBytes? (heapState o.heap) (← o.ret) else none
 
-/-- `v.Equal(u)`: the `int` it returns. -/
+/-- The value a run returned, provided it left the operands `vals`
+    unchanged. -/
+def retIfUnchanged (vals : List (Vector UInt64 5)) (o : Outcome) : Option GoValue :=
+  if o.vars = vals.map elementValue then o.ret else none
+
+/-- `v.Equal(u)`: the `int` it returns. `none` unless the call leaves `v`
+    and `u` unchanged. -/
 def fieldEqual (prog : Program) (v u : Vector UInt64 5) : Option GoValue :=
-  (runFieldLink prog [v, u] "Element.Equal" [.ref 0, .ref 1]).bind Outcome.ret
+  (runFieldLink prog [v, u] "Element.Equal" [.ref 0, .ref 1]).bind (retIfUnchanged [v, u])
 
-/-- `v.Equal(v)`, one operand passed twice. -/
+/-- `v.Equal(v)`, one operand passed twice, left unchanged. -/
 def fieldEqualSelf (prog : Program) (v : Vector UInt64 5) : Option GoValue :=
-  (runFieldLink prog [v] "Element.Equal" [.ref 0, .ref 0]).bind Outcome.ret
+  (runFieldLink prog [v] "Element.Equal" [.ref 0, .ref 0]).bind (retIfUnchanged [v])
 
-/-- `v.IsNegative()`: the `int` it returns. -/
+/-- `v.IsNegative()`: the `int` it returns, with `v` left unchanged. -/
 def fieldIsNegative (prog : Program) (v : Vector UInt64 5) : Option GoValue :=
-  (runFieldLink prog [v] "Element.IsNegative" [.ref 0]).bind Outcome.ret
+  (runFieldLink prog [v] "Element.IsNegative" [.ref 0]).bind (retIfUnchanged [v])
 
 /-- The limbs of operand 0 after a run that returned a pointer to it. -/
 def recvLimbs (o : Outcome) : Option (Vector UInt64 5) :=
@@ -165,9 +193,11 @@ def recvLimbs (o : Outcome) : Option (Vector UInt64 5) :=
   | some (.ptr ⟨0, x, []⟩), r :: _ => if x = opVar 0 then elementLimbs? r else none
   | _, _ => none
 
-/-- `v.Absolute(u)`: `v`'s limbs after the call, which returns `v`. -/
+/-- `v.Absolute(u)`: `v`'s limbs after the call, which returns `v`. `none`
+    unless `u` is left unchanged. -/
 def fieldAbsolute (prog : Program) (v u : Vector UInt64 5) : Option (Vector UInt64 5) :=
-  (runFieldLink prog [v, u] "Element.Absolute" [.ref 0, .ref 1]).bind recvLimbs
+  (runFieldLink prog [v, u] "Element.Absolute" [.ref 0, .ref 1]).bind fun o =>
+    if o.vars[1]? = some (elementValue u) then recvLimbs o else none
 
 /-- `v.Absolute(v)`. -/
 def fieldAbsoluteSelf (prog : Program) (v : Vector UInt64 5) : Option (Vector UInt64 5) :=
@@ -216,18 +246,21 @@ def fiatBytes {n : Nat} (prog : Program) (method : String) (e : Vector UInt64 n)
       if st.env.lookup (operandVar 0) = some (elementValue e) then sliceBytes? st r else none
   | _ => none
 
-/-- `e.Equal(t)`: the `int` it returns. -/
+/-- `e.Equal(t)`: the `int` it returns. `none` unless the call leaves `e`
+    and `t` unchanged. -/
 def fiatEqual {n : Nat} (prog : Program) (method : String) (e t : Vector UInt64 n) :
     Option GoValue :=
   match runFiatLink prog method [e, t] [0, 1] with
-  | .ok (r, _) => r
+  | .ok (r, st) =>
+      if st.env.lookup (operandVar 0) = some (elementValue e)
+          && st.env.lookup (operandVar 1) = some (elementValue t) then r else none
   | .error _ => none
 
-/-- `e.Equal(e)`, one operand passed twice. -/
+/-- `e.Equal(e)`, one operand passed twice, left unchanged. -/
 def fiatEqualSelf {n : Nat} (prog : Program) (method : String) (e : Vector UInt64 n) :
     Option GoValue :=
   match runFiatLink prog method [e] [0, 0] with
-  | .ok (r, _) => r
+  | .ok (r, st) => if st.env.lookup (operandVar 0) = some (elementValue e) then r else none
   | .error _ => none
 
 /-- `<curve>InvertEndianness(a[off:off+len])` on the array `a`, in place:

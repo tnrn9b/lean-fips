@@ -105,8 +105,11 @@
     P-521 vectors, as in Tests/FiatKAT.lean.
 
   A run that does not return normally gives `none`, so a vector whose
-  expected value is `some …` fails when the run stops; `ConstantTimeCompare`
-  and `Bytes` also check that their inputs are left as they were.
+  expected value is `some …` fails when the run stops. `ConstantTimeCompare`
+  checks that its arrays are left as they were, and `Bytes`, `Equal`,
+  `IsNegative` and `Absolute` that their operands are (for `Absolute`,
+  the argument). A panic counts only when the same call on a long enough
+  slice returns normally (`slicesPanic`).
 -/
 import GoFips140Lean.Phase1.SliceHarness
 
