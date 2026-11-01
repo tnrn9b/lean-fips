@@ -1746,7 +1746,7 @@ in a set with the field's `Element` methods, all unqualified:
 
 Every one of the 25 functions and `checkInitialized` lowers; three are
 pinned exactly, and the heap and the slice literal are checked in the
-shapes the brief for these functions names. -/
+shapes the point functions use. -/
 
 namespace Points
 
