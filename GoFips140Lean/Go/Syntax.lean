@@ -123,7 +123,7 @@ end
 instance : DecidableEq GoType := GoType.eqDec
 
 /-- Go binary operators, including comparisons. `div` and `mod` are `/` and
-    `%`, on unsigned operands only. -/
+    `%`. -/
 inductive GoBinOp where
   | xor | and | or | andNot
   | add | sub | mul | div | mod

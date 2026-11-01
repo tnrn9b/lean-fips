@@ -38,7 +38,9 @@
        nothing about it.
   What this file does take from Prelude is the arithmetic: `add sub mul` rest
   on (A2), an in-range `>>` on (A3), and `/` and `%` with a nonzero divisor
-  on (A5). Only unsigned `/` and `%` are in the fragment; a zero divisor
+  on (A5), at every integer type, signed included: the quotient truncates
+  toward zero, the remainder takes the dividend's sign, and `MinInt / -1`
+  is `MinInt` with `MinInt % -1` zero, all as (A5) states. A zero divisor
   stops evaluation, as Go panics.
 
   The decisions that are genuinely this file's own are documented at the
@@ -91,9 +93,8 @@ namespace Go
 
   Every operator named here is covered by Prelude's (A2) — signed overflow
   wraps two's-complement, matching Lean's `IntN` — or, for `/` and `%` on a
-  nonzero divisor, by (A5), so nothing new is being assumed. The signed
-  records refuse `/` and `%`, which are outside the fragment, and every
-  record refuses a zero divisor. Shifts are deliberately NOT in this
+  nonzero divisor, by (A5), so nothing new is being assumed. Every record
+  refuses a zero divisor. Shifts are deliberately NOT in this
   record; they do not agree with Lean's and are handled separately below. -/
 
 /-- The width-specific operations the non-shift operators need. `lt` is
@@ -110,8 +111,10 @@ structure IntOps (α : Type) where
   mul : α → α → α
   lt  : α → α → Bool
   eq  : α → α → Bool
-  /-- Go `/` and `%`: `none` for a zero divisor (a Go run-time panic) and
-      for a signed type (outside the fragment). -/
+  /-- Go `/` and `%`: `none` for a zero divisor (a Go run-time panic).
+      Otherwise Lean's `/` and `%`, which agree with Go's by (A5): truncation
+      toward zero, the remainder with the dividend's sign, and
+      `MinInt / -1 = MinInt`, `MinInt % -1 = 0` for the signed types. -/
   div : α → α → Option α
   mod : α → α → Option α
 
@@ -144,14 +147,16 @@ def i32Ops : IntOps Int32 :=
   { xor := (· ^^^ ·), and := (· &&& ·), or := (· ||| ·), not := (~~~ ·)
   , add := (· + ·), sub := (· - ·), mul := (· * ·)
   , lt := fun a b => decide (a < b), eq := (· == ·)
-  , div := fun _ _ => none, mod := fun _ _ => none }
+  , div := fun a b => if b == 0 then none else some (a / b)
+  , mod := fun a b => if b == 0 then none else some (a % b) }
 
 /-- Go `int64`, and Go `int` on a 64-bit target (Prelude assumption A1). -/
 def i64Ops : IntOps Int64 :=
   { xor := (· ^^^ ·), and := (· &&& ·), or := (· ||| ·), not := (~~~ ·)
   , add := (· + ·), sub := (· - ·), mul := (· * ·)
   , lt := fun a b => decide (a < b), eq := (· == ·)
-  , div := fun _ _ => none, mod := fun _ _ => none }
+  , div := fun a b => if b == 0 then none else some (a / b)
+  , mod := fun a b => if b == 0 then none else some (a % b) }
 
 /-! ## Untyped constants
 

@@ -35,7 +35,7 @@ Out of scope:
 - `alias.InexactOverlap` (pointer comparison);
 - `SetBytes` and the other byte decoders, which are not in the Phase 1 set;
 - the hashes, bigmod, mlkem and nistec points;
-- signed `/` and `%`;
+- signed `/` and `%` (now in scope; see Amendment 1);
 - labelled `break`, `continue` and `goto`;
 - interfaces other than `error`.
 
@@ -234,3 +234,14 @@ any loop. It reads `c` and writes nothing.
 accepted only between pointers to arrays of identical type, as the section
 above says. Linking refuses any qualified function name that it would
 define twice, not only two packages with one name.
+
+**Signed `/` and `%` are in scope.** `Element.bytes` divides a signed `int`
+(`bitsOffset/8`, `bitsOffset%8`), so the evaluator gives `/` and `%` Go's
+rules at every signed type it has (`int32`, and `int` as `int64`), as well
+as the unsigned ones. The quotient truncates toward zero. `x % y` has the
+sign of `x`, and `x == (x/y)*y + x%y`. `MinInt / -1` is `MinInt` and
+`MinInt % -1` is 0, and neither panics. Division or remainder by zero stops
+evaluation. These are the rules Prelude assumption (A5) already states and
+was probed against; Prelude does not change. The "Unsigned `/` and `%`"
+entry above and the refusal of signed operands in lowering no longer
+apply.

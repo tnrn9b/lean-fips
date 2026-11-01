@@ -992,6 +992,11 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  d8d6c2e5... 2026-10-31: signed `/` and `%` in the `int32`
+#                   and `int64` records, with Go's rules as (A5) states
+#                   them (truncation toward zero, the remainder with the
+#                   dividend's sign, `MinInt / -1 = MinInt`); a zero divisor
+#                   is still refused. Before that:
 #   Semantics.lean  d5b91844... 2026-10-31: the conditional break `brkIf c`
 #                   (`broke` when `c` is true); the pointer conversion
 #                   accepts only pointers to arrays. Before that:
@@ -1120,7 +1125,7 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "0e0228dd14562095548f4ed87832da1c762c1f646e17eefea2754dbdf0f60429  GoFips140Lean/Go/Prelude.lean"
-  "d5b91844f19bfb3e9cbc82703b7e15439a924a3e77107848795188d29cae3b5f  GoFips140Lean/Go/Semantics.lean"
+  "d8d6c2e58339fc28309c4585b66ef0daa700313745a2a85a25a62fac886c59b7  GoFips140Lean/Go/Semantics.lean"
   "fc7ce3db31ef40622f5540171c6f48a65fe463c5da29c4844d36cac792eec378  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "b14969ef190653f1fc442d7a2c0b411198179ddd6bc17a8ecc763469dfd82827  GoFips140Lean/Go/Analysis.lean"

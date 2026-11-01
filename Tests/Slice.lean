@@ -346,9 +346,57 @@ def v12 : List GoStmt :=
 -- Division by zero stops evaluation.
 #guard evalExpr st0 (.bin .div (u64 7) (u64 0)) = none
 #guard evalExpr st0 (.bin .mod (u64 7) (u64 0)) = none
--- Signed `/` and `%` are outside the fragment.
-#guard evalExpr st0 (.bin .div (int 7) (int 2)) = none
-#guard evalExpr st0 (.bin .mod (.conv .int32 (.lit 7)) (.lit 2)) = none
+
+/-! ## Signed `/` and `%`, as Go gives them
+
+  The quotient truncates toward zero and the remainder has the dividend's
+  sign. `MinInt / -1` is `MinInt` and `MinInt % -1` is 0. -/
+
+/-- `-int(n)`. -/
+def nint (n : Nat) : GoExpr := .neg (int n)
+
+/-- `int32(n)` and `-int32(n)`. -/
+def i32 (n : Nat) : GoExpr := .conv .int32 (.lit n)
+def ni32 (n : Nat) : GoExpr := .neg (i32 n)
+
+def i64v (z : Int) : GoValue := .i64 (Int64.ofInt z)
+def i32v (z : Int) : GoValue := .i32 (Int32.ofInt z)
+
+#guard evalExpr st0 (.bin .div (int 7) (int 2)) = some (i64v 3)
+#guard evalExpr st0 (.bin .div (nint 7) (int 2)) = some (i64v (-3))
+#guard evalExpr st0 (.bin .div (int 7) (nint 2)) = some (i64v (-3))
+#guard evalExpr st0 (.bin .div (nint 7) (nint 2)) = some (i64v 3)
+#guard evalExpr st0 (.bin .mod (int 7) (int 2)) = some (i64v 1)
+#guard evalExpr st0 (.bin .mod (nint 7) (int 2)) = some (i64v (-1))
+#guard evalExpr st0 (.bin .mod (int 7) (nint 2)) = some (i64v 1)
+#guard evalExpr st0 (.bin .mod (nint 7) (nint 2)) = some (i64v (-1))
+-- The same at `int32`, with a literal operand taking the other's type.
+#guard evalExpr st0 (.bin .div (ni32 7) (.lit 2)) = some (i32v (-3))
+#guard evalExpr st0 (.bin .mod (ni32 7) (.lit 2)) = some (i32v (-1))
+#guard evalExpr st0 (.bin .mod (i32 7) (ni32 2)) = some (i32v 1)
+-- `MinInt / -1 = MinInt` and `MinInt % -1 = 0`, for `int` (64-bit) and
+-- `int32`, the signed widths the evaluator has. MinInt is written
+-- `-MaxInt - 1`.
+def minInt64 : GoExpr := .bin .sub (nint (2 ^ 63 - 1)) (int 1)
+def minInt32 : GoExpr := .bin .sub (ni32 (2 ^ 31 - 1)) (i32 1)
+#guard evalExpr st0 minInt64 = some (i64v (-2 ^ 63))
+#guard evalExpr st0 (.bin .div minInt64 (nint 1)) = some (i64v (-2 ^ 63))
+#guard evalExpr st0 (.bin .mod minInt64 (nint 1)) = some (i64v 0)
+#guard evalExpr st0 minInt32 = some (i32v (-2 ^ 31))
+#guard evalExpr st0 (.bin .div minInt32 (ni32 1)) = some (i32v (-2 ^ 31))
+#guard evalExpr st0 (.bin .mod minInt32 (ni32 1)) = some (i32v 0)
+-- Signed division or remainder by zero stops evaluation.
+#guard evalExpr st0 (.bin .div (int 7) (int 0)) = none
+#guard evalExpr st0 (.bin .mod (nint 7) (int 0)) = none
+#guard evalExpr st0 (.bin .div (i32 7) (i32 0)) = none
+#guard refused (evalStmts st0 [.define "x" (.bin .div (int 7) (int 0))])
+-- `Element.bytes`'s offsets: `51*i/8` and `51*i%8` for `i = 0, …, 4`.
+def off51 (op : GoBinOp) (i : Nat) : GoExpr :=
+  .bin op (.bin .mul (int 51) (int i)) (int 8)
+#guard [0, 1, 2, 3, 4].map (fun i => evalExpr st0 (off51 .div i))
+  = [0, 6, 12, 19, 25].map (fun z => some (i64v z))
+#guard [0, 1, 2, 3, 4].map (fun i => evalExpr st0 (off51 .mod i))
+  = [0, 3, 6, 1, 4].map (fun z => some (i64v z))
 
 /-! ## Errors, compared with `nil` -/
 
