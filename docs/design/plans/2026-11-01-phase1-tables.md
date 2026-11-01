@@ -208,7 +208,9 @@ checked against the pinned go1.24.7 sources.
   identity, the generator and 3·G, every entry compared;
   `nafLookupTable5.SelectInto` for x = 1, 3, …, 15;
   `nafLookupTable8.SelectInto` for x = 1, 3, …, 127; each `SelectInto`
-  with x = −3 and with x one past the last odd value, which panic.
+  with x = −1 (Go reads element 0, since −1/2 = 0 — this is what catches
+  the `x>>1` and round-down bugs), and with x = −3 and x one past the last
+  odd value, which panic.
   Measure `nafLookupTable8.FromP3` in the interpreter on one vector first.
 - [ ] **Step 2:** Harnesses keep points and tables on the heap, count a
   panic only with a control call that returns, and check that `q` is
