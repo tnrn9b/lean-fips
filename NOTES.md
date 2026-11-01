@@ -5370,10 +5370,12 @@ and their helper `checkInitialized` now parse and normalize, so each
 reaches lowering; no trusted file changed for this.
 
 * **`checkInitialized` in the manifest.** It is outside the Phase 1 set,
-  so `--check-scope` accepts it as a deferred callee
-  (`SCOPE_DEFERRED_CALLEES` in tools/normalize-go.py): it has a line in
-  tools/refusals.tsv, and the set functions that call it (`Point.Add`,
-  `Subtract`, `Negate`, `Equal`) have lines there too.
+  so `--check-scope` accepts it as a whole callee (`SCOPE_CALLEES` in
+  tools/normalize-go.py): it is a link function, and the set functions that
+  call it (`Point.Add`, `Subtract`, `Negate`, `Equal`) are link functions
+  too. (Before the point functions were translated it was accepted as a
+  deferred callee with a refusal line; that rule had no other use and is
+  gone.)
 * **The variadic head.** `go_sig` reads `x ...T` last in a parameter list
   (and `...*T`, which the scanner does not split, by a rule of its own).
   The head is marked `SSig.variadic` and the group's type is held as `[]T`,
@@ -5383,18 +5385,20 @@ reaches lowering; no trusted file changed for this.
   slice. Arity does not make that safe: `bindParams` binds a parameter at
   the value's type, so for a variadic `f(xs ...[N]T)` a call `f(a)` would
   bind `xs` to the array `a` and a `range xs` would run over `a`'s
-  elements, a wrong value and not a refusal. Lowering reads the mark:
-  `Go.pkgOf` lists the package's variadic functions (`Pkg.variadic`), and
-  `lowerProgFn` passes a call's trailing arguments as one slice literal,
-  `sliceLit`, which the evaluator builds as a fresh heap array
+  elements, a wrong value and not a refusal. Only `lowerProgFn` reads the
+  mark: `Go.pkgOf` lists the package's variadic functions (`Pkg.variadic`),
+  and `lowerProgFn` passes a call's trailing arguments as one slice
+  literal, `sliceLit`, which the evaluator builds as a fresh heap array
   (`Lower.callArgsP`); a call with no trailing arguments is refused (Go
   passes `nil`), a call of any other function of the package must have one
   argument per parameter, and another package's variadic function has no
-  entry in the package table. The normalizer still refuses to emit a whole
-  or link function whose head is variadic or whose body calls a variadic
-  function of its package, unless that function is in `VARIADIC_LOWERED`,
-  which names `checkInitialized` alone (tools/normalize-go.py; its selftest
-  shows the refusal firing for any other). The heads of the point file are
+  entry in the package table. `lowerFn` never packs. On that path the guard
+  is the normalizer, which refuses to emit a whole or link function whose
+  head is variadic or whose body calls a variadic function of its package,
+  unless that function is in `VARIADIC_LOWERED`, which names
+  `checkInitialized` alone, whose callers are all translated by
+  `lowerProgFn` (tools/normalize-go.py; its selftest shows the refusal
+  firing for any other). The heads of the point file are
   emitted (`SIG_FILES`) and compared by `oracle-check.sh asts` with
   go/parser's reading, which prints a variadic group as `(variadic T)`.
 * **Panic messages as string literals (DSLean change 12).** The guard
@@ -5429,9 +5433,13 @@ reaches lowering; no trusted file changed for this.
   `oracle-check.sh asts` compares the rewritten bodies with their originals,
   go-oracle making the same two body rewrites in the original
   (`stripqual`, `splitvars`), as it resolves constants for `const-len`. The
-  type declarations of the point file are not emitted yet; their rewrites
-  are pinned by the normalizer's selftest (`selftest_point_types`) and the
-  rewritten text is parsed in Tests/Point.lean.
+  rewritten type declarations of the point file are emitted in the link
+  section of GoFips140Lean/Phase1/Edwards25519Src.lean
+  (`edwards25519LinkOwnTypes`), and `oracle-check.sh asts` compares them,
+  as the entry `edwards25519#link`, with go/parser's reading of the pinned
+  file made with the same two rewrites (`stripqual`, and `dropfield` for
+  `drop-incomparable`, which must leave out exactly the type and the
+  field).
 * **Why dropping `_ incomparable` cannot change a meaning.** The field has
   type `[0]func()`: zero size, no storage, and a blank name that no program
   can read or write. Its one effect in Go is at compile time: it makes Point

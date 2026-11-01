@@ -111,6 +111,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 
@@ -698,7 +699,7 @@ def emit_phase1(group):
     for k, p, c in rows:
         table.append("  | %s | %s | %s |" % (k.ljust(w1), p.ljust(w2), c.ljust(w3)))
     out = [PHASE1_HEADER % (pkg, prov, "\n".join(table), pf0.lean_namespace)]
-    extra = link_import_modules(group)
+    extra = link_import_modules(group) + link_with_modules(group)
     if extra:
         out[0] = out[0].replace("import GoFips140Lean.Go.Lower\n", "import GoFips140Lean.Go.Lower\n"
                                 + "".join("import %s\n" % m for m in extra))
@@ -1428,6 +1429,8 @@ REWRITE_DOCS = {
     CONST_LEN_TAG: "each package constant used as an array length written as its value",
     FIELD_QUAL_TAG: "the qualified type `field.Element` written `Element`",
     VAR_SPLIT_TAG: "each `var a, b T` written as one declaration per name",
+    DROP_INCOMPARABLE_TAG: "Point's zero-size field `_ incomparable` and the declaration "
+                           "`type incomparable [0]func()` removed",
 }
 
 
@@ -1710,8 +1713,12 @@ LINK_SECTION = '''
 def link_decls(group, root):
     """The package-level declarations of `group` that its whole and link
     functions use (see `prog_decls`), for the link section; `[]` when the
-    package is not a program package and its link functions use none."""
-    return prog_decls(group, root, with_link=True)[0]
+    package is not a program package and its link functions use none. For
+    a package whose link functions are linked `link_with` another, the
+    declarations are its whole functions' only: the package variables its
+    link functions read are typed in the link section instead (see
+    `link_vars`)."""
+    return prog_decls(group, root, with_link=not group_link(group, "link_with"))[0]
 
 
 def emit_link_fns(group):
@@ -1719,6 +1726,8 @@ def emit_link_fns(group):
     links = link_records(group)
     if not links:
         return []
+    if group_link(group, "link_with"):
+        return emit_link_with_fns(group)
     pf0 = group[0][0]
     pre = decl_prefix(pf0.package)
     name = group_link(group, "link_name")
@@ -1787,6 +1796,344 @@ def emit_link_fns(group):
     out.append("")
     out.append("/-- The package variables with their initialisers, in declaration order. -/")
     out.append("def %sLinkGlobals : List (String × Go.GoExpr) := %sLinkPkg.inits" % (pre, pre))
+    for pf, r in links:
+        n = stmt_count(r.frag)
+        if n > FN_DECIDE_MAX_STMTS:
+            sys.exit("normalize-go: %s: %s: a link function is longer than FN_DECIDE_MAX_STMTS"
+                     % (pf0.package, r.fn.key))
+        args = "%sLinkPkg %sLinkTypeTable %sLinkSigTable %sSig %sSurface" % (
+            pre, pre, pre, r.fn.prefix, r.fn.prefix)
+        out.append("")
+        out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+        out.append("set_option maxHeartbeats %d in" % FN_MAX_HEARTBEATS)
+        out.append("/-- `%s` (%s), translated whole by `Go.lowerProgFn` for linking: %d statement%s"
+                   % (r.fn.key, os.path.basename(pf.path), n, "" if n == 1 else "s"))
+        out.append("    in the source body. -/")
+        out.append("def %sFn : Go.GoFunc :=" % r.fn.prefix)
+        out.append("  Go.loweredProgFn %s (by decide +kernel)" % args)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Link functions linked WITH another package (`link_with`): the edwards25519
+# point functions, which call the field's methods under their unqualified
+# names, `v.X.Multiply(…)` being `Element.Multiply`. Their link section reads
+# the other package's type declarations and the signatures of the functions
+# they call, from its generated module, which the module imports.
+
+# Set by `emit_outs`: for each package without a `link_name` that has whole
+# or link functions, its generated module, namespace, declaration prefix and
+# records, for a package that names it under `link_with`.
+UNQUAL_PKGS = {}
+
+# The name, in `--fragments` and the AST table's type-declaration tables, of
+# the entry for a `link_with` package's link files' own type declarations
+# (`<pkg>LinkOwnTypes`): the package path and this suffix.
+LINK_TYPES_SUFFIX = "#link"
+
+LINK_WITH_SECTION = '''
+/-! ## Linked functions
+
+  Each link function (the manifest's `link` list), translated whole with its
+  signature by `Go.lowerProgFn` into a `Go.GoFunc`, `<prefix>Fn`, as one
+  linked set with the functions of %(with)s, all under their unqualified
+  names (`link_with` in tools/manifest.toml): a method is keyed by its
+  receiver's type, so `v.X.Multiply(…)` calls `Element.Multiply`. Against:
+
+  * the type declarations `%(pre)sLinkTypes`: those of %(with)s and the
+    link files' own, `%(pre)sLinkOwnTypes` (below, normalized as the other
+    type declarations are, with the rewrites named there). The one list
+    gives both the type table `%(pre)sLinkTypeTable` and the declarations
+    the package is given as written (`Go.Pkg.withTypes`), so the two cannot
+    disagree;
+  * the signatures `%(pre)sLinkSigs`: the link functions' and those of the
+    functions of %(with)s that they call by name (`link_with_callees` in
+    tools/normalize-go.py). The one list gives both the signature table
+    `%(pre)sLinkSigTable` and the package `%(pre)sLinkPkg`, and the
+    `#guard` below holds the package's variadic functions to the variadic
+    signatures of that list;
+  * the package `%(pre)sLinkPkg`: `Go.pkgOfd` over those signatures and no
+    declarations, with its types as written, its struct locals whose
+    address is taken on the heap (`Go.Pkg.withHeapStructs`), and the
+    package variables the link functions read, typed by
+    `%(pre)sLinkVarTypes`.
+
+  The package variables are declared with initialisers that call functions
+  outside this translation (`SetBytes`), so their declarations are not
+  translated. `%(pre)sLinkVarsSrc` holds them, normalized by `decl_text`
+  with the file's rewrites; `%(pre)sLinkVarTypes` gives each the type `*T`
+  of its initialiser `new(T).M(…)`, and the normalizer holds `M`'s head in
+  the pinned files to returning `*T` first (`link_vars`). The bytes each
+  `SetBytes` decodes are copied below from the pinned file, token by token
+  (`%(pre)sLink<Name>Bytes`), and an initialiser that calls a translated
+  function is given as the statement `return e`
+  (`%(pre)sLink<Name>InitSurface`). The values are generated from Go in
+  GoFips140Lean/Phase1/PointVars.lean and checked against these bytes and
+  initialisers by Tests/PointVars.lean.
+
+  This section has its own tables, so the whole functions above it and the
+  programs built from them do not change. Each `<prefix>Fn` is
+  `Go.loweredProgFn …`, with the proof that `lowerProgFn` succeeds checked
+  `by decide +kernel`.
+-/'''
+
+
+def link_with_pkgs(group):
+    """The `UNQUAL_PKGS` entries of the packages `group` names under
+    `link_with`, in order."""
+    out = []
+    for n in group_link(group, "link_with") or []:
+        if n not in UNQUAL_PKGS:
+            sys.exit("normalize-go: package %s: link_with names %r, which is not a package "
+                     "without a link_name that has whole or link functions"
+                     % (group[0][0].package, n))
+        out.append(UNQUAL_PKGS[n])
+    return out
+
+
+def link_with_modules(group):
+    """The generated modules of the packages `group` is linked with."""
+    return [p["module"] for p in link_with_pkgs(group)]
+
+
+def link_files(group):
+    """The files of `group` that have link functions."""
+    return [pf for pf, _records in group if pf.link]
+
+
+def link_own_types(group, root):
+    """The normalized type declarations of the link files of `group`, with
+    their files' declaration rewrites (`extract_type_decls`)."""
+    out = []
+    for pf in link_files(group):
+        out.extend(extract_type_decls(read_pinned(pf, root), pf.path))
+    return out
+
+
+# The two forms of package-variable declaration `link_vars` reads, after
+# `decl_text` and `field-qual`: `var x, _ = new(T).SetBytes([]byte{…})` and
+# `var x = new(T).M(a, …)`.
+LINK_VAR_BYTES = re.compile(r"^var (\w+), _ = new\((\w+)\)\.SetBytes\(\[\]byte\{([^{}]*)\}\)$")
+LINK_VAR_INIT = re.compile(r"^var (\w+) = new\((\w+)\)\.(\w+)\(([\w, ]*)\)$")
+INT_LIT = re.compile(r"^(0x[0-9a-fA-F]+|0|[1-9][0-9]*)$")
+
+
+def method_head(files, recv, name, root):
+    """The normalized head (`decl_text`, with the file's `field-qual`) of the
+    one method `recv.name` among the pinned files `files`."""
+    found = []
+    for pf in files:
+        data = read_pinned(pf, root).encode("utf-8")
+        for d in goscan.find_functions(data):
+            if d.recv == recv and d.name == name:
+                head = data[d.func_offset:d.body_start - 1]
+                text = decl_text(head, goscan.tokens(head))
+                rw = REWRITE_FILES.get(pf.path)
+                if rw is not None:
+                    text = field_qual(text, rw["qualifier"], rw["names"], pf.path)[0]
+                found.append(text)
+    if len(found) != 1:
+        sys.exit("normalize-go: %d methods %s.%s in the pinned files of the linked set"
+                 % (len(found), recv, name))
+    return found[0]
+
+
+def link_vars(group, root):
+    """[(name, T, bytes or None, init or None, text)] for each package
+    variable the link functions of `group` read, in file and source order:
+    those their bodies name, and those the initialisers of these name. Each
+    is declared `var x, _ = new(T).SetBytes([]byte{b…})`, 32 integer
+    literals, or `var x = new(T).M(a…)`; any other form is refused. Its type
+    is `*T`, and `M`'s head (`SetBytes`'s, or the initialiser's method's) in
+    the pinned files of the package and of the packages it is linked with
+    must return `*T` first, as `(*T, error)` for `SetBytes` and `*T` for
+    `M`. `bytes` is the literals' texts, as written; `init` the initialiser
+    after the rewrites, `new(T).M(a…)`; `text` the declaration, normalized."""
+    used = set()
+    for _pf, r in link_records(group):
+        used |= body_names(r.frag)
+    decls = []
+    for pf, _records in group:
+        data = read_pinned(pf, root).encode("utf-8")
+        rw = REWRITE_FILES.get(pf.path)
+        for kw, toks in _top_level_decls(data, pf.path):
+            if kw != "var":
+                continue
+            text = decl_text(data, toks)
+            if rw is not None:
+                text = field_qual(text, rw["qualifier"], rw["names"], pf.path)[0]
+            names = []
+            for t in toks[1:]:
+                if t.kind == "punct" and t.text == b"=":
+                    break
+                if t.kind == "ident":
+                    names.append(t.text.decode("utf-8"))
+            decls.append((names, text))
+    files = [pf for pf, _rs in group] + [q for p in link_with_pkgs(group) for q in p["files"]]
+    changed = True
+    picked = {}
+    while changed:
+        changed = False
+        for names, text in decls:
+            if not set(names) & used or text in picked:
+                continue
+            m, k = LINK_VAR_BYTES.match(text), LINK_VAR_INIT.match(text)
+            if m:
+                picked[text] = (m.group(1), m.group(2), [b.strip() for b in m.group(3).split(",")
+                                                         if b.strip()], None, text)
+            elif k:
+                args = [a.strip() for a in k.group(4).split(",") if a.strip()]
+                init = "new(%s).%s(%s)" % (k.group(2), k.group(3), ", ".join(args))
+                picked[text] = (k.group(1), k.group(2), None, init, text)
+                used |= set(args)
+            else:
+                sys.exit("normalize-go: package %s: the package variable %s, which a link "
+                         "function reads, is declared %r; only `var x, _ = new(T).SetBytes("
+                         "[]byte{…})` and `var x = new(T).M(a, …)` are read"
+                         % (group[0][0].package, "/".join(names), text))
+            changed = True
+    out = []
+    for names, text in decls:
+        if text not in picked:
+            continue
+        name, ty, bs, init, _ = picked[text]
+        if bs is not None:
+            if len(bs) != 32 or not all(INT_LIT.match(b) and int(b, 0) < 256 for b in bs):
+                sys.exit("normalize-go: %s: want 32 byte literals, got %r" % (name, bs))
+            head = method_head(files, ty, "SetBytes", root)
+            if not head.endswith(") (*%s, error)" % ty):
+                sys.exit("normalize-go: %s: %s.SetBytes does not return (*%s, error): %r"
+                         % (name, ty, ty, head))
+        else:
+            meth = init.split(").", 1)[1].split("(", 1)[0]
+            head = method_head(files, ty, meth, root)
+            if not head.endswith(") *%s" % ty):
+                sys.exit("normalize-go: %s: %s.%s does not return *%s: %r"
+                         % (name, ty, meth, ty, head))
+        out.append((name, ty, bs, init, text))
+    return out
+
+
+def link_with_callees(group):
+    """[(UNQUAL_PKGS entry, record)] of the whole and link functions of the
+    packages `group` is linked with whose name the link functions' bodies or
+    the package variables' initialisers name (`link_vars`): the callees whose
+    signatures the link section's tables hold, in those packages' manifest
+    order. Unlike `link_callees`, the group's own whole functions are not
+    included: the link functions call only one another and these."""
+    names = set()
+    for _pf, r in link_records(group):
+        names |= {t.text.decode("utf-8") for t in goscan.tokens(r.frag.encode("utf-8"))
+                  if t.kind == "ident"}
+    for _n, _t, _b, init, _x in link_vars(group, ROOT):
+        if init is not None:
+            names |= {t.text.decode("utf-8") for t in goscan.tokens(init.encode("utf-8"))
+                      if t.kind == "ident"}
+    return [(p, r) for p in link_with_pkgs(group) for r in p["records"]
+            if r.whole and r.fn.receiver != "-" and r.fn.name in names and r.sig_src is not None]
+
+
+def cap_first(s):
+    return s[:1].upper() + s[1:]
+
+
+def emit_link_with_fns(group):
+    """The `## Linked functions` section of a module whose link functions are
+    linked `link_with` other packages (see LINK_WITH_SECTION)."""
+    links = link_records(group)
+    pf0 = group[0][0]
+    pre = decl_prefix(pf0.package)
+    withs = link_with_pkgs(group)
+    out = [LINK_WITH_SECTION % {"pre": pre, "with": ", ".join("`%s`" % p["package"]
+                                                               for p in withs)}, ""]
+    own = link_own_types(group, ROOT)
+    tags = [DROP_INCOMPARABLE_TAG, FIELD_QUAL_TAG] if any(
+        pf.path in REWRITE_FILES for pf in link_files(group)) else []
+    out.append("/-- The link files' %d type declarations, normalized and joined with `; `%s. -/"
+               % (len(own), (", after the rewrites %s: %s" % (
+                   ", ".join("`%s`" % t for t in tags), "; ".join(REWRITE_DOCS[t] for t in tags)))
+                  if tags else ""))
+    out.append("def %sLinkOwnTypesSrc : String :=" % pre)
+    out.append("  " + lean_str("; ".join(own)))
+    out.append("")
+    out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+    out.append("/-- The link files' type declarations, parsed by the `go_typedecl` grammar. -/")
+    out.append("def %sLinkOwnTypes : List Go.Surface.STypeDecl :=" % pre)
+    out.append("  fromExternal go_typedecl " + lean_str("; ".join(own)))
+    out.append("")
+    out.append("/-- The link section's type declarations: those of %s, then the link files'"
+               % ", ".join("`%s`" % p["package"] for p in withs))
+    out.append("    own. -/")
+    out.append("def %sLinkTypes : List Go.Surface.STypeDecl :=" % pre)
+    out.append("  " + " ++ ".join(["%s.%sTypes" % (p["namespace"], p["pre"]) for p in withs]
+                                  + ["%sLinkOwnTypes" % pre]))
+    out.append("")
+    out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+    out.append("/-- The link section's type table, from `%sLinkTypes`. -/" % pre)
+    out.append("def %sLinkTypeTable : Go.TypeTable :=" % pre)
+    out.append("  Go.typeTabled %sLinkTypes (by decide)" % pre)
+    sigs = ["%sSig" % r.fn.prefix for _pf, r in links] + \
+        ["%s.%sSig" % (p["namespace"], r.fn.prefix) for p, r in link_with_callees(group)]
+    out.append("")
+    out.append("/-- The signatures of the link functions and of the functions of %s they call."
+               % ", ".join("`%s`" % p["package"] for p in withs))
+    out.append("    Both tables below are built from this one list. -/")
+    out.append("def %sLinkSigs : List Go.Surface.SSig :=" % pre)
+    out.append("  [ " + "\n  , ".join(sigs) + " ]")
+    out.append("")
+    out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+    out.append("/-- The link section's signature table. -/")
+    out.append("def %sLinkSigTable : Go.SigTable :=" % pre)
+    out.append("  Go.sigTabled %sLinkTypeTable %sLinkSigs (by decide)" % (pre, pre))
+    vs = link_vars(group, ROOT)
+    out.append("")
+    out.append("/-- The %d package variables the link functions read, as declared: normalized"
+               % len(vs))
+    out.append("    by `decl_text`, with the file's rewrites, and joined with `; `. -/")
+    out.append("def %sLinkVarsSrc : String :=" % pre)
+    out.append("  " + lean_str("; ".join(t for _n, _ty, _b, _i, t in vs)))
+    out.append("")
+    out.append("/-- Each package variable the link functions read, with its type `*T`, from its")
+    out.append("    initialiser `new(T).M(…)`. -/")
+    out.append("def %sLinkVarTypes : List (String × Go.Surface.SType) :=" % pre)
+    out.append("  [ " + "\n  , ".join('("%s", .ptr (.named none "%s"))' % (n, ty)
+                                      for n, ty, _b, _i, _t in vs) + " ]")
+    for n, ty, bs, init, _t in vs:
+        out.append("")
+        if bs is not None:
+            out.append("/-- The 32 bytes `%s`'s initialiser decodes with `%s.SetBytes`, copied"
+                       % (n, ty))
+            out.append("    token by token from the pinned file. -/")
+            out.append("def %sLink%sBytes : List UInt8 :=" % (pre, cap_first(n)))
+            out.append("  [" + ", ".join(bs) + "]")
+        else:
+            out.append("/-- `%s`'s initialiser, after the file's rewrites. -/" % n)
+            out.append("def %sLink%sInitSrc : String :=" % (pre, cap_first(n)))
+            out.append("  " + lean_str(init))
+            out.append("")
+            out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+            out.append("/-- `%s`'s initialiser `e` as the statement `return e`, parsed by the `go`"
+                       % n)
+            out.append("    grammar. -/")
+            out.append("def %sLink%sInitSurface : List Go.Surface.SStmt :=" % (pre, cap_first(n)))
+            out.append("  fromExternal go " + lean_str("return " + init))
+    out.append("")
+    out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+    out.append("/-- The package of the link functions. -/")
+    out.append("def %sLinkPkg : Go.Pkg :=" % pre)
+    out.append("  { ((Go.pkgOfd %sLinkTypeTable %sLinkSigs [] (by decide)).withTypes" % (pre, pre))
+    out.append("      %sLinkTypes).withHeapStructs with" % pre)
+    out.append("    globals := %sLinkVarTypes }" % pre)
+    out.append("")
+    out.append("-- The package's variadic functions are exactly those whose signature in")
+    out.append("-- `%sLinkSigs`, the list both tables are built from, is variadic." % pre)
+    out.append("#guard %sLinkSigs.filterMap (fun s => if s.variadic then (Go.Lower.sigKey s).toOption"
+               % pre)
+    out.append("  else none) = %sLinkPkg.variadic" % pre)
+    out.append("-- Each package variable has one name, and no type is named like one.")
+    out.append("#guard Go.allDistinct (%sLinkVarTypes.map Prod.fst) &&" % pre)
+    out.append("  %sLinkVarTypes.all fun (n, _) => (%sLinkTypeTable.lookup n).isNone"
+               % (pre, pre))
     for pf, r in links:
         n = stmt_count(r.frag)
         if n > FN_DECIDE_MAX_STMTS:
@@ -1918,6 +2265,20 @@ def emit_outs(built):
     order. Files that share an `out` (one Go package) go into one module; a
     file with no `translate` list is in the Phase 0 form (`emit`)."""
     variadic_tripwire(built, ROOT)
+    groups = register_link_pkgs(built)
+    result = []
+    for out, group in groups.items():
+        if len(group) == 1 and group[0][0].translate is None:
+            result.append((out, emit(*group[0])))
+        else:
+            result.append((out, emit_phase1(group)))
+    return result
+
+
+def register_link_pkgs(built):
+    """Group `built` by generated module, and record the packages linking
+    reads across modules: `LINK_PKGS` (by `link_name`) and `UNQUAL_PKGS` (by
+    package path, for `link_with`). Returns {out: group}."""
     groups = {}
     for pf, records in built:
         groups.setdefault(pf.out, []).append((pf, records))
@@ -1931,13 +2292,17 @@ def emit_outs(built):
                 "module": group[0][0].lean_module, "namespace": group[0][0].lean_namespace,
                 "pre": decl_prefix(group[0][0].package),
                 "prefixes": [r.fn.prefix for _pf, r in link_records(group)]}
-    result = []
+    UNQUAL_PKGS.clear()
     for out, group in groups.items():
-        if len(group) == 1 and group[0][0].translate is None:
-            result.append((out, emit(*group[0])))
-        else:
-            result.append((out, emit_phase1(group)))
-    return result
+        if group_link(group, "link_name") is None \
+                and any(r.whole for _pf, rs in group for r in rs):
+            UNQUAL_PKGS[group[0][0].package] = {
+                "package": group[0][0].package, "module": group[0][0].lean_module,
+                "namespace": group[0][0].lean_namespace,
+                "pre": decl_prefix(group[0][0].package),
+                "files": [pf for pf, _rs in group],
+                "records": [r for _pf, rs in group for r in rs]}
+    return groups
 
 
 # The manifest functions `--check-scope` accepts outside the Phase 1 set, by
@@ -1965,34 +2330,16 @@ SCOPE_EXEMPT = frozenset({"fips140/subtle/constant_time.go\t-\tConstantTimeCopy"
 # (a link function). The encoders `Bytes` and `bytes` of the edwards25519
 # field element and of the four fiat Element types are called by `Equal`
 # (and in the field by `IsNegative`), which are whole; `bytes` is called by
-# `Bytes`.
+# `Bytes`. The edwards25519 helper `checkInitialized` is called by the point
+# methods `Add`, `Subtract`, `Negate` and `Equal`, which are whole (link
+# functions, as it is).
 SCOPE_CALLEES = frozenset(
     {"fips140/edwards25519/field/fe.go\tElement\tPow22523",
      "fips140/edwards25519/field/fe.go\tElement\tBytes",
-     "fips140/edwards25519/field/fe.go\tElement\tbytes"}
+     "fips140/edwards25519/field/fe.go\tElement\tbytes",
+     "fips140/edwards25519/edwards25519.go\t-\tcheckInitialized"}
     | {"fips140/nistec/fiat/p%s.go\tP%sElement\t%s" % (c, c, m)
        for c in ("224", "256", "384", "521") for m in ("Bytes", "bytes")})
-
-
-# The callees `--check-scope` accepts outside the Phase 1 set before they
-# are whole: each is named, in the set file's format, and is accepted only
-# when it has a line in tools/refusals.tsv (its translation is deferred, with
-# the construct lowering refuses recorded) and is called by name in the body
-# of a function of the set that is whole or has a line there too, as for
-# SCOPE_CALLEES. `checkInitialized` is called by the point methods `Add`,
-# `Subtract`, `Negate` and `Equal`. Adding to this set must be a deliberate
-# edit.
-SCOPE_DEFERRED_CALLEES = frozenset(
-    {"fips140/edwards25519/edwards25519.go\t-\tcheckInitialized"})
-
-
-def refused_keys():
-    """The (file, receiver, name) keys of tools/refusals.tsv."""
-    try:
-        with open(REFUSALS) as f:
-            return {tuple(l.split("\t")[:3]) for l in f.read().splitlines() if l}
-    except FileNotFoundError:
-        return set()
 
 
 def called_in_set(pf, fn, files, want_set, callees=None, seen=()):
@@ -2032,8 +2379,7 @@ def called_in_set(pf, fn, files, want_set, callees=None, seen=()):
     return False
 
 
-def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
-                deferred=SCOPE_DEFERRED_CALLEES):
+def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES):
     """`--check-scope SET`: the manifest's functions must be exactly the set.
 
     A manifest function outside the set is accepted only when its key
@@ -2081,13 +2427,6 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
                 and called_in_set(pf, fn, files, want_set, callees):
             print("normalize-go: --check-scope: note: %s is outside the set but "
                   "whole, a callee of a function of the set" % line.replace("\t", " "))
-            continue
-        if line in deferred and pf.out is not None and not is_whole(pf, fn) \
-                and (pf.set_path, fn.receiver, fn.name) in refused_keys() \
-                and called_in_set(pf, fn, files, want_set, callees):
-            print("normalize-go: --check-scope: note: %s is outside the set, a callee of a "
-                  "function of the set whose translation is deferred (tools/refusals.tsv)"
-                  % line.replace("\t", " "))
             continue
         print("normalize-go: --check-scope: in the manifest but not in the set: %s"
               % line.replace("\t", " "))
@@ -2151,6 +2490,11 @@ def emit_ast_table(built):
             pre = decl_prefix(pf.package)
             types.append('("%s", %s.%sTypes)' % (pf.package, pf.lean_namespace, pre))
             pkgs.append('("%s", %s.%sPackage)' % (pf.package, pf.lean_namespace, pre))
+            if group_link(group, "link_with"):
+                types.append('("%s%s", %s.%sLinkOwnTypes)'
+                             % (pf.package, LINK_TYPES_SUFFIX, pf.lean_namespace, pre))
+                pkgs.append('("%s%s", %s.%sPackage)'
+                            % (pf.package, LINK_TYPES_SUFFIX, pf.lean_namespace, pre))
             if link_records(group) and link_decls(group, ROOT):
                 decls.append('("%s", %s.%sLinkDecls)' % (pf.package, pf.lean_namespace, pre))
             elif is_prog_package(group) and prog_decls(group, ROOT)[0]:
@@ -2669,10 +3013,13 @@ def fragments_json(built, root):
             "package": clause,
             "declfiles": [os.path.join(root, p) for p in paths],
         }
+        lw = bool(group_link(group, "link_with"))
         if is_prog_package(group) or (link_records(group) and link_decls(group, root)):
             # With link functions, the declarations are the link section's
-            # (`<pkg>LinkDecls`), which hold the whole functions' too.
-            vs, vpaths = prog_decls(group, root, with_link=bool(link_records(group)))
+            # (`<pkg>LinkDecls`), which hold the whole functions' too; with
+            # `link_with`, the whole functions' only (see `link_decls`).
+            vs, vpaths = prog_decls(group, root,
+                                    with_link=bool(link_records(group)) and not lw)
             if mutate in ("bump-vars", "drop-vars"):
                 m = mutate_vars(vs, mutate)
                 if m is not None:
@@ -2684,8 +3031,29 @@ def fragments_json(built, root):
                 entry["vars"] = "; ".join(vs)
             entry["varfiles"] = [os.path.join(root, p) for p in vpaths]
             entry["varusers"] = [r.table_name for _q, rs in group for r in rs
-                                 if r.whole and (r.link or is_prog_package(group))]
+                                 if r.whole and not (lw and r.link)
+                                 and (r.link or is_prog_package(group))]
         out.append(entry)
+        if lw:
+            # The link files' own type declarations (`<pkg>LinkOwnTypes`),
+            # with their rewrites: go-oracle reads the pinned files with the
+            # same rewrites made (`stripqual`, `dropfield`).
+            lfs = link_files(group)
+            rws = [REWRITE_FILES.get(q.path) for q in lfs]
+            if any(rw != rws[0] for rw in rws):
+                sys.exit("normalize-go: package %s: its link files have different rewrites"
+                         % pf.package)
+            lentry = {
+                "name": pf.package + LINK_TYPES_SUFFIX,
+                "decls": "; ".join(link_own_types(group, root)),
+                "package": clause,
+                "declfiles": [os.path.join(root, q.path) for q in lfs],
+            }
+            if rws[0] is not None:
+                lentry["stripqual"] = rws[0]["qualifier"]
+                lentry["stripnames"] = list(rws[0]["names"])
+                lentry["dropfield"] = list(rws[0]["incomparable"])
+            out.append(lentry)
     if mutate:
         sys.exit("normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS=%s: no fragment to change" % mutate)
     return json.dumps(out, indent=2, ensure_ascii=False) + "\n"
@@ -3353,7 +3721,7 @@ def selftest_manifest(failures, expect):
            [pf.set_path for pf in files if pf.std],
            ["math/bits/bits.go", "internal/byteorder/byteorder.go"])
     expect("selftest_manifest_roundtrip: function count (the Phase 1 set, the Phase 0 "
-           "derivation, the accepted callees and the deferred callee checkInitialized)",
+           "derivation and the accepted callees, checkInitialized among them)",
            sum(len(pf.functions) for pf in files), 340)
     expect("selftest_manifest_roundtrip: functions",
            [f.name for f in files[0].functions],
@@ -3443,14 +3811,21 @@ def selftest_manifest(failures, expect):
            [(e["name"], sorted(e), len(e["declfiles"]), e["package"]) for e in fr_pkgs],
            [("edwards25519", ["declfiles", "decls", "name", "package", "varfiles", "varusers"],
              2, "package edwards25519"),
+            ("edwards25519#link", ["declfiles", "decls", "dropfield", "name", "package",
+                                   "stripnames", "stripqual"], 1, "package edwards25519"),
             ("edwards25519/field", ["declfiles", "decls", "name", "package", "varfiles", "vars",
                                     "varusers"], 4, "package field"),
             ("nistec/fiat", ["declfiles", "decls", "name", "package"], 8, "package fiat")])
     expect("selftest_fragments: each package's type declarations",
-           [e["decls"].count("type ") for e in fr_pkgs], [5, 2, 24])
+           [e["decls"].count("type ") for e in fr_pkgs], [5, 5, 2, 24])
+    expect("selftest_fragments: the point types' entry carries the rewrites' options, so "
+           "go-oracle reads the pinned file with them",
+           (fr_pkgs[1]["stripqual"], fr_pkgs[1]["stripnames"], fr_pkgs[1]["dropfield"],
+            [os.path.relpath(p, ROOT) for p in fr_pkgs[1]["declfiles"]]),
+           ("field", ["Element"], ["Point", "_", "incomparable"], [POINT_FILE]))
     expect("selftest_fragments: the package-level declarations the whole field functions use, "
            "`var x = e` written `x := e`",
-           fr_pkgs[1]["vars"],
+           fr_pkgs[2]["vars"],
            "const maskLow51Bits uint64 = (1 << 51) - 1; feZero := &Element{0, 0, 0, 0, 0}; "
            "feOne := &Element{1, 0, 0, 0, 0}; sqrtM1 := &Element{1718705420411056, "
            "234908883556509, 2233514472574048, 2117202627021982, 765476049583133}")
@@ -3590,48 +3965,47 @@ def selftest_manifest(failures, expect):
             ("%s\tPoint\tNeg" % ek, "it calls the variadic %s - other" % ek)])
     raises("selftest_var_split: a type with braces is refused",
            lambda: var_split("var a, b struct{ x int }"), SystemExit, "a type with braces")
-    # SCOPE_DEFERRED_CALLEES: its negative paths.
+    # SCOPE_CALLEES for checkInitialized: its negative paths.
     import contextlib, io
-    def scope(**kw):
+    def scope_files(fs, **kw):
         with contextlib.redirect_stdout(io.StringIO()) as buf:
-            st = check_scope(os.path.join(ROOT, "tools", "phase1-set.tsv"), files, **kw)
+            st = check_scope(os.path.join(ROOT, "tools", "phase1-set.tsv"), fs, **kw)
         return st, buf.getvalue()
-    expect("selftest_scope_deferred: checkInitialized is accepted as a deferred callee",
-           scope()[0], 0)
-    st, msg = scope(deferred=frozenset())
-    expect("selftest_scope_deferred: not on the list, checkInitialized fails --check-scope",
+    def scope(**kw):
+        return scope_files(files, **kw)
+    ck = "fips140/edwards25519/edwards25519.go\t-\tcheckInitialized"
+    expect("selftest_scope_callees: checkInitialized is accepted as a whole callee",
+           (scope()[0], ck in SCOPE_CALLEES), (0, True))
+    st, msg = scope(callees=SCOPE_CALLEES - {ck})
+    expect("selftest_scope_callees: not on the list, checkInitialized fails --check-scope",
            (st, "in the manifest but not in the set: fips140/edwards25519/edwards25519.go - "
                 "checkInitialized" in msg), (1, True))
-    global REFUSALS
-    saved = REFUSALS
-    with tempfile.TemporaryDirectory() as rd:
-        rp = os.path.join(rd, "refusals.tsv")
-        with open(saved) as f:
-            kept = [l for l in f.read().splitlines() if "\tcheckInitialized\t" not in l]
-        with open(rp, "w") as f:
-            f.write("\n".join(kept) + "\n")
-        REFUSALS = rp
-        try:
-            st, msg = scope()
-        finally:
-            REFUSALS = saved
-    expect("selftest_scope_deferred: without its refusal line, checkInitialized fails "
-           "--check-scope", (st, "checkInitialized" in msg), (1, True))
-    with tempfile.TemporaryDirectory() as rd:
-        rp = os.path.join(rd, "refusals.tsv")
-        with open(saved) as f:
-            kept = [l for l in f.read().splitlines()
-                    if not (l.startswith("fips140/edwards25519/edwards25519.go\tPoint\t")
-                            and l.split("\t")[2] in ("Add", "Subtract", "Negate", "Equal"))]
-        with open(rp, "w") as f:
-            f.write("\n".join(kept) + "\n")
-        REFUSALS = rp
-        try:
-            st, msg = scope()
-        finally:
-            REFUSALS = saved
-    expect("selftest_scope_deferred: with no caller that is whole or has a refusal line, "
+    import dataclasses
+    files_nc = [dataclasses.replace(q, link=["checkInitialized"]) if q.path == POINT_FILE else q
+                for q in files]
+    st, msg = scope_files(files_nc)
+    expect("selftest_scope_callees: with no caller that is whole or has a refusal line, "
            "checkInitialized fails --check-scope", (st, "checkInitialized" in msg), (1, True))
+    # The point file's link section (`link_with`): its package variables, the
+    # field callees and the type declarations.
+    built_all = [(q, build(q, ROOT)) for q in files if q.out is not None]
+    register_link_pkgs(built_all)
+    egroup = [(q, rs) for q, rs in built_all if q.package == "edwards25519"]
+    expect("selftest_link_vars: the package variables the point functions read, in source "
+           "order, each `*T` from `new(T)`; `d` because `d2`'s initialiser reads it",
+           [(n, t, len(b) if b else None, i) for n, t, b, i, _x in link_vars(egroup, ROOT)],
+           [("identity", "Point", 32, None), ("generator", "Point", 32, None),
+            ("d", "Element", 32, None), ("d2", "Element", None, "new(Element).Add(d, d)")])
+    expect("selftest_link_vars: the bytes as written in the pinned file",
+           [b[:2] + b[-1:] for _n, _t, b, _i, _x in link_vars(egroup, ROOT) if b],
+           [["1", "0", "0"], ["0x58", "0x66", "0x66"], ["0xa3", "0x78", "0x52"]])
+    expect("selftest_link_with_callees: the 12 field methods the point functions call",
+           sorted(r.fn.key for _p, r in link_with_callees(egroup)),
+           sorted("Element." + m for m in ("Zero", "One", "Add", "Subtract", "Negate", "Invert",
+                                           "Set", "Select", "Swap", "Multiply", "Square", "Equal")))
+    expect("selftest_link_vars: a form other than the two is refused",
+           LINK_VAR_BYTES.match("var x, _ = f([]byte{1})") is None
+           and LINK_VAR_INIT.match("var x = g(new(T))") is None, True)
     expect("selftest_fragments: ConstantTimeCompare is not rewritten", fr[0]["rewrites"], [])
     expect("selftest_const_len: a package constant as an array length",
            const_len("var out [p256ElementLen]byte;\nreturn e.bytes(&out)", {"p256ElementLen": "32"}),
@@ -3708,11 +4082,14 @@ def selftest_manifest(failures, expect):
            mutate_vars(["const m uint64 = 7", "x := &E{1, 0}"], "drop-vars")[0],
            ["const m uint64 = 7"])
     expect("selftest_fragments: a program package names its whole functions",
-           (len(fr_pkgs[1]["varusers"]), "edwards25519/field.Element.Pow22523" in fr_pkgs[1]["varusers"],
-            "edwards25519/field.Element.Equal" in fr_pkgs[1]["varusers"]), (31, True, True))
+           (len(fr_pkgs[2]["varusers"]), "edwards25519/field.Element.Pow22523" in fr_pkgs[2]["varusers"],
+            "edwards25519/field.Element.Equal" in fr_pkgs[2]["varusers"]), (31, True, True))
     # The oracle's two-way package-declaration check trusts `varusers`: an
     # emptied list would let a dropped declaration pass. So the scalar
-    # package's 18 whole functions are pinned by name here too.
+    # package's 18 whole functions are pinned by name here too. The point
+    # functions, link functions linked `link_with` the field, are not among
+    # them: the package variables they read are typed in their link section
+    # (`link_vars`), not declared as `x := &T{…}`.
     expect("selftest_fragments: the scalar package names its 18 whole functions",
            sorted(fr_pkgs[0]["varusers"]),
            sorted("edwards25519." + n for n in

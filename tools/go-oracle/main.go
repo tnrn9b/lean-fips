@@ -54,7 +54,10 @@
 // the package's `#package` line; see `varsLine`. With "varusers", the names
 // of the package's whole functions' entries, it also fails unless every
 // pinned package-level declaration those bodies name is in "vars"; see
-// `varsComplete`.
+// `varsComplete`. A package entry for declarations the normalizer rewrote
+// (the edwards25519 point types, `<package>#link`) carries the rewrites'
+// options ("stripqual", "stripnames", "dropfield"), and its pinned files are
+// read with the same rewrites made.
 package main
 
 import (
@@ -183,6 +186,13 @@ type fragmentEntry struct {
 	StripQual  string   `json:"stripqual,omitempty"`
 	StripNames []string `json:"stripnames,omitempty"`
 	SplitVars  bool     `json:"splitvars,omitempty"`
+	// DropField, on a package entry, is [struct, field, type]: the pinned
+	// files' type declarations are read without the zero-size field `field
+	// type` of `struct` and without the declaration of `type`, as the
+	// normalizer writes them (`drop-incomparable`); with StripQual and
+	// StripNames, a package entry's pinned files are read with the
+	// qualifier written away too (`field-qual`). See declLines.
+	DropField []string `json:"dropfield,omitempty"`
 }
 
 // asts prints, in order: one body line per function entry (an entry without
@@ -395,6 +405,13 @@ func (c *converter) sig(fn *ast.FuncDecl) string {
 
 // typeDecls renders every top-level type declaration of f, in source order.
 func (c *converter) typeDecls(f *ast.File) []string {
+	return c.typeDeclsDrop(f, nil, nil)
+}
+
+// typeDeclsDrop is typeDecls, except that with drop = [struct, field, type]
+// the declaration of `type` (which must be a zero-length array type) and the
+// field `field type` of `struct` are left out; hits counts each left out.
+func (c *converter) typeDeclsDrop(f *ast.File, drop []string, hits *int) []string {
 	var out []string
 	for _, d := range f.Decls {
 		gd, ok := d.(*ast.GenDecl)
@@ -413,7 +430,38 @@ func (c *converter) typeDecls(f *ast.File) []string {
 			if ts.Assign.IsValid() {
 				kind = "alias"
 			}
-			out = append(out, "("+kind+" "+quote(c.name(ts.Name, "type name"))+" "+c.declType(ts.Type)+")")
+			ty := ts.Type
+			if len(drop) == 3 && ts.Name.Name == drop[2] {
+				at, ok := ty.(*ast.ArrayType)
+				lit, isLit := ast.Expr(nil), false
+				if ok {
+					lit = at.Len
+					bl, okl := lit.(*ast.BasicLit)
+					isLit = okl && bl.Value == "0"
+				}
+				if !isLit {
+					c.refuse(ts, "dropped type that is not a zero-length array")
+				}
+				*hits++
+				continue
+			}
+			if len(drop) == 3 && ts.Name.Name == drop[0] {
+				st, ok := ty.(*ast.StructType)
+				if !ok {
+					c.refuse(ts, "dropped field of a type that is not a struct")
+				}
+				kept := &ast.FieldList{Opening: st.Fields.Opening, Closing: st.Fields.Closing}
+				for _, fl := range st.Fields.List {
+					id, isId := fl.Type.(*ast.Ident)
+					if len(fl.Names) == 1 && fl.Names[0].Name == drop[1] && isId && id.Name == drop[2] {
+						*hits++
+						continue
+					}
+					kept.List = append(kept.List, fl)
+				}
+				ty = &ast.StructType{Struct: st.Struct, Fields: kept}
+			}
+			out = append(out, "("+kind+" "+quote(c.name(ts.Name, "type name"))+" "+c.declType(ty)+")")
 		}
 	}
 	return out
@@ -465,13 +513,30 @@ func declLines(e fragmentEntry) (string, string) {
 		fail("asts: %s: declarations with no pinned files", e.Name)
 	}
 	var want []string
+	if len(e.DropField) != 0 && len(e.DropField) != 3 {
+		fail("asts: %s: dropfield wants [struct, field, type]", e.Name)
+	}
+	hits := 0
 	for _, path := range e.DeclFiles {
 		pfset, pf := parsePinned(path)
 		if pf.Name.Name != f.Name.Name {
 			fail("asts: %s: %s has package %s, the clause says %s", e.Name, path, pf.Name.Name, f.Name.Name)
 		}
-		pc := &converter{fset: pfset, fn: e.Name + " (" + path + ")"}
-		want = append(want, pc.typeDecls(pf)...)
+		pc := &converter{fset: pfset, fn: e.Name + " (" + path + ")", stripQual: e.StripQual}
+		if e.StripQual != "" {
+			if len(e.StripNames) == 0 {
+				fail("asts: %s: stripqual %q with no stripnames", e.Name, e.StripQual)
+			}
+			pc.stripNames = map[string]bool{}
+			for _, n := range e.StripNames {
+				pc.stripNames[n] = true
+			}
+		}
+		want = append(want, pc.typeDeclsDrop(pf, e.DropField, &hits)...)
+	}
+	if len(e.DropField) == 3 && hits != 2 {
+		fail("asts: %s: dropfield %v left out %d declarations and fields, want the type and the field",
+			e.Name, e.DropField, hits)
 	}
 	gs, ws := "("+strings.Join(got, " ")+")", "("+strings.Join(want, " ")+")"
 	if gs != ws {

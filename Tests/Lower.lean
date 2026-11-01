@@ -1921,9 +1921,11 @@ theorem tmpPoint_lower_eq :
 /-! ### `Point.Equal` and `checkInitialized`
 
 `checkInitialized(v, u)` passes the slice literal `[v, u]`; `t1`…`t4`
-(whose addresses `Multiply` and `Equal` receive) are on the heap; `&&` and
-`==` on `Element` values are evaluated as they stand; the blank range key
-is a temporary. -/
+(whose addresses `Multiply` and `Equal` receive) are on the heap; `Point.Equal`
+returns `&` of the two ints `Element.Equal` returns (`GoBinOp.and`, which is
+`&` on integers); in `checkInitialized`, `&&` on two bools (`GoBinOp.and`
+again) and `==` on `Element` values are evaluated as they stand, and the
+blank range key is a temporary. -/
 
 /-- `Element{}`, written out. -/
 def zeroElt : GoExpr :=
@@ -1955,6 +1957,21 @@ def zeroElt : GoExpr :=
 #guard (match lp pointNegateSig pointNegateSurface with
   | .ok f => f.body.head? == some (.callTo none "checkInitialized" [.sliceLit (.ptr pointT) [.var "p"]])
   | .error _ => false)
+
+/-! ### The generated translations
+
+The link section of GoFips140Lean/Phase1/Edwards25519Src.lean translates the
+same bodies against its own tables: the field's and the point types from one
+list, the signatures from one list (the 26 and the 12 field methods the
+bodies call), and the package variables typed from their declarations rather
+than stood in for. Its results are the ones pinned above. -/
+
+#guard decide (Go.Phase1.Edwards25519.Src.projP2FromP3Fn = projP2FromP3Fn)
+#guard decide (Go.Phase1.Edwards25519.Src.projP1xP1DoubleFn = projP1xP1DoubleFn)
+#guard decide (Go.Phase1.Edwards25519.Src.affineCachedFromP3Fn = affineCachedFromP3Fn)
+#guard decide (some Go.Phase1.Edwards25519.Src.pointEqualFn = (lp pointEqualSig pointEqualSurface).toOption)
+#guard decide (some Go.Phase1.Edwards25519.Src.checkInitializedFn
+  = (lp checkInitializedSig checkInitializedSurface).toOption)
 
 /-! ### Places through declared types
 

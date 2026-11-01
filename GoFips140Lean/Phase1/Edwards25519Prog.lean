@@ -29,6 +29,7 @@
 import GoFips140Lean.Go.Program
 import GoFips140Lean.Phase1.Edwards25519FieldSrc
 import GoFips140Lean.Phase1.Edwards25519Src
+import GoFips140Lean.Phase1.PointVars
 
 namespace Go.Phase1.Edwards25519
 
@@ -426,5 +427,285 @@ def depthOps : List GoValue := [elementValue #v[0, 0, 0, 0, 0], elementValue #v[
 #guard runPanic edScalarGlobals edScalarProg "Scalar.MultiplyAdd"
   [scalarValue #v[0, 0, 0, 0], scalarValue #v[1, 2, 3, 4]] [.ref 0, .ref 1, .ref 1, .ref 1] 3
   = some .outOfFuel
+
+/-! ## The points
+
+  The point functions of edwards25519.go and their helper `checkInitialized`,
+  the link functions of GoFips140Lean/Phase1/Edwards25519Src.lean (the
+  section "Linked functions"), translated with the field's names
+  unqualified, as one linked set with the field. The program is these 26
+  functions and the linked field program `edFieldLinkProg` (the field's
+  whole and link functions, `byteorder` and `subtle`). -/
+
+open Go.Phase1.Edwards25519.Src in
+/-- The 26 point functions, keyed as `Go.Program` keys them. -/
+def edPointFns : Program :=
+  [ ("projP2.Zero", projP2ZeroFn)
+  , ("NewIdentityPoint", newIdentityPointFn)
+  , ("NewGeneratorPoint", newGeneratorPointFn)
+  , ("projCached.Zero", projCachedZeroFn)
+  , ("affineCached.Zero", affineCachedZeroFn)
+  , ("Point.Set", pointSetFn)
+  , ("projP2.FromP1xP1", projP2FromP1xP1Fn)
+  , ("projP2.FromP3", projP2FromP3Fn)
+  , ("Point.fromP1xP1", pointFromP1xP1Fn)
+  , ("Point.fromP2", pointFromP2Fn)
+  , ("projCached.FromP3", projCachedFromP3Fn)
+  , ("affineCached.FromP3", affineCachedFromP3Fn)
+  , ("Point.Add", pointAddFn)
+  , ("Point.Subtract", pointSubtractFn)
+  , ("projP1xP1.Add", projP1xP1AddFn)
+  , ("projP1xP1.Sub", projP1xP1SubFn)
+  , ("projP1xP1.AddAffine", projP1xP1AddAffineFn)
+  , ("projP1xP1.SubAffine", projP1xP1SubAffineFn)
+  , ("projP1xP1.Double", projP1xP1DoubleFn)
+  , ("Point.Negate", pointNegateFn)
+  , ("Point.Equal", pointEqualFn)
+  , ("projCached.Select", projCachedSelectFn)
+  , ("affineCached.Select", affineCachedSelectFn)
+  , ("projCached.CondNeg", projCachedCondNegFn)
+  , ("affineCached.CondNeg", affineCachedCondNegFn)
+  , ("checkInitialized", checkInitializedFn) ]
+
+/-- The linked point program: the point functions and the linked field
+    program. -/
+def edPointProg : Program := edPointFns ++ edFieldLinkProg
+
+-- Each point function is under the key lowering gives its signature
+-- (`Go.Lower.sigKey`), in the order of the link section's signature list,
+-- whose first 26 entries are theirs; so a call `v.X.Multiply(…)` or
+-- `checkInitialized(…)` that lowering keyed finds the function it means.
+open Go.Phase1.Edwards25519.Src in
+#guard ((edwards25519LinkSigs.take 26).mapM Go.Lower.sigKey).toOption == some (edPointFns.map Prod.fst)
+
+-- Every key of the linked program is distinct, so `Program.lookup` finds the
+-- one function of that name.
+#guard edPointProg.length == 60 && allDistinct (edPointProg.map Prod.fst)
+
+-- No type of the linked set (the field's and the point types) is named like
+-- a linked package, so a method key `T.m` cannot resolve to a function of
+-- `byteorder` or `subtle`.
+#guard Go.Phase1.Edwards25519.Src.edwards25519LinkTypeTable.all fun (n, _) =>
+  n != edByteorderPkg.name && n != edSubtlePkg.name
+
+/-! ### The package variables
+
+  `identity`, `generator` and `d` take the limbs Go's initialisers leave
+  (GoFips140Lean/Phase1/PointVars.lean, generated from Go; checked by
+  Tests/PointVars.lean). `d2` is evaluated here from its initialiser
+  `new(Element).Add(d, d)`, translated from the pinned file. Each is a heap
+  cell holding a struct, as `Go.runProgWith` allocates a package variable
+  declared `var x = &T{…}`, and the link functions read it through the
+  pointer the link section types it as (`edwards25519LinkVarTypes`). -/
+
+/-- `Element{l0, …, l4}` as an expression, each limb a `uint64` constant: the
+    form `Go.pkgOf` gives the initialiser `&Element{…}` (checked below on the
+    field's `feOne`). -/
+def elementLit (l : Vector UInt64 5) : GoExpr :=
+  .strctLit [("l0", .conv .uint64 (.lit l[0].toNat)), ("l1", .conv .uint64 (.lit l[1].toNat)),
+             ("l2", .conv .uint64 (.lit l[2].toNat)), ("l3", .conv .uint64 (.lit l[3].toNat)),
+             ("l4", .conv .uint64 (.lit l[4].toNat))]
+
+#guard edFieldGlobals.lookup "feOne" == some (elementLit #v[1, 0, 0, 0, 0])
+
+/-- `Point{x, y, z, t}` as an expression, from the coordinates' limbs in
+    that order; the empty struct literal unless there are four. -/
+def pointLit : List (Vector UInt64 5) → GoExpr
+  | [x, y, z, t] => .strctLit [("x", elementLit x), ("y", elementLit y), ("z", elementLit z),
+                               ("t", elementLit t)]
+  | _ => .strctLit []
+
+open Go.Phase1.Edwards25519.PointVars in
+/-- The package variables that come before `d2`, from Go's limbs. -/
+def edPointVarsPre : List (String × GoExpr) :=
+  [ ("identity", pointLit identityLimbs), ("generator", pointLit generatorLimbs)
+  , ("d", elementLit dLimbs) ]
+
+/-- The signature of a function, written here and not translated, whose
+    body is `d2`'s initialiser as the statement `return e`
+    (`edwards25519LinkD2InitSurface`): it returns `d2`'s type, `*Element`. -/
+def d2InitSig : Go.Surface.SSig := fromExternal go_sig "func initD2() *Element"
+
+set_option maxRecDepth 100000 in
+open Go.Phase1.Edwards25519.Src in
+/-- `return new(Element).Add(d, d)`, translated by `Go.lowerProgFn` in the
+    link section's package, where `d` is the package variable. -/
+def d2InitFn : GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable
+    d2InitSig edwards25519LinkD2InitSurface (by decide +kernel)
+
+/-- The call depth the point functions need, measured below: seven, plus one
+    spare level. -/
+def edPointFuel : Nat := 8
+
+/-- `d2`'s value as Go's package initialisation computes it: `initD2` run in
+    the linked program, after the field's package variables and those before
+    `d2`; the value of the cell the pointer it returns names. -/
+def d2Value? : Option GoValue :=
+  match runProgWith (edFieldLinkGlobals ++ edPointVarsPre) (("initD2", d2InitFn) :: edPointProg)
+      edPointFuel "initD2" [] { env := [], store := { arrays := fun _ => #[] } } with
+  | .ok (some (.hptr c []), st) => st.heap[c]?
+  | _ => none
+
+/-- `d2`'s limbs, from `d2Value?` (all zero if it did not evaluate, which the
+    `#guard` below rules out). -/
+def d2Limbs : Vector UInt64 5 := (d2Value?.bind elementLimbs?).getD #v[0, 0, 0, 0, 0]
+
+#guard (d2Value?.bind elementLimbs?).isSome
+
+/-- The linked point program's package variables: the linked field
+    program's, then `identity`, `generator`, `d` and `d2`, in declaration
+    order. -/
+def edPointGlobals : List (String × GoExpr) :=
+  edFieldLinkGlobals ++ edPointVarsPre ++ [("d2", elementLit d2Limbs)]
+
+-- The point variables are those the link section types, in its order, each
+-- `*Point` or `*Element` as its value is a `Point` or an `Element`; every
+-- package variable of the program has one name.
+#guard (edPointVarsPre.map Prod.fst ++ ["d2"]) ==
+  Go.Phase1.Edwards25519.Src.edwards25519LinkVarTypes.map Prod.fst
+#guard Go.Phase1.Edwards25519.Src.edwards25519LinkVarTypes.map Prod.snd ==
+  [.ptr (.named none "Point"), .ptr (.named none "Point"), .ptr (.named none "Element"),
+   .ptr (.named none "Element")]
+#guard allDistinct (edPointGlobals.map Prod.fst)
+
+/-! ### The harness
+
+  `runPointIn` runs one function of a program the way Go code holding the
+  operands on the heap calls it: operand `i` is heap cell `i`, allocated
+  before the package variables (which `Go.runProgWith` appends after them),
+  and each argument is a pointer `.hptr i []` to an operand or a plain value.
+  The operands are on the heap, not in the caller's frame as `runIn` keeps
+  them, because a pointer passed on to `checkInitialized` goes into a slice
+  literal, which holds heap pointers only (Go's escape analysis moves such
+  an operand to the heap too). -/
+
+/-- The argument value an `Arg` passes when the operands are on the heap. -/
+def Arg.heapValue : Arg → GoValue
+  | .ref i => .hptr i []
+  | .val v => v
+
+/-- The state a point run starts from: the operands as heap cells 0, 1, …. -/
+def heapOps (vals : List GoValue) : State :=
+  { env := [], store := { arrays := fun _ => #[] }, heap := vals }
+
+/-- Run `f` of `prog`, with the package variables `globals`, on the
+    arguments `args`, the operands `vals` on the heap. The value returned,
+    each operand's value after the call, and the heap. `none` unless the call
+    returns normally within `fuel`. -/
+def runPointIn (globals : List (String × GoExpr)) (prog : Program) (f : String)
+    (vals : List GoValue) (args : List Arg) (fuel : Nat := edPointFuel) : Option Outcome :=
+  match runProgWith globals prog fuel f (args.map Arg.heapValue) (heapOps vals) with
+  | .ok (r, st') => some { ret := r, vars := st'.heap.take vals.length, heap := st'.heap }
+  | .error _ => none
+
+/-- The reason a point run stopped abnormally, or `none` if it returned. -/
+def runPointPanicIn (globals : List (String × GoExpr)) (prog : Program) (f : String)
+    (vals : List GoValue) (args : List Arg) (fuel : Nat := edPointFuel) : Option GoPanic :=
+  match runProgWith globals prog fuel f (args.map Arg.heapValue) (heapOps vals) with
+  | .ok _ => none
+  | .error p => some p
+
+/-- `runPointIn` on the linked point program. -/
+def runPointAll (f : String) (vals : List GoValue) (args : List Arg)
+    (fuel : Nat := edPointFuel) : Option Outcome :=
+  runPointIn edPointGlobals edPointProg f vals args fuel
+
+/-- `runPointPanicIn` on the linked point program. -/
+def runPointPanic (f : String) (vals : List GoValue) (args : List Arg)
+    (fuel : Nat := edPointFuel) : Option GoPanic :=
+  runPointPanicIn edPointGlobals edPointProg f vals args fuel
+
+/-- Run the method `method` of the linked point program on the operands
+    `vals`. `refs` gives, for the receiver and then each pointer argument in
+    turn, the index in `vals` of the operand it points to; `extra` follows
+    the pointer arguments (`Select`'s and `CondNeg`'s `cond`, an `.i64`).
+    The receiver's value after the call. `none` unless the call returns
+    normally and returns the receiver pointer itself, as each method but
+    `Equal` does. -/
+def runPointAt (method : String) (vals : List GoValue) (refs : List Nat)
+    (extra : List GoValue := []) (fuel : Nat := edPointFuel) : Option GoValue :=
+  match refs with
+  | [] => none
+  | r :: _ =>
+    match runPointAll method vals (refs.map .ref ++ extra.map .val) fuel with
+    | some { ret := some (.hptr c []), vars := vs, .. } => if c = r then vs[r]? else none
+    | _ => none
+
+/-- `recv.method(args…, extra…)` with distinct operands, `recv` and each of
+    `args` in its own heap cell, in the style of `runField`. The receiver's
+    value after the call; see `runPointAt`. -/
+def runPoint (method : String) (recv : GoValue) (args : List GoValue)
+    (extra : List GoValue := []) : Option GoValue :=
+  runPointAt method (recv :: args) (List.range (args.length + 1)) extra
+
+/-- A struct of `Element` fields named `names`, from their limbs in order. -/
+def elementsValue (names : List String) (ls : List (Vector UInt64 5)) : GoValue :=
+  .strct (names.zip (ls.map elementValue))
+
+/-- The limbs of the `Element` fields of a struct value, in order, provided
+    its fields are named `names`. -/
+def elementsLimbs? (names : List String) : GoValue → Option (List (Vector UInt64 5))
+  | .strct fs => if fs.map Prod.fst = names then fs.mapM (elementLimbs? ·.2) else none
+  | _ => none
+
+/-- A `Point` with coordinates x, y, z, t. -/
+def pointValue (ls : List (Vector UInt64 5)) : GoValue := elementsValue ["x", "y", "z", "t"] ls
+
+/-- The coordinates of a `Point` value. -/
+def pointLimbs? : GoValue → Option (List (Vector UInt64 5)) := elementsLimbs? ["x", "y", "z", "t"]
+
+/-! ### The field functions on heap operands
+
+  For the checks of the package variables: `Element` methods of the linked
+  program run with `runPointIn`, so they read the same package variables and
+  heap layout as the point functions. -/
+
+/-- `recv.method(args…)` on `Element` operands, distinct, on the heap: the
+    receiver's limbs after the call, which returns the receiver. -/
+def runElement (method : String) (recv : Vector UInt64 5) (args : List (Vector UInt64 5)) :
+    Option (Vector UInt64 5) :=
+  (runPointAt method ((recv :: args).map elementValue) (List.range (args.length + 1))).bind
+    elementLimbs?
+
+/-- `v.Bytes()`: the 32 bytes of the slice it returns, provided `v` is left
+    unchanged. -/
+def elementBytes (v : Vector UInt64 5) : Option (List UInt8) :=
+  match runPointAll "Element.Bytes" [elementValue v] [.ref 0] with
+  | some { ret := some (.hslice c path off len _), vars := [w], heap := h } =>
+      if w = elementValue v then
+        (readRange (heapOps h) c path off len).bind fun vs => vs.mapM fun
+          | .u8 b => some b
+          | _ => none
+      else none
+  | _ => none
+
+/-- `v.IsNegative()`: the `int` it returns, `v` left unchanged. -/
+def elementIsNegative (v : Vector UInt64 5) : Option GoValue :=
+  match runPointAll "Element.IsNegative" [elementValue v] [.ref 0] with
+  | some { ret := r, vars := [w], .. } => if w = elementValue v then r else none
+  | _ => none
+
+/-! ### The depth of calls, measured
+
+  `Point.Add` calls `projP1xP1.Add`, which calls `Multiply`, five levels deep
+  (`Multiply` → `feMul` → `feMulGeneric` → `carryPropagate` →
+  `carryPropagateGeneric`): seven with the harness's call. `affineCached.FromP3`
+  calls `Invert`, six deep: seven too. With the fuel seven both return; with
+  six they run out. -/
+
+/-- The generator's limbs, as operands of the depth checks. -/
+def depthPoint : GoValue := pointValue Go.Phase1.Edwards25519.PointVars.generatorLimbs
+
+#guard runPointPanic "Point.Add" [depthPoint, depthPoint, depthPoint] [.ref 0, .ref 1, .ref 2] 7
+  = none
+#guard runPointPanic "Point.Add" [depthPoint, depthPoint, depthPoint] [.ref 0, .ref 1, .ref 2] 6
+  = some .outOfFuel
+#guard runPointPanic "affineCached.FromP3"
+  [elementsValue ["YplusX", "YminusX", "T2d"] [#v[0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0],
+    #v[0, 0, 0, 0, 0]], depthPoint] [.ref 0, .ref 1] 7 = none
+#guard runPointPanic "affineCached.FromP3"
+  [elementsValue ["YplusX", "YminusX", "T2d"] [#v[0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0],
+    #v[0, 0, 0, 0, 0]], depthPoint] [.ref 0, .ref 1] 6 = some .outOfFuel
 
 end Go.Phase1.Edwards25519

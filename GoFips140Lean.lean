@@ -25,6 +25,7 @@ import GoFips140Lean.Phase1.EcdhSrc
 import GoFips140Lean.Phase1.EcdsaSrc
 import GoFips140Lean.Phase1.Edwards25519FieldSrc
 import GoFips140Lean.Phase1.Edwards25519Src
+import GoFips140Lean.Phase1.PointVars
 import GoFips140Lean.Phase1.Edwards25519Prog
 import GoFips140Lean.Phase1.Fips140Src
 import GoFips140Lean.Phase1.HmacSrc

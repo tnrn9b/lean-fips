@@ -50,8 +50,13 @@
 # tools/normalize-go.py). `link_name` names a package whose functions are
 # linked under their qualified names (`subtle.ConstantTimeCompare`);
 # `link_imports` lists, by `link_name`, the packages the link functions call
-# into. In the Phase 0 form (no `translate` list), a link function keeps its
-# `<prefix>Ast` unless it is listed under `link_only`.
+# into. `link_with` lists, by `package`, packages without a `link_name`
+# whose functions the link functions call under their unqualified names, as
+# one linked set (the edwards25519 points with the field): the link section
+# reads their type declarations and the signatures of the functions called
+# (`emit_link_with_fns` in tools/normalize-go.py). In the Phase 0 form (no
+# `translate` list), a link function keeps its `<prefix>Ast` unless it is
+# listed under `link_only`.
 #
 # Per function, `rewrite` entries are the FRAGMENT REWRITES: deliberate,
 # non-mechanical substitutions forced by holes in the `GoExpr` fragment. They
@@ -580,6 +585,23 @@ out = "GoFips140Lean/Phase1/Edwards25519Src.lean"
 lean_module = "GoFips140Lean.Phase1.Edwards25519Src"
 lean_namespace = "Go.Phase1.Edwards25519.Src"
 translate = []
+# The point functions and their helper `checkInitialized` are link
+# functions, linked with the field's functions under unqualified names:
+# `link_with` names the package whose type declarations and function
+# signatures the link section reads beside its own (the field's `Element`
+# and its methods, keyed `Element.Multiply`). The package variables the
+# link functions read (`identity`, `generator`, `d2`, and `d`, which `d2`'s
+# initialiser reads) are typed in the link section from their declarations;
+# their values come from GoFips140Lean/Phase1/PointVars.lean and are checked
+# by Tests/PointVars.lean.
+link = ["projP2.Zero", "NewIdentityPoint", "NewGeneratorPoint", "projCached.Zero",
+        "affineCached.Zero", "Point.Set", "projP2.FromP1xP1", "projP2.FromP3",
+        "Point.fromP1xP1", "Point.fromP2", "projCached.FromP3", "affineCached.FromP3",
+        "Point.Add", "Point.Subtract", "projP1xP1.Add", "projP1xP1.Sub",
+        "projP1xP1.AddAffine", "projP1xP1.SubAffine", "projP1xP1.Double", "Point.Negate",
+        "Point.Equal", "projCached.Select", "affineCached.Select", "projCached.CondNeg",
+        "affineCached.CondNeg", "checkInitialized"]
+link_with = ["edwards25519/field"]
 
 [[file.function]]
 name = "Zero"
@@ -705,9 +727,8 @@ receiver = "affineCached"
 prefix = "affineCachedCondNeg"
 
 # Outside the Phase 1 set: the helper `Point.Add`, `Point.Subtract`,
-# `Point.Negate` and `Point.Equal` call, listed so that its body and its
-# variadic head are parsed with theirs (SCOPE_DEFERRED_CALLEES in
-# tools/normalize-go.py).
+# `Point.Negate` and `Point.Equal` call, a link function with them
+# (SCOPE_CALLEES in tools/normalize-go.py).
 [[file.function]]
 name = "checkInitialized"
 prefix = "checkInitialized"

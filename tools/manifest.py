@@ -76,6 +76,10 @@ class PinnedFile:
     link: list[str] | None = None
     link_name: str | None = None
     link_imports: list[str] | None = None
+    # The packages without a `link_name` whose functions the link functions
+    # call by their unqualified names, as one linked set (`link_with`, by
+    # `package`; `emit_link_with_fns` in tools/normalize-go.py).
+    link_with: list[str] | None = None
     # In the Phase 0 form (no `translate` list), the link functions whose
     # `<prefix>Ast` is not emitted: they are translated only whole.
     link_only: list[str] | None = None
@@ -183,7 +187,8 @@ def _file(table, index):
     _no_unknown_keys(
         table,
         {"path", "sha256", "package", "out", "lean_module", "lean_namespace", "function",
-         "translate", "std", "whole", "link", "link_name", "link_imports", "link_only"},
+         "translate", "std", "whole", "link", "link_name", "link_imports", "link_only",
+         "link_with"},
         where, "[[file]]",
     )
     functions = [
@@ -234,6 +239,13 @@ def _file(table, index):
     for t in link_only or []:
         if t not in (link or []):
             raise ManifestError("%s: link_only names %r, which is not under link" % (where, t))
+    link_with = _string_list(table, "link_with", where, required=False)
+    if link_with is not None:
+        if not link:
+            raise ManifestError("%s: link_with is for a file with link functions" % where)
+        if "link_name" in table or "link_imports" in table:
+            raise ManifestError("%s: link_with may not be combined with link_name or "
+                                "link_imports" % where)
     return PinnedFile(
         path=path,
         sha256=_get(table, "sha256", str, where),
@@ -249,6 +261,7 @@ def _file(table, index):
         link_name=_get(table, "link_name", str, where, required=False),
         link_imports=_string_list(table, "link_imports", where, required=False),
         link_only=link_only,
+        link_with=link_with,
     )
 
 

@@ -593,11 +593,14 @@ structure SParam where
     arguments into a fresh slice: `f(a)` binds the parameter to `a` itself,
     and the evaluator binds a parameter at the value's type, so for
     `f(xs ...[N]T)` a `range xs` would run over `a`'s elements. Arity does
-    not catch that. Lowering reads this flag (`Go.pkgOf` lists the variadic
-    functions in `Pkg.variadic`, and a call of one passes its trailing
-    arguments as one slice literal); the normalizer refuses a whole or link
-    function that calls a variadic function lowering has not been checked
-    on (`VARIADIC_LOWERED` in tools/normalize-go.py). -/
+    not catch that. Only `lowerProgFn` reads this flag: `Go.pkgOf` lists the
+    variadic functions in `Pkg.variadic`, and in `lowerProgFn` a call of one
+    passes its trailing arguments as one slice literal. `lowerFn` never
+    packs; on that path the guard is the normalizer, which refuses to emit a
+    whole or link function that is variadic or calls a variadic function of
+    its package unless that function is named in `VARIADIC_LOWERED`
+    (tools/normalize-go.py), which names only `checkInitialized`, whose
+    callers are all translated by `lowerProgFn`. -/
 structure SSig where
   recv : Option (String × SType)
   name : String

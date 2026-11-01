@@ -68,32 +68,32 @@
 
   | function                   | prefix                    | lower       |
   |----------------------------|---------------------------|-------------|
-  | projP2.Zero                | projP2Zero                | exprStmt    |
-  | NewIdentityPoint           | newIdentityPoint          | call        |
-  | NewGeneratorPoint          | newGeneratorPoint         | call        |
-  | projCached.Zero            | projCachedZero            | exprStmt    |
-  | affineCached.Zero          | affineCachedZero          | exprStmt    |
-  | Point.Set                  | pointSet                  | assign      |
-  | projP2.FromP1xP1           | projP2FromP1xP1           | exprStmt    |
-  | projP2.FromP3              | projP2FromP3              | exprStmt    |
-  | Point.fromP1xP1            | pointFromP1xP1            | exprStmt    |
-  | Point.fromP2               | pointFromP2               | exprStmt    |
-  | projCached.FromP3          | projCachedFromP3          | exprStmt    |
-  | affineCached.FromP3        | affineCachedFromP3        | exprStmt    |
-  | Point.Add                  | pointAdd                  | exprStmt    |
-  | Point.Subtract             | pointSubtract             | exprStmt    |
-  | projP1xP1.Add              | projP1xP1Add              | varDecl     |
-  | projP1xP1.Sub              | projP1xP1Sub              | varDecl     |
-  | projP1xP1.AddAffine        | projP1xP1AddAffine        | varDecl     |
-  | projP1xP1.SubAffine        | projP1xP1SubAffine        | varDecl     |
-  | projP1xP1.Double           | projP1xP1Double           | varDecl     |
-  | Point.Negate               | pointNegate               | exprStmt    |
-  | Point.Equal                | pointEqual                | exprStmt    |
-  | projCached.Select          | projCachedSelect          | exprStmt    |
-  | affineCached.Select        | affineCachedSelect        | exprStmt    |
-  | projCached.CondNeg         | projCachedCondNeg         | exprStmt    |
-  | affineCached.CondNeg       | affineCachedCondNeg       | exprStmt    |
-  | checkInitialized           | checkInitialized          | forRange    |
+  | projP2.Zero                | projP2Zero                | lowerProgFn |
+  | NewIdentityPoint           | newIdentityPoint          | lowerProgFn |
+  | NewGeneratorPoint          | newGeneratorPoint         | lowerProgFn |
+  | projCached.Zero            | projCachedZero            | lowerProgFn |
+  | affineCached.Zero          | affineCachedZero          | lowerProgFn |
+  | Point.Set                  | pointSet                  | lowerProgFn |
+  | projP2.FromP1xP1           | projP2FromP1xP1           | lowerProgFn |
+  | projP2.FromP3              | projP2FromP3              | lowerProgFn |
+  | Point.fromP1xP1            | pointFromP1xP1            | lowerProgFn |
+  | Point.fromP2               | pointFromP2               | lowerProgFn |
+  | projCached.FromP3          | projCachedFromP3          | lowerProgFn |
+  | affineCached.FromP3        | affineCachedFromP3        | lowerProgFn |
+  | Point.Add                  | pointAdd                  | lowerProgFn |
+  | Point.Subtract             | pointSubtract             | lowerProgFn |
+  | projP1xP1.Add              | projP1xP1Add              | lowerProgFn |
+  | projP1xP1.Sub              | projP1xP1Sub              | lowerProgFn |
+  | projP1xP1.AddAffine        | projP1xP1AddAffine        | lowerProgFn |
+  | projP1xP1.SubAffine        | projP1xP1SubAffine        | lowerProgFn |
+  | projP1xP1.Double           | projP1xP1Double           | lowerProgFn |
+  | Point.Negate               | pointNegate               | lowerProgFn |
+  | Point.Equal                | pointEqual                | lowerProgFn |
+  | projCached.Select          | projCachedSelect          | lowerProgFn |
+  | affineCached.Select        | affineCachedSelect        | lowerProgFn |
+  | projCached.CondNeg         | projCachedCondNeg         | lowerProgFn |
+  | affineCached.CondNeg       | affineCachedCondNeg       | lowerProgFn |
+  | checkInitialized           | checkInitialized          | lowerProgFn |
   | NewScalar                  | newScalar                 | lowerProgFn |
   | Scalar.MultiplyAdd         | scalarMultiplyAdd         | lowerProgFn |
   | Scalar.Add                 | scalarAdd                 | lowerProgFn |
@@ -121,6 +121,7 @@
 -/
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Lower
+import GoFips140Lean.Phase1.Edwards25519FieldSrc
 
 namespace Go.Phase1.Edwards25519.Src
 
@@ -136,16 +137,10 @@ def projP2ZeroSrc : String :=
   "v.X.Zero();\nv.Y.One();\nv.Z.One();\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `projP2.Zero`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `projP2.Zero`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projP2ZeroFn`, at the end. -/
 def projP2ZeroSurface : List Go.Surface.SStmt :=
   fromExternal go "v.X.Zero();\nv.Y.One();\nv.Z.One();\nreturn v"
-
--- `Go.lower` refuses `projP2.Zero` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower projP2ZeroSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `projP2.Zero`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -167,16 +162,10 @@ def newIdentityPointSrc : String :=
   "return new(Point).Set(identity)"
 
 set_option maxRecDepth 100000 in
-/-- `NewIdentityPoint`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
+/-- `NewIdentityPoint`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `newIdentityPointFn`, at the end. -/
 def newIdentityPointSurface : List Go.Surface.SStmt :=
   fromExternal go "return new(Point).Set(identity)"
-
--- `Go.lower` refuses `NewIdentityPoint` at `call`, as tools/refusals.tsv records:
--- callee or arity (want len(e), min(a, b) or T(e)).
-#guard (match Go.lower newIdentityPointSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-- `NewIdentityPoint`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -198,16 +187,10 @@ def newGeneratorPointSrc : String :=
   "return new(Point).Set(generator)"
 
 set_option maxRecDepth 100000 in
-/-- `NewGeneratorPoint`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `call` (tools/refusals.tsv): callee or arity (want len(e), min(a, b) or T(e)). -/
+/-- `NewGeneratorPoint`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `newGeneratorPointFn`, at the end. -/
 def newGeneratorPointSurface : List Go.Surface.SStmt :=
   fromExternal go "return new(Point).Set(generator)"
-
--- `Go.lower` refuses `NewGeneratorPoint` at `call`, as tools/refusals.tsv records:
--- callee or arity (want len(e), min(a, b) or T(e)).
-#guard (match Go.lower newGeneratorPointSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "callee or arity (want len(e), min(a, b) or T(e))")
 
 /-- `NewGeneratorPoint`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -229,16 +212,10 @@ def projCachedZeroSrc : String :=
   "v.YplusX.One();\nv.YminusX.One();\nv.Z.One();\nv.T2d.Zero();\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `projCached.Zero`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `projCached.Zero`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projCachedZeroFn`, at the end. -/
 def projCachedZeroSurface : List Go.Surface.SStmt :=
   fromExternal go "v.YplusX.One();\nv.YminusX.One();\nv.Z.One();\nv.T2d.Zero();\nreturn v"
-
--- `Go.lower` refuses `projCached.Zero` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower projCachedZeroSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `projCached.Zero`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -260,16 +237,10 @@ def affineCachedZeroSrc : String :=
   "v.YplusX.One();\nv.YminusX.One();\nv.T2d.Zero();\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `affineCached.Zero`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `affineCached.Zero`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `affineCachedZeroFn`, at the end. -/
 def affineCachedZeroSurface : List Go.Surface.SStmt :=
   fromExternal go "v.YplusX.One();\nv.YminusX.One();\nv.T2d.Zero();\nreturn v"
-
--- `Go.lower` refuses `affineCached.Zero` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower affineCachedZeroSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `affineCached.Zero`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -291,16 +262,10 @@ def pointSetSrc : String :=
   "*v = *u;\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Point.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
+/-- `Point.Set`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `pointSetFn`, at the end. -/
 def pointSetSurface : List Go.Surface.SStmt :=
   fromExternal go "*v = *u;\nreturn v"
-
--- `Go.lower` refuses `Point.Set` at `assign`, as tools/refusals.tsv records:
--- one target (a name or x[i]) and one value.
-#guard (match Go.lower pointSetSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 /-- `Point.Set`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -322,16 +287,10 @@ def projP2FromP1xP1Src : String :=
   "v.X.Multiply(&p.X, &p.T);\nv.Y.Multiply(&p.Y, &p.Z);\nv.Z.Multiply(&p.Z, &p.T);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `projP2.FromP1xP1`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `projP2.FromP1xP1`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projP2FromP1xP1Fn`, at the end. -/
 def projP2FromP1xP1Surface : List Go.Surface.SStmt :=
   fromExternal go "v.X.Multiply(&p.X, &p.T);\nv.Y.Multiply(&p.Y, &p.Z);\nv.Z.Multiply(&p.Z, &p.T);\nreturn v"
-
--- `Go.lower` refuses `projP2.FromP1xP1` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower projP2FromP1xP1Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `projP2.FromP1xP1`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -353,16 +312,10 @@ def projP2FromP3Src : String :=
   "v.X.Set(&p.x);\nv.Y.Set(&p.y);\nv.Z.Set(&p.z);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `projP2.FromP3`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `projP2.FromP3`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projP2FromP3Fn`, at the end. -/
 def projP2FromP3Surface : List Go.Surface.SStmt :=
   fromExternal go "v.X.Set(&p.x);\nv.Y.Set(&p.y);\nv.Z.Set(&p.z);\nreturn v"
-
--- `Go.lower` refuses `projP2.FromP3` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower projP2FromP3Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `projP2.FromP3`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -384,16 +337,10 @@ def pointFromP1xP1Src : String :=
   "v.x.Multiply(&p.X, &p.T);\nv.y.Multiply(&p.Y, &p.Z);\nv.z.Multiply(&p.Z, &p.T);\nv.t.Multiply(&p.X, &p.Y);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Point.fromP1xP1`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `Point.fromP1xP1`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `pointFromP1xP1Fn`, at the end. -/
 def pointFromP1xP1Surface : List Go.Surface.SStmt :=
   fromExternal go "v.x.Multiply(&p.X, &p.T);\nv.y.Multiply(&p.Y, &p.Z);\nv.z.Multiply(&p.Z, &p.T);\nv.t.Multiply(&p.X, &p.Y);\nreturn v"
-
--- `Go.lower` refuses `Point.fromP1xP1` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower pointFromP1xP1Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `Point.fromP1xP1`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -415,16 +362,10 @@ def pointFromP2Src : String :=
   "v.x.Multiply(&p.X, &p.Z);\nv.y.Multiply(&p.Y, &p.Z);\nv.z.Square(&p.Z);\nv.t.Multiply(&p.X, &p.Y);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Point.fromP2`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `Point.fromP2`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `pointFromP2Fn`, at the end. -/
 def pointFromP2Surface : List Go.Surface.SStmt :=
   fromExternal go "v.x.Multiply(&p.X, &p.Z);\nv.y.Multiply(&p.Y, &p.Z);\nv.z.Square(&p.Z);\nv.t.Multiply(&p.X, &p.Y);\nreturn v"
-
--- `Go.lower` refuses `Point.fromP2` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower pointFromP2Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `Point.fromP2`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -446,16 +387,10 @@ def projCachedFromP3Src : String :=
   "v.YplusX.Add(&p.y, &p.x);\nv.YminusX.Subtract(&p.y, &p.x);\nv.Z.Set(&p.z);\nv.T2d.Multiply(&p.t, d2);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `projCached.FromP3`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `projCached.FromP3`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projCachedFromP3Fn`, at the end. -/
 def projCachedFromP3Surface : List Go.Surface.SStmt :=
   fromExternal go "v.YplusX.Add(&p.y, &p.x);\nv.YminusX.Subtract(&p.y, &p.x);\nv.Z.Set(&p.z);\nv.T2d.Multiply(&p.t, d2);\nreturn v"
-
--- `Go.lower` refuses `projCached.FromP3` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower projCachedFromP3Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `projCached.FromP3`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -485,16 +420,11 @@ def affineCachedFromP3Fragment : String :=
 #guard affineCachedFromP3Fragment ≠ affineCachedFromP3Src
 
 set_option maxRecDepth 100000 in
-/-- `affineCached.FromP3`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `affineCached.FromP3`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `affineCachedFromP3Fn`, at the end. -/
 def affineCachedFromP3Surface : List Go.Surface.SStmt :=
   fromExternal go "v.YplusX.Add(&p.y, &p.x);\nv.YminusX.Subtract(&p.y, &p.x);\nv.T2d.Multiply(&p.t, d2);\n\nvar invZ Element;\ninvZ.Invert(&p.z);\nv.YplusX.Multiply(&v.YplusX, &invZ);\nv.YminusX.Multiply(&v.YminusX, &invZ);\nv.T2d.Multiply(&v.T2d, &invZ);\nreturn v"
-
--- `Go.lower` refuses `affineCached.FromP3` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower affineCachedFromP3Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `affineCached.FromP3`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -516,16 +446,10 @@ def pointAddSrc : String :=
   "checkInitialized(p, q);\nqCached := new(projCached).FromP3(q);\nresult := new(projP1xP1).Add(p, qCached);\nreturn v.fromP1xP1(result)"
 
 set_option maxRecDepth 100000 in
-/-- `Point.Add`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `Point.Add`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `pointAddFn`, at the end. -/
 def pointAddSurface : List Go.Surface.SStmt :=
   fromExternal go "checkInitialized(p, q);\nqCached := new(projCached).FromP3(q);\nresult := new(projP1xP1).Add(p, qCached);\nreturn v.fromP1xP1(result)"
-
--- `Go.lower` refuses `Point.Add` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower pointAddSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `Point.Add`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -547,16 +471,10 @@ def pointSubtractSrc : String :=
   "checkInitialized(p, q);\nqCached := new(projCached).FromP3(q);\nresult := new(projP1xP1).Sub(p, qCached);\nreturn v.fromP1xP1(result)"
 
 set_option maxRecDepth 100000 in
-/-- `Point.Subtract`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `Point.Subtract`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `pointSubtractFn`, at the end. -/
 def pointSubtractSurface : List Go.Surface.SStmt :=
   fromExternal go "checkInitialized(p, q);\nqCached := new(projCached).FromP3(q);\nresult := new(projP1xP1).Sub(p, qCached);\nreturn v.fromP1xP1(result)"
-
--- `Go.lower` refuses `Point.Subtract` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower pointSubtractSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `Point.Subtract`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -586,16 +504,11 @@ def projP1xP1AddFragment : String :=
 #guard projP1xP1AddFragment ≠ projP1xP1AddSrc
 
 set_option maxRecDepth 100000 in
-/-- `projP1xP1.Add`'s body after the rewrites above, parsed into the surface
-    tree. `Go.lower` refuses it at `varDecl` (tools/refusals.tsv): type (want one of the seven basic types). -/
+/-- `projP1xP1.Add`'s body after the rewrites `var-split`, `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projP1xP1AddFn`, at the end. -/
 def projP1xP1AddSurface : List Go.Surface.SStmt :=
   fromExternal go "var YplusX Element;\nvar YminusX Element;\nvar PP Element;\nvar MM Element;\nvar TT2d Element;\nvar ZZ2 Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YplusX);\nMM.Multiply(&YminusX, &q.YminusX);\nTT2d.Multiply(&p.t, &q.T2d);\nZZ2.Multiply(&p.z, &q.Z);\n\nZZ2.Add(&ZZ2, &ZZ2);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Add(&ZZ2, &TT2d);\nv.T.Subtract(&ZZ2, &TT2d);\nreturn v"
-
--- `Go.lower` refuses `projP1xP1.Add` at `varDecl`, as tools/refusals.tsv records:
--- type (want one of the seven basic types).
-#guard (match Go.lower projP1xP1AddSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("varDecl", "type (want one of the seven basic types)")
 
 /-- `projP1xP1.Add`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -625,16 +538,11 @@ def projP1xP1SubFragment : String :=
 #guard projP1xP1SubFragment ≠ projP1xP1SubSrc
 
 set_option maxRecDepth 100000 in
-/-- `projP1xP1.Sub`'s body after the rewrites above, parsed into the surface
-    tree. `Go.lower` refuses it at `varDecl` (tools/refusals.tsv): type (want one of the seven basic types). -/
+/-- `projP1xP1.Sub`'s body after the rewrites `var-split`, `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projP1xP1SubFn`, at the end. -/
 def projP1xP1SubSurface : List Go.Surface.SStmt :=
   fromExternal go "var YplusX Element;\nvar YminusX Element;\nvar PP Element;\nvar MM Element;\nvar TT2d Element;\nvar ZZ2 Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YminusX);\nMM.Multiply(&YminusX, &q.YplusX);\nTT2d.Multiply(&p.t, &q.T2d);\nZZ2.Multiply(&p.z, &q.Z);\n\nZZ2.Add(&ZZ2, &ZZ2);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Subtract(&ZZ2, &TT2d);\nv.T.Add(&ZZ2, &TT2d);\nreturn v"
-
--- `Go.lower` refuses `projP1xP1.Sub` at `varDecl`, as tools/refusals.tsv records:
--- type (want one of the seven basic types).
-#guard (match Go.lower projP1xP1SubSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("varDecl", "type (want one of the seven basic types)")
 
 /-- `projP1xP1.Sub`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -664,16 +572,11 @@ def projP1xP1AddAffineFragment : String :=
 #guard projP1xP1AddAffineFragment ≠ projP1xP1AddAffineSrc
 
 set_option maxRecDepth 100000 in
-/-- `projP1xP1.AddAffine`'s body after the rewrites above, parsed into the surface
-    tree. `Go.lower` refuses it at `varDecl` (tools/refusals.tsv): type (want one of the seven basic types). -/
+/-- `projP1xP1.AddAffine`'s body after the rewrites `var-split`, `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projP1xP1AddAffineFn`, at the end. -/
 def projP1xP1AddAffineSurface : List Go.Surface.SStmt :=
   fromExternal go "var YplusX Element;\nvar YminusX Element;\nvar PP Element;\nvar MM Element;\nvar TT2d Element;\nvar Z2 Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YplusX);\nMM.Multiply(&YminusX, &q.YminusX);\nTT2d.Multiply(&p.t, &q.T2d);\n\nZ2.Add(&p.z, &p.z);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Add(&Z2, &TT2d);\nv.T.Subtract(&Z2, &TT2d);\nreturn v"
-
--- `Go.lower` refuses `projP1xP1.AddAffine` at `varDecl`, as tools/refusals.tsv records:
--- type (want one of the seven basic types).
-#guard (match Go.lower projP1xP1AddAffineSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("varDecl", "type (want one of the seven basic types)")
 
 /-- `projP1xP1.AddAffine`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -703,16 +606,11 @@ def projP1xP1SubAffineFragment : String :=
 #guard projP1xP1SubAffineFragment ≠ projP1xP1SubAffineSrc
 
 set_option maxRecDepth 100000 in
-/-- `projP1xP1.SubAffine`'s body after the rewrites above, parsed into the surface
-    tree. `Go.lower` refuses it at `varDecl` (tools/refusals.tsv): type (want one of the seven basic types). -/
+/-- `projP1xP1.SubAffine`'s body after the rewrites `var-split`, `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projP1xP1SubAffineFn`, at the end. -/
 def projP1xP1SubAffineSurface : List Go.Surface.SStmt :=
   fromExternal go "var YplusX Element;\nvar YminusX Element;\nvar PP Element;\nvar MM Element;\nvar TT2d Element;\nvar Z2 Element;\n\nYplusX.Add(&p.y, &p.x);\nYminusX.Subtract(&p.y, &p.x);\n\nPP.Multiply(&YplusX, &q.YminusX);\nMM.Multiply(&YminusX, &q.YplusX);\nTT2d.Multiply(&p.t, &q.T2d);\n\nZ2.Add(&p.z, &p.z);\n\nv.X.Subtract(&PP, &MM);\nv.Y.Add(&PP, &MM);\nv.Z.Subtract(&Z2, &TT2d);\nv.T.Add(&Z2, &TT2d);\nreturn v"
-
--- `Go.lower` refuses `projP1xP1.SubAffine` at `varDecl`, as tools/refusals.tsv records:
--- type (want one of the seven basic types).
-#guard (match Go.lower projP1xP1SubAffineSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("varDecl", "type (want one of the seven basic types)")
 
 /-- `projP1xP1.SubAffine`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -742,16 +640,11 @@ def projP1xP1DoubleFragment : String :=
 #guard projP1xP1DoubleFragment ≠ projP1xP1DoubleSrc
 
 set_option maxRecDepth 100000 in
-/-- `projP1xP1.Double`'s body after the rewrites above, parsed into the surface
-    tree. `Go.lower` refuses it at `varDecl` (tools/refusals.tsv): type (want one of the seven basic types). -/
+/-- `projP1xP1.Double`'s body after the rewrites `var-split`, `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projP1xP1DoubleFn`, at the end. -/
 def projP1xP1DoubleSurface : List Go.Surface.SStmt :=
   fromExternal go "var XX Element;\nvar YY Element;\nvar ZZ2 Element;\nvar XplusYsq Element;\n\nXX.Square(&p.X);\nYY.Square(&p.Y);\nZZ2.Square(&p.Z);\nZZ2.Add(&ZZ2, &ZZ2);\nXplusYsq.Add(&p.X, &p.Y);\nXplusYsq.Square(&XplusYsq);\n\nv.Y.Add(&YY, &XX);\nv.Z.Subtract(&YY, &XX);\n\nv.X.Subtract(&XplusYsq, &v.Y);\nv.T.Subtract(&ZZ2, &v.Z);\nreturn v"
-
--- `Go.lower` refuses `projP1xP1.Double` at `varDecl`, as tools/refusals.tsv records:
--- type (want one of the seven basic types).
-#guard (match Go.lower projP1xP1DoubleSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("varDecl", "type (want one of the seven basic types)")
 
 /-- `projP1xP1.Double`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -773,16 +666,10 @@ def pointNegateSrc : String :=
   "checkInitialized(p);\nv.x.Negate(&p.x);\nv.y.Set(&p.y);\nv.z.Set(&p.z);\nv.t.Negate(&p.t);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `Point.Negate`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `Point.Negate`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `pointNegateFn`, at the end. -/
 def pointNegateSurface : List Go.Surface.SStmt :=
   fromExternal go "checkInitialized(p);\nv.x.Negate(&p.x);\nv.y.Set(&p.y);\nv.z.Set(&p.z);\nv.t.Negate(&p.t);\nreturn v"
-
--- `Go.lower` refuses `Point.Negate` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower pointNegateSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `Point.Negate`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -812,16 +699,11 @@ def pointEqualFragment : String :=
 #guard pointEqualFragment ≠ pointEqualSrc
 
 set_option maxRecDepth 100000 in
-/-- `Point.Equal`'s body after the rewrites above, parsed into the surface
-    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `Point.Equal`'s body after the rewrites `var-split`, `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `pointEqualFn`, at the end. -/
 def pointEqualSurface : List Go.Surface.SStmt :=
   fromExternal go "checkInitialized(v, u);\n\nvar t1 Element;\nvar t2 Element;\nvar t3 Element;\nvar t4 Element;\nt1.Multiply(&v.x, &u.z);\nt2.Multiply(&u.x, &v.z);\nt3.Multiply(&v.y, &u.z);\nt4.Multiply(&u.y, &v.z);\n\nreturn t1.Equal(&t2) & t3.Equal(&t4)"
-
--- `Go.lower` refuses `Point.Equal` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower pointEqualSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `Point.Equal`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -843,16 +725,10 @@ def projCachedSelectSrc : String :=
   "v.YplusX.Select(&a.YplusX, &b.YplusX, cond);\nv.YminusX.Select(&a.YminusX, &b.YminusX, cond);\nv.Z.Select(&a.Z, &b.Z, cond);\nv.T2d.Select(&a.T2d, &b.T2d, cond);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `projCached.Select`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `projCached.Select`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projCachedSelectFn`, at the end. -/
 def projCachedSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "v.YplusX.Select(&a.YplusX, &b.YplusX, cond);\nv.YminusX.Select(&a.YminusX, &b.YminusX, cond);\nv.Z.Select(&a.Z, &b.Z, cond);\nv.T2d.Select(&a.T2d, &b.T2d, cond);\nreturn v"
-
--- `Go.lower` refuses `projCached.Select` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower projCachedSelectSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `projCached.Select`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -874,16 +750,10 @@ def affineCachedSelectSrc : String :=
   "v.YplusX.Select(&a.YplusX, &b.YplusX, cond);\nv.YminusX.Select(&a.YminusX, &b.YminusX, cond);\nv.T2d.Select(&a.T2d, &b.T2d, cond);\nreturn v"
 
 set_option maxRecDepth 100000 in
-/-- `affineCached.Select`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `affineCached.Select`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `affineCachedSelectFn`, at the end. -/
 def affineCachedSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "v.YplusX.Select(&a.YplusX, &b.YplusX, cond);\nv.YminusX.Select(&a.YminusX, &b.YminusX, cond);\nv.T2d.Select(&a.T2d, &b.T2d, cond);\nreturn v"
-
--- `Go.lower` refuses `affineCached.Select` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower affineCachedSelectSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `affineCached.Select`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -913,16 +783,11 @@ def projCachedCondNegFragment : String :=
 #guard projCachedCondNegFragment ≠ projCachedCondNegSrc
 
 set_option maxRecDepth 100000 in
-/-- `projCached.CondNeg`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `projCached.CondNeg`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projCachedCondNegFn`, at the end. -/
 def projCachedCondNegSurface : List Go.Surface.SStmt :=
   fromExternal go "v.YplusX.Swap(&v.YminusX, cond);\nv.T2d.Select(new(Element).Negate(&v.T2d), &v.T2d, cond);\nreturn v"
-
--- `Go.lower` refuses `projCached.CondNeg` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower projCachedCondNegSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `projCached.CondNeg`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -952,16 +817,11 @@ def affineCachedCondNegFragment : String :=
 #guard affineCachedCondNegFragment ≠ affineCachedCondNegSrc
 
 set_option maxRecDepth 100000 in
-/-- `affineCached.CondNeg`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `affineCached.CondNeg`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `affineCachedCondNegFn`, at the end. -/
 def affineCachedCondNegSurface : List Go.Surface.SStmt :=
   fromExternal go "v.YplusX.Swap(&v.YminusX, cond);\nv.T2d.Select(new(Element).Negate(&v.T2d), &v.T2d, cond);\nreturn v"
-
--- `Go.lower` refuses `affineCached.CondNeg` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower affineCachedCondNegSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `affineCached.CondNeg`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -991,16 +851,11 @@ def checkInitializedFragment : String :=
 #guard checkInitializedFragment ≠ checkInitializedSrc
 
 set_option maxRecDepth 100000 in
-/-- `checkInitialized`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `forRange` (tools/refusals.tsv): a range loop (only `lowerFn`, which knows the operand's type, translates one). -/
+/-- `checkInitialized`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `checkInitializedFn`, at the end. -/
 def checkInitializedSurface : List Go.Surface.SStmt :=
   fromExternal go "for _, p := range points {\n    if p.x == (Element{}) && p.y == (Element{}) {\n        panic(\"edwards25519: use of uninitialized Point\")\n    }\n}"
-
--- `Go.lower` refuses `checkInitialized` at `forRange`, as tools/refusals.tsv records:
--- a range loop (only `lowerFn`, which knows the operand's type, translates one).
-#guard (match Go.lower checkInitializedSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("forRange", "a range loop (only `lowerFn`, which knows the operand's type, translates one)")
 
 /-- `checkInitialized`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1862,5 +1717,351 @@ set_option maxHeartbeats 800000 in
     source body. -/
 def fiatScalarFromBytesFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarFromBytesSig fiatScalarFromBytesSurface (by decide +kernel)
+
+/-! ## Linked functions
+
+  Each link function (the manifest's `link` list), translated whole with its
+  signature by `Go.lowerProgFn` into a `Go.GoFunc`, `<prefix>Fn`, as one
+  linked set with the functions of `edwards25519/field`, all under their unqualified
+  names (`link_with` in tools/manifest.toml): a method is keyed by its
+  receiver's type, so `v.X.Multiply(…)` calls `Element.Multiply`. Against:
+
+  * the type declarations `edwards25519LinkTypes`: those of `edwards25519/field` and the
+    link files' own, `edwards25519LinkOwnTypes` (below, normalized as the other
+    type declarations are, with the rewrites named there). The one list
+    gives both the type table `edwards25519LinkTypeTable` and the declarations
+    the package is given as written (`Go.Pkg.withTypes`), so the two cannot
+    disagree;
+  * the signatures `edwards25519LinkSigs`: the link functions' and those of the
+    functions of `edwards25519/field` that they call by name (`link_with_callees` in
+    tools/normalize-go.py). The one list gives both the signature table
+    `edwards25519LinkSigTable` and the package `edwards25519LinkPkg`, and the
+    `#guard` below holds the package's variadic functions to the variadic
+    signatures of that list;
+  * the package `edwards25519LinkPkg`: `Go.pkgOfd` over those signatures and no
+    declarations, with its types as written, its struct locals whose
+    address is taken on the heap (`Go.Pkg.withHeapStructs`), and the
+    package variables the link functions read, typed by
+    `edwards25519LinkVarTypes`.
+
+  The package variables are declared with initialisers that call functions
+  outside this translation (`SetBytes`), so their declarations are not
+  translated. `edwards25519LinkVarsSrc` holds them, normalized by `decl_text`
+  with the file's rewrites; `edwards25519LinkVarTypes` gives each the type `*T`
+  of its initialiser `new(T).M(…)`, and the normalizer holds `M`'s head in
+  the pinned files to returning `*T` first (`link_vars`). The bytes each
+  `SetBytes` decodes are copied below from the pinned file, token by token
+  (`edwards25519Link<Name>Bytes`), and an initialiser that calls a translated
+  function is given as the statement `return e`
+  (`edwards25519Link<Name>InitSurface`). The values are generated from Go in
+  GoFips140Lean/Phase1/PointVars.lean and checked against these bytes and
+  initialisers by Tests/PointVars.lean.
+
+  This section has its own tables, so the whole functions above it and the
+  programs built from them do not change. Each `<prefix>Fn` is
+  `Go.loweredProgFn …`, with the proof that `lowerProgFn` succeeds checked
+  `by decide +kernel`.
+-/
+
+/-- The link files' 5 type declarations, normalized and joined with `; `, after the rewrites `drop-incomparable`, `field-qual`: Point's zero-size field `_ incomparable` and the declaration `type incomparable [0]func()` removed; the qualified type `field.Element` written `Element`. -/
+def edwards25519LinkOwnTypesSrc : String :=
+  "type projP1xP1 struct { X Element; Y Element; Z Element; T Element }; type projP2 struct { X Element; Y Element; Z Element }; type Point struct { x Element; y Element; z Element; t Element }; type projCached struct { YplusX Element; YminusX Element; Z Element; T2d Element }; type affineCached struct { YplusX Element; YminusX Element; T2d Element }"
+
+set_option maxRecDepth 100000 in
+/-- The link files' type declarations, parsed by the `go_typedecl` grammar. -/
+def edwards25519LinkOwnTypes : List Go.Surface.STypeDecl :=
+  fromExternal go_typedecl "type projP1xP1 struct { X Element; Y Element; Z Element; T Element }; type projP2 struct { X Element; Y Element; Z Element }; type Point struct { x Element; y Element; z Element; t Element }; type projCached struct { YplusX Element; YminusX Element; Z Element; T2d Element }; type affineCached struct { YplusX Element; YminusX Element; T2d Element }"
+
+/-- The link section's type declarations: those of `edwards25519/field`, then the link files'
+    own. -/
+def edwards25519LinkTypes : List Go.Surface.STypeDecl :=
+  Go.Phase1.Edwards25519Field.Src.edwards25519FieldTypes ++ edwards25519LinkOwnTypes
+
+set_option maxRecDepth 100000 in
+/-- The link section's type table, from `edwards25519LinkTypes`. -/
+def edwards25519LinkTypeTable : Go.TypeTable :=
+  Go.typeTabled edwards25519LinkTypes (by decide)
+
+/-- The signatures of the link functions and of the functions of `edwards25519/field` they call.
+    Both tables below are built from this one list. -/
+def edwards25519LinkSigs : List Go.Surface.SSig :=
+  [ projP2ZeroSig
+  , newIdentityPointSig
+  , newGeneratorPointSig
+  , projCachedZeroSig
+  , affineCachedZeroSig
+  , pointSetSig
+  , projP2FromP1xP1Sig
+  , projP2FromP3Sig
+  , pointFromP1xP1Sig
+  , pointFromP2Sig
+  , projCachedFromP3Sig
+  , affineCachedFromP3Sig
+  , pointAddSig
+  , pointSubtractSig
+  , projP1xP1AddSig
+  , projP1xP1SubSig
+  , projP1xP1AddAffineSig
+  , projP1xP1SubAffineSig
+  , projP1xP1DoubleSig
+  , pointNegateSig
+  , pointEqualSig
+  , projCachedSelectSig
+  , affineCachedSelectSig
+  , projCachedCondNegSig
+  , affineCachedCondNegSig
+  , checkInitializedSig
+  , Go.Phase1.Edwards25519Field.Src.elementZeroSig
+  , Go.Phase1.Edwards25519Field.Src.elementOneSig
+  , Go.Phase1.Edwards25519Field.Src.elementAddSig
+  , Go.Phase1.Edwards25519Field.Src.elementSubtractSig
+  , Go.Phase1.Edwards25519Field.Src.elementNegateSig
+  , Go.Phase1.Edwards25519Field.Src.elementInvertSig
+  , Go.Phase1.Edwards25519Field.Src.elementSetSig
+  , Go.Phase1.Edwards25519Field.Src.elementEqualSig
+  , Go.Phase1.Edwards25519Field.Src.elementSelectSig
+  , Go.Phase1.Edwards25519Field.Src.elementSwapSig
+  , Go.Phase1.Edwards25519Field.Src.elementMultiplySig
+  , Go.Phase1.Edwards25519Field.Src.elementSquareSig ]
+
+set_option maxRecDepth 100000 in
+/-- The link section's signature table. -/
+def edwards25519LinkSigTable : Go.SigTable :=
+  Go.sigTabled edwards25519LinkTypeTable edwards25519LinkSigs (by decide)
+
+/-- The 4 package variables the link functions read, as declared: normalized
+    by `decl_text`, with the file's rewrites, and joined with `; `. -/
+def edwards25519LinkVarsSrc : String :=
+  "var identity, _ = new(Point).SetBytes([]byte{ 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}); var generator, _ = new(Point).SetBytes([]byte{ 0x58, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66}); var d, _ = new(Element).SetBytes([]byte{ 0xa3, 0x78, 0x59, 0x13, 0xca, 0x4d, 0xeb, 0x75, 0xab, 0xd8, 0x41, 0x41, 0x4d, 0x0a, 0x70, 0x00, 0x98, 0xe8, 0x79, 0x77, 0x79, 0x40, 0xc7, 0x8c, 0x73, 0xfe, 0x6f, 0x2b, 0xee, 0x6c, 0x03, 0x52}); var d2 = new(Element).Add(d, d)"
+
+/-- Each package variable the link functions read, with its type `*T`, from its
+    initialiser `new(T).M(…)`. -/
+def edwards25519LinkVarTypes : List (String × Go.Surface.SType) :=
+  [ ("identity", .ptr (.named none "Point"))
+  , ("generator", .ptr (.named none "Point"))
+  , ("d", .ptr (.named none "Element"))
+  , ("d2", .ptr (.named none "Element")) ]
+
+/-- The 32 bytes `identity`'s initialiser decodes with `Point.SetBytes`, copied
+    token by token from the pinned file. -/
+def edwards25519LinkIdentityBytes : List UInt8 :=
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+/-- The 32 bytes `generator`'s initialiser decodes with `Point.SetBytes`, copied
+    token by token from the pinned file. -/
+def edwards25519LinkGeneratorBytes : List UInt8 :=
+  [0x58, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66]
+
+/-- The 32 bytes `d`'s initialiser decodes with `Element.SetBytes`, copied
+    token by token from the pinned file. -/
+def edwards25519LinkDBytes : List UInt8 :=
+  [0xa3, 0x78, 0x59, 0x13, 0xca, 0x4d, 0xeb, 0x75, 0xab, 0xd8, 0x41, 0x41, 0x4d, 0x0a, 0x70, 0x00, 0x98, 0xe8, 0x79, 0x77, 0x79, 0x40, 0xc7, 0x8c, 0x73, 0xfe, 0x6f, 0x2b, 0xee, 0x6c, 0x03, 0x52]
+
+/-- `d2`'s initialiser, after the file's rewrites. -/
+def edwards25519LinkD2InitSrc : String :=
+  "new(Element).Add(d, d)"
+
+set_option maxRecDepth 100000 in
+/-- `d2`'s initialiser `e` as the statement `return e`, parsed by the `go`
+    grammar. -/
+def edwards25519LinkD2InitSurface : List Go.Surface.SStmt :=
+  fromExternal go "return new(Element).Add(d, d)"
+
+set_option maxRecDepth 100000 in
+/-- The package of the link functions. -/
+def edwards25519LinkPkg : Go.Pkg :=
+  { ((Go.pkgOfd edwards25519LinkTypeTable edwards25519LinkSigs [] (by decide)).withTypes
+      edwards25519LinkTypes).withHeapStructs with
+    globals := edwards25519LinkVarTypes }
+
+-- The package's variadic functions are exactly those whose signature in
+-- `edwards25519LinkSigs`, the list both tables are built from, is variadic.
+#guard edwards25519LinkSigs.filterMap (fun s => if s.variadic then (Go.Lower.sigKey s).toOption
+  else none) = edwards25519LinkPkg.variadic
+-- Each package variable has one name, and no type is named like one.
+#guard Go.allDistinct (edwards25519LinkVarTypes.map Prod.fst) &&
+  edwards25519LinkVarTypes.all fun (n, _) => (edwards25519LinkTypeTable.lookup n).isNone
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projP2.Zero` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def projP2ZeroFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP2ZeroSig projP2ZeroSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `NewIdentityPoint` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def newIdentityPointFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable newIdentityPointSig newIdentityPointSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `NewGeneratorPoint` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def newGeneratorPointFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable newGeneratorPointSig newGeneratorPointSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projCached.Zero` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
+    in the source body. -/
+def projCachedZeroFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projCachedZeroSig projCachedZeroSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `affineCached.Zero` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def affineCachedZeroFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineCachedZeroSig affineCachedZeroSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Point.Set` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def pointSetFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointSetSig pointSetSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projP2.FromP1xP1` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def projP2FromP1xP1Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP2FromP1xP1Sig projP2FromP1xP1Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projP2.FromP3` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def projP2FromP3Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP2FromP3Sig projP2FromP3Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Point.fromP1xP1` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
+    in the source body. -/
+def pointFromP1xP1Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointFromP1xP1Sig pointFromP1xP1Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Point.fromP2` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
+    in the source body. -/
+def pointFromP2Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointFromP2Sig pointFromP2Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projCached.FromP3` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
+    in the source body. -/
+def projCachedFromP3Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projCachedFromP3Sig projCachedFromP3Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `affineCached.FromP3` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 9 statements
+    in the source body. -/
+def affineCachedFromP3Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineCachedFromP3Sig affineCachedFromP3Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Point.Add` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def pointAddFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointAddSig pointAddSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Point.Subtract` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def pointSubtractFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointSubtractSig pointSubtractSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projP1xP1.Add` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 18 statements
+    in the source body. -/
+def projP1xP1AddFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1AddSig projP1xP1AddSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projP1xP1.Sub` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 18 statements
+    in the source body. -/
+def projP1xP1SubFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1SubSig projP1xP1SubSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projP1xP1.AddAffine` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 17 statements
+    in the source body. -/
+def projP1xP1AddAffineFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1AddAffineSig projP1xP1AddAffineSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projP1xP1.SubAffine` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 17 statements
+    in the source body. -/
+def projP1xP1SubAffineFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1SubAffineSig projP1xP1SubAffineSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projP1xP1.Double` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 15 statements
+    in the source body. -/
+def projP1xP1DoubleFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1DoubleSig projP1xP1DoubleSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Point.Negate` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
+    in the source body. -/
+def pointNegateFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointNegateSig pointNegateSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Point.Equal` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 10 statements
+    in the source body. -/
+def pointEqualFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointEqualSig pointEqualSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projCached.Select` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
+    in the source body. -/
+def projCachedSelectFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projCachedSelectSig projCachedSelectSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `affineCached.Select` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def affineCachedSelectFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineCachedSelectSig affineCachedSelectSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projCached.CondNeg` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
+    in the source body. -/
+def projCachedCondNegFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projCachedCondNegSig projCachedCondNegSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `affineCached.CondNeg` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
+    in the source body. -/
+def affineCachedCondNegFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineCachedCondNegSig affineCachedCondNegSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `checkInitialized` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def checkInitializedFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable checkInitializedSig checkInitializedSurface (by decide +kernel)
 
 end Go.Phase1.Edwards25519.Src
