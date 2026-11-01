@@ -189,3 +189,110 @@ each covered by a test and by review:
 - All gates pass.
 - NOTES lists the re-pins, the package-variable assumption and any
   over-refusals.
+
+## Amendment 1 (2026-11-01): the design as built
+
+Where this section and the text above differ, this section holds. NOTES.md
+("The edwards25519 points") has the detail.
+
+**Order of work.** The front end came first and changed no trusted file:
+the variadic head, the panic message, and the normalizer rewrites below.
+Every trusted change came after it, in one commit: `Semantics.lean`,
+`Lower.lean` and `Analysis.lean`, re-pinned once each, with a history line
+each in tools/check-axioms.sh. `Value.lean`, `Program.lean`, `Prelude.lean`
+and `Bits.lean` did not change.
+
+**Evaluator.**
+- `panic` needed nothing new. `checkInitialized`'s `if c { panic("…") }` is
+  the existing guarded panic, `GoStmt.ifPanic`, which stops with
+  `GoPanic.msg` and the message. The message parses as a string literal
+  through a new opt-in DSLean change (change 12, a string-literal leaf that
+  only the panic guard accepts). It is not part of the trusted core.
+- `&&` was added as `.and` on two bools. Both operands are evaluated:
+  expressions have no side effects, so this differs from Go's short circuit
+  only when the right operand would stop and the left one is false, and then
+  the evaluator stops rather than answering. Lowering refuses a call lifted
+  out of the right operand.
+- Equality on arrays, structs and pointers, and the slice literal, are as
+  described above.
+
+**Normalizer.** Three rewrites of the point file, each a rewrite tag that
+`oracle-check.sh asts` re-derives from the original:
+- `field-qual` writes `field.Element` as `Element`;
+- `var-split` writes `var a, b, c T` as one declaration per name;
+- `drop-incomparable` removes Point's field `_ incomparable` and its type.
+  The field has zero size and a blank name, and its one effect in Go is
+  that `==` on two Points does not compile. The pinned source never
+  compares two Points, so no evaluated program can see that it is gone.
+
+The point file's heads are emitted too, and the 26 functions' rows were
+removed from tools/refusals.tsv.
+
+**Linking.** The point functions are linked with the field's whole and link
+functions under unqualified names through a new manifest key, `link_with`,
+beside `link`.
+
+**Lowering.**
+- Heap promotion of struct locals is opt-in per package
+  (`Pkg.heapStructs`). It is on for the point package, where every struct
+  or array local whose address is taken is declared on the heap, and a
+  local whose address is taken but which cannot be moved there is refused.
+  It is off for the field package, whose lowering is unchanged.
+- Variadic calls are packed by the package lowering (`lowerProgFn`) only.
+  It packs the trailing arguments of any function in the package's
+  variadic set (`Pkg.variadic`, read from the signatures) into one slice
+  literal. A call with no trailing arguments is refused, and so is a call
+  of another package's variadic function (it has no package-table entry).
+  Restricting this to `checkInitialized` is the normalizer's job: its list
+  `VARIADIC_LOWERED` names `checkInitialized` alone, and the normalizer
+  refuses to emit any other whole or link function that is variadic or
+  calls a variadic function of its package. `lowerFn` never packs.
+
+**Package variables.** The checks are as built (Tests/PointVars.lean):
+- `Element.Bytes(d)` is `d`'s bytes;
+- `identity`'s coordinates encode as 0, 1, 1, 0, and its encoding is its
+  bytes;
+- `generator`'s encoding is its bytes;
+- for both points, X·Y = Z·T and the curve equation −X² + Y² = Z² + d·T²;
+- every limb is below 2^51, and the limbs spell an integer below p, or
+  exactly p for `identity`'s x and t.
+
+The kernel theorem `point_vars_kernel` checks all of these but does not run
+`Invert`, because one `Invert` in the kernel passes 16 GB. Instead it takes
+the inverse w of z as the literal 1, checks that z·w encodes as 1, and
+encodes with w. That `Invert` returns w is checked by the interpreter only
+(`#guard`). An encoding alone fixes only y/z and the sign of x/z. It is the
+curve equation that fixes x/z, the relation X·Y = Z·T that fixes T/Z, z = 1
+(from w = 1) that makes the ratios the coordinates, and the limb checks that
+fix the limbs. This replaces the sentence "A valid point has exactly one
+encoding, so these checks pin the values". The one assumption is unchanged:
+Go's `SetBytes` returns the value whose encoding is its input.
+
+**Exit criterion for lowering.** "Each with a `_lower_eq` theorem" is met
+in this form:
+- each of the 26 functions lowers with a kernel-checked proof that
+  `lowerProgFn` succeeds (`loweredProgFn … (by decide +kernel)`), and is
+  defined as its output;
+- each new construct is pinned by a `_lower_eq` theorem in Tests/Lower.lean,
+  which compares the output with a tree written out by hand;
+- the behaviour of every target is pinned by the known answers from Go.
+
+The "variadic call other than `checkInitialized`" refusal of the Testing
+section is a normalizer selftest. The Lean refusal tests cover a call with
+no trailing arguments, another package's variadic function, and a wrong
+argument count.
+
+**Known answers and the kernel.** Tests/PointsKAT.lean has 147 vectors
+from Go covering every target, all of them `#guard`s. Twenty-four are
+checked again by the kernel in `points_kat_kernel`, sized to stay under
+30 s and 8 GB. Two kinds of target are left out:
+- `affineCached.FromP3` runs `Invert` and is `#guard` only. A `#guard`
+  checks that every kernel vector holds on the program without
+  `Element.Invert`.
+- `Point.Subtract`, `projP1xP1.Sub`, `projP1xP1.SubAffine` and
+  `projP2.FromP1xP1` were left out for the time and memory budget, and so
+  were `projP1xP1.Add` and `Point.fromP1xP1`, which run inside the kernel's
+  `Point.Add` vector.
+
+The planted bugs are scripted in tools/points-mutations.sh, and each is
+caught.
