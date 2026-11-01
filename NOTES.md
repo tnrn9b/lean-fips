@@ -5809,3 +5809,39 @@ the whole `lean` process's peak memory as well):
 `points_kat_kernel` runs at the default heartbeat limit. `p256_kat_kernel`
 keeps its limit of 400000 heartbeats. Built one module at a time,
 Tests/PointsKAT.lean takes 28 s.
+
+## The edwards25519 lookup tables
+
+### The front end
+
+The six table functions of `reference/go1.24.7/edwards25519/tables.go` in
+the Phase 1 set (`projLookupTable.FromP3`, `affineLookupTable.FromP3`, and
+`FromP3` and `SelectInto` of `nafLookupTable5` and `nafLookupTable8`) and
+the four table types now parse and normalize, so each reaches lowering; no
+trusted file changed for this.
+
+* **Already parsed.** The bodies were already emitted and parsed, with no
+  rewrite: `v.points[i+1].FromP3(tmpP3.fromP1xP1(tmpP1xP1.Add(q,
+  &v.points[i])))` and `*dest = v.points[x/2]` parse as they are. So do the
+  `int8` forms of the two selectors outside the set (`x >> 7`,
+  `uint8((x + xmask) ^ xmask)`, `int8(-128)`, `var y int8`), which are
+  among the oracle fixtures now. Tests/Table.lean gives each tree.
+* **`int8` in the surface tree.** A type named `int8` is
+  `SType.basic "int8"`, as for the other predeclared integer names
+  (`basicTypeNames`), and go-oracle prints it so. A conversion `int8(e)` is
+  a call of the name `int8`, as go/parser reads it. `GoType` has no `int8`
+  yet, so lowering refuses the type by name: `Lower.resolve` gives
+  "type int8 (want one of the seven basic types)", which makes the
+  signature table of any set holding a `SelectInto` head refuse as a whole.
+* **The heads.** The table file is in `SIG_FILES` (tools/normalize-go.py)
+  beside the point file, so its six heads are emitted
+  (`<prefix>SigSrc`, `<prefix>Sig`) and compared by `oracle-check.sh asts`
+  with go/parser's reading of the pinned file.
+* **The table types, ahead of linking.** A file of `SIG_FILES` with no link
+  function has its type declarations emitted too (`pending_type_files`):
+  `edwards25519TablesTypesSrc` and its parse `edwards25519TablesTypes`, in
+  no type table yet. They are the package entry `edwards25519#tables` of
+  `--fragments` and of the AST table, with no rewrite, so go-oracle checks
+  the text against the pinned file as it is. When the table functions
+  become link functions, these declarations become the link section's
+  (`edwards25519LinkOwnTypes`) and the separate entry goes away.

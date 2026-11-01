@@ -430,6 +430,12 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   , ("edwards25519.fiatScalarToMontgomery", Go.Phase1.Edwards25519.Src.fiatScalarToMontgomerySig)
   , ("edwards25519.fiatScalarToBytes", Go.Phase1.Edwards25519.Src.fiatScalarToBytesSig)
   , ("edwards25519.fiatScalarFromBytes", Go.Phase1.Edwards25519.Src.fiatScalarFromBytesSig)
+  , ("edwards25519.projLookupTable.FromP3", Go.Phase1.Edwards25519.Src.projLookupTableFromP3Sig)
+  , ("edwards25519.affineLookupTable.FromP3", Go.Phase1.Edwards25519.Src.affineLookupTableFromP3Sig)
+  , ("edwards25519.nafLookupTable5.FromP3", Go.Phase1.Edwards25519.Src.nafLookupTable5FromP3Sig)
+  , ("edwards25519.nafLookupTable8.FromP3", Go.Phase1.Edwards25519.Src.nafLookupTable8FromP3Sig)
+  , ("edwards25519.nafLookupTable5.SelectInto", Go.Phase1.Edwards25519.Src.nafLookupTable5SelectIntoSig)
+  , ("edwards25519.nafLookupTable8.SelectInto", Go.Phase1.Edwards25519.Src.nafLookupTable8SelectIntoSig)
   , ("edwards25519/field.Element.Zero", Go.Phase1.Edwards25519Field.Src.elementZeroSig)
   , ("edwards25519/field.Element.One", Go.Phase1.Edwards25519Field.Src.elementOneSig)
   , ("edwards25519/field.Element.reduce", Go.Phase1.Edwards25519Field.Src.elementReduceSig)
@@ -558,6 +564,7 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
 def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=
   [ ("edwards25519", Go.Phase1.Edwards25519.Src.edwards25519Types)
   , ("edwards25519#link", Go.Phase1.Edwards25519.Src.edwards25519LinkOwnTypes)
+  , ("edwards25519#tables", Go.Phase1.Edwards25519.Src.edwards25519TablesTypes)
   , ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldTypes)
   , ("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)
   ]
@@ -565,6 +572,7 @@ def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=
 def Go.Generated.packageTable : List (String × String) :=
   [ ("edwards25519", Go.Phase1.Edwards25519.Src.edwards25519Package)
   , ("edwards25519#link", Go.Phase1.Edwards25519.Src.edwards25519Package)
+  , ("edwards25519#tables", Go.Phase1.Edwards25519.Src.edwards25519Package)
   , ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldPackage)
   , ("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)
   ]

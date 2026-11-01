@@ -57,7 +57,9 @@
 // `varsComplete`. A package entry for declarations the normalizer rewrote
 // (the edwards25519 point types, `<package>#link`) carries the rewrites'
 // options ("stripqual", "stripnames", "dropfield"), and its pinned files are
-// read with the same rewrites made.
+// read with the same rewrites made. A package entry for the declarations of
+// one file emitted ahead of its translation (the edwards25519 table types,
+// `<package>#tables`) carries none: its pinned file is read as it is.
 package main
 
 import (

@@ -843,6 +843,10 @@ out = "GoFips140Lean/Phase1/Edwards25519Src.lean"
 lean_module = "GoFips140Lean.Phase1.Edwards25519Src"
 lean_namespace = "Go.Phase1.Edwards25519.Src"
 translate = []
+# The table functions' heads (`SelectInto` takes `x int8`) and the four table
+# types are emitted ahead of their translation (`SIG_FILES` and
+# `pending_type_files` in tools/normalize-go.py) and checked by
+# `oracle-check.sh asts` against this file.
 
 [[file.function]]
 name = "FromP3"

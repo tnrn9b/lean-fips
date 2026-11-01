@@ -1338,6 +1338,15 @@ def projLookupTableFromP3Surface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `projLookupTable.FromP3`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def projLookupTableFromP3SigSrc : String :=
+  "func (v *projLookupTable) FromP3(q *Point)"
+
+/-- `projLookupTable.FromP3`'s signature, parsed by the `go_sig` grammar. -/
+def projLookupTableFromP3Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *projLookupTable) FromP3(q *Point)"
+
 /-! ### `affineLookupTable.FromP3` (tables.go) -/
 
 /-- `affineLookupTable.FromP3`'s body, byte-exact from the pinned file. -/
@@ -1359,6 +1368,15 @@ def affineLookupTableFromP3Surface : List Go.Surface.SStmt :=
 #guard (match Go.lower affineLookupTableFromP3Surface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `affineLookupTable.FromP3`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def affineLookupTableFromP3SigSrc : String :=
+  "func (v *affineLookupTable) FromP3(q *Point)"
+
+/-- `affineLookupTable.FromP3`'s signature, parsed by the `go_sig` grammar. -/
+def affineLookupTableFromP3Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *affineLookupTable) FromP3(q *Point)"
 
 /-! ### `nafLookupTable5.FromP3` (tables.go) -/
 
@@ -1382,6 +1400,15 @@ def nafLookupTable5FromP3Surface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
+/-- `nafLookupTable5.FromP3`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def nafLookupTable5FromP3SigSrc : String :=
+  "func (v *nafLookupTable5) FromP3(q *Point)"
+
+/-- `nafLookupTable5.FromP3`'s signature, parsed by the `go_sig` grammar. -/
+def nafLookupTable5FromP3Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *nafLookupTable5) FromP3(q *Point)"
+
 /-! ### `nafLookupTable8.FromP3` (tables.go) -/
 
 /-- `nafLookupTable8.FromP3`'s body, byte-exact from the pinned file. -/
@@ -1403,6 +1430,15 @@ def nafLookupTable8FromP3Surface : List Go.Surface.SStmt :=
 #guard (match Go.lower nafLookupTable8FromP3Surface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
+
+/-- `nafLookupTable8.FromP3`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def nafLookupTable8FromP3SigSrc : String :=
+  "func (v *nafLookupTable8) FromP3(q *Point)"
+
+/-- `nafLookupTable8.FromP3`'s signature, parsed by the `go_sig` grammar. -/
+def nafLookupTable8FromP3Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *nafLookupTable8) FromP3(q *Point)"
 
 /-! ### `nafLookupTable5.SelectInto` (tables.go) -/
 
@@ -1426,6 +1462,15 @@ def nafLookupTable5SelectIntoSurface : List Go.Surface.SStmt :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
+/-- `nafLookupTable5.SelectInto`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def nafLookupTable5SelectIntoSigSrc : String :=
+  "func (v *nafLookupTable5) SelectInto(dest *projCached, x int8)"
+
+/-- `nafLookupTable5.SelectInto`'s signature, parsed by the `go_sig` grammar. -/
+def nafLookupTable5SelectIntoSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *nafLookupTable5) SelectInto(dest *projCached, x int8)"
+
 /-! ### `nafLookupTable8.SelectInto` (tables.go) -/
 
 /-- `nafLookupTable8.SelectInto`'s body, byte-exact from the pinned file. -/
@@ -1447,6 +1492,15 @@ def nafLookupTable8SelectIntoSurface : List Go.Surface.SStmt :=
 #guard (match Go.lower nafLookupTable8SelectIntoSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
+
+/-- `nafLookupTable8.SelectInto`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def nafLookupTable8SelectIntoSigSrc : String :=
+  "func (v *nafLookupTable8) SelectInto(dest *affineCached, x int8)"
+
+/-- `nafLookupTable8.SelectInto`'s signature, parsed by the `go_sig` grammar. -/
+def nafLookupTable8SelectIntoSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (v *nafLookupTable8) SelectInto(dest *affineCached, x int8)"
 
 /-! ## Declarations
 
@@ -1506,6 +1560,27 @@ def edwards25519DeclsSrc : String :=
 
 /-- No whole function uses a package-level declaration, so the list is empty. -/
 def edwards25519Decls : List Go.Surface.SStmt := []
+
+/-! ## Type declarations ahead of translation
+
+  The type declarations of each pinned file whose functions' heads are
+  emitted ahead of their translation and that has no link function yet
+  (`SIG_FILES` and `pending_type_files` in tools/normalize-go.py),
+  normalized by `decl_text` as the other type declarations are, and parsed
+  by the `go_typedecl` grammar. They are in no type table yet.
+  `tools/oracle-check.sh asts` compares each parse with go/parser's reading
+  of the same text, and that text with go/parser's reading of the pinned
+  file.
+-/
+
+/-- The 4 type declarations of tables.go, normalized and joined with `; `. -/
+def edwards25519TablesTypesSrc : String :=
+  "type projLookupTable struct { points [8]projCached }; type affineLookupTable struct { points [8]affineCached }; type nafLookupTable5 struct { points [8]projCached }; type nafLookupTable8 struct { points [64]affineCached }"
+
+set_option maxRecDepth 100000 in
+/-- The type declarations of tables.go, parsed by the `go_typedecl` grammar. -/
+def edwards25519TablesTypes : List Go.Surface.STypeDecl :=
+  fromExternal go_typedecl "type projLookupTable struct { points [8]projCached }; type affineLookupTable struct { points [8]affineCached }; type nafLookupTable5 struct { points [8]projCached }; type nafLookupTable8 struct { points [64]affineCached }"
 
 /-! ## Whole functions
 

@@ -876,6 +876,7 @@ def emit_phase1(group):
                 out.append("  fromExternal go_sig " + lean_str(r.sig_src))
     if is_decl_package(group):
         out.extend(emit_package_decls(group))
+    out.extend(emit_pending_types(group))
     out.extend(emit_whole_fns(group))
     out.extend(emit_link_fns(group))
     out.append("")
@@ -1415,6 +1416,7 @@ VAR_SPLIT_TAG = "var-split"
 DROP_INCOMPARABLE_TAG = "drop-incomparable"
 
 POINT_FILE = "reference/go1.24.7/edwards25519/edwards25519.go"
+TABLES_FILE = "reference/go1.24.7/edwards25519/tables.go"
 
 # Per file: the qualifier `field-qual` removes, the type names it may stand
 # before, and the zero-size field `drop-incomparable` removes (struct, field,
@@ -2500,6 +2502,11 @@ def emit_ast_table(built):
                              % (pf.package, LINK_TYPES_SUFFIX, pf.lean_namespace, pre))
                 pkgs.append('("%s%s", %s.%sPackage)'
                             % (pf.package, LINK_TYPES_SUFFIX, pf.lean_namespace, pre))
+            for _q, stem in pending_type_files(group):
+                types.append('("%s#%s", %s.%s%sTypes)'
+                             % (pf.package, stem, pf.lean_namespace, pre, cap_first(stem)))
+                pkgs.append('("%s#%s", %s.%sPackage)'
+                            % (pf.package, stem, pf.lean_namespace, pre))
             if link_records(group) and link_decls(group, ROOT):
                 decls.append('("%s", %s.%sLinkDecls)' % (pf.package, pf.lean_namespace, pre))
             elif is_prog_package(group) and prog_decls(group, ROOT)[0]:
@@ -2598,8 +2605,72 @@ SIG_PACKAGES = DECL_PACKAGES | frozenset({"math/bits"})
 # The pinned files whose functions' heads are emitted though the functions
 # are not whole: the edwards25519 point file, whose heads (one of them
 # variadic, `checkInitialized(points ...*Point)`) are parsed, and checked by
-# `go-oracle asts` against the pinned file, ahead of their translation.
-SIG_FILES = frozenset({POINT_FILE})
+# `go-oracle asts` against the pinned file, ahead of their translation; and
+# the edwards25519 table file, whose heads (`SelectInto(dest *projCached,
+# x int8)`) are parsed the same way ahead of its translation.
+#
+# A file here with no link functions also has its type declarations emitted
+# ahead of its translation (`pending_type_files`), as `<pkg><Stem>TypesSrc`
+# and their parse `<pkg><Stem>Types`, `<Stem>` the file's base name with its
+# first letter raised (`edwards25519TablesTypes`): they are in no type table
+# yet, and `go-oracle asts` checks them against the pinned file as the
+# package entry `<package>#<stem>` (`edwards25519#tables`). Once the file's
+# functions are link functions, its declarations are the link section's
+# (`<pkg>LinkOwnTypes`) instead.
+SIG_FILES = frozenset({POINT_FILE, TABLES_FILE})
+
+
+def pending_type_files(group):
+    """[(pf, stem)] for the files of `group` in SIG_FILES that have no link
+    functions, in manifest order: the files whose type declarations are
+    emitted ahead of their translation (see SIG_FILES)."""
+    out = []
+    for pf, _records in group:
+        if pf.path in SIG_FILES and not pf.link:
+            out.append((pf, os.path.splitext(os.path.basename(pf.path))[0]))
+    return out
+
+
+def emit_pending_types(group):
+    """The `## Type declarations ahead of translation` section of a module:
+    for each of `pending_type_files(group)`, its type declarations as text
+    and as their parse."""
+    files = pending_type_files(group)
+    if not files:
+        return []
+    pre = decl_prefix(group[0][0].package)
+    out = [PENDING_TYPES_SECTION, ""]
+    for pf, stem in files:
+        types = extract_type_decls(read_pinned(pf, ROOT), pf.path)
+        if not types:
+            sys.exit("normalize-go: %s: a file of SIG_FILES with no type declaration" % pf.path)
+        name = "%s%sTypes" % (pre, cap_first(stem))
+        out.append("/-- The %d type declarations of %s, normalized and joined with `; `. -/"
+                   % (len(types), os.path.basename(pf.path)))
+        out.append("def %sSrc : String :=" % name)
+        out.append("  " + lean_str("; ".join(types)))
+        out.append("")
+        out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+        out.append("/-- The type declarations of %s, parsed by the `go_typedecl` grammar. -/"
+                   % os.path.basename(pf.path))
+        out.append("def %s : List Go.Surface.STypeDecl :=" % name)
+        out.append("  fromExternal go_typedecl " + lean_str("; ".join(types)))
+        out.append("")
+    return out[:-1]
+
+
+PENDING_TYPES_SECTION = '''
+/-! ## Type declarations ahead of translation
+
+  The type declarations of each pinned file whose functions' heads are
+  emitted ahead of their translation and that has no link function yet
+  (`SIG_FILES` and `pending_type_files` in tools/normalize-go.py),
+  normalized by `decl_text` as the other type declarations are, and parsed
+  by the `go_typedecl` grammar. They are in no type table yet.
+  `tools/oracle-check.sh asts` compares each parse with go/parser's reading
+  of the same text, and that text with go/parser's reading of the pinned
+  file.
+-/'''
 
 
 def decl_prefix(package):
@@ -3059,6 +3130,19 @@ def fragments_json(built, root):
                 lentry["stripnames"] = list(rws[0]["names"])
                 lentry["dropfield"] = list(rws[0]["incomparable"])
             out.append(lentry)
+        for q, stem in pending_type_files(group):
+            # The type declarations of a file emitted ahead of its
+            # translation (`<pkg><Stem>Types`; see SIG_FILES), with no
+            # rewrite.
+            if q.path in REWRITE_FILES:
+                sys.exit("normalize-go: %s: a file whose type declarations are emitted ahead of "
+                         "its translation may have no rewrites" % q.path)
+            out.append({
+                "name": "%s#%s" % (pf.package, stem),
+                "decls": "; ".join(extract_type_decls(read_pinned(q, root), q.path)),
+                "package": clause,
+                "declfiles": [os.path.join(root, q.path)],
+            })
     if mutate:
         sys.exit("normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS=%s: no fragment to change" % mutate)
     return json.dumps(out, indent=2, ensure_ascii=False) + "\n"
@@ -3811,14 +3895,19 @@ def selftest_manifest(failures, expect):
            [("func (e *P256Element) Add(t1, t2 *P256Element) *P256Element",
              "reference/go1.24.7/nistec/fiat/p256.go")])
     expect("selftest_fragments: one head per nistec/fiat and math/bits function, per whole "
-           "or link function and per function of the point file (SIG_FILES), none elsewhere",
+           "or link function and per function of the point and table files (SIG_FILES), none "
+           "elsewhere",
            (len([e for e in fr if "sigsrc" in e]),
             all(e["name"].startswith(("nistec/fiat.", "math/bits.", "edwards25519/field.",
                                       "edwards25519.", "subtle.", "internal/byteorder."))
                 for e in fr if "sigsrc" in e),
             [e["name"] for e in fr if e["name"].startswith("edwards25519/field.Element.")
              and "sigsrc" not in e]),
-           (91 + 31 + 18 + 2 + 1 + 26, True, []))
+           (91 + 31 + 18 + 2 + 1 + 26 + 6, True, []))
+    expect("selftest_fragments: the table file's heads, one with an int8 parameter",
+           [e["sigsrc"] for e in fr if e["name"].startswith("edwards25519.nafLookupTable5.")],
+           ["func (v *nafLookupTable5) FromP3(q *Point)",
+            "func (v *nafLookupTable5) SelectInto(dest *projCached, x int8)"])
     expect("selftest_fragments: a head with named results",
            [e["sigsrc"] for e in fr if e["name"] == "math/bits.Add64"],
            ["func Add64(x, y, carry uint64) (sum, carryOut uint64)"])
@@ -3829,11 +3918,20 @@ def selftest_manifest(failures, expect):
              2, "package edwards25519"),
             ("edwards25519#link", ["declfiles", "decls", "dropfield", "name", "package",
                                    "stripnames", "stripqual"], 1, "package edwards25519"),
+            ("edwards25519#tables", ["declfiles", "decls", "name", "package"], 1,
+             "package edwards25519"),
             ("edwards25519/field", ["declfiles", "decls", "name", "package", "varfiles", "vars",
                                     "varusers"], 4, "package field"),
             ("nistec/fiat", ["declfiles", "decls", "name", "package"], 8, "package fiat")])
     expect("selftest_fragments: each package's type declarations",
-           [e["decls"].count("type ") for e in fr_pkgs], [5, 5, 2, 24])
+           [e["decls"].count("type ") for e in fr_pkgs], [5, 5, 4, 2, 24])
+    expect("selftest_fragments: the table types' entry, emitted ahead of the table file's "
+           "translation (pending_type_files), with no rewrite",
+           (fr_pkgs[2]["decls"], [os.path.relpath(p, ROOT) for p in fr_pkgs[2]["declfiles"]]),
+           ("type projLookupTable struct { points [8]projCached }; "
+            "type affineLookupTable struct { points [8]affineCached }; "
+            "type nafLookupTable5 struct { points [8]projCached }; "
+            "type nafLookupTable8 struct { points [64]affineCached }", [TABLES_FILE]))
     expect("selftest_fragments: the point types' entry carries the rewrites' options, so "
            "go-oracle reads the pinned file with them",
            (fr_pkgs[1]["stripqual"], fr_pkgs[1]["stripnames"], fr_pkgs[1]["dropfield"],
@@ -3841,7 +3939,7 @@ def selftest_manifest(failures, expect):
            ("field", ["Element"], ["Point", "_", "incomparable"], [POINT_FILE]))
     expect("selftest_fragments: the package-level declarations the whole field functions use, "
            "`var x = e` written `x := e`",
-           fr_pkgs[2]["vars"],
+           fr_pkgs[3]["vars"],
            "const maskLow51Bits uint64 = (1 << 51) - 1; feZero := &Element{0, 0, 0, 0, 0}; "
            "feOne := &Element{1, 0, 0, 0, 0}; sqrtM1 := &Element{1718705420411056, "
            "234908883556509, 2233514472574048, 2117202627021982, 765476049583133}")
@@ -4076,8 +4174,13 @@ def selftest_manifest(failures, expect):
     expect("selftest_ast_table: one signature per nistec/fiat and math/bits function, "
            "per whole edwards25519 function (25 field, 18 scalar) and per link function "
            "(6 field, 2 subtle, 1 byteorder; the fiat ones are among its 91), and per function "
-           "of the point file (25 targets and checkInitialized)",
-           len([l for l in table.splitlines() if l.endswith("Sig)")]), 91 + 31 + 18 + 2 + 1 + 26)
+           "of the point file (25 targets and checkInitialized) and of the table file (6)",
+           len([l for l in table.splitlines() if l.endswith("Sig)")]),
+           91 + 31 + 18 + 2 + 1 + 26 + 6)
+    expect("selftest_ast_table: the table file's type declarations, ahead of its translation",
+           ('("edwards25519#tables", Go.Phase1.Edwards25519.Src.edwards25519TablesTypes)' in table,
+            '("edwards25519#tables", Go.Phase1.Edwards25519.Src.edwards25519Package)' in table),
+           (True, True))
     expect("selftest_ast_table: the package's declarations and name",
            ('("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)' in table,
             '("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)' in table), (True, True))
@@ -4104,8 +4207,8 @@ def selftest_manifest(failures, expect):
            mutate_vars(["const m uint64 = 7", "x := &E{1, 0}"], "drop-vars")[0],
            ["const m uint64 = 7"])
     expect("selftest_fragments: a program package names its whole functions",
-           (len(fr_pkgs[2]["varusers"]), "edwards25519/field.Element.Pow22523" in fr_pkgs[2]["varusers"],
-            "edwards25519/field.Element.Equal" in fr_pkgs[2]["varusers"]), (31, True, True))
+           (len(fr_pkgs[3]["varusers"]), "edwards25519/field.Element.Pow22523" in fr_pkgs[3]["varusers"],
+            "edwards25519/field.Element.Equal" in fr_pkgs[3]["varusers"]), (31, True, True))
     # The oracle's two-way package-declaration check trusts `varusers`: an
     # emptied list would let a dropped declaration pass. So the scalar
     # package's 18 whole functions are pinned by name here too. The point
