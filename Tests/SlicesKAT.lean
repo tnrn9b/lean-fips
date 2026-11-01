@@ -110,7 +110,7 @@
 -/
 import GoFips140Lean.Phase1.SliceHarness
 
-open Go Go.Surface Go.Phase1.Slices Go.Phase1.NistecFiat
+open Go Go.Surface Go.Phase1.Slices Go.Phase1.NistecFiat Go.Phase1.Edwards25519
 
 namespace Tests.SlicesKAT
 
@@ -146,204 +146,204 @@ def fOp12 : Vector UInt64 5 := #v[0x4, 0x0, 0x0, 0x0, 0x0]
 /-! ### `Element.Bytes` -/
 
 -- operand 0 .Bytes()
-#guard fieldBytes fOp0 = some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard fieldBytes edFieldLinkProg fOp0 = some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 -- operand 1 .Bytes()
-#guard fieldBytes fOp1 = some [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard fieldBytes edFieldLinkProg fOp1 = some [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 -- operand 2 .Bytes()
-#guard fieldBytes fOp2 = some [236, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 127]
+#guard fieldBytes edFieldLinkProg fOp2 = some [236, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 127]
 -- operand 3 .Bytes()
-#guard fieldBytes fOp3 = some [18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard fieldBytes edFieldLinkProg fOp3 = some [18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 -- operand 4 .Bytes()
-#guard fieldBytes fOp4 = some [82, 253, 252, 7, 33, 130, 125, 178, 248, 249, 122, 208, 84, 135, 92, 165, 217, 113, 19, 6, 248, 154, 246, 118, 9, 30, 45, 110, 156, 20, 88, 40]
+#guard fieldBytes edFieldLinkProg fOp4 = some [82, 253, 252, 7, 33, 130, 125, 178, 248, 249, 122, 208, 84, 135, 92, 165, 217, 113, 19, 6, 248, 154, 246, 118, 9, 30, 45, 110, 156, 20, 88, 40]
 -- operand 5 .Bytes()
-#guard fieldBytes fOp5 = some [216, 104, 29, 13, 134, 209, 241, 0, 176, 200, 203, 89, 54, 165, 52, 177, 8, 171, 52, 64, 15, 82, 114, 144, 254, 146, 185, 222, 137, 65, 122, 68]
+#guard fieldBytes edFieldLinkProg fOp5 = some [216, 104, 29, 13, 134, 209, 241, 0, 176, 200, 203, 89, 54, 165, 52, 177, 8, 171, 52, 64, 15, 82, 114, 144, 254, 146, 185, 222, 137, 65, 122, 68]
 -- operand 6 .Bytes()
-#guard fieldBytes fOp6 = some [4, 93, 135, 243, 198, 124, 58, 49, 74, 175, 124, 213, 170, 77, 94, 148, 174, 232, 63, 169, 227, 136, 7, 227, 191, 178, 208, 58, 203, 135, 21, 98]
+#guard fieldBytes edFieldLinkProg fOp6 = some [4, 93, 135, 243, 198, 124, 58, 49, 74, 175, 124, 213, 170, 77, 94, 148, 174, 232, 63, 169, 227, 136, 7, 227, 191, 178, 208, 58, 203, 135, 21, 98]
 -- operand 7 .Bytes()
-#guard fieldBytes fOp7 = some [217, 85, 38, 164, 26, 149, 68, 91, 112, 226, 91, 180, 211, 70, 71, 18, 117, 37, 23, 13, 67, 198, 74, 74, 126, 56, 215, 120, 157, 42, 190, 24]
+#guard fieldBytes edFieldLinkProg fOp7 = some [217, 85, 38, 164, 26, 149, 68, 91, 112, 226, 91, 180, 211, 70, 71, 18, 117, 37, 23, 13, 67, 198, 74, 74, 126, 56, 215, 120, 157, 42, 190, 24]
 -- operand 8 .Bytes()
-#guard fieldBytes fOp8 = some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard fieldBytes edFieldLinkProg fOp8 = some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 -- operand 9 .Bytes()
-#guard fieldBytes fOp9 = some [18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard fieldBytes edFieldLinkProg fOp9 = some [18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 -- operand 10 .Bytes()
-#guard fieldBytes fOp10 = some [255, 95, 2, 0, 0, 0, 248, 255, 0, 0, 0, 0, 192, 255, 7, 0, 0, 0, 0, 254, 63, 0, 0, 0, 0, 240, 255, 1, 0, 0, 0, 0]
+#guard fieldBytes edFieldLinkProg fOp10 = some [255, 95, 2, 0, 0, 0, 248, 255, 0, 0, 0, 0, 192, 255, 7, 0, 0, 0, 0, 254, 63, 0, 0, 0, 0, 240, 255, 1, 0, 0, 0, 0]
 -- operand 11 .Bytes()
-#guard fieldBytes fOp11 = some [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard fieldBytes edFieldLinkProg fOp11 = some [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 -- operand 12 .Bytes()
-#guard fieldBytes fOp12 = some [4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard fieldBytes edFieldLinkProg fOp12 = some [4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 /-! ### `Element.Equal` -/
 
 -- operand 0 .Equal(operand 0)
-#guard fieldEqual fOp0 fOp0 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp0 fOp0 = some (.i64 1)
 -- operand 1 .Equal(operand 1)
-#guard fieldEqual fOp1 fOp1 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp1 fOp1 = some (.i64 1)
 -- operand 2 .Equal(operand 2)
-#guard fieldEqual fOp2 fOp2 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp2 fOp2 = some (.i64 1)
 -- operand 3 .Equal(operand 3)
-#guard fieldEqual fOp3 fOp3 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp3 fOp3 = some (.i64 1)
 -- operand 4 .Equal(operand 4)
-#guard fieldEqual fOp4 fOp4 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp4 fOp4 = some (.i64 1)
 -- operand 5 .Equal(operand 5)
-#guard fieldEqual fOp5 fOp5 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp5 fOp5 = some (.i64 1)
 -- operand 6 .Equal(operand 6)
-#guard fieldEqual fOp6 fOp6 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp6 fOp6 = some (.i64 1)
 -- operand 7 .Equal(operand 7)
-#guard fieldEqual fOp7 fOp7 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp7 fOp7 = some (.i64 1)
 -- operand 8 .Equal(operand 8)
-#guard fieldEqual fOp8 fOp8 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp8 fOp8 = some (.i64 1)
 -- operand 9 .Equal(operand 9)
-#guard fieldEqual fOp9 fOp9 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp9 fOp9 = some (.i64 1)
 -- operand 10 .Equal(operand 10)
-#guard fieldEqual fOp10 fOp10 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp10 fOp10 = some (.i64 1)
 -- operand 11 .Equal(operand 11)
-#guard fieldEqual fOp11 fOp11 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp11 fOp11 = some (.i64 1)
 -- operand 12 .Equal(operand 12)
-#guard fieldEqual fOp12 fOp12 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp12 fOp12 = some (.i64 1)
 -- operand 0 .Equal(operand 1)
-#guard fieldEqual fOp0 fOp1 = some (.i64 0)
+#guard fieldEqual edFieldLinkProg fOp0 fOp1 = some (.i64 0)
 -- operand 1 .Equal(operand 0)
-#guard fieldEqual fOp1 fOp0 = some (.i64 0)
+#guard fieldEqual edFieldLinkProg fOp1 fOp0 = some (.i64 0)
 -- operand 2 .Equal(operand 3)
-#guard fieldEqual fOp2 fOp3 = some (.i64 0)
+#guard fieldEqual edFieldLinkProg fOp2 fOp3 = some (.i64 0)
 -- operand 3 .Equal(operand 2)
-#guard fieldEqual fOp3 fOp2 = some (.i64 0)
+#guard fieldEqual edFieldLinkProg fOp3 fOp2 = some (.i64 0)
 -- operand 4 .Equal(operand 5)
-#guard fieldEqual fOp4 fOp5 = some (.i64 0)
+#guard fieldEqual edFieldLinkProg fOp4 fOp5 = some (.i64 0)
 -- operand 5 .Equal(operand 4)
-#guard fieldEqual fOp5 fOp4 = some (.i64 0)
+#guard fieldEqual edFieldLinkProg fOp5 fOp4 = some (.i64 0)
 -- operand 6 .Equal(operand 7)
-#guard fieldEqual fOp6 fOp7 = some (.i64 0)
+#guard fieldEqual edFieldLinkProg fOp6 fOp7 = some (.i64 0)
 -- operand 7 .Equal(operand 6)
-#guard fieldEqual fOp7 fOp6 = some (.i64 0)
+#guard fieldEqual edFieldLinkProg fOp7 fOp6 = some (.i64 0)
 -- operand 8 .Equal(operand 0)
-#guard fieldEqual fOp8 fOp0 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp8 fOp0 = some (.i64 1)
 -- operand 9 .Equal(operand 3)
-#guard fieldEqual fOp9 fOp3 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp9 fOp3 = some (.i64 1)
 -- operand 10 .Equal(operand 8)
-#guard fieldEqual fOp10 fOp8 = some (.i64 0)
+#guard fieldEqual edFieldLinkProg fOp10 fOp8 = some (.i64 0)
 -- operand 11 .Equal(operand 12)
-#guard fieldEqual fOp11 fOp12 = some (.i64 0)
+#guard fieldEqual edFieldLinkProg fOp11 fOp12 = some (.i64 0)
 -- operand 12 .Equal(operand 11)
-#guard fieldEqual fOp12 fOp11 = some (.i64 0)
+#guard fieldEqual edFieldLinkProg fOp12 fOp11 = some (.i64 0)
 -- operand 8 .Equal(operand 0)
-#guard fieldEqual fOp8 fOp0 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp8 fOp0 = some (.i64 1)
 -- operand 3 .Equal(operand 9)
-#guard fieldEqual fOp3 fOp9 = some (.i64 1)
+#guard fieldEqual edFieldLinkProg fOp3 fOp9 = some (.i64 1)
 -- operand 2 .Equal(operand 8)
-#guard fieldEqual fOp2 fOp8 = some (.i64 0)
+#guard fieldEqual edFieldLinkProg fOp2 fOp8 = some (.i64 0)
 -- v = operand 0; v.Equal(v)
-#guard fieldEqualSelf fOp0 = some (.i64 1)
+#guard fieldEqualSelf edFieldLinkProg fOp0 = some (.i64 1)
 -- v = operand 2; v.Equal(v)
-#guard fieldEqualSelf fOp2 = some (.i64 1)
+#guard fieldEqualSelf edFieldLinkProg fOp2 = some (.i64 1)
 -- v = operand 8; v.Equal(v)
-#guard fieldEqualSelf fOp8 = some (.i64 1)
+#guard fieldEqualSelf edFieldLinkProg fOp8 = some (.i64 1)
 -- v = operand 10; v.Equal(v)
-#guard fieldEqualSelf fOp10 = some (.i64 1)
+#guard fieldEqualSelf edFieldLinkProg fOp10 = some (.i64 1)
 
 /-! ### `Element.IsNegative` -/
 
 -- operand 0 .IsNegative()
-#guard fieldIsNegative fOp0 = some (.i64 0)
+#guard fieldIsNegative edFieldLinkProg fOp0 = some (.i64 0)
 -- operand 1 .IsNegative()
-#guard fieldIsNegative fOp1 = some (.i64 1)
+#guard fieldIsNegative edFieldLinkProg fOp1 = some (.i64 1)
 -- operand 2 .IsNegative()
-#guard fieldIsNegative fOp2 = some (.i64 0)
+#guard fieldIsNegative edFieldLinkProg fOp2 = some (.i64 0)
 -- operand 3 .IsNegative()
-#guard fieldIsNegative fOp3 = some (.i64 0)
+#guard fieldIsNegative edFieldLinkProg fOp3 = some (.i64 0)
 -- operand 4 .IsNegative()
-#guard fieldIsNegative fOp4 = some (.i64 0)
+#guard fieldIsNegative edFieldLinkProg fOp4 = some (.i64 0)
 -- operand 5 .IsNegative()
-#guard fieldIsNegative fOp5 = some (.i64 0)
+#guard fieldIsNegative edFieldLinkProg fOp5 = some (.i64 0)
 -- operand 6 .IsNegative()
-#guard fieldIsNegative fOp6 = some (.i64 0)
+#guard fieldIsNegative edFieldLinkProg fOp6 = some (.i64 0)
 -- operand 7 .IsNegative()
-#guard fieldIsNegative fOp7 = some (.i64 1)
+#guard fieldIsNegative edFieldLinkProg fOp7 = some (.i64 1)
 -- operand 8 .IsNegative()
-#guard fieldIsNegative fOp8 = some (.i64 0)
+#guard fieldIsNegative edFieldLinkProg fOp8 = some (.i64 0)
 -- operand 9 .IsNegative()
-#guard fieldIsNegative fOp9 = some (.i64 0)
+#guard fieldIsNegative edFieldLinkProg fOp9 = some (.i64 0)
 -- operand 10 .IsNegative()
-#guard fieldIsNegative fOp10 = some (.i64 1)
+#guard fieldIsNegative edFieldLinkProg fOp10 = some (.i64 1)
 -- operand 11 .IsNegative()
-#guard fieldIsNegative fOp11 = some (.i64 0)
+#guard fieldIsNegative edFieldLinkProg fOp11 = some (.i64 0)
 -- operand 12 .IsNegative()
-#guard fieldIsNegative fOp12 = some (.i64 0)
+#guard fieldIsNegative edFieldLinkProg fOp12 = some (.i64 0)
 
 /-! ### `Element.Absolute` -/
 
 -- v = operand 3; v.Absolute(operand 0)
-#guard fieldAbsolute fOp3 fOp0 = some #v[0x0, 0x0, 0x0, 0x0, 0x0]
+#guard fieldAbsolute edFieldLinkProg fOp3 fOp0 = some #v[0x0, 0x0, 0x0, 0x0, 0x0]
 -- v = operand 4; v.Absolute(operand 1)
-#guard fieldAbsolute fOp4 fOp1 = some #v[0x7ffffffffffec, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
+#guard fieldAbsolute edFieldLinkProg fOp4 fOp1 = some #v[0x7ffffffffffec, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
 -- v = operand 5; v.Absolute(operand 2)
-#guard fieldAbsolute fOp5 fOp2 = some #v[0x7ffffffffffec, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
+#guard fieldAbsolute edFieldLinkProg fOp5 fOp2 = some #v[0x7ffffffffffec, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
 -- v = operand 6; v.Absolute(operand 3)
-#guard fieldAbsolute fOp6 fOp3 = some #v[0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
+#guard fieldAbsolute edFieldLinkProg fOp6 fOp3 = some #v[0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
 -- v = operand 7; v.Absolute(operand 4)
-#guard fieldAbsolute fOp7 fOp4 = some #v[0x5822107fcfd52, 0x29a0f5f3f164f, 0x4dc76695721d, 0x704bb7b4d7c03, 0x2858149c6e2d1]
+#guard fieldAbsolute edFieldLinkProg fOp7 fOp4 = some #v[0x5822107fcfd52, 0x29a0f5f3f164f, 0x4dc76695721d, 0x704bb7b4d7c03, 0x2858149c6e2d1]
 -- v = operand 8; v.Absolute(operand 5)
-#guard fieldAbsolute fOp8 fOp5 = some #v[0x1d1860d1d68d8, 0x6cb397916001e, 0xd2ac22c4d294, 0x17f48392907a0, 0x447a4189deb99]
+#guard fieldAbsolute edFieldLinkProg fOp8 fOp5 = some #v[0x1d1860d1d68d8, 0x6cb397916001e, 0xd2ac22c4d294, 0x17f48392907a0, 0x447a4189deb99]
 -- v = operand 9; v.Absolute(operand 6)
-#guard fieldAbsolute fOp9 fOp6 = some #v[0x27cc6f3875d04, 0x55aaf95e94627, 0x4ffa2ba517936, 0x15ff183c471d4, 0x621587cb3ad0b]
+#guard fieldAbsolute edFieldLinkProg fOp9 fOp6 = some #v[0x27cc6f3875d04, 0x55aaf95e94627, 0x4ffa2ba517936, 0x15ff183c471d4, 0x621587cb3ad0b]
 -- v = operand 10; v.Absolute(operand 7)
-#guard fieldAbsolute fOp10 fOp7 = some #v[0x36ae55bd9aa14, 0x5897483b1f497, 0x3a36a2bb6e2e4, 0x3c0dada9cde79, 0x6741d5628728c]
+#guard fieldAbsolute edFieldLinkProg fOp10 fOp7 = some #v[0x36ae55bd9aa14, 0x5897483b1f497, 0x3a36a2bb6e2e4, 0x3c0dada9cde79, 0x6741d5628728c]
 -- v = operand 11; v.Absolute(operand 8)
-#guard fieldAbsolute fOp11 fOp8 = some #v[0x7ffffffffffed, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
+#guard fieldAbsolute edFieldLinkProg fOp11 fOp8 = some #v[0x7ffffffffffed, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
 -- v = operand 12; v.Absolute(operand 9)
-#guard fieldAbsolute fOp12 fOp9 = some #v[0x12, 0x0, 0x0, 0x0, 0x0]
+#guard fieldAbsolute edFieldLinkProg fOp12 fOp9 = some #v[0x12, 0x0, 0x0, 0x0, 0x0]
 -- v = operand 0; v.Absolute(operand 10)
-#guard fieldAbsolute fOp0 fOp10 = some #v[0x7ffffffffffee, 0x8000000000000, 0x8000000000000, 0x8000000000000, 0x8000000000000]
+#guard fieldAbsolute edFieldLinkProg fOp0 fOp10 = some #v[0x7ffffffffffee, 0x8000000000000, 0x8000000000000, 0x8000000000000, 0x8000000000000]
 -- v = operand 1; v.Absolute(operand 11)
-#guard fieldAbsolute fOp1 fOp11 = some #v[0x2, 0x0, 0x0, 0x0, 0x0]
+#guard fieldAbsolute edFieldLinkProg fOp1 fOp11 = some #v[0x2, 0x0, 0x0, 0x0, 0x0]
 -- v = operand 2; v.Absolute(operand 12)
-#guard fieldAbsolute fOp2 fOp12 = some #v[0x4, 0x0, 0x0, 0x0, 0x0]
+#guard fieldAbsolute edFieldLinkProg fOp2 fOp12 = some #v[0x4, 0x0, 0x0, 0x0, 0x0]
 -- v = operand 1; v.Absolute(v)
-#guard fieldAbsoluteSelf fOp1 = some #v[0x7ffffffffffec, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
+#guard fieldAbsoluteSelf edFieldLinkProg fOp1 = some #v[0x7ffffffffffec, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
 -- v = operand 2; v.Absolute(v)
-#guard fieldAbsoluteSelf fOp2 = some #v[0x7ffffffffffec, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
+#guard fieldAbsoluteSelf edFieldLinkProg fOp2 = some #v[0x7ffffffffffec, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff]
 -- v = operand 4; v.Absolute(v)
-#guard fieldAbsoluteSelf fOp4 = some #v[0x5822107fcfd52, 0x29a0f5f3f164f, 0x4dc76695721d, 0x704bb7b4d7c03, 0x2858149c6e2d1]
+#guard fieldAbsoluteSelf edFieldLinkProg fOp4 = some #v[0x5822107fcfd52, 0x29a0f5f3f164f, 0x4dc76695721d, 0x704bb7b4d7c03, 0x2858149c6e2d1]
 
 /-! ### `Element.SqrtRatio`, both results -/
 
 -- r = operand 3; r.SqrtRatio(operand 12, operand 1): 4/1, a square
-#guard fieldSqrtRatio fOp3 fOp12 fOp1 = some (#v[0x7ffffffffffef, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff], .i64 1)
+#guard fieldSqrtRatio edFieldLinkProg fOp3 fOp12 fOp1 = some (#v[0x7ffffffffffef, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff], .i64 1)
 -- r = operand 3; r.SqrtRatio(operand 11, operand 1): 2/1, not a square
-#guard fieldSqrtRatio fOp3 fOp11 fOp1 = some (#v[0x1e4d8b5f15f3c, 0x72a5a0370e762, 0x10a16342f39f, 0x7a6a597fb361, 0x547cdb7fb03e2], .i64 0)
+#guard fieldSqrtRatio edFieldLinkProg fOp3 fOp11 fOp1 = some (#v[0x1e4d8b5f15f3c, 0x72a5a0370e762, 0x10a16342f39f, 0x7a6a597fb361, 0x547cdb7fb03e2], .i64 0)
 -- r = operand 5; r.SqrtRatio(operand 2, operand 1): -1/1, a square (the root is a multiple of sqrt(-1))
-#guard fieldSqrtRatio fOp5 fOp2 fOp1 = some (#v[0x61b274a0ea0b0, 0xd5a5fc8f189d, 0x7ef5e9cbd0c60, 0x78595a6804c9e, 0x2b8324804fc1d], .i64 1)
+#guard fieldSqrtRatio edFieldLinkProg fOp5 fOp2 fOp1 = some (#v[0x61b274a0ea0b0, 0xd5a5fc8f189d, 0x7ef5e9cbd0c60, 0x78595a6804c9e, 0x2b8324804fc1d], .i64 1)
 -- r = operand 6; r.SqrtRatio(operand 0, operand 1): 0/1
-#guard fieldSqrtRatio fOp6 fOp0 fOp1 = some (#v[0x0, 0x0, 0x0, 0x0, 0x0], .i64 1)
+#guard fieldSqrtRatio edFieldLinkProg fOp6 fOp0 fOp1 = some (#v[0x0, 0x0, 0x0, 0x0, 0x0], .i64 1)
 -- r = operand 7; r.SqrtRatio(operand 1, operand 0): 1/0
-#guard fieldSqrtRatio fOp7 fOp1 fOp0 = some (#v[0x0, 0x0, 0x0, 0x0, 0x0], .i64 0)
+#guard fieldSqrtRatio edFieldLinkProg fOp7 fOp1 fOp0 = some (#v[0x0, 0x0, 0x0, 0x0, 0x0], .i64 0)
 -- r = operand 4; r.SqrtRatio(operand 0, operand 0): 0/0
-#guard fieldSqrtRatio fOp4 fOp0 fOp0 = some (#v[0x0, 0x0, 0x0, 0x0, 0x0], .i64 1)
+#guard fieldSqrtRatio edFieldLinkProg fOp4 fOp0 fOp0 = some (#v[0x0, 0x0, 0x0, 0x0, 0x0], .i64 1)
 -- r = operand 2; r.SqrtRatio(operand 4, operand 5): pseudo-random
-#guard fieldSqrtRatio fOp2 fOp4 fOp5 = some (#v[0x314963e12cf10, 0x6588e83d4f249, 0x5e3273984e639, 0x1aa8885f89b6c, 0x414e8d3ec92c1], .i64 1)
+#guard fieldSqrtRatio edFieldLinkProg fOp2 fOp4 fOp5 = some (#v[0x314963e12cf10, 0x6588e83d4f249, 0x5e3273984e639, 0x1aa8885f89b6c, 0x414e8d3ec92c1], .i64 1)
 -- r = operand 1; r.SqrtRatio(operand 6, operand 7): pseudo-random
-#guard fieldSqrtRatio fOp1 fOp6 fOp7 = some (#v[0x65ed83da5587c, 0x1ab1cd7c58d4a, 0x1b43605e23be2, 0x3d2ff49310fb0, 0x286a6177d9494], .i64 1)
+#guard fieldSqrtRatio edFieldLinkProg fOp1 fOp6 fOp7 = some (#v[0x65ed83da5587c, 0x1ab1cd7c58d4a, 0x1b43605e23be2, 0x3d2ff49310fb0, 0x286a6177d9494], .i64 1)
 
 /-! ### `byteorder.LEPutUint64` -/
 
 -- LEPutUint64(a[0:8], 0x102030405060708), a = [0, 0, 0, 0, 0, 0, 0, 0]
-#guard lePutUint64 [0, 0, 0, 0, 0, 0, 0, 0] 0 8 0x102030405060708 = some [8, 7, 6, 5, 4, 3, 2, 1]
+#guard lePutUint64 byteorderProg [0, 0, 0, 0, 0, 0, 0, 0] 0 8 0x102030405060708 = some [8, 7, 6, 5, 4, 3, 2, 1]
 -- LEPutUint64(a[0:8], 0x0), a = [0, 0, 0, 0, 0, 0, 0, 0]
-#guard lePutUint64 [0, 0, 0, 0, 0, 0, 0, 0] 0 8 0x0 = some [0, 0, 0, 0, 0, 0, 0, 0]
+#guard lePutUint64 byteorderProg [0, 0, 0, 0, 0, 0, 0, 0] 0 8 0x0 = some [0, 0, 0, 0, 0, 0, 0, 0]
 -- LEPutUint64(a[0:8], 0xffffffffffffffff), a = [0, 0, 0, 0, 0, 0, 0, 0]
-#guard lePutUint64 [0, 0, 0, 0, 0, 0, 0, 0] 0 8 0xffffffffffffffff = some [255, 255, 255, 255, 255, 255, 255, 255]
+#guard lePutUint64 byteorderProg [0, 0, 0, 0, 0, 0, 0, 0] 0 8 0xffffffffffffffff = some [255, 255, 255, 255, 255, 255, 255, 255]
 -- LEPutUint64(a[1:9], 0x102030405060708), a = [170, 170, 170, 170, 170, 170, 170, 170, 170, 170]
-#guard lePutUint64 [170, 170, 170, 170, 170, 170, 170, 170, 170, 170] 1 8 0x102030405060708 = some [170, 8, 7, 6, 5, 4, 3, 2, 1, 170]
+#guard lePutUint64 byteorderProg [170, 170, 170, 170, 170, 170, 170, 170, 170, 170] 1 8 0x102030405060708 = some [170, 8, 7, 6, 5, 4, 3, 2, 1, 170]
 -- LEPutUint64(a[2:10], 0x1), a = [170, 170, 170, 170, 170, 170, 170, 170, 170, 170]
-#guard lePutUint64 [170, 170, 170, 170, 170, 170, 170, 170, 170, 170] 2 8 0x1 = some [170, 170, 1, 0, 0, 0, 0, 0, 0, 0]
+#guard lePutUint64 byteorderProg [170, 170, 170, 170, 170, 170, 170, 170, 170, 170] 2 8 0x1 = some [170, 170, 1, 0, 0, 0, 0, 0, 0, 0]
 -- LEPutUint64(a[0:16], 0x8000000000000001), a = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-#guard lePutUint64 [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] 0 16 0x8000000000000001 = some [1, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard lePutUint64 byteorderProg [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] 0 16 0x8000000000000001 = some [1, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0]
 -- LEPutUint64(a[1:8], 0x102030405060708), a = [170, 170, 170, 170, 170, 170, 170, 170, 170, 170]: panics
-#guard lePutUint64Panics [170, 170, 170, 170, 170, 170, 170, 170, 170, 170] 1 7 0x102030405060708
+#guard lePutUint64Panics byteorderProg [170, 170, 170, 170, 170, 170, 170, 170, 170, 170] 1 7 0x102030405060708
 -- LEPutUint64(a[0:7], 0x1), a = [0, 0, 0, 0, 0, 0, 0]: panics
-#guard lePutUint64Panics [0, 0, 0, 0, 0, 0, 0] 0 7 0x1
+#guard lePutUint64Panics byteorderProg [0, 0, 0, 0, 0, 0, 0] 0 7 0x1
 -- LEPutUint64(a[10:10], 0x1), a = [170, 170, 170, 170, 170, 170, 170, 170, 170, 170]: panics
-#guard lePutUint64Panics [170, 170, 170, 170, 170, 170, 170, 170, 170, 170] 10 0 0x1
+#guard lePutUint64Panics byteorderProg [170, 170, 170, 170, 170, 170, 170, 170, 170, 170] 10 0 0x1
 
 /-! ## P-224 -/
 
@@ -974,35 +974,35 @@ def p521Op9 : Vector UInt64 9 := #v[0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x20
 /-! ## `subtle.ConstantTimeCompare` -/
 
 -- equal, 16 bytes, two arrays
-#guard ctCompare [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (1, 0, 16) = some (.i64 1)
+#guard ctCompare subtleLinkProg [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (1, 0, 16) = some (.i64 1)
 -- unequal in the first byte
-#guard ctCompare [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], [129, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (1, 0, 16) = some (.i64 0)
+#guard ctCompare subtleLinkProg [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], [129, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (1, 0, 16) = some (.i64 0)
 -- unequal in the last byte
-#guard ctCompare [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17]] (0, 0, 16) (1, 0, 16) = some (.i64 0)
+#guard ctCompare subtleLinkProg [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17]] (0, 0, 16) (1, 0, 16) = some (.i64 0)
 -- unequal in a middle byte
-#guard ctCompare [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 0, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (1, 0, 16) = some (.i64 0)
+#guard ctCompare subtleLinkProg [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 0, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (1, 0, 16) = some (.i64 0)
 -- different lengths, equal prefix
-#guard ctCompare [[1, 2, 3], [1, 2, 3, 4]] (0, 0, 3) (1, 0, 4) = some (.i64 0)
+#guard ctCompare subtleLinkProg [[1, 2, 3], [1, 2, 3, 4]] (0, 0, 3) (1, 0, 4) = some (.i64 0)
 -- different lengths, the second longer by one, windows of one array
-#guard ctCompare [[1, 2, 3, 4, 5, 6, 7, 8]] (0, 0, 4) (0, 0, 5) = some (.i64 0)
+#guard ctCompare subtleLinkProg [[1, 2, 3, 4, 5, 6, 7, 8]] (0, 0, 4) (0, 0, 5) = some (.i64 0)
 -- empty and non-empty
-#guard ctCompare [[], [1]] (0, 0, 0) (1, 0, 1) = some (.i64 0)
+#guard ctCompare subtleLinkProg [[], [1]] (0, 0, 0) (1, 0, 1) = some (.i64 0)
 -- both empty, two arrays
-#guard ctCompare [[], []] (0, 0, 0) (1, 0, 0) = some (.i64 1)
+#guard ctCompare subtleLinkProg [[], []] (0, 0, 0) (1, 0, 0) = some (.i64 1)
 -- both empty windows of a non-empty array
-#guard ctCompare [[1, 2, 3, 4]] (0, 1, 0) (0, 3, 0) = some (.i64 1)
+#guard ctCompare subtleLinkProg [[1, 2, 3, 4]] (0, 1, 0) (0, 3, 0) = some (.i64 1)
 -- one slice passed twice
-#guard ctCompare [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (0, 0, 16) = some (.i64 1)
+#guard ctCompare subtleLinkProg [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (0, 0, 16) = some (.i64 1)
 -- one empty slice passed twice
-#guard ctCompare [[]] (0, 0, 0) (0, 0, 0) = some (.i64 1)
+#guard ctCompare subtleLinkProg [[]] (0, 0, 0) (0, 0, 0) = some (.i64 1)
 -- overlapping windows of one array, equal
-#guard ctCompare [[1, 2, 1, 2, 1, 2]] (0, 0, 4) (0, 2, 4) = some (.i64 1)
+#guard ctCompare subtleLinkProg [[1, 2, 1, 2, 1, 2]] (0, 0, 4) (0, 2, 4) = some (.i64 1)
 -- overlapping windows of one array, unequal
-#guard ctCompare [[1, 2, 1, 2, 1, 2]] (0, 0, 3) (0, 1, 3) = some (.i64 0)
+#guard ctCompare subtleLinkProg [[1, 2, 1, 2, 1, 2]] (0, 0, 3) (0, 1, 3) = some (.i64 0)
 -- all 0xff against all 0
-#guard ctCompare [[255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]] (0, 0, 32) (1, 0, 32) = some (.i64 0)
+#guard ctCompare subtleLinkProg [[255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]] (0, 0, 32) (1, 0, 32) = some (.i64 0)
 -- all 0xff, equal
-#guard ctCompare [[255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255], [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]] (0, 0, 32) (1, 0, 32) = some (.i64 1)
+#guard ctCompare subtleLinkProg [[255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255], [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]] (0, 0, 32) (1, 0, 32) = some (.i64 1)
 
 /-! ## `copy`
 
@@ -1103,10 +1103,10 @@ set_option maxRecDepth 100000 in
 /-- 15 of the vectors above, checked again by the kernel: `decide +kernel`
     reduces each run of the evaluator in the kernel itself. -/
 theorem slices_kat_kernel :
-    [ decide (lePutUint64 [0, 0, 0, 0, 0, 0, 0, 0] 0 8 0x102030405060708 = some [8, 7, 6, 5, 4, 3, 2, 1])
-    , decide (lePutUint64Panics [170, 170, 170, 170, 170, 170, 170, 170, 170, 170] 1 7 0x102030405060708)
-    , decide (ctCompare [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (1, 0, 16) = some (.i64 1))
-    , decide (ctCompare [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (0, 0, 16) = some (.i64 1))
+    [ decide (lePutUint64 byteorderProg [0, 0, 0, 0, 0, 0, 0, 0] 0 8 0x102030405060708 = some [8, 7, 6, 5, 4, 3, 2, 1])
+    , decide (lePutUint64Panics byteorderProg [170, 170, 170, 170, 170, 170, 170, 170, 170, 170] 1 7 0x102030405060708)
+    , decide (ctCompare subtleLinkProg [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (1, 0, 16) = some (.i64 1))
+    , decide (ctCompare subtleLinkProg [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (0, 0, 16) = some (.i64 1))
     , decide (runSlices drvProg 1 "drv.copyUp" [[1, 2, 3, 4, 5, 6, 7, 8]] [.sl 0 0 8] = some (some (.i64 7), [[1, 1, 2, 3, 4, 5, 6, 7]]))
     , decide (runSlices drvProg 1 "drv.copyHalvesUp" [[1, 2, 3, 4, 5, 6, 7, 8]] [.sl 0 0 8] = some (some (.i64 4), [[1, 2, 1, 2, 3, 4, 7, 8]]))
     , decide (fiatInvert p256LinkProg "p256InvertEndianness" [1, 2] 0 2 = some [2, 1])
@@ -1115,9 +1115,9 @@ theorem slices_kat_kernel :
     , decide (runElement p256LinkProg "P256Element.Set" p256Op2 [p256Op0] = some #v[0x0, 0x0, 0x0, 0x0])
     , decide (fiatBytes p256LinkProg "P256Element.Bytes" p256Op2 = some [255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 254])
     , decide (fiatEqual p256LinkProg "P256Element.Equal" p256Op9 p256Op1 = some (.i64 1))
-    , decide (fieldBytes fOp3 = some [18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
-    , decide (fieldIsNegative fOp2 = some (.i64 0))
-    , decide (fieldEqual fOp8 fOp0 = some (.i64 1))
+    , decide (fieldBytes edFieldLinkProg fOp3 = some [18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    , decide (fieldIsNegative edFieldLinkProg fOp2 = some (.i64 0))
+    , decide (fieldEqual edFieldLinkProg fOp8 fOp0 = some (.i64 1))
     ].all id = true := by
   decide +kernel
 

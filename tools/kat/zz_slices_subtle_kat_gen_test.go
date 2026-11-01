@@ -199,7 +199,7 @@ func TestGenSlicesSubtleKAT(t *testing.T) {
 				t.Fatalf("ConstantTimeCompare changed its input: %s", desc)
 			}
 		}
-		g.emit("ConstantTimeCompare", desc, fmt.Sprintf("ctCompare %s (%d, %d, %d) (%d, %d, %d) = some (.i64 %d)",
+		g.emit("ConstantTimeCompare", desc, fmt.Sprintf("ctCompare subtleLinkProg %s (%d, %d, %d) (%d, %d, %d) = some (.i64 %d)",
 			cellsLit(before), x[0], x[1], x[2], y[0], y[1], y[2], r))
 	}
 	a16 := seq(1, 16)

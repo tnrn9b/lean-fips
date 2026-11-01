@@ -149,10 +149,10 @@ TOTAL="$(awk '{ s += $NF } END { print s }' "$TMP/field.counts" "$TMP/fiat.count
 # about 3.5 s; P-256 `Equal` and `Bytes`, which run the fiat Montgomery
 # reduction, are the dearest).
 KERNEL_PREFIXES=(
-  'lePutUint64 '
-  'lePutUint64Panics '
-  'ctCompare '
-  'ctCompare [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] '
+  'lePutUint64 byteorderProg '
+  'lePutUint64Panics byteorderProg '
+  'ctCompare subtleLinkProg '
+  'ctCompare subtleLinkProg [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] '
   'runSlices drvProg 1 "drv.copyUp" '
   'runSlices drvProg 1 "drv.copyHalvesUp" '
   'fiatInvert p256LinkProg "p256InvertEndianness" [1, 2] '
@@ -161,9 +161,9 @@ KERNEL_PREFIXES=(
   'runElement p256LinkProg "P256Element.Set" '
   'fiatBytes p256LinkProg "P256Element.Bytes" p256Op2 '
   'fiatEqual p256LinkProg "P256Element.Equal" p256Op9 p256Op1 '
-  'fieldBytes fOp3 '
-  'fieldIsNegative fOp2 '
-  'fieldEqual fOp8 fOp0 '
+  'fieldBytes edFieldLinkProg fOp3 '
+  'fieldIsNegative edFieldLinkProg fOp2 '
+  'fieldEqual edFieldLinkProg fOp8 fOp0 '
 )
 KERNEL=()
 for p in "${KERNEL_PREFIXES[@]}"; do
@@ -244,7 +244,7 @@ $COUNTS
 -/
 import GoFips140Lean.Phase1.SliceHarness
 
-open Go Go.Surface Go.Phase1.Slices Go.Phase1.NistecFiat
+open Go Go.Surface Go.Phase1.Slices Go.Phase1.NistecFiat Go.Phase1.Edwards25519
 
 namespace Tests.SlicesKAT
 

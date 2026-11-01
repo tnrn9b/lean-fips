@@ -125,7 +125,7 @@ func TestGenSlicesFieldKAT(t *testing.T) {
 		if *v != *e {
 			t.Fatalf("Bytes changed its receiver")
 		}
-		g.emit("Element.Bytes", fmt.Sprintf("operand %d .Bytes()", i), fmt.Sprintf("fieldBytes %s = some %s", slOp(i), slBytes(bs)))
+		g.emit("Element.Bytes", fmt.Sprintf("operand %d .Bytes()", i), fmt.Sprintf("fieldBytes edFieldLinkProg %s = some %s", slOp(i), slBytes(bs)))
 	}
 	b.WriteString("\n")
 
@@ -133,7 +133,7 @@ func TestGenSlicesFieldKAT(t *testing.T) {
 	eq := func(i, j int) {
 		r := clone(ops[i]).Equal(clone(ops[j]))
 		g.emit("Element.Equal", fmt.Sprintf("operand %d .Equal(operand %d)", i, j),
-			fmt.Sprintf("fieldEqual %s %s = some (.i64 %d)", slOp(i), slOp(j), r))
+			fmt.Sprintf("fieldEqual edFieldLinkProg %s %s = some (.i64 %d)", slOp(i), slOp(j), r))
 	}
 	for i := range ops {
 		eq(i, i)
@@ -149,7 +149,7 @@ func TestGenSlicesFieldKAT(t *testing.T) {
 		v := clone(ops[i])
 		r := v.Equal(v)
 		g.emit("Element.Equal", fmt.Sprintf("v = operand %d; v.Equal(v)", i),
-			fmt.Sprintf("fieldEqualSelf %s = some (.i64 %d)", slOp(i), r))
+			fmt.Sprintf("fieldEqualSelf edFieldLinkProg %s = some (.i64 %d)", slOp(i), r))
 	}
 	b.WriteString("\n")
 
@@ -157,7 +157,7 @@ func TestGenSlicesFieldKAT(t *testing.T) {
 	for i, e := range ops {
 		r := clone(e).IsNegative()
 		g.emit("Element.IsNegative", fmt.Sprintf("operand %d .IsNegative()", i),
-			fmt.Sprintf("fieldIsNegative %s = some (.i64 %d)", slOp(i), r))
+			fmt.Sprintf("fieldIsNegative edFieldLinkProg %s = some (.i64 %d)", slOp(i), r))
 	}
 	b.WriteString("\n")
 
@@ -169,13 +169,13 @@ func TestGenSlicesFieldKAT(t *testing.T) {
 			t.Fatalf("Absolute did not return its receiver")
 		}
 		g.emit("Element.Absolute", fmt.Sprintf("v = operand %d; v.Absolute(operand %d)", r, i),
-			fmt.Sprintf("fieldAbsolute %s %s = some %s", slOp(r), slOp(i), slLimbs(v)))
+			fmt.Sprintf("fieldAbsolute edFieldLinkProg %s %s = some %s", slOp(r), slOp(i), slLimbs(v)))
 	}
 	for _, i := range []int{1, 2, 4} {
 		v := clone(ops[i])
 		v.Absolute(v)
 		g.emit("Element.Absolute", fmt.Sprintf("v = operand %d; v.Absolute(v)", i),
-			fmt.Sprintf("fieldAbsoluteSelf %s = some %s", slOp(i), slLimbs(v)))
+			fmt.Sprintf("fieldAbsoluteSelf edFieldLinkProg %s = some %s", slOp(i), slLimbs(v)))
 	}
 	b.WriteString("\n")
 
@@ -187,7 +187,7 @@ func TestGenSlicesFieldKAT(t *testing.T) {
 			t.Fatalf("SqrtRatio did not return its receiver")
 		}
 		g.emit("Element.SqrtRatio", fmt.Sprintf("r = operand %d; r.SqrtRatio(operand %d, operand %d): %s", r, u, v, what),
-			fmt.Sprintf("fieldSqrtRatio %s %s %s = some (%s, .i64 %d)", slOp(r), slOp(u), slOp(v), slLimbs(rr), was))
+			fmt.Sprintf("fieldSqrtRatio edFieldLinkProg %s %s %s = some (%s, .i64 %d)", slOp(r), slOp(u), slOp(v), slLimbs(rr), was))
 	}
 	sq(3, 12, 1, "4/1, a square")
 	sq(3, 11, 1, "2/1, not a square")
@@ -216,10 +216,10 @@ func TestGenSlicesFieldKAT(t *testing.T) {
 		desc := fmt.Sprintf("LEPutUint64(a[%d:%d], 0x%x), a = %s", off, off+n, v, slBytes(arr))
 		if panicked {
 			g.emit("byteorder.LEPutUint64", desc+": panics",
-				fmt.Sprintf("lePutUint64Panics %s %d %d 0x%x", slBytes(arr), off, n, v))
+				fmt.Sprintf("lePutUint64Panics byteorderProg %s %d %d 0x%x", slBytes(arr), off, n, v))
 		} else {
 			g.emit("byteorder.LEPutUint64", desc,
-				fmt.Sprintf("lePutUint64 %s %d %d 0x%x = some %s", slBytes(arr), off, n, v, slBytes(after)))
+				fmt.Sprintf("lePutUint64 byteorderProg %s %d %d 0x%x = some %s", slBytes(arr), off, n, v, slBytes(after)))
 		}
 	}
 	zero8 := make([]byte, 8)

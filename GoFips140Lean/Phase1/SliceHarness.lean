@@ -94,23 +94,27 @@ open Go.Phase1.Edwards25519 in
     `ConstantTimeByteEq`, translated from source. -/
 def subtleLinkProg : Program := linkFuncs [edSubtlePkg]
 
-/-- `byteorder.LEPutUint64(a[off:off+len], v)` on the array `a`: its bytes
-    after the call, or `none` unless the call returns normally. -/
-def lePutUint64 (a : List UInt8) (off len : Nat) (v : UInt64) : Option (List UInt8) :=
-  match runSlices byteorderProg 1 "byteorder.LEPutUint64" [a] [.sl 0 off len, .val (.u64 v)] with
+/-- `byteorder.LEPutUint64(a[off:off+len], v)` on the array `a`, run in
+    `prog` (`byteorderProg`): its bytes after the call, or `none` unless the
+    call returns normally. -/
+def lePutUint64 (prog : Program) (a : List UInt8) (off len : Nat) (v : UInt64) :
+    Option (List UInt8) :=
+  match runSlices prog 1 "byteorder.LEPutUint64" [a] [.sl 0 off len, .val (.u64 v)] with
   | some (none, [a']) => some a'
   | _ => none
 
 /-- `byteorder.LEPutUint64(a[off:off+len], v)` panics. -/
-def lePutUint64Panics (a : List UInt8) (off len : Nat) (v : UInt64) : Bool :=
-  slicesPanic byteorderProg 1 "byteorder.LEPutUint64" [a] [.sl 0 off len, .val (.u64 v)]
+def lePutUint64Panics (prog : Program) (a : List UInt8) (off len : Nat) (v : UInt64) : Bool :=
+  slicesPanic prog 1 "byteorder.LEPutUint64" [a] [.sl 0 off len, .val (.u64 v)]
 
 /-- `subtle.ConstantTimeCompare(x, y)`, with `x` and `y` slices
     `(cell, off, len)` of the byte arrays `cells` (the same cell, for an
-    aliased call). The `int` it returns; `none` unless the call returns
-    normally and leaves every array as it was. -/
-def ctCompare (cells : List (List UInt8)) (x y : Nat × Nat × Nat) : Option GoValue :=
-  match runSlices subtleLinkProg 2 "subtle.ConstantTimeCompare" cells
+    aliased call), run in `prog` (`subtleLinkProg`). The `int` it returns;
+    `none` unless the call returns normally and leaves every array as it
+    was. -/
+def ctCompare (prog : Program) (cells : List (List UInt8)) (x y : Nat × Nat × Nat) :
+    Option GoValue :=
+  match runSlices prog 2 "subtle.ConstantTimeCompare" cells
       [.sl x.1 x.2.1 x.2.2, .sl y.1 y.2.1 y.2.2] with
   | some (some v, cells') => if cells' = cells then some v else none
   | _ => none
@@ -130,28 +134,30 @@ open Go.Phase1.Edwards25519
     measure it. -/
 def fieldLinkFuel : Nat := 9
 
-/-- Run `f` of the linked field program on `Element` operands. -/
-def runFieldLink (vals : List (Vector UInt64 5)) (f : String) (args : List Arg)
+/-- Run `f` of `prog`, the linked field program `edFieldLinkProg`, with its
+    package variables, on `Element` operands. Each harness below takes the
+    program as its first argument, as the fiat harnesses do. -/
+def runFieldLink (prog : Program) (vals : List (Vector UInt64 5)) (f : String) (args : List Arg)
     (fuel : Nat := fieldLinkFuel) : Option Outcome :=
-  runIn edFieldLinkGlobals edFieldLinkProg f (vals.map elementValue) args fuel
+  runIn edFieldLinkGlobals prog f (vals.map elementValue) args fuel
 
 /-- `v.Bytes()`: the bytes of the slice it returns. `none` unless the call
     returns normally and leaves `v` unchanged. -/
-def fieldBytes (v : Vector UInt64 5) : Option (List UInt8) := do
-  let o ← runFieldLink [v] "Element.Bytes" [.ref 0]
+def fieldBytes (prog : Program) (v : Vector UInt64 5) : Option (List UInt8) := do
+  let o ← runFieldLink prog [v] "Element.Bytes" [.ref 0]
   if o.vars = [elementValue v] then sliceBytes? (heapState o.heap) (← o.ret) else none
 
 /-- `v.Equal(u)`: the `int` it returns. -/
-def fieldEqual (v u : Vector UInt64 5) : Option GoValue :=
-  (runFieldLink [v, u] "Element.Equal" [.ref 0, .ref 1]).bind Outcome.ret
+def fieldEqual (prog : Program) (v u : Vector UInt64 5) : Option GoValue :=
+  (runFieldLink prog [v, u] "Element.Equal" [.ref 0, .ref 1]).bind Outcome.ret
 
 /-- `v.Equal(v)`, one operand passed twice. -/
-def fieldEqualSelf (v : Vector UInt64 5) : Option GoValue :=
-  (runFieldLink [v] "Element.Equal" [.ref 0, .ref 0]).bind Outcome.ret
+def fieldEqualSelf (prog : Program) (v : Vector UInt64 5) : Option GoValue :=
+  (runFieldLink prog [v] "Element.Equal" [.ref 0, .ref 0]).bind Outcome.ret
 
 /-- `v.IsNegative()`: the `int` it returns. -/
-def fieldIsNegative (v : Vector UInt64 5) : Option GoValue :=
-  (runFieldLink [v] "Element.IsNegative" [.ref 0]).bind Outcome.ret
+def fieldIsNegative (prog : Program) (v : Vector UInt64 5) : Option GoValue :=
+  (runFieldLink prog [v] "Element.IsNegative" [.ref 0]).bind Outcome.ret
 
 /-- The limbs of operand 0 after a run that returned a pointer to it. -/
 def recvLimbs (o : Outcome) : Option (Vector UInt64 5) :=
@@ -160,17 +166,18 @@ def recvLimbs (o : Outcome) : Option (Vector UInt64 5) :=
   | _, _ => none
 
 /-- `v.Absolute(u)`: `v`'s limbs after the call, which returns `v`. -/
-def fieldAbsolute (v u : Vector UInt64 5) : Option (Vector UInt64 5) :=
-  (runFieldLink [v, u] "Element.Absolute" [.ref 0, .ref 1]).bind recvLimbs
+def fieldAbsolute (prog : Program) (v u : Vector UInt64 5) : Option (Vector UInt64 5) :=
+  (runFieldLink prog [v, u] "Element.Absolute" [.ref 0, .ref 1]).bind recvLimbs
 
 /-- `v.Absolute(v)`. -/
-def fieldAbsoluteSelf (v : Vector UInt64 5) : Option (Vector UInt64 5) :=
-  (runFieldLink [v] "Element.Absolute" [.ref 0, .ref 0]).bind recvLimbs
+def fieldAbsoluteSelf (prog : Program) (v : Vector UInt64 5) : Option (Vector UInt64 5) :=
+  (runFieldLink prog [v] "Element.Absolute" [.ref 0, .ref 0]).bind recvLimbs
 
 /-- `r.SqrtRatio(u, v)`: `r`'s limbs after the call, which returns `r` as
     its first result, and its second result, `wasSquare`. -/
-def fieldSqrtRatio (r u v : Vector UInt64 5) : Option (Vector UInt64 5 × GoValue) := do
-  let o ← runFieldLink [r, u, v] "Element.SqrtRatio" [.ref 0, .ref 1, .ref 2]
+def fieldSqrtRatio (prog : Program) (r u v : Vector UInt64 5) :
+    Option (Vector UInt64 5 × GoValue) := do
+  let o ← runFieldLink prog [r, u, v] "Element.SqrtRatio" [.ref 0, .ref 1, .ref 2]
   match o.ret with
   | some (.strct [(_, p), (_, w)]) =>
       let l ← recvLimbs { o with ret := some p }
