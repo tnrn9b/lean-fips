@@ -5512,7 +5512,12 @@ declarations are not translated either:
   encoding is `Point.bytes`'s: y/z with the sign of x/z in bit 255, by
   `Invert`, `Multiply`, `Bytes` and `IsNegative`. Go leaves `identity`'s x
   and t as the limbs of 2^255 - 19, 0 but not reduced, so its coordinates
-  are compared by their encodings, not their limbs.
+  are compared by their encodings. For both points the extended-coordinates
+  relation X·Y = Z·T and the curve equation -X² + Y² = Z² + d·T² hold, by
+  `Multiply`, `Square`, `Add`, `Subtract` and `Bytes`. And the limbs: every
+  limb of `d`, `identity` and `generator` is below 2^51, and the integer the
+  limbs spell is below p for every element but `identity`'s x and t, where
+  it is exactly p.
 * **The kernel.** `point_vars_kernel` checks the four facts by `decide
   +kernel`, except that it does not run `Invert`: reducing `Invert` (about
   265 field operations) in the kernel passed 16 GB in under five minutes
@@ -5521,12 +5526,21 @@ declarations are not translated either:
   `Multiply` and `Bytes`), and encodes with it; that `Invert` returns
   exactly that value is a `#guard`, run by the interpreter. A field element
   has one inverse, so the kernel's encoding is y/z with the sign of x/z.
-* **What is assumed.** A field element has one encoding, and a point on
-  the curve one encoding, so the checks pin the values. What is left is that
-  Go's `SetBytes` returns the element or point whose encoding is its input:
-  the round trip Go's own tests check. If it did not (if `SetBytes` returned
-  another representative of the same point), the program would still run
-  on the value Go computes, since the limbs are Go's own.
+* **Why the checks pin the values.** A field element has one encoding, so
+  `Bytes` fixes `d` and `identity`'s coordinates. A point's encoding alone
+  fixes only y/z and the sign of x/z: it is the curve equation (with z ≠ 0,
+  which the inverse check shows) that fixes (x/z)², and so x/z, and the
+  relation X·Y = Z·T that fixes T/Z. Without those two checks, wrong x or t
+  limbs for `generator` would pass. For the limbs: a field value has one
+  limb vector with limbs below 2^51 spelling an integer below p, and 0 has
+  one more, spelling p; so the limb checks fix the limbs the program runs
+  on, not only their values. (The bounds are checked on these constants;
+  no claim is made here about the form Go's `SetBytes` gives in general.)
+* **What is assumed.** That Go's `SetBytes` returns the element or point
+  whose encoding is its input: the round trip Go's own tests check. If it
+  did not, the program would still run on the values Go computes, since the
+  limbs are Go's own; only their tie to the bytes written in the source
+  would be lost.
 
 ### Kernel times and memory
 
@@ -5538,6 +5552,6 @@ the declaration alone, two runs, one job at a time:
 | `eval_mul_lit` | 3.99 s | 3.98 s, 3.94 s |
 | `p256Mul_eval` | 3.97 s | 3.91 s, 3.94 s |
 | `add64_source` | 45.5 ms | 44.8 ms, 45.8 ms |
-| `point_vars_kernel` | (new) | 9.21 s, 9.28 s; the whole `lean` process 3.95 GB |
+| `point_vars_kernel` | (new) | 18.7 s, 19.0 s; the whole `lean` process 6.49 GB |
 
 `p256_kat_kernel` keeps its limit of 400000 heartbeats.

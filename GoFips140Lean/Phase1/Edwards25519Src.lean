@@ -1878,9 +1878,12 @@ def edwards25519LinkPkg : Go.Pkg :=
 -- `edwards25519LinkSigs`, the list both tables are built from, is variadic.
 #guard edwards25519LinkSigs.filterMap (fun s => if s.variadic then (Go.Lower.sigKey s).toOption
   else none) = edwards25519LinkPkg.variadic
--- Each package variable has one name, and no type is named like one.
+-- Each package variable has one name, which, as `Go.Lower.nameOk` asks of a
+-- package variable declared `x := &T{…}`, is not `_`, `bits` or `errors`, nor
+-- the name of a type or of a package constant.
 #guard Go.allDistinct (edwards25519LinkVarTypes.map Prod.fst) &&
-  edwards25519LinkVarTypes.all fun (n, _) => (edwards25519LinkTypeTable.lookup n).isNone
+  edwards25519LinkVarTypes.all fun (n, _) => n != "_" && n != "bits" && n != "errors" &&
+    !Go.Lower.isTypeName edwards25519LinkTypeTable n && (edwards25519LinkPkg.consts.lookup n).isNone
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in

@@ -16,9 +16,12 @@
   These values are not trusted as they stand. Tests/PointVars.lean checks,
   with translated functions only, that `d` encodes (`Element.Bytes`) to
   the bytes of its initialiser, that `identity` is (0, 1, 1, 0) and encodes
-  to its bytes, and that `generator`'s encoding (y/z with the sign of x/z
-  in bit 255) is its bytes; the bytes are copied from the pinned file by
-  tools/normalize-go.py. NOTES.md records what is left assumed.
+  to its bytes, that `generator`'s encoding (y/z with the sign of x/z
+  in bit 255) is its bytes, and that both points satisfy X·Y = Z·T and the
+  curve equation, which with the encoding fix x and t; the bytes are copied
+  from the pinned file by tools/normalize-go.py. It also checks the limbs'
+  form (each below 2^51, spelling an integer below p, or p for identity's x
+  and t). NOTES.md records what is left assumed.
 
   Provenance
     go version   go1.24.13

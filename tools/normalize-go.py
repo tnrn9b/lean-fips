@@ -2130,9 +2130,13 @@ def emit_link_with_fns(group):
     out.append("#guard %sLinkSigs.filterMap (fun s => if s.variadic then (Go.Lower.sigKey s).toOption"
                % pre)
     out.append("  else none) = %sLinkPkg.variadic" % pre)
-    out.append("-- Each package variable has one name, and no type is named like one.")
+    out.append("-- Each package variable has one name, which, as `Go.Lower.nameOk` asks of a")
+    out.append("-- package variable declared `x := &T{…}`, is not `_`, `bits` or `errors`, nor")
+    out.append("-- the name of a type or of a package constant.")
     out.append("#guard Go.allDistinct (%sLinkVarTypes.map Prod.fst) &&" % pre)
-    out.append("  %sLinkVarTypes.all fun (n, _) => (%sLinkTypeTable.lookup n).isNone"
+    out.append("  %sLinkVarTypes.all fun (n, _) => n != \"_\" && n != \"bits\" && n != \"errors\" &&"
+               % pre)
+    out.append("    !Go.Lower.isTypeName %sLinkTypeTable n && (%sLinkPkg.consts.lookup n).isNone"
                % (pre, pre))
     for pf, r in links:
         n = stmt_count(r.frag)
@@ -3514,6 +3518,17 @@ def selftest_manifest(failures, expect):
                  head + 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
                  + fn % ("A", "a") + fn % ("A", "b"),
                  "a.go", "duplicate function 'A'")
+        mod = 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
+        toml_err("selftest_manifest_link_with: only with link functions",
+                 head + mod + 'link_with = ["p"]\n' + fn % ("A", "a"),
+                 "a.go", "link_with is for a file with link functions")
+        toml_err("selftest_manifest_link_with: not with link_name",
+                 head + mod + 'link = ["A"]\nlink_with = ["p"]\nlink_name = "q"\n' + fn % ("A", "a"),
+                 "a.go", "link_with may not be combined with link_name or link_imports")
+        toml_err("selftest_manifest_link_with: not with link_imports",
+                 head + mod + 'link = ["A"]\nlink_with = ["p"]\nlink_imports = ["q"]\n'
+                 + fn % ("A", "a"),
+                 "a.go", "link_with may not be combined with link_name or link_imports")
         toml_err("selftest_manifest_duplicate_prefix",
                  head + 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
                  + fn % ("A", "p") + '[[file]]\npath = "b.go"\nsha256 = "%s"\n'
@@ -3991,6 +4006,12 @@ def selftest_manifest(failures, expect):
     built_all = [(q, build(q, ROOT)) for q in files if q.out is not None]
     register_link_pkgs(built_all)
     egroup = [(q, rs) for q, rs in built_all if q.package == "edwards25519"]
+    for bad, why in (("nope", "no such package"), ("subtle", "a package with a link_name")):
+        raises("selftest_link_with: %s is refused (%s)" % (bad, why),
+               lambda: link_with_pkgs([(dataclasses.replace(q, link_with=[bad]), rs)
+                                       for q, rs in egroup]),
+               SystemExit, "link_with names %r" % bad,
+               "not a package without a link_name that has whole or link functions")
     expect("selftest_link_vars: the package variables the point functions read, in source "
            "order, each `*T` from `new(T)`; `d` because `d2`'s initialiser reads it",
            [(n, t, len(b) if b else None, i) for n, t, b, i, _x in link_vars(egroup, ROOT)],

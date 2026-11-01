@@ -533,6 +533,11 @@ def edPointVarsPre : List (String × GoExpr) :=
     (`edwards25519LinkD2InitSurface`): it returns `d2`'s type, `*Element`. -/
 def d2InitSig : Go.Surface.SSig := fromExternal go_sig "func initD2() *Element"
 
+-- Its one result is `d2`'s type in the link section, and it has no parameter.
+#guard d2InitSig.params.isEmpty && d2InitSig.namedResults.isEmpty &&
+  d2InitSig.results.map some ==
+    [Go.Phase1.Edwards25519.Src.edwards25519LinkVarTypes.lookup "d2"]
+
 set_option maxRecDepth 100000 in
 open Go.Phase1.Edwards25519.Src in
 /-- `return new(Element).Add(d, d)`, translated by `Go.lowerProgFn` in the
