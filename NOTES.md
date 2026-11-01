@@ -5531,16 +5531,240 @@ declarations are not translated either:
   fixes only y/z and the sign of x/z: it is the curve equation (with z ≠ 0,
   which the inverse check shows) that fixes (x/z)², and so x/z, and the
   relation X·Y = Z·T that fixes T/Z. Without those two checks, wrong x or t
-  limbs for `generator` would pass. For the limbs: a field value has one
-  limb vector with limbs below 2^51 spelling an integer below p, and 0 has
-  one more, spelling p; so the limb checks fix the limbs the program runs
-  on, not only their values. (The bounds are checked on these constants;
+  limbs for `generator` would pass. These are ratios, but the coordinates
+  themselves are fixed as well: the inverse of z the checks use is the
+  literal 1, and z·1 encoding as 1 gives z = 1, so x, y and t are x/z, y/z
+  and T/Z themselves. For the limbs: a field value has one limb vector
+  with limbs below 2^51 spelling an integer below p, and 0 has one more,
+  spelling p; so the limb checks fix the limbs the program runs on, not
+  only their values. (The bounds are checked on these constants;
   no claim is made here about the form Go's `SetBytes` gives in general.)
 * **What is assumed.** That Go's `SetBytes` returns the element or point
   whose encoding is its input: the round trip Go's own tests check. If it
   did not, the program would still run on the values Go computes, since the
   limbs are Go's own; only their tie to the bytes written in the source
   would be lost.
+
+### The evaluator and the lowering for the points
+
+* **The struct model.** A struct is `GoValue.strct`, its fields in
+  declaration order; a `Point` is a struct of four `Element` structs, each
+  a struct of five `uint64` limbs. No value form was added. A nested place
+  (`&p.x`, `v.X` as a receiver, `&v.YplusX`, `p.x.l0`) lowers to a pointer
+  with a longer path, `hptr c [x]` for a heap cell, followed through the
+  package's type declarations as written (`Pkg.decls`, `splace`); the
+  field's declared type keys a method called on it (`v.X.Multiply(…)` is
+  `Element.Multiply`) and must resolve to the type table's. `*v = *u` lowers
+  to a store of the dereferenced place, and the evaluator's `copyVal` gives
+  Go's value semantics: after it the two share no storage (a guard in
+  Tests/Point.lean writes to `u` after the copy and reads `v` unchanged),
+  and `*v = *v` leaves the value as it was. `new(T)` and `T{}` are the zero
+  value of `T` (`zeroLit`: every field `T(0)`, nested structs, the nil
+  error; a struct with an array, pointer or slice field is refused), and
+  `x := T{}` is `var x T`.
+* **Heap promotion of structs, per package.** In a package built with
+  `Pkg.withHeapStructs` (`heapStructs`), every local struct or array whose
+  address is taken, or on which a pointer-receiver method is called, is
+  declared with `varDeclHeap`: `var invZ Element; invZ.Invert(&p.z)`,
+  `Point.Equal`'s `t1` … `t4`, the locals of the `projP1xP1` methods, and
+  `tmp := Point{}; tmp.M()`. `Analysis.heapArrays` now names the root of
+  every address a statement takes (in conditions, place operands and loop
+  operands too), and a local whose address is taken but which no `var`
+  declares as a struct or array (a `:=` copy of one, or a struct parameter)
+  is refused rather than left in the frame. The point package asks for it;
+  the field package does not, so the field's lowering is unchanged: a
+  dump of every library constant of type `GoFunc` or `List GoStmt` (178)
+  hashed the same before and after. The field functions still pass a frame
+  pointer to a struct local (`&t0`) to a callee, which the evaluator already
+  allows soundly: a frame pointer may be a call argument and is never stored
+  in a heap cell, so it cannot outlive its frame or be read after a write
+  it does not see. The point package needs the heap because a pointer it
+  passes on can reach `checkInitialized`'s slice, which holds heap pointers
+  only.
+* **Equality and the comparable-type rule.** `==` and `!=` on arrays,
+  structs and pointers (`eqComparable`): element by element, field by field
+  (same names in the same order), pointers by location. A value that is
+  not comparable in Go (a slice, an error, or an array or struct holding
+  one) is a refusal, never `false`. Lowering refuses `==` when an operand's
+  known type holds a slice, unless the other side is `nil` (`cmpOk`).
+  `checkInitialized`'s `p.x == (Element{})` compares two `Element` structs.
+  Pointers to two distinct variables of zero size compare false, one of the
+  answers Go allows.
+* **`&&` evaluates both operands.** It is `GoBinOp.and` on two bools, both
+  operands evaluated. `evalExpr` has no side effects, so this differs from
+  Go's short circuit only when the right operand would stop evaluation and
+  the left one is false: the evaluator then stops instead of answering
+  `false`, a refusal and never a wrong value. Lowering refuses a call lifted
+  out of the right operand of `&&`, which Go might not run.
+* **`panic`.** No statement was added: `if c { panic("…") }` is the
+  existing `GoStmt.ifPanic`, and a true condition stops the run with
+  `GoPanic.msg`, carrying the message. The evaluator gives `.msg` for a
+  `panic` of the source and for nothing else, so a harness can tell a Go
+  panic from a fault of the fragment or a run out of fuel.
+* **`checkInitialized`'s slice.** `lowerProgFn` passes the trailing
+  arguments of a call of a variadic function of the package as one slice
+  literal, `sliceLit T [p, q]`. Call lifting evaluates the arguments left to
+  right before the call; the evaluator builds the literal as a new heap
+  cell holding the array and passes a slice of all of it, so each call has
+  a slice of its own. The literal refuses a frame pointer as an element,
+  no elements, and elements of mixed kinds. A call with no trailing
+  arguments is refused (Go passes `nil`), any other call of a package
+  function must have one argument per parameter, and another package's
+  variadic function has no package-table entry. Tests/Lower.lean runs a
+  counter package: `see(f(), g())` gives 1233, `see(g(), f())` 2133, and
+  `see(f()); see(g())` 1323 with two slice cells. Only `lowerProgFn` packs
+  (see "The variadic head" above for `VARIADIC_LOWERED`).
+* **The `link_with` key.** The manifest key that links a file's link
+  functions with another package's whole and link functions under
+  unqualified names, as the fiat and field ones are linked within their
+  own packages. `tools/manifest.py` accepts it only beside `link`, and not
+  with `link_name` or `link_imports`; the normalizer refuses it for an
+  unknown package or one that has a `link_name`.
+
+### Pinned files re-pinned for the points
+
+Three trusted files were re-pinned, once each, all in one commit with a
+history line each in tools/check-axioms.sh:
+
+* `Semantics.lean` (5b5d6b77…): `==` and `!=` on arrays, structs and
+  pointers, refused on a value that is not comparable; `&&` on two bools;
+  the slice literal `sliceLit`, evaluated only as a whole right-hand side.
+  Each needed by `checkInitialized` (`p.x == (Element{}) && …`, and its
+  variadic call). Every result that was a value is unchanged.
+* `Analysis.lean` (587caccb…): arms for `sliceLit`, forced by the total
+  matches over `GoExpr`; `heapArrays` names the root of every address a
+  statement takes, for the struct promotion.
+* `Lower.lean` (facb452e…): the places through the type declarations,
+  `T{}`, the comparable check on `==`, `&&` with no call lifted from its
+  right operand, a blank range key, the variadic packing and the arity
+  check, and the struct promotion under `Pkg.heapStructs`. Every function
+  lowered before lowers to the same tree.
+
+`Value.lean`, `Program.lean`, `Prelude.lean` and `Bits.lean` did not change,
+and nothing trusted changed after that commit.
+
+### Known answers from Go for the points
+
+Tests/PointsKAT.lean holds 147 vectors, generated by tools/gen-points-kat.sh
+from tools/kat/zz_points_kat_gen_test.go, which runs inside the pinned
+package crypto/internal/fips140/edwards25519 (`-tags purego`, after the same
+sha256 checks as tools/gen-points-vars.sh) and builds every operand and
+computes every expected value with the package's own code. Every one of the
+25 targets and `checkInitialized` is covered.
+
+| function | vectors |
+|---|---|
+| `NewIdentityPoint`, `NewGeneratorPoint` | 1 each |
+| `projP2.Zero`, `projCached.Zero`, `affineCached.Zero` | 2 each |
+| `Point.Set` | 5 (1 aliased) |
+| `projP2.FromP1xP1`, `projP2.FromP3`, `Point.fromP1xP1`, `Point.fromP2`, `projP1xP1.Double` | 3 each |
+| `projCached.FromP3`, `affineCached.FromP3` | 4 each |
+| `Point.Add`, `Point.Subtract` | 18 each (4 aliased, 4 that panic) |
+| `projP1xP1.Add`, `Sub`, `AddAffine`, `SubAffine` | 5 each |
+| `Point.Negate` | 8 (1 aliased, 3 that panic) |
+| `Point.Equal` | 14 (1 aliased, 4 that panic) |
+| `projCached.Select`, `affineCached.Select` | 7 each (5 aliased) |
+| `projCached.CondNeg`, `affineCached.CondNeg` | 5 each |
+| `checkInitialized` | 9 (3 that panic) |
+
+* **Inputs.** The identity as the package variable holds it (x and t the
+  limbs of p) and with zero limbs in x and t; the generator and its
+  multiples 2 to 8, each as `Add` leaves it; −G and −3G; 3G as `5G − 2G`;
+  G and 5G with every coordinate multiplied by a nonzero field element
+  (another Z), for `Equal` across representations; a point added to itself
+  and to its negation; the cached, affine, projP2 and projP1xP1 forms of
+  these, and the zero value of each type as a receiver. Every receiver is
+  aliased with each same-typed operand: `v.Add(v, v)`, `v.Add(v, q)`,
+  `v.Add(p, v)`, `v.Add(p, p)` and the same for `Subtract`, `v.Negate(v)`,
+  `v.Set(v)`, `v.Equal(v)`, and `Select` with `v` as `a`, as `b` and as
+  both; `CondNeg` is aliased by its form. (`v.fromP1xP1(p)` with
+  overlapping storage cannot be written: `Point` and `projP1xP1` are
+  distinct types.) `Select` and `CondNeg` run with conditions 0 and 1. The
+  uninitialized points are the zero value and a point with x and y zero but
+  z and t one, passed to `Add`, `Subtract`, `Negate`, `Equal` and
+  `checkInitialized`, where Go panics; a point with x one and y zero is
+  initialized to `checkInitialized`.
+* **The harnesses** (GoFips140Lean/Phase1/PointHarness.lean) take the
+  program they run, and run it as `runPointIn` does: the operands are heap
+  cells, since a pointer that reaches `checkInitialized`'s slice literal
+  must be a heap pointer. A vector names its operands, the operand each
+  pointer argument points to, and the value of every operand after the
+  call as Go left it, so the operands Go leaves unchanged are checked
+  unchanged. The harness also requires the receiver pointer back from a
+  method that returns it, and the package variables left as they were. A
+  panic counts only when the run stops with `GoPanic.msg` (a `panic` of the
+  source, not a fault and not a run out of fuel), its message is the one Go
+  gave, and a control call, the same call with every uninitialized operand
+  replaced by an initialized one, returns normally. `checkInitialized` is
+  also called directly, with the slice built as a Go call builds it.
+  `#guard`s in the harness file show that a control that panics too, an
+  unknown function and a run out of fuel are not taken for a panic.
+* **Kernel.** Every vector is a `#guard`. Twenty-four are checked again by
+  the kernel in `points_kat_kernel`: one or two of each target but
+  `Point.Subtract`, the `projP1xP1` methods other than `AddAffine` and
+  `Double`, `projP2.FromP1xP1`, `Point.fromP1xP1` and `affineCached.FromP3`,
+  with one panic of `Negate` and one of `checkInitialized`. Measured alone
+  first, three vectors took 1.2 s of kernel time; each vector alone took
+  0.5 s (constructors, `Zero`, `Set`) to 6.5 s (`Point.Add`, `Equal`), and
+  all 34 first tried together passed 15 GB, so the subset was cut to stay
+  under 30 s and 8 GB at the default heartbeat limit (times below).
+  **Nothing in the kernel runs `Element.Invert`.** One `Invert` under
+  `decide +kernel` passes 16 GB, so `affineCached.FromP3`, the one target
+  that calls it, is `#guard` only; the affine operands of the other vectors
+  are literals from Go, so those vectors do not run it. `point_vars_kernel`
+  avoids it the same way, by taking the inverse of z as given and checking
+  that it is one (see "The package variables" above).
+* **Call depth.** `edPointFuel` is eight; `Point.Add` and
+  `affineCached.FromP3` need seven, measured in Edwards25519Prog.lean.
+
+### The planted bugs
+
+tools/points-mutations.sh plants each bug in the translated function's
+body as the normalizer wrote it (`<prefix>Surface`), translates the changed
+body with the same signature and tables, puts it in a scratch copy of
+`edPointProg` in a temporary directory, and runs all 147 vectors on that
+copy with the same harnesses. It first runs them on the unchanged program,
+where all must pass, and checks that each changed body translates to a
+different function under the same key. It fails unless every bug is
+caught. It takes about 40 s.
+
+| bug | vectors that fail |
+|---|---|
+| `projP1xP1.Add`: `ZZ2.Add(&ZZ2, &ZZ2)` moved after `v.Z.Add` | 19: `Point.Add` 14, `projP1xP1.Add` 5 |
+| `projP1xP1.Sub`: `q.YminusX` and `q.YplusX` back in `Add`'s order | 16: `Point.Subtract` 12, `projP1xP1.Sub` 4 |
+| `Point.Set`: `*v = *u` replaced by `v.x = u.x; v.y = u.y` | 6: `Point.Set` 4, `NewIdentityPoint` 1, `NewGeneratorPoint` 1 |
+| `checkInitialized` testing only `p.x` | 7: `Point.Add` 2, `Point.Subtract` 2, `Point.Negate` 1, `Point.Equal` 1, `checkInitialized` 1 |
+
+The vectors that still pass are those the bug does not reach: the panics
+stop before the changed code; subtracting the identity, whose cached form
+has YplusX = YminusX, is the same either way round; `v.Set(v)` copies
+nothing that differs; and a point with x zero and y nonzero (the identity
+with zero limbs in x, the one input that tells the two tests apart) occurs
+only in those seven vectors.
+
+### Over-refusals found for the points
+
+None is needed by a target. Each stops or is refused where Go gives a
+meaning:
+
+* A pointer to a frame variable as an element of the slice literal: a call
+  `checkInitialized(&x)` with `x` a local the analysis does not promote
+  stops at run time. Go's escape analysis moves such a variable to the heap;
+  here the harnesses put the operands on the heap.
+* A method called on a `:=` copy of a struct, or on a struct parameter,
+  is refused under `Pkg.heapStructs` (Go takes its address in place).
+* A variadic call with no trailing arguments (Go passes `nil`), and a call
+  of another package's variadic function.
+* A call in the right operand of `&&`; and `&&` whose right operand would
+  stop while the left one is false stops instead of giving `false`.
+* `T{}` for a struct with an array, pointer or slice field.
+* Two pointers to distinct zero-size variables compare false; Go allows
+  either answer.
+* `Point.Bytes`, `Point.SetBytes` and the package variables' initialisers
+  are not translated (they belong with the decoders); the variables'
+  values come from Go and are checked.
+* The slice literal checks its elements' kinds, not the pointee types of
+  pointers; lowering types the elements from the Go source.
 
 ### Kernel times and memory
 
@@ -5554,4 +5778,17 @@ the declaration alone, two runs, one job at a time:
 | `add64_source` | 45.5 ms | 44.8 ms, 45.8 ms |
 | `point_vars_kernel` | (new) | 18.7 s, 19.0 s; the whole `lean` process 6.49 GB |
 
-`p256_kat_kernel` keeps its limit of 400000 heartbeats.
+With the known answers added (two runs each; for the two kernel theorems,
+the whole `lean` process's peak memory as well):
+
+| check | now |
+|---|---|
+| `eval_mul_lit` | 3.98 s, 3.99 s |
+| `p256Mul_eval` | 3.92 s, 3.89 s |
+| `add64_source` | 46.4 ms, 45.5 ms |
+| `point_vars_kernel` | 18.8 s, 18.9 s; 6.49 GB |
+| `points_kat_kernel` | 20.4 s, 20.4 s; 6.87 GB |
+
+`points_kat_kernel` runs at the default heartbeat limit. `p256_kat_kernel`
+keeps its limit of 400000 heartbeats. Built one module at a time,
+Tests/PointsKAT.lean takes 28 s.
