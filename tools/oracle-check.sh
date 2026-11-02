@@ -49,9 +49,11 @@
 #                    stripping, `;` insertion, dedent and slash-minus spacing
 #                    to Go's own reading of the text rather than to argument.
 #                    A function with fragment rewrites differs from its
-#                    original on purpose, so it is skipped (none is today:
-#                    `const-len`, `field-qual` and `var-split` are compared
-#                    with go-oracle making the same rewrite in the original),
+#                    original on purpose, so it is skipped (only the four
+#                    nistec `pNNNB`, whose `b-var` rewrite replaces the whole
+#                    body: `const-len`, `field-qual`, `var-split`,
+#                    `define-split` and `var-define` are compared with
+#                    go-oracle making the same rewrite in the original),
 #                    and a line on stderr names it and the rewrite tags. A
 #                    mismatch exits 1 and names the function.
 #   mutation-asts    prove the asts comparison can fail, on all of its paths.
@@ -195,14 +197,19 @@ orig, frag, skipped = [], [], 0
 for e in entries:
     if "fragment" not in e:
         continue  # a package entry (type declarations and package clause)
-    # An entry whose rewrites are among `const-len`, `field-qual` and
-    # `var-split` is compared too, with go-oracle reading its original with
-    # the same rewrites made: with the pinned file's integer constants
-    # (`const-len`), so the name `[p256ElementLen]` renders as the value the
-    # fragment holds; with the qualifier `field` written away
-    # (`field-qual`); and with `var a, b T` as one declaration per name
-    # (`var-split`).
-    if any(t not in ("const-len", "field-qual", "var-split") for t in e["rewrites"]):
+    # An entry whose rewrites are among `const-len`, `field-qual`,
+    # `var-split`, `define-split` and `var-define` is compared too, with
+    # go-oracle reading its original with the same rewrites made: with the
+    # pinned file's integer constants (`const-len`), so the name
+    # `[p256ElementLen]` renders as the value the fragment holds; with the
+    # qualifier (`field` or `fiat`) written away (`field-qual`); with
+    # `var a, b T` as one declaration per name (`var-split`); with
+    # `a, b := e1, e2` as one definition per name (`define-split`); and
+    # with `var x = e` as `x := e` (`var-define`). The `b-var` rewrite of
+    # the four nistec `pNNNB` bodies replaces a whole body, so those are
+    # skipped.
+    if any(t not in ("const-len", "field-qual", "var-split", "define-split", "var-define")
+           for t in e["rewrites"]):
         skipped += 1
         sys.stderr.write("oracle-check: asts originals: skipped %s (fragment rewrites: %s)\n"
                          % (e["name"], ", ".join(e["rewrites"])))
@@ -211,10 +218,17 @@ for e in entries:
     if "const-len" in e["rewrites"]:
         o["constsfile"] = e["sigfile"]
     if "field-qual" in e["rewrites"]:
-        o["stripqual"] = "field"
-        o["stripnames"] = ["Element"]
+        # The qualifier and names the normalizer wrote away, which the
+        # entry carries (`field` and `Element` for the edwards25519 point
+        # file, `fiat` and the four Element types for the nistec ones).
+        o["stripqual"] = e["stripqual"]
+        o["stripnames"] = e["stripnames"]
     if "var-split" in e["rewrites"]:
         o["splitvars"] = True
+    if "define-split" in e["rewrites"]:
+        o["splitdefines"] = True
+    if "var-define" in e["rewrites"]:
+        o["vardefines"] = True
     orig.append(o)
     frag.append({"name": e["name"], "signature": e["signature"], "fragment": e["fragment"]})
 json.dump(orig, open(sys.argv[2], "w"))

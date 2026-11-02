@@ -1216,7 +1216,16 @@ package = "nistec"
 out = "GoFips140Lean/Phase1/NistecSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecSrc"
 lean_namespace = "Go.Phase1.Nistec.Src"
-translate = []
+# The four point files (p224.go, p256.go, p384.go, p521.go): their heads and
+# type declarations are emitted ahead of their translation (`nistec` is in
+# DECL_PACKAGES), with the rewrites of NISTEC_REWRITE in
+# tools/normalize-go.py (`field-qual` for `fiat.`, `define-split`,
+# `var-define`). Beside the functions of the Phase 1 set, each lists the
+# helpers they call: `p256Square`, `p384SqrtCandidate`, `p521SqrtCandidate`
+# and the four `pNNNB`, accepted by `--check-scope` as deferred callees
+# (SCOPE_DEFERRED_CALLEES). Each `pNNNB` body is replaced by `return _pNNNB`
+# (its `b-var` rewrite), which `Go.lower` accepts, so it is translated.
+translate = ["p224B"]
 
 [[file.function]]
 name = "NewP224Point"
@@ -1231,6 +1240,16 @@ prefix = "p224PointSetGenerator"
 name = "Set"
 receiver = "P224Point"
 prefix = "p224PointSet"
+
+[[file.function]]
+name = "p224B"
+prefix = "p224B"
+
+[[file.function.rewrite]]
+tag = "b-var"
+needle = "_p224BOnce.Do(func() {\n    _p224B, _ = new(fiat.P224Element).SetBytes([]byte{0xb4, 0x5, 0xa, 0x85, 0xc, 0x4, 0xb3, 0xab, 0xf5, 0x41, 0x32, 0x56, 0x50, 0x44, 0xb0, 0xb7, 0xd7, 0xbf, 0xd8, 0xba, 0x27, 0xb, 0x39, 0x43, 0x23, 0x55, 0xff, 0xb4})\n});\nreturn _p224B"
+replacement = "return _p224B"
+why = "The sync.Once closure that sets _p224B with SetBytes is modelled as the package variable _p224B set when the program loads (b-var in tools/normalize-go.py)."
 
 [[file.function]]
 name = "p224Polynomial"
@@ -1262,7 +1281,7 @@ package = "nistec"
 out = "GoFips140Lean/Phase1/NistecSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecSrc"
 lean_namespace = "Go.Phase1.Nistec.Src"
-translate = []
+translate = ["p256B"]
 
 [[file.function]]
 name = "NewP256Point"
@@ -1277,6 +1296,16 @@ prefix = "p256PointSetGenerator"
 name = "Set"
 receiver = "P256Point"
 prefix = "p256PointSet"
+
+[[file.function]]
+name = "p256B"
+prefix = "p256B"
+
+[[file.function.rewrite]]
+tag = "b-var"
+needle = "_p256BOnce.Do(func() {\n    _p256B, _ = new(fiat.P256Element).SetBytes([]byte{0x5a, 0xc6, 0x35, 0xd8, 0xaa, 0x3a, 0x93, 0xe7, 0xb3, 0xeb, 0xbd, 0x55, 0x76, 0x98, 0x86, 0xbc, 0x65, 0x1d, 0x6, 0xb0, 0xcc, 0x53, 0xb0, 0xf6, 0x3b, 0xce, 0x3c, 0x3e, 0x27, 0xd2, 0x60, 0x4b})\n});\nreturn _p256B"
+replacement = "return _p256B"
+why = "The sync.Once closure that sets _p256B with SetBytes is modelled as the package variable _p256B set when the program loads (b-var in tools/normalize-go.py)."
 
 [[file.function]]
 name = "p256Polynomial"
@@ -1329,6 +1358,10 @@ prefix = "p256AffinePointNegate"
 name = "p256Sqrt"
 prefix = "p256Sqrt"
 
+[[file.function]]
+name = "p256Square"
+prefix = "p256Square"
+
 [[file]]
 path = "reference/go1.24.7/nistec/p384.go"
 sha256 = "0173772b41597ff83a0d8a2b336d3ff1abab62202912ffd9852c1cd70a88b391"
@@ -1336,7 +1369,7 @@ package = "nistec"
 out = "GoFips140Lean/Phase1/NistecSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecSrc"
 lean_namespace = "Go.Phase1.Nistec.Src"
-translate = []
+translate = ["p384B"]
 
 [[file.function]]
 name = "NewP384Point"
@@ -1351,6 +1384,16 @@ prefix = "p384PointSetGenerator"
 name = "Set"
 receiver = "P384Point"
 prefix = "p384PointSet"
+
+[[file.function]]
+name = "p384B"
+prefix = "p384B"
+
+[[file.function.rewrite]]
+tag = "b-var"
+needle = "_p384BOnce.Do(func() {\n    _p384B, _ = new(fiat.P384Element).SetBytes([]byte{0xb3, 0x31, 0x2f, 0xa7, 0xe2, 0x3e, 0xe7, 0xe4, 0x98, 0x8e, 0x5, 0x6b, 0xe3, 0xf8, 0x2d, 0x19, 0x18, 0x1d, 0x9c, 0x6e, 0xfe, 0x81, 0x41, 0x12, 0x3, 0x14, 0x8, 0x8f, 0x50, 0x13, 0x87, 0x5a, 0xc6, 0x56, 0x39, 0x8d, 0x8a, 0x2e, 0xd1, 0x9d, 0x2a, 0x85, 0xc8, 0xed, 0xd3, 0xec, 0x2a, 0xef})\n});\nreturn _p384B"
+replacement = "return _p384B"
+why = "The sync.Once closure that sets _p384B with SetBytes is modelled as the package variable _p384B set when the program loads (b-var in tools/normalize-go.py)."
 
 [[file.function]]
 name = "p384Polynomial"
@@ -1375,6 +1418,10 @@ prefix = "p384PointSelect"
 name = "p384Sqrt"
 prefix = "p384Sqrt"
 
+[[file.function]]
+name = "p384SqrtCandidate"
+prefix = "p384SqrtCandidate"
+
 [[file]]
 path = "reference/go1.24.7/nistec/p521.go"
 sha256 = "71ded1413b913cfb3e20aaa244dd380b4f22e450eadc2b9e00cb5d54efa4be67"
@@ -1382,7 +1429,7 @@ package = "nistec"
 out = "GoFips140Lean/Phase1/NistecSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecSrc"
 lean_namespace = "Go.Phase1.Nistec.Src"
-translate = []
+translate = ["p521B"]
 
 [[file.function]]
 name = "NewP521Point"
@@ -1397,6 +1444,16 @@ prefix = "p521PointSetGenerator"
 name = "Set"
 receiver = "P521Point"
 prefix = "p521PointSet"
+
+[[file.function]]
+name = "p521B"
+prefix = "p521B"
+
+[[file.function.rewrite]]
+tag = "b-var"
+needle = "_p521BOnce.Do(func() {\n    _p521B, _ = new(fiat.P521Element).SetBytes([]byte{0x0, 0x51, 0x95, 0x3e, 0xb9, 0x61, 0x8e, 0x1c, 0x9a, 0x1f, 0x92, 0x9a, 0x21, 0xa0, 0xb6, 0x85, 0x40, 0xee, 0xa2, 0xda, 0x72, 0x5b, 0x99, 0xb3, 0x15, 0xf3, 0xb8, 0xb4, 0x89, 0x91, 0x8e, 0xf1, 0x9, 0xe1, 0x56, 0x19, 0x39, 0x51, 0xec, 0x7e, 0x93, 0x7b, 0x16, 0x52, 0xc0, 0xbd, 0x3b, 0xb1, 0xbf, 0x7, 0x35, 0x73, 0xdf, 0x88, 0x3d, 0x2c, 0x34, 0xf1, 0xef, 0x45, 0x1f, 0xd4, 0x6b, 0x50, 0x3f, 0x0})\n});\nreturn _p521B"
+replacement = "return _p521B"
+why = "The sync.Once closure that sets _p521B with SetBytes is modelled as the package variable _p521B set when the program loads (b-var in tools/normalize-go.py)."
 
 [[file.function]]
 name = "p521Polynomial"
@@ -1420,6 +1477,10 @@ prefix = "p521PointSelect"
 [[file.function]]
 name = "p521Sqrt"
 prefix = "p521Sqrt"
+
+[[file.function]]
+name = "p521SqrtCandidate"
+prefix = "p521SqrtCandidate"
 
 [[file]]
 path = "reference/go1.24.7/nistec/fiat/p224.go"

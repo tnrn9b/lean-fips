@@ -190,6 +190,15 @@ type fragmentEntry struct {
 	StripQual  string   `json:"stripqual,omitempty"`
 	StripNames []string `json:"stripnames,omitempty"`
 	SplitVars  bool     `json:"splitvars,omitempty"`
+	// SplitDefines and VarDefines, set by tools/oracle-check.sh on an
+	// original body whose rewrites include `define-split` or `var-define`,
+	// render `a, b := e1, e2` as one definition per name and `var x = e` as
+	// `x := e` (see converter.splitDefines and converter.varDefines). On a
+	// function entry with a head, StripQual and StripNames also make sigLine
+	// read the pinned head with the qualifier written away, as the
+	// normalizer writes the head (`field-qual` on a nistec head).
+	SplitDefines bool `json:"splitdefines,omitempty"`
+	VarDefines   bool `json:"vardefines,omitempty"`
 	// DropField, on a package entry, is [struct, field, type]: the pinned
 	// files' type declarations are read without the zero-size field `field
 	// type` of `struct` and without the declaration of `type`, as the
@@ -308,7 +317,17 @@ func sigLine(e fragmentEntry) string {
 		fail("asts: %s: a signature with no pinned file", e.Name)
 	}
 	pfset, pf := parsePinned(e.SigFile)
-	pc := &converter{fset: pfset, fn: e.Name + " (pinned file)", consts: fileConsts(pf)}
+	pc := &converter{fset: pfset, fn: e.Name + " (pinned file)", consts: fileConsts(pf),
+		stripQual: e.StripQual}
+	if e.StripQual != "" {
+		if len(e.StripNames) == 0 {
+			fail("asts: %s: stripqual %q with no stripnames", e.Name, e.StripQual)
+		}
+		pc.stripNames = map[string]bool{}
+		for _, n := range e.StripNames {
+			pc.stripNames[n] = true
+		}
+	}
 	var match []*ast.FuncDecl
 	for _, d := range pf.Decls {
 		g, ok := d.(*ast.FuncDecl)
@@ -755,7 +774,8 @@ func astLine(e fragmentEntry) string {
 	if !ok || fn.Recv != nil || fn.Name.Name != "F" || fn.Body == nil {
 		fail("asts: %s: the signature does not make a plain function F", e.Name)
 	}
-	c := &converter{fset: fset, fn: e.Name, stripQual: e.StripQual, splitVars: e.SplitVars}
+	c := &converter{fset: fset, fn: e.Name, stripQual: e.StripQual, splitVars: e.SplitVars,
+		splitDefines: e.SplitDefines, varDefines: e.VarDefines}
 	if e.StripQual != "" {
 		if len(e.StripNames) == 0 {
 			fail("asts: %s: stripqual %q with no stripnames", e.Name, e.StripQual)
@@ -796,6 +816,16 @@ type converter struct {
 	// as the declarations `var a T` and `var b T`, as the normalizer writes
 	// it (`var-split`).
 	splitVars bool
+	// splitDefines, set only when reading an original body named with it
+	// (SplitDefines), renders `a, b := e1, e2` (as many values as names, two
+	// or more, no name `_`) as the definitions `a := e1` and `b := e2`, as
+	// the normalizer writes it (`define-split`, which also refuses a value
+	// that names a defined name; so is this rendering, here).
+	splitDefines bool
+	// varDefines, set only when reading an original body named with it
+	// (VarDefines), renders `var x = e` (one name, no type, one value) as
+	// `x := e`, as the normalizer writes it (`var-define`).
+	varDefines bool
 }
 
 // fileConsts collects f's top-level `const NAME = <integer literal>`
@@ -1038,6 +1068,10 @@ func (c *converter) stmt(s ast.Stmt) string {
 			c.refuse(s, "declaration (want one `var x T` or `const x = e`)")
 		}
 		vs := gd.Specs[0].(*ast.ValueSpec)
+		if c.varDefines && vs.Type == nil && len(vs.Names) == 1 && len(vs.Values) == 1 {
+			return "(define (" + quote(c.name(vs.Names[0], "var name")) + ") (" +
+				c.expr(vs.Values[0]) + "))"
+		}
 		if vs.Type == nil {
 			c.refuse(vs, "var declaration (want a type: `var x T`, `var a, b T` or `var x T = e`)")
 		}
@@ -1079,6 +1113,38 @@ func (c *converter) stmt(s ast.Stmt) string {
 			// left side of :="). The grammar refuses them too (spec Amendment 15).
 			if !named {
 				c.refuse(s, "define with no name other than the blank identifier")
+			}
+			if c.splitDefines && len(s.Lhs) >= 2 && len(s.Lhs) == len(s.Rhs) {
+				defined := map[string]bool{}
+				for _, l := range s.Lhs {
+					n := l.(*ast.Ident).Name
+					if n == "_" || defined[n] {
+						c.refuse(s, "split define with `_` or a name defined twice")
+					}
+					defined[n] = true
+				}
+				for _, r := range s.Rhs {
+					ast.Inspect(r, func(n ast.Node) bool {
+						if se, ok := n.(*ast.SelectorExpr); ok {
+							ast.Inspect(se.X, func(m ast.Node) bool {
+								if id, ok := m.(*ast.Ident); ok && defined[id.Name] {
+									c.refuse(s, "split define whose value names a defined name")
+								}
+								return true
+							})
+							return false
+						}
+						if id, ok := n.(*ast.Ident); ok && defined[id.Name] {
+							c.refuse(s, "split define whose value names a defined name")
+						}
+						return true
+					})
+				}
+				defs := make([]string, 0, len(s.Lhs))
+				for k, l := range s.Lhs {
+					defs = append(defs, "(define ("+quote(l.(*ast.Ident).Name)+") ("+c.expr(s.Rhs[k])+"))")
+				}
+				return strings.Join(defs, " ")
 			}
 			return "(define (" + strings.Join(names, " ") + ") " + c.exprs(s.Rhs) + ")"
 		case token.ASSIGN:

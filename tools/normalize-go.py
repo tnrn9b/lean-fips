@@ -499,6 +499,7 @@ class Record:
     sig_src: str | None = None  # the normalized head, for a DECL_PACKAGES function
     whole: bool = False  # translated with its signature into `<prefix>Fn` (`is_whole`)
     link: bool = False  # its `<prefix>Fn` is in the link section (`is_link`)
+    sig_applied: tuple = ()  # the rewrites that changed the head (`heads` in REWRITE_FILES)
 
     @property
     def table_name(self):
@@ -758,11 +759,14 @@ def emit_phase1(group):
     for pf, records in group:
         for r in records:
             key, prefix = r.fn.key, r.fn.prefix
-            point = (VAR_SPLIT_TAG, FIELD_QUAL_TAG) if pf.path in REWRITE_FILES else ()
+            point = (VAR_SPLIT_TAG, FIELD_QUAL_TAG, DEFINE_SPLIT_TAG, VAR_DEFINE_TAG) \
+                if pf.path in REWRITE_FILES else ()
+            if (pf.path, r.fn.name) in B_VAR_FUNCS and r.fn.receiver == "-":
+                point = point + (B_VAR_TAG,)
             if any(a not in point and not (a == CONST_LEN_TAG and r.link) for a in r.applied):
                 sys.exit("normalize-go: %s: %s: a Phase 1 module has no fragment rewrites but %s "
-                         "in a link function and those of REWRITE_FILES"
-                         % (pf.path, key, CONST_LEN_TAG))
+                         "in a link function, those of REWRITE_FILES, and %s in the functions "
+                         "of B_VAR_FUNCS" % (pf.path, key, CONST_LEN_TAG, B_VAR_TAG))
             out.append("")
             out.append("/-! ### `%s` (%s) -/" % (key, os.path.basename(pf.path)))
             out.append("")
@@ -782,7 +786,7 @@ def emit_phase1(group):
                 out.append("/-- `%s`'s body after the rewrite%s %s:"
                            % (key, "" if len(r.applied) == 1 else "s",
                               ", ".join("`%s`" % a for a in r.applied)))
-                out.append("    %s. -/" % "; ".join(REWRITE_DOCS[a] for a in r.applied))
+                out.append("    %s. -/" % "; ".join(rewrite_doc(a, pf.path) for a in r.applied))
             if r.applied and r.frag != r.src:
                 out.append("def %sFragment : String :=" % prefix)
                 out.append("  " + lean_str(r.frag))
@@ -864,6 +868,11 @@ def emit_phase1(group):
                 if CONST_LEN_TAG in r.applied:
                     out.append("    normalization of a declaration (`decl_text` in tools/normalize-go.py)")
                     out.append("    and the rewrite `%s`. -/" % CONST_LEN_TAG)
+                elif r.sig_applied:
+                    out.append("    normalization of a declaration (`decl_text` in tools/normalize-go.py)")
+                    out.append("    and the rewrite %s: %s. -/"
+                               % (", ".join("`%s`" % a for a in r.sig_applied),
+                                  "; ".join(rewrite_doc(a, pf.path) for a in r.sig_applied)))
                 else:
                     out.append("    normalization of a declaration (see the section at the end). -/"
                                if is_decl_package(group) else
@@ -1407,24 +1416,65 @@ def const_len(text, consts):
 #   Point at compile time, and the pinned source never compares two Points,
 #   since it would not compile. NOTES.md records this.
 #
-# `go-oracle asts` renders an original body with the same two body rewrites
-# made (`stripqual`, `splitvars`, set by tools/oracle-check.sh from the
+# `go-oracle asts` renders an original body with the same body rewrites
+# made (`stripqual`, `splitvars`, and for the nistec point files below
+# `splitdefines` and `vardefines`, set by tools/oracle-check.sh from the
 # tags), so these functions are compared with their originals as the
-# `const-len` ones are.
+# `const-len` ones are. The `b-var` rewrite of the four nistec `pNNNB`
+# replaces a whole body, so those four are not compared.
 FIELD_QUAL_TAG = "field-qual"
 VAR_SPLIT_TAG = "var-split"
 DROP_INCOMPARABLE_TAG = "drop-incomparable"
+DEFINE_SPLIT_TAG = "define-split"
+VAR_DEFINE_TAG = "var-define"
 
 POINT_FILE = "reference/go1.24.7/edwards25519/edwards25519.go"
 TABLES_FILE = "reference/go1.24.7/edwards25519/tables.go"
 
+# The four nistec point files. They get the rewrites of the edwards25519
+# point file, with the qualifier `fiat` (`fiat.P256Element` is written
+# `P256Element`, in bodies, heads and type declarations: the point
+# functions are linked with the fiat field under unqualified names), and
+# `define-split` (DEFINE_SPLIT_TAG): `a, b := e1, e2` (as many values as
+# names, two or more) is written as one definition per name, `a := e1;
+# b := e2`, each on its own line at the original indentation. Go evaluates
+# the values left to right and then defines the names, so the two forms
+# agree when no value names a defined name and no defined name is declared
+# before the statement (in the head or earlier in the body); `define_split`
+# refuses the statement otherwise. And `var-define` (VAR_DEFINE_TAG):
+# `var x = e` (one name, no type, one value; `p384SqrtCandidate` declares
+# its temporaries so) is written `x := e`, which the grammar reads (it has
+# no rule for `var x = e`; see `Go/Grammar.lean`). By the Go specification
+# a short variable declaration is shorthand for a variable declaration with
+# an initializer and no type, so the two declare the same variable with the
+# same type and value. A head's qualified types are rewritten too
+# (`heads`), and the head's docstring says so. Every point file has the
+# same entry, so that the files of one link section agree on it.
+NISTEC_POINT_FILES = tuple("reference/go1.24.7/nistec/p%s.go" % c
+                           for c in ("224", "256", "384", "521"))
+NISTEC_REWRITE = {"qualifier": "fiat",
+                  "names": ("P224Element", "P256Element", "P384Element", "P521Element"),
+                  "define_split": True, "var_define": True, "heads": True}
+
 # Per file: the qualifier `field-qual` removes, the type names it may stand
-# before, and the zero-size field `drop-incomparable` removes (struct, field,
-# field type).
+# before, the zero-size field `drop-incomparable` removes (struct, field,
+# field type), if any, and whether `define-split` and `var-define` apply
+# and a head's qualified types are rewritten.
 REWRITE_FILES = {
     POINT_FILE: {"qualifier": "field", "names": ("Element",),
                  "incomparable": ("Point", "_", "incomparable")},
 }
+REWRITE_FILES.update({f: NISTEC_REWRITE for f in NISTEC_POINT_FILES})
+
+# The manifest rewrite of each nistec `pNNNB()` (B_VAR_TAG): its body, a
+# `sync.Once` whose closure sets the package variable `_pNNNB` with the
+# field's `SetBytes` on a literal, is replaced by `return _pNNNB`, the
+# variable modelled as set when the program loads. The needle is the whole
+# body, so it matches exactly once or the normalizer fails. These four
+# functions are the only ones that may carry it.
+B_VAR_TAG = "b-var"
+B_VAR_FUNCS = frozenset({("reference/go1.24.7/nistec/p%s.go" % c, "p%sB" % c)
+                         for c in ("224", "256", "384", "521")})
 
 # What each fragment rewrite does, for the docstrings of a generated module.
 REWRITE_DOCS = {
@@ -1433,7 +1483,20 @@ REWRITE_DOCS = {
     VAR_SPLIT_TAG: "each `var a, b T` written as one declaration per name",
     DROP_INCOMPARABLE_TAG: "Point's zero-size field `_ incomparable` and the declaration "
                            "`type incomparable [0]func()` removed",
+    DEFINE_SPLIT_TAG: "each `a, b := e1, e2` written as one definition per name",
+    VAR_DEFINE_TAG: "each `var x = e` written `x := e`",
+    B_VAR_TAG: "the body, a `sync.Once` that sets the package variable, written as the "
+               "return of that variable",
 }
+
+
+def rewrite_doc(tag, path):
+    """REWRITE_DOCS[tag], for a function of the pinned file `path`: a file
+    whose `field-qual` qualifier is not `field` names its own."""
+    rw = REWRITE_FILES.get(path)
+    if tag == FIELD_QUAL_TAG and rw is not None and rw["qualifier"] != "field":
+        return "each qualified type `%s.T` written `T`" % rw["qualifier"]
+    return REWRITE_DOCS[tag]
 
 
 def field_qual(text, qualifier, names, where):
@@ -1516,6 +1579,136 @@ def var_split(text):
         if indent.strip():
             sys.exit("normalize-go: var_split: `var %s` does not start its line" % ", ".join(names))
         new = (";\n" + indent).join("var %s %s" % (n, ty) for n in names)
+        cuts.append((t.start, toks[end - 1].end, new))
+        k = end
+    if not cuts:
+        return text, False
+    out, prev = bytearray(), 0
+    for s, e, new in cuts:
+        out += data[prev:s] + new.encode("utf-8")
+        prev = e
+    out += data[prev:]
+    return out.decode("utf-8"), True
+
+
+def var_define(text):
+    """`text` with every `var x = e` statement (one name, no type, one value)
+    written `x := e` (see VAR_DEFINE_TAG), and whether anything changed. A
+    statement starts at the start of the text, after a `;` or after a `{`.
+    Only the tokens `var x =` change; the value is kept as it is."""
+    data = text.encode("utf-8")
+    toks = goscan.tokens(data)
+    cuts = []
+    for k, t in enumerate(toks):
+        starts = k == 0 or (toks[k - 1].kind == "punct" and toks[k - 1].text in (b";", b"{"))
+        if not (starts and t.kind == "ident" and t.text == b"var"):
+            continue
+        if k + 3 < len(toks) and toks[k + 1].kind == "ident" \
+                and toks[k + 2].kind == "punct" and toks[k + 2].text == b"=" \
+                and not (toks[k + 3].kind == "punct" and toks[k + 3].text == b"="
+                         and toks[k + 3].start == toks[k + 2].end):
+            name = toks[k + 1].text.decode("utf-8")
+            if name == "_":
+                sys.exit("normalize-go: var_define: `var _ = e` is not rewritten")
+            cuts.append((t.start, toks[k + 2].end, "%s :=" % name))
+    if not cuts:
+        return text, False
+    out, prev = bytearray(), 0
+    for s, e, new in cuts:
+        out += data[prev:s] + new.encode("utf-8")
+        prev = e
+    out += data[prev:]
+    return out.decode("utf-8"), True
+
+
+def define_split(text, head, where):
+    """`text` with every `a, b := e1, e2` statement (two or more names, as
+    many values) written as one definition per name, each on its own line at
+    the original indentation (see DEFINE_SPLIT_TAG), and whether anything
+    changed. A statement starts at the start of the text, after a `;` or
+    after a `{`, and ends at the first `;` or `}` outside brackets, or at the
+    end of the text. The statement is refused, naming `where`, when a value
+    names a defined name, when a name is `_` or is defined twice, or when a
+    defined name is an identifier of the head `head` or an identifier (not a
+    selector's field or method) earlier in the body: in each case the split
+    could read or define something other than what Go's statement does."""
+    data = text.encode("utf-8")
+    toks = goscan.tokens(data)
+    head_names = {t.text.decode("utf-8") for t in goscan.tokens(head.encode("utf-8"))
+                  if t.kind == "ident"}
+
+    def is_p(t, s):
+        return t.kind == "punct" and t.text == s
+
+    cuts = []
+    k = 0
+    while k < len(toks):
+        t = toks[k]
+        starts = k == 0 or (toks[k - 1].kind == "punct" and toks[k - 1].text in (b";", b"{"))
+        if not (starts and t.kind == "ident"):
+            k += 1
+            continue
+        names, j = [], k
+        while j < len(toks) and toks[j].kind == "ident":
+            names.append(toks[j].text.decode("utf-8"))
+            if j + 1 < len(toks) and is_p(toks[j + 1], b","):
+                j += 2
+            else:
+                j += 1
+                break
+        # goscan reads `:=` as `:` and `=`, adjacent.
+        if len(names) < 2 or j + 1 >= len(toks) or not is_p(toks[j], b":") \
+                or not is_p(toks[j + 1], b"=") or toks[j].end != toks[j + 1].start:
+            k += 1
+            continue
+        # The values: split at the commas outside brackets, up to the end of
+        # the statement.
+        values, start, end, depth = [], j + 2, j + 2, 0
+        while end < len(toks):
+            u = toks[end]
+            if u.kind == "punct" and u.text in (b"(", b"[", b"{"):
+                depth += 1
+            elif u.kind == "punct" and u.text in (b")", b"]", b"}"):
+                if depth == 0:
+                    break
+                depth -= 1
+            elif depth == 0 and is_p(u, b";"):
+                break
+            elif depth == 0 and is_p(u, b","):
+                values.append((start, end))
+                start = end + 1
+            end += 1
+        values.append((start, end))
+        if len(values) != len(names):
+            k = end
+            continue
+        if any(s >= e for s, e in values):
+            sys.exit("normalize-go: %s: define_split: `%s :=` has an empty value"
+                     % (where, ", ".join(names)))
+        if "_" in names or len(set(names)) != len(names):
+            sys.exit("normalize-go: %s: define_split: `%s :=` defines `_` or a name twice"
+                     % (where, ", ".join(names)))
+        for s, e in values:
+            for q in range(s, e):
+                u = toks[q]
+                if u.kind == "ident" and u.text.decode("utf-8") in names \
+                        and not (q > 0 and is_p(toks[q - 1], b".")):
+                    sys.exit("normalize-go: %s: define_split: a value of `%s :=` names %s"
+                             % (where, ", ".join(names), u.text.decode("utf-8")))
+        earlier = {toks[q].text.decode("utf-8") for q in range(k)
+                   if toks[q].kind == "ident" and not (q > 0 and is_p(toks[q - 1], b"."))}
+        clash = sorted((set(names) & head_names) | (set(names) & earlier))
+        if clash:
+            sys.exit("normalize-go: %s: define_split: `%s :=` defines %s, which is declared "
+                     "or named before it" % (where, ", ".join(names), ", ".join(clash)))
+        line_start = data.rfind(b"\n", 0, t.start) + 1
+        indent = data[line_start:t.start].decode("utf-8")
+        if indent.strip():
+            sys.exit("normalize-go: %s: define_split: `%s :=` does not start its line"
+                     % (where, ", ".join(names)))
+        new = (";\n" + indent).join(
+            "%s := %s" % (n, data[toks[s].start:toks[e - 1].end].decode("utf-8"))
+            for n, (s, e) in zip(names, values))
         cuts.append((t.start, toks[end - 1].end, new))
         k = end
     if not cuts:
@@ -1933,7 +2126,7 @@ def link_files_rewrite(lfs, root):
                 sys.exit("normalize-go: %s: a link file with no rewrite uses the qualifier %s, "
                          "which the other link files' rewrite removes" % (q.path, rw["qualifier"]))
         for name in declared_type_names(toks):
-            if name in (rw["incomparable"][0], rw["incomparable"][2]):
+            if rw.get("incomparable") and name in (rw["incomparable"][0], rw["incomparable"][2]):
                 sys.exit("normalize-go: %s: a link file with no rewrite declares %s, which the "
                          "other link files' rewrite changes" % (q.path, name))
     return rw
@@ -2312,7 +2505,8 @@ def build(pf, root, refusals=None):
         refusal, detail = (None, None) if tr or whole or refusals is None else \
             refusals[(pf.set_path, fn.receiver, fn.name)]
         sig_src = extract_sig_src(text, fn.name, pf.path, fn.receiver) \
-            if pf.package in SIG_PACKAGES or whole or pf.path in SIG_FILES else None
+            if (pf.package in SIG_PACKAGES or whole or pf.path in SIG_FILES) \
+            and (pf.path, fn.receiver, fn.name) not in SIG_DEFERRED else None
         if link:
             consts = package_int_consts([(pf, None)], root)
             frag, ch_body = const_len(frag, consts)
@@ -2320,19 +2514,33 @@ def build(pf, root, refusals=None):
             if ch_body or ch_sig:
                 applied = applied + [CONST_LEN_TAG]
         rw = REWRITE_FILES.get(pf.path)
+        sig_applied = ()
         if rw is not None:
             where = "%s: %s" % (pf.path, fn.key)
             frag, ch_split = var_split(frag)
             if ch_split:
                 applied = applied + [VAR_SPLIT_TAG]
+            if rw.get("var_define"):
+                frag, ch_vd = var_define(frag)
+                if ch_vd:
+                    applied = applied + [VAR_DEFINE_TAG]
+            if rw.get("define_split"):
+                frag, ch_def = define_split(
+                    frag, extract_sig_src(text, fn.name, pf.path, fn.receiver), where)
+                if ch_def:
+                    applied = applied + [DEFINE_SPLIT_TAG]
             frag, ch_qual = field_qual(frag, rw["qualifier"], rw["names"], where)
-            if ch_qual:
+            if sig_src is not None:
+                sig_new, ch_sig = field_qual(sig_src, rw["qualifier"], rw["names"], where)
+                if ch_sig and not rw.get("heads"):
+                    sys.exit("normalize-go: %s: a head with a qualified type is not rewritten here"
+                             % where)
+                if ch_sig:
+                    sig_src, sig_applied = sig_new, (FIELD_QUAL_TAG,)
+            if ch_qual or sig_applied:
                 applied = applied + [FIELD_QUAL_TAG]
-            if sig_src is not None and field_qual(sig_src, rw["qualifier"], rw["names"], where)[1]:
-                sys.exit("normalize-go: %s: a head with a qualified type is not rewritten here"
-                         % where)
         records.append(Record(pf, fn, go_src, src, frag, applied, tr, refusal, detail, sig_src,
-                              whole, link))
+                              whole, link, sig_applied))
     return records
 
 
@@ -2418,6 +2626,34 @@ SCOPE_CALLEES = frozenset(
        for c in ("224", "256", "384", "521") for m in ("Bytes", "bytes")})
 
 
+# The callees `--check-scope` accepts outside the Phase 1 set before they
+# are whole: each is named, in the set file's format, and is accepted only
+# when it is not whole, has a line in tools/refusals.tsv (its translation is
+# deferred, with the construct lowering refuses recorded) or is translated
+# (its `<prefix>Ast` is emitted: `Go.lower` accepts `return _pNNNB`), and is
+# called by name in the body of a function of the set that is whole or has
+# a line there too, as for SCOPE_CALLEES. They are the helpers of the nistec
+# point functions:
+# `p256Square` (called by `p256Sqrt`), `p384SqrtCandidate` and
+# `p521SqrtCandidate` (by `p384Sqrt` and `p521Sqrt`), and the four `pNNNB`
+# (by each curve's `Add`, `Double` and `Polynomial`, and P-256's
+# `AddAffine`). Adding to this set must be a deliberate edit.
+SCOPE_DEFERRED_CALLEES = frozenset(
+    {"fips140/nistec/p256.go\t-\tp256Square",
+     "fips140/nistec/p384.go\t-\tp384SqrtCandidate",
+     "fips140/nistec/p521.go\t-\tp521SqrtCandidate"}
+    | {"fips140/nistec/p%s.go\t-\tp%sB" % (c, c) for c in ("224", "256", "384", "521")})
+
+
+def refused_keys():
+    """The (file, receiver, name) keys of tools/refusals.tsv."""
+    try:
+        with open(REFUSALS) as f:
+            return {tuple(l.split("\t")[:3]) for l in f.read().splitlines() if l}
+    except FileNotFoundError:
+        return set()
+
+
 def called_in_set(pf, fn, files, want_set, callees=None, seen=()):
     """Is `fn` (of `pf`) called by name, `fn.name(`, in the body of a
     function of the set in the same package that is whole or has a line in
@@ -2455,7 +2691,8 @@ def called_in_set(pf, fn, files, want_set, callees=None, seen=()):
     return False
 
 
-def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES):
+def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
+                deferred=SCOPE_DEFERRED_CALLEES):
     """`--check-scope SET`: the manifest's functions must be exactly the set.
 
     A manifest function outside the set is accepted only when its key
@@ -2463,7 +2700,9 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES):
     (`SCOPE_EXEMPT`: `ConstantTimeCopy` alone) and it is translated; it is
     printed as a note. So is a whole function named in `callees`
     (`SCOPE_CALLEES`) that a function of the set calls, when that caller is
-    whole or has a refusal line. So is every
+    whole or has a refusal line. So is a function named in `deferred`
+    (`SCOPE_DEFERRED_CALLEES`) that is not whole, has a refusal line or is
+    translated, and is so called. So is every
     function of a standard-library file
     outside fips140 (`std` in the manifest: math/bits), which the
     inventory's set cannot hold. The check fails closed for everything else: any other
@@ -2503,6 +2742,14 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES):
                 and called_in_set(pf, fn, files, want_set, callees):
             print("normalize-go: --check-scope: note: %s is outside the set but "
                   "whole, a callee of a function of the set" % line.replace("\t", " "))
+            continue
+        if line in deferred and pf.out is not None and not is_whole(pf, fn) \
+                and ((pf.set_path, fn.receiver, fn.name) in refused_keys() or pf.translates(fn)) \
+                and called_in_set(pf, fn, files, want_set, callees):
+            print("normalize-go: --check-scope: note: %s is outside the set, a callee of a "
+                  "function of the set, not yet whole (%s)"
+                  % (line.replace("\t", " "), "its `<prefix>Ast` is emitted"
+                     if pf.translates(fn) else "tools/refusals.tsv"))
             continue
         print("normalize-go: --check-scope: in the manifest but not in the set: %s"
               % line.replace("\t", " "))
@@ -2662,14 +2909,24 @@ def extract_signature(text, name, source="the pinned source", recv="-"):
 # argument.
 
 # The packages whose declarations are emitted. Others keep their modules
-# exactly as before; adding one is a deliberate edit.
-DECL_PACKAGES = frozenset({"nistec/fiat"})
+# exactly as before; adding one is a deliberate edit. `nistec` holds the
+# point files, whose heads and type declarations are emitted (with the
+# rewrites of NISTEC_REWRITE) ahead of their translation.
+DECL_PACKAGES = frozenset({"nistec/fiat", "nistec"})
 
 # The packages whose functions' heads (`<prefix>SigSrc` and `<prefix>Sig`) are
 # emitted: the DECL_PACKAGES, and math/bits, whose heads have named results
 # and whose file has no type declaration (so it has no `## Declarations`
 # section and no package entry in `--fragments`).
 SIG_PACKAGES = DECL_PACKAGES | frozenset({"math/bits"})
+
+# The functions of a SIG_PACKAGES package whose heads are NOT emitted:
+# `boothW5` and `boothW6`, whose two unnamed results, `(uint8, int)`, the
+# `go_sig` grammar has no rule for and `go-oracle asts` refuses. Both are
+# deferred with the other functions of two results, and keep their
+# refusal lines. Adding to this set must be a deliberate edit.
+SIG_DEFERRED = frozenset({("reference/go1.24.7/nistec/p256.go", "-", "boothW5"),
+                          ("reference/go1.24.7/nistec/p256.go", "-", "boothW6")})
 
 # The pinned files whose functions' heads are emitted though the functions
 # are not whole: the edwards25519 point file, whose heads (one of them
@@ -2882,9 +3139,11 @@ def extract_type_decls(text, source="the pinned source"):
         out.append(split_field_names(decl_text(data, toks), source))
     rw = REWRITE_FILES.get(source)
     if rw is not None:
-        # The point file's declarations, with its two declaration rewrites
-        # (`drop-incomparable`, then `field-qual`; see REWRITE_FILES).
-        out, _ = drop_incomparable(out, *rw["incomparable"])
+        # A point file's declarations, with its declaration rewrites
+        # (`drop-incomparable` where it has one, then `field-qual`; see
+        # REWRITE_FILES).
+        if rw.get("incomparable"):
+            out, _ = drop_incomparable(out, *rw["incomparable"])
         out = [field_qual(d, rw["qualifier"], rw["names"], "%s: %s" % (source, d))[0]
                for d in out]
     return out
@@ -3148,6 +3407,14 @@ def fragments_json(built, root):
                         mutate = None
                 entry["sigsrc"] = sig
                 entry["sigfile"] = os.path.join(root, pf.path)
+            if FIELD_QUAL_TAG in r.applied:
+                # The qualifier and names `field-qual` wrote away: go-oracle
+                # reads the pinned head (sigLine) and, through
+                # tools/oracle-check.sh, the original body with the same
+                # rewrite made.
+                rw = REWRITE_FILES[pf.path]
+                entry["stripqual"] = rw["qualifier"]
+                entry["stripnames"] = list(rw["names"])
             out.append(entry)
     seen = []
     for pf, _records in built:
@@ -3162,6 +3429,16 @@ def fragments_json(built, root):
             "package": clause,
             "declfiles": [os.path.join(root, p) for p in paths],
         }
+        prw = [REWRITE_FILES.get(p) for p in paths]
+        if any(prw):
+            # The package's declarations were read with their files'
+            # rewrites (`extract_type_decls`): go-oracle reads the pinned
+            # files with the same one, which every file must have.
+            if any(r != prw[0] for r in prw) or prw[0].get("incomparable"):
+                sys.exit("normalize-go: %s: the files of a package entry must have one "
+                         "rewrite, with no zero-size field removed" % pf.package)
+            entry["stripqual"] = prw[0]["qualifier"]
+            entry["stripnames"] = list(prw[0]["names"])
         lw = bool(group_link(group, "link_with"))
         if is_prog_package(group) or (link_records(group) and link_decls(group, root)):
             # With link functions, the declarations are the link section's
@@ -3206,7 +3483,8 @@ def fragments_json(built, root):
             if rw is not None:
                 lentry["stripqual"] = rw["qualifier"]
                 lentry["stripnames"] = list(rw["names"])
-                lentry["dropfield"] = list(rw["incomparable"])
+                if rw.get("incomparable"):
+                    lentry["dropfield"] = list(rw["incomparable"])
             out.append(lentry)
         for q, stem in pending_type_files(group):
             # The type declarations of a file emitted ahead of its
@@ -3899,8 +4177,9 @@ def selftest_manifest(failures, expect):
            [pf.set_path for pf in files if pf.std],
            ["math/bits/bits.go", "internal/byteorder/byteorder.go"])
     expect("selftest_manifest_roundtrip: function count (the Phase 1 set, the Phase 0 "
-           "derivation and the accepted callees, checkInitialized among them)",
-           sum(len(pf.functions) for pf in files), 340)
+           "derivation, the accepted callees, checkInitialized among them, and the seven "
+           "deferred nistec callees)",
+           sum(len(pf.functions) for pf in files), 347)
     expect("selftest_manifest_roundtrip: functions",
            [f.name for f in files[0].functions],
            ["ConstantTimeCompare", "ConstantTimeSelect", "ConstantTimeByteEq",
@@ -3964,7 +4243,7 @@ def selftest_manifest(failures, expect):
                                     [p for p in files if p.out is not None]], ROOT))
     fr_pkgs = [e for e in fr if "fragment" not in e]
     fr = [e for e in fr if "fragment" in e]
-    expect("selftest_fragments: one entry per function", len(fr), 340)
+    expect("selftest_fragments: one entry per function", len(fr), 347)
     expect("selftest_fragments: keys", sorted(fr[0]),
            ["fragment", "name", "original", "rewrites", "sigfile", "signature", "sigsrc"])
     fiat_add = [e for e in fr if e["name"] == "nistec/fiat.P256Element.Add"]
@@ -3973,15 +4252,23 @@ def selftest_manifest(failures, expect):
            [("func (e *P256Element) Add(t1, t2 *P256Element) *P256Element",
              "reference/go1.24.7/nistec/fiat/p256.go")])
     expect("selftest_fragments: one head per nistec/fiat and math/bits function, per whole "
-           "or link function and per function of the point and table files (SIG_FILES), none "
-           "elsewhere",
+           "or link function, per function of the point and table files (SIG_FILES) and per "
+           "nistec function but the two of SIG_DEFERRED, none elsewhere",
            (len([e for e in fr if "sigsrc" in e]),
             all(e["name"].startswith(("nistec/fiat.", "math/bits.", "edwards25519/field.",
-                                      "edwards25519.", "subtle.", "internal/byteorder."))
+                                      "edwards25519.", "subtle.", "internal/byteorder.",
+                                      "nistec."))
                 for e in fr if "sigsrc" in e),
             [e["name"] for e in fr if e["name"].startswith("edwards25519/field.Element.")
-             and "sigsrc" not in e]),
-           (91 + 31 + 18 + 2 + 1 + 26 + 6, True, []))
+             and "sigsrc" not in e],
+            [e["name"] for e in fr if e["name"].startswith("nistec.") and "sigsrc" not in e]),
+           (91 + 31 + 18 + 2 + 1 + 26 + 6 + 43, True, [], ["nistec.boothW5", "nistec.boothW6"]))
+    expect("selftest_fragments: a nistec head with its qualified types written away, and the "
+           "qualifier the entry carries for go-oracle's reading of the pinned head",
+           [(e["sigsrc"], e["stripqual"], e["stripnames"]) for e in fr
+            if e["name"] == "nistec.p256Sqrt"],
+           [("func p256Sqrt(e, x *P256Element) (isSquare bool)", "fiat",
+             ["P224Element", "P256Element", "P384Element", "P521Element"])])
     expect("selftest_fragments: the table file's heads, one with an int8 parameter",
            [e["sigsrc"] for e in fr if e["name"].startswith("edwards25519.nafLookupTable5.")],
            ["func (v *nafLookupTable5) FromP3(q *Point)",
@@ -3998,9 +4285,14 @@ def selftest_manifest(failures, expect):
                                    "stripnames", "stripqual"], 2, "package edwards25519"),
             ("edwards25519/field", ["declfiles", "decls", "name", "package", "varfiles", "vars",
                                     "varusers"], 4, "package field"),
+            ("nistec", ["declfiles", "decls", "name", "package", "stripnames", "stripqual"], 4,
+             "package nistec"),
             ("nistec/fiat", ["declfiles", "decls", "name", "package"], 8, "package fiat")])
     expect("selftest_fragments: each package's type declarations",
-           [e["decls"].count("type ") for e in fr_pkgs], [5, 9, 2, 24])
+           [e["decls"].count("type ") for e in fr_pkgs], [5, 9, 2, 11, 24])
+    expect("selftest_fragments: the nistec point types, `fiat.` written away",
+           fr_pkgs[3]["decls"].split("; ")[:3],
+           ["type P224Point struct { x *P224Element", "y *P224Element", "z *P224Element }"])
     expect("selftest_fragments: the link files' entry holds the table file's types after the "
            "point file's (the table file has link functions, so no entry of its own)",
            fr_pkgs[1]["decls"].split("; type ")[5:],
@@ -4047,8 +4339,9 @@ def selftest_manifest(failures, expect):
            swap_sig_params("func (e *P) Square(t *P) *P"), None)
     expect("selftest_fragments: the original is the body between the braces, tabs kept",
            fr[0]["original"].startswith("\n\t"), True)
-    expect("selftest_fragments: only the point file's functions (var-split, field-qual) and "
-           "the fiat encoders (const-len) are rewritten",
+    expect("selftest_fragments: only the point files' functions (var-split, field-qual, "
+           "define-split, var-define, and b-var in the four pNNNB) and the fiat encoders "
+           "(const-len) are rewritten",
            [(e["name"], e["rewrites"]) for e in fr if e["rewrites"]],
            [("edwards25519.affineCached.FromP3", [FIELD_QUAL_TAG])]
            + [("edwards25519.projP1xP1.%s" % m, [VAR_SPLIT_TAG, FIELD_QUAL_TAG])
@@ -4057,6 +4350,19 @@ def selftest_manifest(failures, expect):
               ("edwards25519.projCached.CondNeg", [FIELD_QUAL_TAG]),
               ("edwards25519.affineCached.CondNeg", [FIELD_QUAL_TAG]),
               ("edwards25519.checkInitialized", [FIELD_QUAL_TAG])]
+           + [(n, [B_VAR_TAG, FIELD_QUAL_TAG] if n.endswith("B") else
+               [DEFINE_SPLIT_TAG, FIELD_QUAL_TAG] if n == "nistec.p256Sqrt" else
+               [VAR_DEFINE_TAG, FIELD_QUAL_TAG] if n == "nistec.p384SqrtCandidate" else
+               [FIELD_QUAL_TAG])
+              for n in ["nistec.%s" % k for k in (
+                  "NewP224Point", "p224B", "p224Polynomial", "P224Point.Add",
+                  "P224Point.Double", "p224Sqrt", "p256B", "p256Polynomial", "P256Point.Add",
+                  "P256Point.Double", "P256Point.AddAffine", "P256Point.Negate",
+                  "p256AffinePoint.Negate", "p256Sqrt", "p256Square", "NewP384Point",
+                  "p384B", "p384Polynomial", "P384Point.Add", "P384Point.Double",
+                  "p384Sqrt", "p384SqrtCandidate", "NewP521Point", "p521B",
+                  "p521Polynomial", "P521Point.Add", "P521Point.Double", "p521Sqrt",
+                  "p521SqrtCandidate")]]
            + [("nistec/fiat.P%sElement.%s" % (c, m), [CONST_LEN_TAG])
               for c in ("224", "256", "384", "521") for m in ("Bytes", "bytes")])
     pts = {e["name"]: e for e in fr if e["name"].startswith("edwards25519.")}
@@ -4099,6 +4405,75 @@ def selftest_manifest(failures, expect):
            lambda: drop_incomparable(["type P struct { _ inc; x T }", "type inc [1]byte"],
                                      "P", "_", "inc"),
            SystemExit, "not a zero-size type")
+    # The nistec point files' rewrites.
+    expect("selftest_define_split: two and three names, indented in a block; one value for "
+           "two names, and a single define, are kept",
+           define_split("t0, t1 := new(E), new(E);\nfor i := 1; i < n; i++ {\n"
+                        "    a, b, c := f(x, y), g[0], h{1, 2}\n};\nx, err := f();\nz := 1",
+                        "func f(x, y *E, n int)", "selftest"),
+           ("t0 := new(E);\nt1 := new(E);\nfor i := 1; i < n; i++ {\n    a := f(x, y);\n"
+            "    b := g[0];\n    c := h{1, 2}\n};\nx, err := f();\nz := 1", True))
+    expect("selftest_define_split: nothing to split",
+           define_split("x := 1;\ny = 2", "func f()", "selftest"), ("x := 1;\ny = 2", False))
+    expect("selftest_define_split: a selector named like a defined name does not count",
+           define_split("a, b := p.a, p.b", "func f(p *P)", "selftest"),
+           ("a := p.a;\nb := p.b", True))
+    raises("selftest_define_split: a value that names a defined name is refused",
+           lambda: define_split("a, b := 1, a", "func f()", "w"), SystemExit,
+           "a value of `a, b :=` names a")
+    raises("selftest_define_split: a name of the head is refused",
+           lambda: define_split("a, x := 1, 2", "func f(x int)", "w"), SystemExit,
+           "defines x, which is declared or named before it")
+    raises("selftest_define_split: a name used earlier in the body is refused",
+           lambda: define_split("a = 0;\na, b := 1, 2", "func f()", "w"), SystemExit,
+           "defines a, which is declared or named before it")
+    raises("selftest_define_split: the blank identifier is refused",
+           lambda: define_split("a, _ := 1, 2", "func f()", "w"), SystemExit,
+           "defines `_` or a name twice")
+    expect("selftest_var_define: `var x = e` only; typed, grouped, `==` and `var x T` are kept",
+           var_define("var t0 = new(E);\nfor s := 1; s < 3; s++ {\n    var u = f(t0)\n};\n"
+                      "var k T = 1;\nvar a, b = 1, 2;\nvar c T"),
+           ("t0 := new(E);\nfor s := 1; s < 3; s++ {\n    u := f(t0)\n};\nvar k T = 1;\n"
+            "var a, b = 1, 2;\nvar c T", True))
+    expect("selftest_var_define: nothing to rewrite", var_define("x := 1"), ("x := 1", False))
+    expect("selftest_nistec_rewrites: one entry for the four point files, qualifier fiat, "
+           "with define-split, var-define and heads, and no zero-size field",
+           [REWRITE_FILES[f] for f in NISTEC_POINT_FILES],
+           [{"qualifier": "fiat",
+             "names": ("P224Element", "P256Element", "P384Element", "P521Element"),
+             "define_split": True, "var_define": True, "heads": True}] * 4)
+    expect("selftest_nistec_rewrites: a head's qualified types are written away",
+           field_qual("func p256Sqrt(e, x *fiat.P256Element) (isSquare bool)", "fiat",
+                      NISTEC_REWRITE["names"], "selftest"),
+           ("func p256Sqrt(e, x *P256Element) (isSquare bool)", True))
+    p256_pf = [q for q in files if q.path == NISTEC_POINT_FILES[1]][0]
+    saved_p256 = REWRITE_FILES[p256_pf.path]
+    try:
+        REWRITE_FILES[p256_pf.path] = {k: v for k, v in saved_p256.items() if k != "heads"}
+        raises("selftest_nistec_rewrites: without `heads`, a head with a qualified type is "
+               "refused", lambda: build(p256_pf, ROOT), SystemExit,
+               "a head with a qualified type is not rewritten here")
+    finally:
+        REWRITE_FILES[p256_pf.path] = saved_p256
+    nis = {e["name"]: e for e in fr if e["name"].startswith("nistec.")}
+    expect("selftest_nistec_rewrites: p256Sqrt's `t0, t1 :=` is split and unqualified",
+           nis["nistec.p256Sqrt"]["fragment"].split(";\n")[:2],
+           ["t0 := new(P256Element)", "t1 := new(P256Element)"])
+    expect("selftest_nistec_rewrites: p384SqrtCandidate's `var t0 = …` is written `t0 := …`",
+           nis["nistec.p384SqrtCandidate"]["fragment"].split(";\n")[:3],
+           ["t0 := new(P384Element)", "t1 := new(P384Element)", "t2 := new(P384Element)"])
+    expect("selftest_b_var: each pNNNB body is `return _pNNNB`, its head unqualified",
+           [(nis["nistec.p%sB" % c]["fragment"], nis["nistec.p%sB" % c]["sigsrc"])
+            for c in ("224", "256", "384", "521")],
+           [("return _p%sB" % c, "func p%sB() *P%sElement" % (c, c))
+            for c in ("224", "256", "384", "521")])
+    expect("selftest_b_var: the rewrite is allowed on the four pNNNB alone",
+           sorted(n for _p, n in B_VAR_FUNCS), ["p224B", "p256B", "p384B", "p521B"])
+    expect("selftest_sig_deferred: boothW5 and boothW6 have no head",
+           [(n, "sigsrc" in nis[n]) for n in ("nistec.boothW5", "nistec.boothW6",
+                                              "nistec.P256Point.SetGenerator")],
+           [("nistec.boothW5", False), ("nistec.boothW6", False),
+            ("nistec.P256Point.SetGenerator", True)])
     # The variadic tripwire (VARIADIC_LOWERED).
     def vf(key, recv, name, whole, head, body, pkg="p"):
         return {"key": "f.go\t%s\t%s" % (recv, name), "package": pkg, "name": name,
@@ -4177,6 +4552,22 @@ def selftest_manifest(failures, expect):
     st, msg = scope_files(files_nc)
     expect("selftest_scope_callees: with no caller that is whole or has a refusal line, "
            "checkInitialized fails --check-scope", (st, "checkInitialized" in msg), (1, True))
+    # SCOPE_DEFERRED_CALLEES: the seven nistec helpers, and its negative paths.
+    sq = "fips140/nistec/p256.go\t-\tp256Square"
+    expect("selftest_scope_deferred: the seven nistec helpers, each noted",
+           (len(SCOPE_DEFERRED_CALLEES), sum(
+               "note: %s is outside the set" % k.replace("\t", " ") in scope()[1]
+               for k in SCOPE_DEFERRED_CALLEES)), (7, 7))
+    st, msg = scope(deferred=SCOPE_DEFERRED_CALLEES - {sq})
+    expect("selftest_scope_deferred: not on the list, p256Square fails --check-scope",
+           (st, "in the manifest but not in the set: fips140/nistec/p256.go - p256Square"
+            in msg), (1, True))
+    p256_files = [dataclasses.replace(q, functions=[f for f in q.functions if f.name != "p256Sqrt"])
+                  if q.path == NISTEC_POINT_FILES[1] else q for q in files]
+    st, msg = scope_files(p256_files)
+    expect("selftest_scope_deferred: with its caller p256Sqrt gone, p256Square fails "
+           "--check-scope", (st, "in the manifest but not in the set: fips140/nistec/p256.go - "
+                                 "p256Square" in msg), (1, True))
     # The point file's link section (`link_with`): its package variables, the
     # field callees and the type declarations.
     built_all = [(q, build(q, ROOT)) for q in files if q.out is not None]
@@ -4299,7 +4690,7 @@ def selftest_manifest(failures, expect):
             [("ConstantTimeCompare", "compare"), ("ConstantTimeSelect", "select"),
              ("ConstantTimeByteEq", "byteEq"), ("ConstantTimeEq", "eq"),
              ("ConstantTimeCopy", "copy"), ("ConstantTimeLessOrEq", "lessOrEq")]])
-    expect("selftest_ast_table: one entry per manifest function", len(entries), 340)
+    expect("selftest_ast_table: one entry per manifest function", len(entries), 347)
     expect("selftest_ast_table: a method, package-qualified",
            '("nistec/fiat.P256Element.Add", Go.Phase1.NistecFiat.Src.p256ElementAddSurface)'
            in entries, True)
@@ -4308,9 +4699,10 @@ def selftest_manifest(failures, expect):
     expect("selftest_ast_table: one signature per nistec/fiat and math/bits function, "
            "per whole edwards25519 function (25 field, 18 scalar) and per link function "
            "(6 field, 2 subtle, 1 byteorder; the fiat ones are among its 91), and per function "
-           "of the point file (25 targets and checkInitialized) and of the table file (6)",
+           "of the point file (25 targets and checkInitialized) and of the table file (6), "
+           "and per nistec function (45) but boothW5 and boothW6 (SIG_DEFERRED)",
            len([l for l in table.splitlines() if l.endswith("Sig)")]),
-           91 + 31 + 18 + 2 + 1 + 26 + 6)
+           91 + 31 + 18 + 2 + 1 + 26 + 6 + 43)
     expect("selftest_ast_table: the table file's type declarations are the link files' own, "
            "with no entry of their own",
            ('("edwards25519#link", Go.Phase1.Edwards25519.Src.edwards25519LinkOwnTypes)' in table,
