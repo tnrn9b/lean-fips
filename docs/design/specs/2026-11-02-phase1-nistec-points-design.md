@@ -249,3 +249,96 @@ the clash with a recorded rename of nistec's helper, applied to its
 declaration and every call site in nistec, with the reason given in
 the manifest. A linked program whose keys are not distinct is refused when
 it is built, not only by a test guard.
+
+## Amendment 2 (2026-11-02): points of pointers, and Lower's other checks
+
+Where this section and the text above differ, this section holds.
+Amendment 1 is left as it was written.
+
+**The scan, corrected.** Amendment 1 says that pointer fields and calls
+inside a literal already lower. They lowered, but `NewP224Point`,
+`NewP384Point` and `NewP521Point` did not evaluate. Their literal
+`&PNNNPoint{x: new(E), y: new(E).One(), z: new(E)}` lowered to
+`new(PNNNPoint)` followed by three stores, and the evaluator refuses
+`new` of a struct with a pointer in it: `zeroVal` of a pointer is `none`,
+since `nil` is not modelled. So eight of the 38 functions needed a
+lowering change, not five. After the changes below, and with `p256Square`
+renamed, a rescan accepts all 38 on every curve, both with the curve's
+`Element` methods alone and with the whole fiat field. Every link set's
+keys are distinct.
+
+**The encoding.** For a struct with a pointer or a slice in it, `&T{…}`
+is built whole. Every field must be given, since a field left out would
+be `nil` and is refused. The lowering emits:
+
+    %c := sliceLit T [T{…}]      // a fresh cell holding the one struct
+    %t := &%c[0]                 // the literal's value
+
+The value is the heap pointer `hptr c [idx 0]`, where `c` is the new cell.
+The fields' values are computed left to right before the cell is made, as
+in Go. This is a change to Lower only. Semantics changes only for `bool`.
+For a struct with no pointer or slice in it, `&T{…}` is still `new(T)`
+followed by a store of each field it names.
+
+**Soundness obligation for the encoding.** The encoding must give Go's
+results. The argument:
+
+- The cell is fresh on every evaluation, inside a loop too. `sliceLit`
+  always appends a new cell at the end of the heap. `%c` is a temporary
+  that Go cannot spell, and no later statement reads it. It is never moved
+  to the heap: the root of a slice element is no local. So nothing but the
+  returned pointer reaches the cell, which is Go's `&T{…}`.
+- Reads and writes through the pointer go where they go for `hptr c []`.
+  `*p` resolves to the location `c, [idx 0]` and a field adds itself to
+  the path. A pointer-field point's coordinates live in their own `new`
+  cells, and no target rewrites the point's pointer fields.
+- Aliasing is preserved. In `p.Add(p, q)`, `q.Add(q, q)` or
+  `q.AddAffine(q, a, 0)`, the aliased arguments are the same pointer
+  value, so reads of `p.x` and writes through `q.x` reach the same
+  coordinate cells, as in Go.
+- No target compares the pointer, offsets it or indexes it. Go cannot
+  index or slice a `*struct`, and the evaluator converts only pointers to
+  arrays. Distinct calls give distinct cells, so a comparison would still
+  be right.
+- `&PNNNPoint{…}` occurs only in `NewP224Point`, `NewP384Point` and
+  `NewP521Point`. `NewP256Point`'s point holds values, so it takes the
+  `new` path.
+
+The guards are `newP384Point_lower_eq` (Tests/Lower.lean) and the lowered
+and run `NewPP` and `WriteX` (Tests/Heap.lean). The latter check three
+distinct coordinate cells, with x and z zero, y one, and a write through
+`p.x` that leaves `p.y` and `p.z` unchanged.
+
+**Harness requirement.** A point pointer is `hptr c [idx 0]`, not
+`hptr c []`. A harness reads the point it names through the path
+(`readPath` on cell `c`), never as `heap[c]`.
+
+**Lower's other new checks**, in the same re-pin:
+
+- **Pointer depth at field places, in a program.** A field's value or
+  address (`p.x`, `&p.x`) that is passed as an argument, assigned, given
+  to `var x T = e` or returned is refused when its type has a different
+  number of leading pointers than the type wanted (`argsPtrOk`,
+  `valuePtrOk`). Examples are `&p.x` where a `*E` is wanted and `p.x`
+  where an `E` is wanted, with `x *E`.
+- **`bool`.** It is a type, and `true` and `false`, when not shadowed, are
+  its constants. In a program, arithmetic, bitwise operators and ordering
+  on a name declared `bool`, or on a `bool` constant, are refused, and so
+  is converting one to an integer type. These checks cover such names and
+  constants only. A claim still holds for any source Go accepts, since Go
+  refuses the rest.
+- **Keyed literals.** Fields may be left out, and each one left out is its
+  zero value. The keys must be fields of the struct, each named once, in
+  declaration order. This refuses some literals Go accepts (keys in
+  another order); the nistec literals are in declaration order.
+- **Duplicate keys.** A signature table with two functions of one key is
+  refused when it is built (`sigTable`). A program's package and its
+  signature table come from one list, so a linked set whose names meet is
+  refused before any function is lowered. The key's name and receiver type
+  are compared, not the appended key.
+- **The loop.** `for i := k; i < b; i++` with `k ≠ 0` and `b` not a
+  constant counts `min(b, b - k)`, as Amendment 1 requires.
+
+**Expected re-pins**, replacing the list in Amendment 1: Semantics
+(`bool`), Analysis (arms for the `bool` literal), and Lower (everything
+above, Amendment 1's items included).
