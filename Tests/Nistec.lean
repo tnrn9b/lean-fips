@@ -55,7 +55,9 @@ private def selOf (x f : String) : SExpr := .sel (.ident x) f
 /-! ## The heads
 
   `p256Sqrt` has a named `bool` result; `p256Square` takes the loop bound
-  `n int`; `p256B` returns a field element pointer. The heads of `boothW5`
+  `n int`, and is written `nistecP256Square` (its manifest `rename`: fiat
+  has a `p256Square` of its own, which the P-256 program links beside it);
+  `p256B` returns a field element pointer. The heads of `boothW5`
   and `boothW6`, with two unnamed results, are not emitted
   (`SIG_DEFERRED` in tools/normalize-go.py). -/
 
@@ -64,8 +66,9 @@ private def selOf (x f : String) : SExpr := .sel (.ident x) f
   { recv := none, name := "p256Sqrt",
     params := [{ names := ["e", "x"], ty := ptrN "P256Element" }],
     results := [], namedResults := [{ names := ["isSquare"], ty := .basic "bool" }] }
-#guard p256SquareSig =
-  { recv := none, name := "p256Square",
+#guard nistecP256SquareSigSrc = "func nistecP256Square(e, x *P256Element, n int)"
+#guard nistecP256SquareSig =
+  { recv := none, name := "nistecP256Square",
     params := [{ names := ["e", "x"], ty := ptrN "P256Element" },
                { names := ["n"], ty := .basic "int" }],
     results := [] }
@@ -113,7 +116,14 @@ private def selOf (x f : String) : SExpr := .sel (.ident x) f
   [.define ["t0", "t1"] [newOf "P256Element", newOf "P256Element"]]
 #guard p256SqrtSurface.take 3 =
   [ .define ["t0"] [newOf "P256Element"], .define ["t1"] [newOf "P256Element"]
-  , .exprStmt (.call (.ident "p256Square") [.ident "t0", .ident "x", .lit 1]) ]
+  , .exprStmt (.call (.ident "nistecP256Square") [.ident "t0", .ident "x", .lit 1]) ]
+-- Each of its eight calls is renamed, and no other call.
+#guard (p256SqrtSurface.filter fun
+    | .exprStmt (.call (.ident "nistecP256Square") _) => true
+    | _ => false).length = 8
+#guard (p256SqrtSurface.filter fun
+    | .exprStmt (.call (.ident "p256Square") _) => true
+    | _ => false).length = 0
 #guard p384SqrtCandidateSurface.take 3 =
   ["t0", "t1", "t2"].map fun t => .define [t] [newOf "P384Element"]
 
@@ -131,7 +141,7 @@ private def selOf (x f : String) : SExpr := .sel (.ident x) f
 
   `p256Square` squares `n - 1` more times after the first. -/
 
-#guard p256SquareSurface =
+#guard nistecP256SquareSurface =
   [ .exprStmt (.call (selOf "e" "Square") [.ident "x"])
   , .forFrom "i" 1 (.ident "n") [.exprStmt (.call (selOf "e" "Square") [.ident "e"])] ]
 

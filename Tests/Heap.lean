@@ -1,3 +1,5 @@
+import GoFips140Lean.Go.Grammar
+import GoFips140Lean.Go.Lower
 import GoFips140Lean.Go.Program
 
 /-! # The heap, package variables and calls that return values
@@ -410,5 +412,154 @@ def ignoreProg (i : Nat) : Program :=
 #guard panOf (runProg (ignoreProg 2) 5 "frame" [] st0) = some .typeError
 -- addr/call/frame/len-1: `ignore(&w[1])` returns.
 #guard retOf (runProg (ignoreProg 1) 5 "frame" [] st0) = some (some (.u64 1))
+
+/-! ## The nistec point shapes, lowered and run
+
+  Small Go programs in the shapes the nistec point functions use, from Go
+  text, translated by `Go.lowerProgFn` and run, so the guards pin what the
+  lowering does with them and not a hand-built tree. `E` stands in for a
+  field element, `PP` for a point whose coordinates are pointers
+  (`P384Point`), `VP` for one whose coordinates are values (`P256Point`) and
+  `AP` for `p256AffinePoint`.
+
+  * `NewPP` is `NewP384Point`: `&PP{x: new(E), y: new(E).One(), z: new(E)}`
+    gives three distinct cells, `y` one and `x`, `z` zero, and a write
+    through `p.x` leaves `p.z` and `p.y` as they were.
+  * `AP.Projective` is `p256AffinePoint.Projective`: the keyed literal
+    `&VP{x: p.x, y: p.y}` leaves `z` out, which is zero, and its copied
+    fields are copies: a write to the result's `x` leaves `p.x` unchanged.
+  * `Two` builds `&PP{x: tick(c, 1), y: tick(c, 2), z: new(E)}`, two calls
+    that write one shared cell, in a literal: they run left to right.
+  * `check` has a named `bool` result and returns `true` and `false` on its
+    two paths; `zeroOk` returns the named result's zero value, `false`.
+  * `sq` is `p256Square`'s loop, `for i := 1; i < n; i++`, with the
+    parameter `n` as bound, after one step before it: it steps once for
+    `n ≤ 1`, the least `int` included, and `n` times otherwise. -/
+
+namespace Lowered
+
+open Go.Surface
+
+def tys : List STypeDecl :=
+  fromExternal go_typedecl "type E struct { v uint64 }; type PP struct { x *E; y *E; z *E }; type VP struct { x E; y E; z E }; type AP struct { x E; y E }"
+
+def tt : TypeTable := typeTabled tys (by decide)
+
+/-- Each function: its head and its body, from Go text. -/
+def fns : List (SSig × List SStmt) :=
+  [ (fromExternal go_sig "func (e *E) One() *E", fromExternal go "e.v = 1; return e")
+  , (fromExternal go_sig "func (e *E) Put(k uint64)", fromExternal go "e.v = k")
+  , (fromExternal go_sig "func (e *E) Inc()", fromExternal go "e.v = e.v + 1")
+  , (fromExternal go_sig "func NewPP() *PP",
+     fromExternal go "return &PP{x: new(E), y: new(E).One(), z: new(E)}")
+  , (fromExternal go_sig "func WriteX() *PP",
+     fromExternal go "p := NewPP(); p.x.Put(7); return p")
+  , (fromExternal go_sig "func (p *AP) Projective() *VP",
+     fromExternal go "return &VP{x: p.x, y: p.y}")
+  , (fromExternal go_sig "func MkAP() *AP",
+     fromExternal go "return &AP{x: E{v: 3}, y: E{v: 4}}")
+  , (fromExternal go_sig "func Copied() uint64",
+     fromExternal go "a := MkAP(); pp := a.Projective(); pp.x.Put(9); return a.x.v*100 + pp.x.v")
+  , (fromExternal go_sig "func ProjZ() uint64",
+     fromExternal go "a := MkAP(); pp := a.Projective(); return pp.z.v*100 + pp.y.v")
+  , (fromExternal go_sig "func tick(c *E, k uint64) *E",
+     fromExternal go "c.v = c.v*10 + k; r := new(E); r.v = c.v; return r")
+  , (fromExternal go_sig "func Two(c *E) *PP",
+     fromExternal go "return &PP{x: tick(c, 1), y: tick(c, 2), z: new(E)}")
+  , (fromExternal go_sig "func RunTwo() uint64",
+     fromExternal go "c := new(E); p := Two(c); return c.v*10000 + p.y.v*100 + p.x.v")
+  , (fromExternal go_sig "func check(e *E) (ok bool)",
+     fromExternal go "if e.v != 1 {\n    return false\n};\nreturn true")
+  , (fromExternal go_sig "func zeroOk(e *E) (ok bool)", fromExternal go "return")
+  , (fromExternal go_sig "func Z() bool", fromExternal go "e := new(E); return zeroOk(e)")
+  , (fromExternal go_sig "func C(k uint64) bool",
+     fromExternal go "e := new(E); e.Put(k); return check(e)")
+  , (fromExternal go_sig "func sq(e *E, n int)",
+     fromExternal go "e.Inc();\nfor i := 1; i < n; i++ {\n    e.Inc()\n}")
+  , (fromExternal go_sig "func L(n int) uint64",
+     fromExternal go "e := new(E); sq(e, n); return e.v") ]
+
+def sigs : List SSig := fns.map Prod.fst
+
+def st : SigTable := sigTabled tt sigs (by decide)
+
+def pk : Pkg := ((pkgOfd tt sigs [] (by decide)).withTypes tys).withHeapStructs
+
+/-- Each function's translation. -/
+def lowered : List (SSig × Except Refusal GoFunc) :=
+  fns.map fun (sig, body) => (sig, Go.lowerProgFn pk tt st sig body)
+
+-- Every function lowers.
+#guard lowered.all fun (_, r) => r.isOk
+
+/-- The program: each function under its key. -/
+def prog : Program :=
+  lowered.filterMap fun (sig, r) =>
+    match Go.Lower.sigKey sig, r with
+    | .ok k, .ok f => some (k, f)
+    | _, _ => none
+
+#guard prog.length = fns.length
+
+/-- Run `f` on `args`: the returned value and the heap after. -/
+def run (f : String) (args : List GoValue) : Option (Option GoValue × List GoValue) :=
+  match runProgWith [] prog 10 f args st0 with
+  | .ok (v, st) => some (v, st.heap)
+  | .error _ => none
+
+/-- The value a heap pointer points to. -/
+def at? (heap : List GoValue) : GoValue → Option GoValue
+  | .hptr c path => do readPath (← heap[c]?) path
+  | _ => none
+
+/-- The three coordinates of the `PP` that `p` points to: each one's cell
+    and the value there. -/
+def coords (heap : List GoValue) (p : GoValue) : Option (List (Nat × GoValue)) := do
+  match ← at? heap p with
+  | .strct [("x", .hptr a []), ("y", .hptr b []), ("z", .hptr d [])] =>
+      some [(a, ← heap[a]?), (b, ← heap[b]?), (d, ← heap[d]?)]
+  | _ => none
+
+def e (n : Nat) : GoValue := .strct [("v", .u64 (UInt64.ofNat n))]
+
+-- `NewPP`: three distinct cells, `x` and `z` zero, `y` one.
+#guard (match run "NewPP" [] with
+  | some (some p, heap) =>
+      match coords heap p with
+      | some [(a, va), (b, vb), (d, vd)] =>
+          a != b && b != d && a != d && va == e 0 && vb == e 1 && vd == e 0
+      | _ => false
+  | _ => false)
+
+-- `WriteX`: a write through `p.x` reaches `x`'s cell and no other.
+#guard (match run "WriteX" [] with
+  | some (some p, heap) =>
+      (coords heap p).map (·.map Prod.snd) == some [e 7, e 1, e 0]
+  | _ => false)
+
+-- `Projective`: the result's `x` is `p.x` copied (the write of 9 leaves `a.x`
+-- at 3), `y` is `p.y`, and the field left out, `z`, is zero.
+#guard (run "Copied" []).map Prod.fst = some (some (.u64 309))
+#guard (run "ProjZ" []).map Prod.fst = some (some (.u64 4))
+
+-- `Two`: `tick(c, 1)` runs before `tick(c, 2)`, so `c` ends at 12, `x` holds
+-- 1 and `y` 12; right to left would give 21, 21 and 2.
+#guard (run "RunTwo" []).map Prod.fst = some (some (.u64 121201))
+
+-- A named `bool` result: `true` and `false` on the two paths, and `false`,
+-- the zero value, from a bare `return`.
+#guard (run "C" [.u64 1]).map Prod.fst = some (some (.bool true))
+#guard (run "C" [.u64 2]).map Prod.fst = some (some (.bool false))
+#guard (run "Z" []).map Prod.fst = some (some (.bool false))
+
+-- `p256Square`'s loop with the bound `n`: one step before it, then `n - 1`
+-- for `n ≥ 1` and none otherwise. `n` = 0, 1, 2, 5, -1 and the least `int`
+-- (where `n - 1` wraps, and the lowered bound `min(n, n - 1)` is `n`).
+#guard [0, 1, 2, 5, -1, -9223372036854775808].map
+    (fun (n : Int) => (run "L" [.i64 (Int64.ofInt n)]).map Prod.fst)
+  = [some (some (.u64 1)), some (some (.u64 1)), some (some (.u64 2)), some (some (.u64 5)),
+     some (some (.u64 1)), some (some (.u64 1))]
+
+end Lowered
 
 end Tests.Heap

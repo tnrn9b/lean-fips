@@ -18,7 +18,10 @@ namespace Go
     a `List (String × GoType)`), so `DecidableEq` is written by hand below.
 
     `error` is Go's predeclared `error` interface, the only interface in the
-    fragment. -/
+    fragment. `bool` is Go's predeclared boolean type; its values are the
+    comparisons' results and the constants `true` and `false`
+    (`GoExpr.boolLit`). It is last, so every earlier constructor keeps its
+    index. -/
 inductive GoType where
   | byte
   | uint8
@@ -33,6 +36,7 @@ inductive GoType where
   | strct (fs : List (String × GoType))
   | ptr (t : GoType)
   | error
+  | bool
   deriving Repr
 
 /-! ### `DecidableEq GoType`
@@ -109,6 +113,10 @@ def GoType.eqDec : (a b : GoType) → Decidable (a = b)
       cases b
       case error => exact isTrue rfl
       all_goals exact isFalse nofun
+  | .bool, b => by
+      cases b
+      case bool => exact isTrue rfl
+      all_goals exact isFalse nofun
 
 def GoType.eqDecFields : (as bs : List (String × GoType)) → Decidable (as = bs)
   | [], [] => isTrue rfl
@@ -172,6 +180,9 @@ mutual
     of a call of a variadic function. It allocates, so like `makeSlice` it
     is allowed only as a whole right-hand side.
 
+    `boolLit b` is Go's predeclared constant `true` or `false`, a value of
+    type `bool`. It is last, so every earlier constructor keeps its index.
+
     The nested field list of `strctLit` makes `GoExpr` a nested inductive,
     which Lean's `deriving DecidableEq` does not support, so `DecidableEq` is
     written by hand below. -/
@@ -197,6 +208,7 @@ inductive GoExpr where
   | errNil
   | convPtr (t : GoType) (e : GoExpr)
   | sliceLit (t : GoType) (es : List GoExpr)
+  | boolLit (b : Bool)
   deriving Repr
 
 /-- Addressable locations: a local, an array element, a struct field, or the
@@ -374,6 +386,12 @@ def GoExpr.eqDec : (a b : GoExpr) → Decidable (a = b)
           | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
           | isFalse h, _ => isFalse (by intro q; injection q with q1 q2; exact h q1)
           | _, isFalse h => isFalse (by intro q; injection q with q1 q2; exact h q2)
+      all_goals exact isFalse nofun
+  | .boolLit x, b => by
+      cases b
+      case boolLit x' =>
+        exact decidable_of_iff (x = x')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
       all_goals exact isFalse nofun
 termination_by structural a => a
 

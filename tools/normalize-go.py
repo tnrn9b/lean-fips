@@ -113,6 +113,7 @@ import json
 import os
 import re
 import sys
+import dataclasses
 from dataclasses import dataclass
 
 import goscan
@@ -763,6 +764,8 @@ def emit_phase1(group):
                 if pf.path in REWRITE_FILES else ()
             if (pf.path, r.fn.name) in B_VAR_FUNCS and r.fn.receiver == "-":
                 point = point + (B_VAR_TAG,)
+            if pf.path in FILE_RENAMES:
+                point = point + (RENAME_TAG,)
             if any(a not in point and not (a == CONST_LEN_TAG and r.link) for a in r.applied):
                 sys.exit("normalize-go: %s: %s: a Phase 1 module has no fragment rewrites but %s "
                          "in a link function, those of REWRITE_FILES, and %s in the functions "
@@ -870,8 +873,9 @@ def emit_phase1(group):
                     out.append("    and the rewrite `%s`. -/" % CONST_LEN_TAG)
                 elif r.sig_applied:
                     out.append("    normalization of a declaration (`decl_text` in tools/normalize-go.py)")
-                    out.append("    and the rewrite %s: %s. -/"
-                               % (", ".join("`%s`" % a for a in r.sig_applied),
+                    out.append("    and the rewrite%s %s: %s. -/"
+                               % ("" if len(r.sig_applied) == 1 else "s",
+                                  ", ".join("`%s`" % a for a in r.sig_applied),
                                   "; ".join(rewrite_doc(a, pf.path) for a in r.sig_applied)))
                 else:
                     out.append("    normalization of a declaration (see the section at the end). -/"
@@ -1476,6 +1480,30 @@ B_VAR_TAG = "b-var"
 B_VAR_FUNCS = frozenset({("reference/go1.24.7/nistec/p%s.go" % c, "p%sB" % c)
                          for c in ("224", "256", "384", "521")})
 
+# A function's `rename` (RENAME_TAG; `[[file.function.rename]]` in the
+# manifest, with its reason): the function is written under another name, at
+# its declaration (its head) and at every call of it, so that it can stand in
+# one linked program with another package's function of the same name, both
+# unqualified. nistec's helper `p256Square(e, x, n)` and fiat's
+# `p256Square(out1, arg1)` are two functions of two packages, and the P-256
+# program links both. The discipline of a rewrite holds (`check_renames`,
+# `rename_calls`, `rename_head`): the head must start `func old(`; every
+# other occurrence of the name in the package's Go files, comments aside,
+# must be a call `old(` with no `.` before it, all of them in the bodies of
+# the declaring file's manifest functions, and their number must be the
+# entry's `calls`, so no call is skipped and none renamed twice; any other
+# use of the name is refused. The new name may occur nowhere in the pinned
+# Go tree, so it cannot meet another function. `go-oracle asts` reads an
+# original body and the pinned head with the same rename made (`renames`,
+# set from the entry), so the renamed function and its callers are compared
+# with their originals as the other rewrites' are. Only a plain function is
+# renamed; a method's key is its receiver's.
+RENAME_TAG = "rename"
+
+# The renames of each pinned file, (old, new) in manifest order, recorded by
+# `build` for the docstrings and `--fragments`.
+FILE_RENAMES = {}
+
 # What each fragment rewrite does, for the docstrings of a generated module.
 REWRITE_DOCS = {
     CONST_LEN_TAG: "each package constant used as an array length written as its value",
@@ -1492,7 +1520,11 @@ REWRITE_DOCS = {
 
 def rewrite_doc(tag, path):
     """REWRITE_DOCS[tag], for a function of the pinned file `path`: a file
-    whose `field-qual` qualifier is not `field` names its own."""
+    whose `field-qual` qualifier is not `field` names its own, and a rename
+    names the functions it renames."""
+    if tag == RENAME_TAG:
+        return "; ".join("the function `%s` written `%s`, at its declaration and its calls "
+                         "(its manifest `rename`)" % (o, n) for o, n in FILE_RENAMES[path])
     rw = REWRITE_FILES.get(path)
     if tag == FIELD_QUAL_TAG and rw is not None and rw["qualifier"] != "field":
         return "each qualified type `%s.T` written `T`" % rw["qualifier"]
@@ -1719,6 +1751,77 @@ def define_split(text, head, where):
         prev = e
     out += data[prev:]
     return out.decode("utf-8"), True
+
+
+def check_renames(pf, root, renames):
+    """Refuse the renames `renames` ({old: manifest.Rename}) of the pinned
+    file `pf` unless, in the Go files of its package's directory, comments
+    aside, each old name occurs (with no `.` before it) exactly once for its
+    declaration and once for each of its `calls` calls, and unless no new
+    name occurs anywhere in the pinned Go tree (see RENAME_TAG)."""
+    pkg_dir = os.path.dirname(os.path.join(root, pf.path))
+    seen = {old: 0 for old in renames}
+    for name in sorted(os.listdir(pkg_dir)):
+        if not name.endswith(".go"):
+            continue
+        with open(os.path.join(pkg_dir, name), "rb") as f:
+            toks = goscan.tokens(f.read())
+        for k, t in enumerate(toks):
+            if t.kind == "ident" and t.text.decode("utf-8") in seen \
+                    and not (k > 0 and toks[k - 1].kind == "punct" and toks[k - 1].text == b"."):
+                seen[t.text.decode("utf-8")] += 1
+    for old, rn in renames.items():
+        if seen[old] != 1 + rn.calls:
+            sys.exit("normalize-go: %s: rename of %s: its package names it %d times; the manifest "
+                     "wants its declaration and %d calls (%s)"
+                     % (pf.path, old, seen[old], rn.calls, RENAME_TAG))
+    tree = os.path.join(root, os.path.dirname(os.path.dirname(pf.path)))
+    for dirpath, _dirs, files in os.walk(tree):
+        for name in sorted(files):
+            if not name.endswith(".go"):
+                continue
+            with open(os.path.join(dirpath, name), "rb") as f:
+                data = f.read()
+            for old, rn in renames.items():
+                if rn.to.encode("utf-8") in data:
+                    sys.exit("normalize-go: %s: rename of %s: the new name %s occurs in %s (%s)"
+                             % (pf.path, old, rn.to, os.path.join(dirpath, name), RENAME_TAG))
+
+
+def rename_calls(text, renames, where):
+    """`text` with every call `old(` (no `.` before `old`) of a function in
+    `renames` ({old: new}) written `new(`, and the number of calls renamed,
+    per old name. Any other use of an old name is refused, naming `where`."""
+    data = text.encode("utf-8")
+    toks = goscan.tokens(data)
+    cuts, counts = [], {old: 0 for old in renames}
+    for k, t in enumerate(toks):
+        if t.kind != "ident" or t.text.decode("utf-8") not in renames:
+            continue
+        if k > 0 and toks[k - 1].kind == "punct" and toks[k - 1].text == b".":
+            continue  # a field or method named like it
+        old = t.text.decode("utf-8")
+        if k + 1 < len(toks) and toks[k + 1].kind == "punct" and toks[k + 1].text == b"(":
+            cuts.append((t.start, t.end, renames[old]))
+            counts[old] += 1
+        else:
+            sys.exit("normalize-go: %s: %s used other than as the callee of a call is not "
+                     "renamed (%s)" % (where, old, RENAME_TAG))
+    out, prev = bytearray(), 0
+    for st, en, new in cuts:
+        out += data[prev:st] + new.encode("utf-8")
+        prev = en
+    out += data[prev:]
+    return out.decode("utf-8"), counts
+
+
+def rename_head(sig, old, new, where):
+    """The head `sig` of the function `old`, which must start `func old(`,
+    written with the name `new` (see RENAME_TAG)."""
+    pat = "func %s(" % old
+    if not sig.startswith(pat):
+        sys.exit("normalize-go: %s: the head does not start %r (%s)" % (where, pat, RENAME_TAG))
+    return "func %s(" % new + sig[len(pat):]
 
 
 def drop_incomparable(decls, struct, field, ftype):
@@ -2486,6 +2589,11 @@ def build(pf, root, refusals=None):
     """The records for every function the manifest lists for `pf`."""
     text = read_pinned(pf, root)
     records = []
+    renames = {fn.name: fn.rename for fn in pf.functions if fn.rename is not None}
+    if renames:
+        check_renames(pf, root, renames)
+        FILE_RENAMES[pf.path] = [(old, rn.to) for old, rn in renames.items()]
+    renamed = {old: 0 for old in renames}
     for fn in pf.functions:
         go_src = extract_body(text, fn.name, pf.path, fn.receiver)
         # Refuse a body the separator pass cannot handle, BEFORE normalizing
@@ -2539,8 +2647,25 @@ def build(pf, root, refusals=None):
                     sig_src, sig_applied = sig_new, (FIELD_QUAL_TAG,)
             if ch_qual or sig_applied:
                 applied = applied + [FIELD_QUAL_TAG]
+        if renames:
+            where = "%s: %s" % (pf.path, fn.key)
+            frag, counts = rename_calls(frag, {o: rn.to for o, rn in renames.items()}, where)
+            for o, c in counts.items():
+                renamed[o] += c
+            if fn.name in renames:
+                if sig_src is None:
+                    sys.exit("normalize-go: %s: a renamed function needs its head emitted (%s)"
+                             % (where, RENAME_TAG))
+                sig_src = rename_head(sig_src, fn.name, renames[fn.name].to, where)
+                sig_applied = sig_applied + (RENAME_TAG,)
+            if any(counts.values()) or fn.name in renames:
+                applied = applied + [RENAME_TAG]
         records.append(Record(pf, fn, go_src, src, frag, applied, tr, refusal, detail, sig_src,
                               whole, link, sig_applied))
+    for old, rn in renames.items():
+        if renamed[old] != rn.calls:
+            sys.exit("normalize-go: %s: rename of %s: %d calls renamed in the manifest's functions; "
+                     "the manifest wants %d (%s)" % (pf.path, old, renamed[old], rn.calls, RENAME_TAG))
     return records
 
 
@@ -3415,6 +3540,11 @@ def fragments_json(built, root):
                 rw = REWRITE_FILES[pf.path]
                 entry["stripqual"] = rw["qualifier"]
                 entry["stripnames"] = list(rw["names"])
+            if RENAME_TAG in r.applied:
+                # The renames of the file: go-oracle reads the pinned head
+                # (sigLine) and, through tools/oracle-check.sh, the original
+                # body with the same names written.
+                entry["renames"] = dict(FILE_RENAMES[pf.path])
             out.append(entry)
     seen = []
     for pf, _records in built:
@@ -4340,8 +4470,8 @@ def selftest_manifest(failures, expect):
     expect("selftest_fragments: the original is the body between the braces, tabs kept",
            fr[0]["original"].startswith("\n\t"), True)
     expect("selftest_fragments: only the point files' functions (var-split, field-qual, "
-           "define-split, var-define, and b-var in the four pNNNB) and the fiat encoders "
-           "(const-len) are rewritten",
+           "define-split, var-define, b-var in the four pNNNB, and rename in p256Square and "
+           "its caller p256Sqrt) and the fiat encoders (const-len) are rewritten",
            [(e["name"], e["rewrites"]) for e in fr if e["rewrites"]],
            [("edwards25519.affineCached.FromP3", [FIELD_QUAL_TAG])]
            + [("edwards25519.projP1xP1.%s" % m, [VAR_SPLIT_TAG, FIELD_QUAL_TAG])
@@ -4351,7 +4481,8 @@ def selftest_manifest(failures, expect):
               ("edwards25519.affineCached.CondNeg", [FIELD_QUAL_TAG]),
               ("edwards25519.checkInitialized", [FIELD_QUAL_TAG])]
            + [(n, [B_VAR_TAG, FIELD_QUAL_TAG] if n.endswith("B") else
-               [DEFINE_SPLIT_TAG, FIELD_QUAL_TAG] if n == "nistec.p256Sqrt" else
+               [DEFINE_SPLIT_TAG, FIELD_QUAL_TAG, RENAME_TAG] if n == "nistec.p256Sqrt" else
+               [FIELD_QUAL_TAG, RENAME_TAG] if n == "nistec.p256Square" else
                [VAR_DEFINE_TAG, FIELD_QUAL_TAG] if n == "nistec.p384SqrtCandidate" else
                [FIELD_QUAL_TAG])
               for n in ["nistec.%s" % k for k in (
@@ -4474,6 +4605,34 @@ def selftest_manifest(failures, expect):
                                               "nistec.P256Point.SetGenerator")],
            [("nistec.boothW5", False), ("nistec.boothW6", False),
             ("nistec.P256Point.SetGenerator", True)])
+    # The rename (RENAME_TAG).
+    expect("selftest_rename: every call renamed; a method or field named like it kept",
+           rename_calls("f(a);\nx.f(b);\ny := f(f(c))", {"f": "g"}, "selftest"),
+           ("g(a);\nx.f(b);\ny := g(g(c))", {"f": 3}))
+    raises("selftest_rename: the name used other than as a callee is refused",
+           lambda: rename_calls("h := f", {"f": "g"}, "w"), SystemExit,
+           "used other than as the callee of a call")
+    expect("selftest_rename: the head", rename_head("func f(a int)", "f", "g", "w"),
+           "func g(a int)")
+    raises("selftest_rename: another function's head is refused",
+           lambda: rename_head("func h(a int)", "f", "g", "w"), SystemExit, "does not start")
+    expect("selftest_rename: nistec's p256Square is written nistecP256Square, its head and "
+           "its eight calls in p256Sqrt",
+           (nis["nistec.p256Square"]["sigsrc"],
+            nis["nistec.p256Sqrt"]["fragment"].count("nistecP256Square("),
+            "p256Square(" in nis["nistec.p256Sqrt"]["fragment"].replace("nistecP256Square(", ""),
+            nis["nistec.p256Sqrt"]["renames"], "rename" in nis["nistec.p256Square"]["rewrites"]),
+           ("func nistecP256Square(e, x *P256Element, n int)", 8, False,
+            {"p256Square": "nistecP256Square"}, True))
+    sq = [fn for fn in p256_pf.functions if fn.name == "p256Square"][0]
+    for label, rn, want in (
+            ("a count one short", dataclasses.replace(sq.rename, calls=7),
+             "the manifest wants its declaration and 7 calls"),
+            ("a new name the pinned tree holds", dataclasses.replace(sq.rename, to="p256Sqrt"),
+             "the new name p256Sqrt occurs in")):
+        bad = dataclasses.replace(p256_pf, functions=[
+            dataclasses.replace(fn, rename=rn) if fn is sq else fn for fn in p256_pf.functions])
+        raises("selftest_rename: %s is refused" % label, lambda: build(bad, ROOT), SystemExit, want)
     # The variadic tripwire (VARIADIC_LOWERED).
     def vf(key, recv, name, whole, head, body, pkg="p"):
         return {"key": "f.go\t%s\t%s" % (recv, name), "package": pkg, "name": name,
@@ -4546,7 +4705,6 @@ def selftest_manifest(failures, expect):
     expect("selftest_scope_callees: not on the list, checkInitialized fails --check-scope",
            (st, "in the manifest but not in the set: fips140/edwards25519/edwards25519.go - "
                 "checkInitialized" in msg), (1, True))
-    import dataclasses
     files_nc = [dataclasses.replace(q, link=["checkInitialized"]) if q.path == POINT_FILE else q
                 for q in files]
     st, msg = scope_files(files_nc)

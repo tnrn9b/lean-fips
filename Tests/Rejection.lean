@@ -1721,3 +1721,157 @@ def int8FnRefusal (body : List SStmt) : Option String :=
 #guard int8FnRefusal (fromExternal go "var y int8 = 127; return y") = none
 
 end GoTest.Int8Refusals
+
+/-! ## The nistec points: what lowering refuses
+
+  A miniature package in the shapes of the nistec points (`E` a field
+  element, `PP` a point holding pointers, `VP` one holding values, as in
+  `Tests/Heap.lean`), and the nistec helper's signature beside fiat's. Each
+  refusal is one Go's type checker or the fragment makes:
+
+  * a pointer field used where its pointee's value is wanted, or its
+    address where the pointer is wanted;
+  * a literal naming a field the type does not have, naming its fields out
+    of order, or leaving a pointer field out (its zero value `nil` is not
+    modelled);
+  * a return of two values where one is wanted, and a function with two
+    unnamed results under `lowerFn`;
+  * a `bool` in arithmetic or converted to an integer type, in lowering and
+    in the evaluator; and the predeclared constants `true`, `false` and a
+    `bool`'s zero value, which evaluate as Go gives them;
+  * two functions of one key in a set linked under unqualified names:
+    nistec's helper `p256Square` beside fiat's `p256Square`, refused when the
+    signature table is built (a program's package comes from the same list),
+    and accepted once the helper is renamed `nistecP256Square`, as the
+    normalizer writes it. -/
+
+namespace GoTest.NistecRefusals
+
+open Go Go.Surface
+
+def tys : List STypeDecl :=
+  fromExternal go_typedecl "type E struct { v uint64 }; type PP struct { x *E; y *E; z *E }; type VP struct { x E; y E; z E }"
+
+def tt : TypeTable := typeTabled tys (by decide)
+
+def sigs : List SSig :=
+  [ fromExternal go_sig "func val(e E) uint64", fromExternal go_sig "func ptr(e *E) uint64" ]
+
+def st : SigTable := sigTabled tt sigs (by decide)
+
+def pk : Pkg := ((pkgOfd tt sigs [] (by decide)).withTypes tys).withHeapStructs
+
+/-- `lowerProgFn` of `sig` with this body: the refusal, if any. -/
+def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match Go.lowerProgFn pk tt st sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+/-! ### A pointer field where its pointee is wanted -/
+
+-- `e = p.x` with `e E` and `x *E`.
+#guard lpRefusal (fromExternal go_sig "func f(p *PP) uint64")
+    (fromExternal go "var e E; e = p.x; return e.v")
+  = some ("assign", "a value with 1 pointers in front of its type where 0 are wanted (a pointer field used where its pointee is wanted, or the reverse)")
+-- `return p.x` from a function returning an `E`.
+#guard lpRefusal (fromExternal go_sig "func f(p *PP) E") (fromExternal go "return p.x")
+  = some ("ret", "a value with 1 pointers in front of its type where 0 are wanted (a pointer field used where its pointee is wanted, or the reverse)")
+-- `val(p.x)`, where `val` takes an `E`.
+#guard lpRefusal (fromExternal go_sig "func f(p *PP) uint64") (fromExternal go "return val(p.x)")
+  = some ("call", "an argument of val with 1 pointers in front of its type where the parameter has 0 (a pointer field passed where its pointee is wanted, or the reverse)")
+-- `ptr(&p.x)`, a `**E` where `ptr` takes an `*E`: P-256's spelling on a
+-- P-384 point.
+#guard lpRefusal (fromExternal go_sig "func f(p *PP) uint64") (fromExternal go "return ptr(&p.x)")
+  = some ("call", "an argument of ptr with 2 pointers in front of its type where the parameter has 1 (a pointer field passed where its pointee is wanted, or the reverse)")
+-- Each the right way round is accepted: the pointer field passed as the
+-- pointer, a value field's address, and a value field's value.
+#guard lpRefusal (fromExternal go_sig "func f(p *PP) uint64") (fromExternal go "return ptr(p.x)") = none
+#guard lpRefusal (fromExternal go_sig "func f(v *VP) uint64") (fromExternal go "return ptr(&v.x)") = none
+#guard lpRefusal (fromExternal go_sig "func f(v *VP) uint64") (fromExternal go "return val(v.x)") = none
+#guard lpRefusal (fromExternal go_sig "func f(v *VP) E") (fromExternal go "return v.x") = none
+
+/-! ### Struct literals -/
+
+-- A key that is not a field, with fields left out and with every field
+-- named.
+#guard lpRefusal (fromExternal go_sig "func f(a *E) *VP") (fromExternal go "return &VP{x: *a, w: *a}")
+  = some ("composite", "the field w, which is not a field of the struct")
+#guard lpRefusal (fromExternal go_sig "func f(a *E) VP") (fromExternal go "return VP{x: *a, y: *a, w: *a}")
+  = some ("composite", "the field w where z is wanted (want every field, in declaration order)")
+-- Keys out of declaration order.
+#guard lpRefusal (fromExternal go_sig "func f(a *E) *VP") (fromExternal go "return &VP{y: *a, x: *a}")
+  = some ("composite", "the field x named twice or out of declaration order in a keyed struct literal")
+-- A pointer field left out: its zero value is `nil`.
+#guard lpRefusal (fromExternal go_sig "func f() *PP") (fromExternal go "return &PP{x: new(E)}")
+  = some ("composite", "a struct literal without the field y, whose type has an array, a slice or a pointer in it (no literal writes its zero value)")
+-- A value field left out of a value literal is its zero value, written out
+-- (`E` holds no array), so it is accepted.
+#guard lpRefusal (fromExternal go_sig "func f(a *E) VP") (fromExternal go "return VP{x: *a}")
+  = none
+
+/-! ### Two results -/
+
+#guard lpRefusal (fromExternal go_sig "func f(a *E) uint64") (fromExternal go "return a.v, a.v")
+  = some ("ret", "at most one result")
+#guard (match Go.lowerFn [] []
+    { recv := none, name := "f", params := [{ names := ["a"], ty := .basic "uint64" }],
+      results := [.basic "uint64", .basic "uint64"] }
+    (fromExternal go "return a") with
+  | .error r => (r.construct, r.detail) == ("results", "at most one result")
+  | .ok _ => false)
+
+/-! ### `bool` -/
+
+-- Arithmetic, a bitwise operator, ordering and a conversion on a `bool`
+-- parameter or a `bool` constant are refused in lowering.
+#guard lpRefusal (fromExternal go_sig "func f(ok bool) bool") (fromExternal go "return ok + ok")
+  = some ("binop", "operator + on a bool (Go defines only ==, != and && there)")
+#guard lpRefusal (fromExternal go_sig "func f(ok bool) bool") (fromExternal go "return true & ok")
+  = some ("binop", "operator & on a bool (Go defines only ==, != and && there)")
+#guard lpRefusal (fromExternal go_sig "func f(ok bool) bool") (fromExternal go "return ok < true")
+  = some ("binop", "operator < on a bool (Go defines only ==, != and && there)")
+#guard lpRefusal (fromExternal go_sig "func f(ok bool) uint64") (fromExternal go "return uint64(ok)")
+  = some ("call", "conversion of a bool to uint64 (Go converts no bool to an integer type)")
+#guard lpRefusal (fromExternal go_sig "func f() int") (fromExternal go "return int(false)")
+  = some ("call", "conversion of a bool to int (Go converts no bool to an integer type)")
+#guard lpRefusal (fromExternal go_sig "func f(a *E) (ok bool)") (fromExternal go "x := uint8(ok); return")
+  = some ("call", "conversion of a bool to uint8 (Go converts no bool to an integer type)")
+-- `==`, `!=` and `&&` on bools are Go's, and accepted.
+#guard lpRefusal (fromExternal go_sig "func f(ok bool) bool") (fromExternal go "return ok == true && ok != false")
+  = none
+-- The evaluator refuses the same, whatever lowering knows: arithmetic on two
+-- bools, and a conversion of one; and gives `true`, `false` and the zero value
+-- of a `bool` as Go does.
+#guard evalExpr { env := [], store := { arrays := fun _ => #[] } }
+  (.bin .add (.boolLit true) (.boolLit false)) = none
+#guard evalExpr { env := [("b", .bool true)], store := { arrays := fun _ => #[] } }
+  (.conv .uint64 (.var "b")) = none
+#guard evalExpr { env := [], store := { arrays := fun _ => #[] } } (.boolLit true) = some (.bool true)
+#guard evalExpr { env := [], store := { arrays := fun _ => #[] } } (.boolLit false) = some (.bool false)
+#guard zeroVal .bool = some (.bool false)
+#guard evalExpr { env := [], store := { arrays := fun _ => #[] } } (.conv .bool (.lit 1)) = none
+
+/-! ### Two functions of one key -/
+
+open Go.Phase1.Nistec.Src Go.Phase1.NistecFiat.Src in
+/-- nistec's helper under its Go name, as it would be linked without the
+    rename. -/
+def helperAsInGo : SSig := { nistecP256SquareSig with name := "p256Square" }
+
+open Go.Phase1.Nistec.Src Go.Phase1.NistecFiat.Src in
+#guard (match Go.sigTable nistecFiatTypeTable [p256SquareSig, helperAsInGo] with
+  | .error r => (r.construct, r.detail) == ("sigTable", "two functions with the key p256Square (a linked program's keys must be distinct)")
+  | .ok _ => false)
+-- Renamed, as the normalizer writes it, the two are distinct.
+open Go.Phase1.Nistec.Src Go.Phase1.NistecFiat.Src in
+#guard (Go.sigTable nistecFiatTypeTable [p256SquareSig, nistecP256SquareSig]).isOk
+-- Two methods of one type and name are refused, under the key `T.M`; a
+-- method and a plain function of one name are not, as their keys differ.
+#guard (match Go.sigTable tt [fromExternal go_sig "func (e *E) M() uint64",
+    fromExternal go_sig "func (f *E) M(k uint64) uint64"] with
+  | .error r => (r.construct, r.detail) == ("sigTable", "two functions with the key E.M (a linked program's keys must be distinct)")
+  | .ok _ => false)
+#guard (Go.sigTable tt [fromExternal go_sig "func (e *E) M() uint64",
+    fromExternal go_sig "func M(e *E) uint64"]).isOk
+
+end GoTest.NistecRefusals

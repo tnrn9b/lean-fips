@@ -39,12 +39,23 @@ class Rewrite:
 
 
 @dataclass(frozen=True)
+class Rename:
+    """A function's `rename` (`[[file.function.rename]]`): the name `to` it
+    is written under, at its declaration and at each of its `calls` calls in
+    the package, and `why`. See RENAME_TAG in tools/normalize-go.py."""
+    to: str
+    calls: int
+    why: str
+
+
+@dataclass(frozen=True)
 class Function:
     name: str
     prefix: str
     params: list[str] | None
     rewrites: list[Rewrite]
     receiver: str = "-"
+    rename: Rename | None = None
 
     @property
     def key(self) -> str:
@@ -162,21 +173,41 @@ def _rewrite(table, where):
     )
 
 
+def _rename(table, where):
+    _no_unknown_keys(table, {"to", "calls", "why"}, where, "[[file.function.rename]]")
+    calls = _get(table, "calls", int, where)
+    if isinstance(calls, bool) or calls < 0:
+        raise ManifestError("%s: key 'calls' must be a count" % where)
+    return Rename(to=_get(table, "to", str, where), calls=calls, why=_get(table, "why", str, where))
+
+
 def _function(table, where):
     name = _get(table, "name", str, where)
     where = "%s (%s)" % (where, name)
-    _no_unknown_keys(table, {"name", "receiver", "prefix", "params", "rewrite"}, where,
+    _no_unknown_keys(table, {"name", "receiver", "prefix", "params", "rewrite", "rename"}, where,
                      "[[file.function]]")
     rewrites = [
         _rewrite(r, "%s rewrite[%d]" % (where, k))
         for k, r in enumerate(_tables(table, "rewrite", where, required=False))
     ]
+    renames = [
+        _rename(r, "%s rename[%d]" % (where, k))
+        for k, r in enumerate(_tables(table, "rename", where, required=False))
+    ]
+    receiver = _get(table, "receiver", str, where, required=False, default="-")
+    if len(renames) > 1:
+        raise ManifestError("%s: more than one rename" % where)
+    if renames and receiver != "-":
+        raise ManifestError("%s: a method is not renamed (its key is its receiver's)" % where)
+    if renames and renames[0].to == name:
+        raise ManifestError("%s: a rename to the same name" % where)
     return Function(
         name=name,
         prefix=_get(table, "prefix", str, where),
         params=_string_list(table, "params", where, required=False),
         rewrites=rewrites,
-        receiver=_get(table, "receiver", str, where, required=False, default="-"),
+        receiver=receiver,
+        rename=renames[0] if renames else None,
     )
 
 

@@ -3,6 +3,8 @@ import GoFips140Lean.Go.Sexp
 import GoFips140Lean.Fips140.SubtleSrc
 import GoFips140Lean.Phase1.BitsSrc
 import GoFips140Lean.Phase1.Edwards25519FieldSrc
+import GoFips140Lean.Phase1.NistecSrc
+import GoFips140Lean.Phase1.NistecFiatSrc
 import Tests.Point
 
 /-! # The translation from the surface tree (Phase 1)
@@ -396,7 +398,7 @@ theorem tuple_lower_eq :
                       , .tuple [some (.var "h"), some (.var "l")] .mul64
                           [.var "c", .load (.idx (.deref (.var "arg1")) (.lit 3))]
                       , .tuple [none, some (.var "l")] .add64 [.var "h", .var "l", .lit 0] ] } := by
-  rfl
+  decide +kernel
 
 -- `f(args)` as a statement is a call of `f`.
 theorem call_lower_eq :
@@ -647,7 +649,7 @@ theorem namedResults_lower_eq :
       = .ok { params := paramsG,
               body := [ .varDecl "hi" .uint64, .varDecl "lo" .uint64
                       , .assign "lo" (.bin .mul (.var "x") (.var "y")), .retVoid ] } := by
-  rfl
+  decide +kernel
 
 -- A local constant is folded to an untyped literal, which replaces each use:
 -- beside a `uint64` operand it is typed by the operand, and assigned to a
@@ -2384,5 +2386,116 @@ the form). -/
 end Chain
 
 end Tables
+
+/-! ## The nistec points
+
+`Go.lowerProgFn` on three nistec point functions, from their real source
+bodies (`<prefix>Surface` in GoFips140Lean/Phase1/NistecSrc.lean), in a set
+with the fiat field's types and the `Element` methods they call, all
+unqualified, as the curve programs link them:
+
+* `NewP384Point`, whose point holds its coordinates as pointers: its
+  literal `&P384Point{x: new(E), y: new(E).One(), z: new(E)}` makes three
+  fresh cells, the calls lifted left to right, and is built whole, since a
+  struct with a pointer in it has no zero value for `new` to start from (see
+  `lift`);
+* `P384Point.Set`, which passes each pointer field as the pointer:
+  `p.x.Set(q.x)` calls `P384Element.Set` on the two loaded pointers;
+* `p256AffinePoint.Projective`, whose keyed literal `&P256Point{x: p.x,
+  y: p.y}` leaves `z` out: the new cell starts at the zero point, and only
+  `x` and `y` are stored, each a copy of `p`'s. -/
+
+namespace Nistec
+
+open Go.Phase1.Nistec.Src Go.Phase1.NistecFiat.Src
+
+/-- The point types named. -/
+def pointTypes (ns : List String) : List STypeDecl :=
+  nistecTypes.filter fun | .defn n _ => ns.contains n | .alias _ _ => false
+
+/-- `P384Element` and `P256Element`, resolved. -/
+def e384 : GoType := .strct [("x", .array 6 .uint64)]
+def e256 : GoType := .strct [("x", .array 4 .uint64)]
+
+/-- `P384Point`, `P256Point` and `p256AffinePoint`, resolved. -/
+def p384T : GoType := .strct [("x", .ptr e384), ("y", .ptr e384), ("z", .ptr e384)]
+def p256T : GoType := .strct [("x", e256), ("y", e256), ("z", e256)]
+def a256T : GoType := .strct [("x", e256), ("y", e256)]
+
+/-- `(*v).f`, as a place. -/
+def vf (v f : String) : GoPlace := .fld (.deref (.var v)) f
+
+def tys384 : List STypeDecl := nistecFiatTypes ++ pointTypes ["P384Point"]
+set_option maxRecDepth 100000 in
+def tt384 : TypeTable := typeTabled tys384 (by decide)
+def sigs384 : List SSig :=
+  [newP384PointSig, p384PointSetSig, p384ElementOneSig, p384ElementSetSig]
+set_option maxRecDepth 100000 in
+def st384 : SigTable := sigTabled tt384 sigs384 (by decide)
+set_option maxRecDepth 100000 in
+def pk384 : Pkg := ((pkgOfd tt384 sigs384 [] (by decide)).withTypes tys384).withHeapStructs
+
+def tys256 : List STypeDecl := nistecFiatTypes ++ pointTypes ["P256Point", "p256AffinePoint"]
+set_option maxRecDepth 100000 in
+def tt256 : TypeTable := typeTabled tys256 (by decide)
+def sigs256 : List SSig := [p256AffinePointProjectiveSig, p256ElementOneSig]
+set_option maxRecDepth 100000 in
+def st256 : SigTable := sigTabled tt256 sigs256 (by decide)
+set_option maxRecDepth 100000 in
+def pk256 : Pkg := ((pkgOfd tt256 sigs256 [] (by decide)).withTypes tys256).withHeapStructs
+
+/-- What `newP384Point_lower_eq` pins: three fresh cells, `y`'s through
+    `One`, left to right, then the point built whole in a fresh cell, and its
+    address returned. -/
+def newP384PointFn : GoFunc :=
+  { params := [],
+    body := [ .define "%t0" (.newObj e384)
+            , .callTo (some (.var "%t1")) "P384Element.One" [.newObj e384]
+            , .define "%t2" (.newObj e384)
+            , .define "%t3" (.sliceLit p384T
+                [.strctLit [("x", .var "%t0"), ("y", .var "%t1"), ("z", .var "%t2")]])
+            , .define "%t4" (.addr (.sliceIdx (.var "%t3") (.lit 0)))
+            , .ret (.var "%t4") ] }
+
+#guard decide (Go.lowerProgFn pk384 tt384 st384 newP384PointSig newP384PointSurface
+  = .ok newP384PointFn)
+theorem newP384Point_lower_eq :
+    Go.lowerProgFn pk384 tt384 st384 newP384PointSig newP384PointSurface = .ok newP384PointFn := by
+  decide +kernel
+
+/-- What `p384PointSet_lower_eq` pins: each pointer field passed as the
+    pointer it holds. -/
+def p384PointSetFn : GoFunc :=
+  { params := [("p", .ptr p384T), ("q", .ptr p384T)],
+    body := [ .call "P384Element.Set" [.load (vf "p" "x"), .load (vf "q" "x")]
+            , .call "P384Element.Set" [.load (vf "p" "y"), .load (vf "q" "y")]
+            , .call "P384Element.Set" [.load (vf "p" "z"), .load (vf "q" "z")]
+            , .ret (.var "p") ] }
+
+#guard decide (Go.lowerProgFn pk384 tt384 st384 p384PointSetSig p384PointSetSurface
+  = .ok p384PointSetFn)
+theorem p384PointSet_lower_eq :
+    Go.lowerProgFn pk384 tt384 st384 p384PointSetSig p384PointSetSurface = .ok p384PointSetFn := by
+  decide +kernel
+
+/-- What `p256AffinePointProjective_lower_eq` pins: a zero point, `x` and
+    `y` stored as copies of `p`'s, `z` left at zero for `One`. -/
+def p256AffinePointProjectiveFn : GoFunc :=
+  { params := [("p", .ptr a256T)],
+    body := [ .define "%t0" (.newObj p256T)
+            , .store (vf "%t0" "x") (.load (vf "p" "x"))
+            , .store (vf "%t0" "y") (.load (vf "p" "y"))
+            , .define "pp" (.var "%t0")
+            , .call "P256Element.One" [.addr (vf "pp" "z")]
+            , .ret (.var "pp") ] }
+
+#guard decide (Go.lowerProgFn pk256 tt256 st256 p256AffinePointProjectiveSig
+  p256AffinePointProjectiveSurface = .ok p256AffinePointProjectiveFn)
+theorem p256AffinePointProjective_lower_eq :
+    Go.lowerProgFn pk256 tt256 st256 p256AffinePointProjectiveSig
+      p256AffinePointProjectiveSurface = .ok p256AffinePointProjectiveFn := by
+  decide +kernel
+
+end Nistec
 
 end Tests.Lower

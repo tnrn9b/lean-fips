@@ -77,7 +77,11 @@
       loop — `Flow`;
     * how `range` fixes its count and what its second variable sees, and
       the order of a two-target assignment — `evalStmt`'s `forRange` and
-      `store2` cases.
+      `store2` cases;
+    * what `bool` is: the constants `true` and `false` (`evalExpr`'s
+      `boolLit` case) and its zero value `false` (`zeroVal`). No operator
+      but `==`, `!=` and `&&` takes a `bool`, and no conversion does —
+      `binVal`, `convVal`.
 -/
 import GoFips140Lean.Go.Analysis
 import GoFips140Lean.Go.Bits
@@ -248,7 +252,8 @@ def coerceLitToType (t : GoType) (n : Nat) : Option GoValue :=
   | .int8 => coerceLit n (.i8 0)
   | .int32 => coerceLit n (.i32 0)
   | .int64 | .int => coerceLit n (.i64 0)
-  | .slice _ | .array _ _ | .strct _ | .ptr _ | .error => none
+  -- Go has no conversion from an integer constant to `bool` either.
+  | .slice _ | .array _ _ | .strct _ | .ptr _ | .error | .bool => none
 
 /-! ## Shifts
 
@@ -896,6 +901,8 @@ def zeroVal : GoType → Option GoValue
   | .ptr _ => none
   -- An `error`'s zero value is the nil error.
   | .error => some (.err none)
+  -- A `bool`'s zero value is `false`.
+  | .bool => some (.bool false)
 
 /-- The zero values of a struct's fields. -/
 def zeroFields : List (String × GoType) → Option (List (String × GoValue))
@@ -1126,6 +1133,10 @@ def evalExpr (st : State) : GoExpr → Option GoValue
       sliceVal st sv a b
   | .errNew m => some (.err (some m))
   | .errNil => some (.err none)
+  -- `true` and `false`: Go's predeclared constants of type `bool`. Unlike an
+  -- integer constant they need no sibling to type them, since `bool` is the
+  -- only type they can have in the fragment.
+  | .boolLit b => some (.bool b)
   | .convPtr t e => do convPtrVal st t (← evalExpr st e)
   | .min2 a b =>
       match litLike a, litLike b with

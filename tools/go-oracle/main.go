@@ -199,6 +199,13 @@ type fragmentEntry struct {
 	// normalizer writes the head (`field-qual` on a nistec head).
 	SplitDefines bool `json:"splitdefines,omitempty"`
 	VarDefines   bool `json:"vardefines,omitempty"`
+	// Renames, on a function entry whose rewrites include `rename`, maps
+	// each renamed function's old name to its new one. sigLine reads the
+	// pinned head of the function the new name stands for, and renders it
+	// under the new name; and, set by tools/oracle-check.sh on an original
+	// body, a call of an old name renders as a call of the new one (see
+	// converter.renames).
+	Renames map[string]string `json:"renames,omitempty"`
 	// DropField, on a package entry, is [struct, field, type]: the pinned
 	// files' type declarations are read without the zero-size field `field
 	// type` of `struct` and without the declaration of `type`, as the
@@ -318,7 +325,7 @@ func sigLine(e fragmentEntry) string {
 	}
 	pfset, pf := parsePinned(e.SigFile)
 	pc := &converter{fset: pfset, fn: e.Name + " (pinned file)", consts: fileConsts(pf),
-		stripQual: e.StripQual}
+		stripQual: e.StripQual, renames: e.Renames}
 	if e.StripQual != "" {
 		if len(e.StripNames) == 0 {
 			fail("asts: %s: stripqual %q with no stripnames", e.Name, e.StripQual)
@@ -328,10 +335,18 @@ func sigLine(e fragmentEntry) string {
 			pc.stripNames[n] = true
 		}
 	}
+	// A renamed function's head carries its new name; the pinned file
+	// declares it under the old one.
+	want := fn.Name.Name
+	for old, nw := range e.Renames {
+		if nw == want {
+			want = old
+		}
+	}
 	var match []*ast.FuncDecl
 	for _, d := range pf.Decls {
 		g, ok := d.(*ast.FuncDecl)
-		if ok && g.Name.Name == fn.Name.Name && recvBase(g) == recvBase(fn) {
+		if ok && g.Name.Name == want && recvBase(g) == recvBase(fn) {
 			match = append(match, g)
 		}
 	}
@@ -422,7 +437,11 @@ func (c *converter) sig(fn *ast.FuncDecl) string {
 			results = append(results, c.typ(rl[0].Type))
 		}
 	}
-	return "(sig " + recv + " " + quote(fn.Name.Name) + " (" + strings.Join(params, " ") + ") (" +
+	name := fn.Name.Name
+	if nw, ok := c.renames[name]; ok && fn.Recv == nil {
+		name = nw
+	}
+	return "(sig " + recv + " " + quote(name) + " (" + strings.Join(params, " ") + ") (" +
 		strings.Join(results, " ") + ")" + named + ")"
 }
 
@@ -775,7 +794,7 @@ func astLine(e fragmentEntry) string {
 		fail("asts: %s: the signature does not make a plain function F", e.Name)
 	}
 	c := &converter{fset: fset, fn: e.Name, stripQual: e.StripQual, splitVars: e.SplitVars,
-		splitDefines: e.SplitDefines, varDefines: e.VarDefines}
+		splitDefines: e.SplitDefines, varDefines: e.VarDefines, renames: e.Renames}
 	if e.StripQual != "" {
 		if len(e.StripNames) == 0 {
 			fail("asts: %s: stripqual %q with no stripnames", e.Name, e.StripQual)
@@ -826,6 +845,13 @@ type converter struct {
 	// (VarDefines), renders `var x = e` (one name, no type, one value) as
 	// `x := e`, as the normalizer writes it (`var-define`).
 	varDefines bool
+	// renames, set when reading a pinned head (sigLine) or an original body
+	// named with it (Renames), maps a renamed function's old name to its
+	// new one: the head of a plain function of an old name renders with
+	// the new name, and a call whose callee is an old name (an identifier)
+	// renders as a call of the new one, as the normalizer writes them
+	// (`rename`).
+	renames map[string]string
 }
 
 // fileConsts collects f's top-level `const NAME = <integer literal>`
@@ -1337,6 +1363,11 @@ func (c *converter) expr(e ast.Expr) string {
 		// variadic spread `f(xs...)` has no rule.
 		if e.Ellipsis.IsValid() {
 			c.refuse(e, "call with a ... argument")
+		}
+		if id, ok := e.Fun.(*ast.Ident); ok {
+			if nw, ok := c.renames[id.Name]; ok {
+				return "(call (ident " + quote(nw) + ") " + c.exprs(e.Args) + ")"
+			}
 		}
 		return "(call " + c.expr(e.Fun) + " " + c.exprs(e.Args) + ")"
 	case *ast.SelectorExpr:

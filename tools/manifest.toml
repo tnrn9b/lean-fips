@@ -63,6 +63,14 @@
 # are applied in order, and each needle must occur EXACTLY ONCE or the
 # normalizer fails, so a source change cannot silently skip a rewrite or apply
 # one twice.
+#
+# A plain function may have one `rename` entry: `to`, the name it is written
+# under at its declaration and at every call of it in its package, `calls`,
+# the number of those calls, and `why`. Every occurrence of the old name in
+# the package's Go files must be the declaration or one of exactly `calls`
+# calls in the bodies of the file's listed functions, and the new name may
+# occur nowhere in the pinned tree, or the normalizer fails (RENAME_TAG in
+# tools/normalize-go.py).
 
 [[file]]
 path = "reference/go1.24.7/constant_time.go"
@@ -1360,7 +1368,12 @@ prefix = "p256Sqrt"
 
 [[file.function]]
 name = "p256Square"
-prefix = "p256Square"
+prefix = "nistecP256Square"
+
+[[file.function.rename]]
+to = "nistecP256Square"
+calls = 8
+why = "nistec's helper p256Square(e, x, n) and fiat's p256Square(out1, arg1) are different functions of different packages, but the P-256 program links nistec and the fiat field under unqualified names, where both would have the key p256Square; nistec's helper is written nistecP256Square, at its declaration and at its eight calls in p256Sqrt (rename in tools/normalize-go.py)."
 
 [[file]]
 path = "reference/go1.24.7/nistec/p384.go"

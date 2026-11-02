@@ -87,7 +87,7 @@
   | boothW6                    | boothW6                   | ret        |
   | p256AffinePoint.Negate     | p256AffinePointNegate     | call       |
   | p256Sqrt                   | p256Sqrt                  | call       |
-  | p256Square                 | p256Square                | exprStmt   |
+  | p256Square                 | nistecP256Square          | exprStmt   |
   | NewP384Point               | newP384Point              | addrOf     |
   | P384Point.SetGenerator     | p384PointSetGenerator     | exprStmt   |
   | P384Point.Set              | p384PointSet              | exprStmt   |
@@ -929,10 +929,10 @@ def p256SqrtGoSrc : String :=
 def p256SqrtSrc : String :=
   "t0, t1 := new(fiat.P256Element), new(fiat.P256Element);\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\np256Square(t0, x, 1);\nt0.Mul(x, t0);\np256Square(t1, t0, 2);\nt0.Mul(t0, t1);\np256Square(t1, t0, 4);\nt0.Mul(t0, t1);\np256Square(t1, t0, 8);\nt0.Mul(t0, t1);\np256Square(t1, t0, 16);\nt0.Mul(t0, t1);\np256Square(t0, t0, 32);\nt0.Mul(x, t0);\np256Square(t0, t0, 96);\nt0.Mul(x, t0);\np256Square(t0, t0, 94);\n\n\nt1.Square(t0);\nif t1.Equal(x) != 1 {\n    return false\n};\ne.Set(t0);\nreturn true"
 
-/-- `p256Sqrt`'s body after the rewrites `define-split`, `field-qual`:
-    each `a, b := e1, e2` written as one definition per name; each qualified type `fiat.T` written `T`. -/
+/-- `p256Sqrt`'s body after the rewrites `define-split`, `field-qual`, `rename`:
+    each `a, b := e1, e2` written as one definition per name; each qualified type `fiat.T` written `T`; the function `p256Square` written `nistecP256Square`, at its declaration and its calls (its manifest `rename`). -/
 def p256SqrtFragment : String :=
-  "t0 := new(P256Element);\nt1 := new(P256Element);\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\np256Square(t0, x, 1);\nt0.Mul(x, t0);\np256Square(t1, t0, 2);\nt0.Mul(t0, t1);\np256Square(t1, t0, 4);\nt0.Mul(t0, t1);\np256Square(t1, t0, 8);\nt0.Mul(t0, t1);\np256Square(t1, t0, 16);\nt0.Mul(t0, t1);\np256Square(t0, t0, 32);\nt0.Mul(x, t0);\np256Square(t0, t0, 96);\nt0.Mul(x, t0);\np256Square(t0, t0, 94);\n\n\nt1.Square(t0);\nif t1.Equal(x) != 1 {\n    return false\n};\ne.Set(t0);\nreturn true"
+  "t0 := new(P256Element);\nt1 := new(P256Element);\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nnistecP256Square(t0, x, 1);\nt0.Mul(x, t0);\nnistecP256Square(t1, t0, 2);\nt0.Mul(t0, t1);\nnistecP256Square(t1, t0, 4);\nt0.Mul(t0, t1);\nnistecP256Square(t1, t0, 8);\nt0.Mul(t0, t1);\nnistecP256Square(t1, t0, 16);\nt0.Mul(t0, t1);\nnistecP256Square(t0, t0, 32);\nt0.Mul(x, t0);\nnistecP256Square(t0, t0, 96);\nt0.Mul(x, t0);\nnistecP256Square(t0, t0, 94);\n\n\nt1.Square(t0);\nif t1.Equal(x) != 1 {\n    return false\n};\ne.Set(t0);\nreturn true"
 
 -- The rewrites changed the text.
 #guard p256SqrtFragment ≠ p256SqrtSrc
@@ -941,7 +941,7 @@ set_option maxRecDepth 100000 in
 /-- `p256Sqrt`'s body after the rewrites above, parsed into the surface
     tree. `Go.lower` refuses it at `call` (tools/refusals.tsv): call of new (want len, min or a conversion). -/
 def p256SqrtSurface : List Go.Surface.SStmt :=
-  fromExternal go "t0 := new(P256Element);\nt1 := new(P256Element);\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\np256Square(t0, x, 1);\nt0.Mul(x, t0);\np256Square(t1, t0, 2);\nt0.Mul(t0, t1);\np256Square(t1, t0, 4);\nt0.Mul(t0, t1);\np256Square(t1, t0, 8);\nt0.Mul(t0, t1);\np256Square(t1, t0, 16);\nt0.Mul(t0, t1);\np256Square(t0, t0, 32);\nt0.Mul(x, t0);\np256Square(t0, t0, 96);\nt0.Mul(x, t0);\np256Square(t0, t0, 94);\n\n\nt1.Square(t0);\nif t1.Equal(x) != 1 {\n    return false\n};\ne.Set(t0);\nreturn true"
+  fromExternal go "t0 := new(P256Element);\nt1 := new(P256Element);\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nnistecP256Square(t0, x, 1);\nt0.Mul(x, t0);\nnistecP256Square(t1, t0, 2);\nt0.Mul(t0, t1);\nnistecP256Square(t1, t0, 4);\nt0.Mul(t0, t1);\nnistecP256Square(t1, t0, 8);\nt0.Mul(t0, t1);\nnistecP256Square(t1, t0, 16);\nt0.Mul(t0, t1);\nnistecP256Square(t0, t0, 32);\nt0.Mul(x, t0);\nnistecP256Square(t0, t0, 96);\nt0.Mul(x, t0);\nnistecP256Square(t0, t0, 94);\n\n\nt1.Square(t0);\nif t1.Equal(x) != 1 {\n    return false\n};\ne.Set(t0);\nreturn true"
 
 -- `Go.lower` refuses `p256Sqrt` at `call`, as tools/refusals.tsv records:
 -- call of new (want len, min or a conversion).
@@ -962,34 +962,34 @@ def p256SqrtSig : Go.Surface.SSig :=
 /-! ### `p256Square` (p256.go) -/
 
 /-- `p256Square`'s body, byte-exact from the pinned file. -/
-def p256SquareGoSrc : String :=
+def nistecP256SquareGoSrc : String :=
   "\n\te.Square(x)\n\tfor i := 1; i < n; i++ {\n\t\te.Square(e)\n\t}\n"
 
 /-- `p256Square`'s body after mechanical normalization. -/
-def p256SquareSrc : String :=
+def nistecP256SquareSrc : String :=
   "e.Square(x);\nfor i := 1; i < n; i++ {\n    e.Square(e)\n}"
 
 set_option maxRecDepth 100000 in
-/-- `p256Square`'s body after the rewrite above, parsed into the surface
+/-- `p256Square`'s body after the rewrites above, parsed into the surface
     tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
-def p256SquareSurface : List Go.Surface.SStmt :=
+def nistecP256SquareSurface : List Go.Surface.SStmt :=
   fromExternal go "e.Square(x);\nfor i := 1; i < n; i++ {\n    e.Square(e)\n}"
 
 -- `Go.lower` refuses `p256Square` at `exprStmt`, as tools/refusals.tsv records:
 -- expression statement.
-#guard (match Go.lower p256SquareSurface with
+#guard (match Go.lower nistecP256SquareSurface with
   | .error r => some (r.construct, r.detail)
   | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `p256Square`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
-    and the rewrite `field-qual`: each qualified type `fiat.T` written `T`. -/
-def p256SquareSigSrc : String :=
-  "func p256Square(e, x *P256Element, n int)"
+    and the rewrites `field-qual`, `rename`: each qualified type `fiat.T` written `T`; the function `p256Square` written `nistecP256Square`, at its declaration and its calls (its manifest `rename`). -/
+def nistecP256SquareSigSrc : String :=
+  "func nistecP256Square(e, x *P256Element, n int)"
 
 /-- `p256Square`'s signature, parsed by the `go_sig` grammar. -/
-def p256SquareSig : Go.Surface.SSig :=
-  fromExternal go_sig "func p256Square(e, x *P256Element, n int)"
+def nistecP256SquareSig : Go.Surface.SSig :=
+  fromExternal go_sig "func nistecP256Square(e, x *P256Element, n int)"
 
 /-! ### `NewP384Point` (p384.go) -/
 

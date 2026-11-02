@@ -101,6 +101,7 @@ def GoType.toSexp : GoType → String
   | .strct fs => "(struct (" ++ GoType.fieldItems fs ++ "))"
   | .ptr t => "(ptr " ++ t.toSexp ++ ")"
   | .error => "error"
+  | .bool => "bool"
 
 /-- The fields of a struct type, each `(name type)`, separated by spaces. -/
 def GoType.fieldItems : List (String × GoType) → String
@@ -160,6 +161,7 @@ def GoExpr.toSexp : GoExpr → String
   | .errNil => "(errnil)"
   | .convPtr t e => "(convptr " ++ t.toSexp ++ " " ++ e.toSexp ++ ")"
   | .sliceLit t es => "(slicelit " ++ t.toSexp ++ " (" ++ GoExpr.listItems es ++ "))"
+  | .boolLit b => if b then "(boollit true)" else "(boollit false)"
 
 def GoPlace.toSexp : GoPlace → String
   | .var x => "(pvar " ++ sexpQuote x ++ ")"

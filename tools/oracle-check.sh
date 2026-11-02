@@ -52,8 +52,8 @@
 #                    original on purpose, so it is skipped (only the four
 #                    nistec `pNNNB`, whose `b-var` rewrite replaces the whole
 #                    body: `const-len`, `field-qual`, `var-split`,
-#                    `define-split` and `var-define` are compared with
-#                    go-oracle making the same rewrite in the original),
+#                    `define-split`, `var-define` and `rename` are compared
+#                    with go-oracle making the same rewrite in the original),
 #                    and a line on stderr names it and the rewrite tags. A
 #                    mismatch exits 1 and names the function.
 #   mutation-asts    prove the asts comparison can fail, on all of its paths.
@@ -205,10 +205,12 @@ for e in entries:
     # qualifier (`field` or `fiat`) written away (`field-qual`); with
     # `var a, b T` as one declaration per name (`var-split`); with
     # `a, b := e1, e2` as one definition per name (`define-split`); and
-    # with `var x = e` as `x := e` (`var-define`). The `b-var` rewrite of
-    # the four nistec `pNNNB` bodies replaces a whole body, so those are
-    # skipped.
-    if any(t not in ("const-len", "field-qual", "var-split", "define-split", "var-define")
+    # with `var x = e` as `x := e` (`var-define`); and with each call of a
+    # renamed function written under its new name (`rename`). The `b-var`
+    # rewrite of the four nistec `pNNNB` bodies replaces a whole body, so
+    # those are skipped.
+    if any(t not in ("const-len", "field-qual", "var-split", "define-split", "var-define",
+                     "rename")
            for t in e["rewrites"]):
         skipped += 1
         sys.stderr.write("oracle-check: asts originals: skipped %s (fragment rewrites: %s)\n"
@@ -229,6 +231,8 @@ for e in entries:
         o["splitdefines"] = True
     if "var-define" in e["rewrites"]:
         o["vardefines"] = True
+    if "rename" in e["rewrites"]:
+        o["renames"] = e["renames"]
     orig.append(o)
     frag.append({"name": e["name"], "signature": e["signature"], "fragment": e["fragment"]})
 json.dump(orig, open(sys.argv[2], "w"))

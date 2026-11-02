@@ -46,6 +46,8 @@ def GoExpr.vars : GoExpr → List String
   | .makeSlice _ _ | .errNew _ | .errNil => []
   -- A slice literal reads its elements.
   | .sliceLit _ es => GoExpr.varsList es
+  -- `true` and `false` read no local.
+  | .boolLit _ => []
 
 /-- The variables a place names or reads: its root and its index operands. -/
 def GoPlace.vars : GoPlace → List String
@@ -145,6 +147,8 @@ def GoExpr.readsStore : GoExpr → Bool
   | .errNew _ | .errNil => false
   -- A slice literal allocates, like `make`: counted as a store read.
   | .sliceLit _ _ => true
+  -- `true` and `false` read nothing.
+  | .boolLit _ => false
 
 /-- Does evaluating this place's operands read the store or a location? -/
 def GoPlace.readsStore : GoPlace → Bool
@@ -356,7 +360,7 @@ def GoExpr.addrRoots : GoExpr → List String
   | .strctLit fs => GoExpr.addrRootsFields fs
   | .slice s lo hi => s.addrRoots ++ lo.addrRoots ++ hi.addrRoots
   | .cap e | .convPtr _ e => e.addrRoots
-  | .makeSlice _ _ | .errNew _ | .errNil => []
+  | .makeSlice _ _ | .errNew _ | .errNil | .boolLit _ => []
   | .sliceLit _ es => GoExpr.addrRootsList es
 
 /-- `GoExpr.addrRoots` over a place's operands. -/
@@ -480,7 +484,8 @@ mutual
 /-- The locals a slice expression in `e` slices through their address: the
     root of `p` in every `slice (addr p) lo hi`. -/
 def GoExpr.slicedRoots : GoExpr → List String
-  | .lit _ | .var _ | .newObj _ | .global _ | .makeSlice _ _ | .errNew _ | .errNil => []
+  | .lit _ | .var _ | .newObj _ | .global _ | .makeSlice _ _ | .errNew _ | .errNil
+  | .boolLit _ => []
   | .bnot e | .neg e | .conv _ e | .len e | .cap e | .convPtr _ e => e.slicedRoots
   | .bin _ l r | .index l r | .min2 l r => l.slicedRoots ++ r.slicedRoots
   | .addr p | .load p => p.slicedRoots
