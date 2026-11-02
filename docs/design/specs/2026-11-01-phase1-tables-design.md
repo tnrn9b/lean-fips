@@ -193,6 +193,13 @@ a cell itself. The nested `FromP3` chains are accepted under this rule. A
 value read through a pointer beside any call is refused even when the call
 can change nothing, an over-refusal no target has.
 
+**Bounds of a taken address.** In place of "the index is evaluated once,
+before the call, and bounds-checked": the index of `&v.points[i]` or of
+the receiver `v.points[i+1]` is evaluated once, before the call, and its
+bound is checked when the element is read or written through the pointer,
+not when the address is formed. Every target reads or writes through each
+such pointer, so each run stops where Go panics.
+
 **Fuel.** A table's `FromP3` is eight calls deep with the harness's call,
 one deeper than any point function, so the point program's fuel
 `edPointFuel` went from eight to nine (eight plus a spare level, as seven
@@ -219,7 +226,9 @@ rounding down is `x>>1`, which is already a planted bug (caught by the
 x = -1 vector). The four, all caught by tools/points-mutations.sh, are `x/2`
 replaced by `x>>1` in `nafLookupTable5.SelectInto`, `nafLookupTable5.FromP3`
 adding `q` instead of `q2`, the store of `nafLookupTable8.SelectInto`
-dropped, and one fewer iteration in `nafLookupTable8.FromP3`.
+dropped, and one fewer iteration in `nafLookupTable8.FromP3`; `x>>1` is
+also planted in `nafLookupTable8.SelectInto`, so each table's x = -1
+vector catches it.
 
 **The link files' rewrites.** tables.go has no rewrite but is read by
 go-oracle with the point file's, in the one `#link` entry; the normalizer

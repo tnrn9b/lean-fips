@@ -44,7 +44,7 @@
   destination, for every odd x the table serves (1 to 15 for
   `nafLookupTable5`, 1 to 127 for `nafLookupTable8`), for x = -1 (element
   0, as -1/2 is 0 in Go: what catches `x>>1` or division rounding down),
-  for x = 0 and the even x below the largest, and for x whose index x/2 is
+  for x = 0 and the largest even x (14, 126), and for x whose index x/2 is
   out of range, where Go panics: x = -3, -2 and -128 for both, and 16, 17
   and 127 for `nafLookupTable5`. The x one past `nafLookupTable8`'s last
   odd value, 128, is not an `int8`.

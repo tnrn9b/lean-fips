@@ -5733,11 +5733,14 @@ computes every expected value with the package's own code. Every one of the
 tools/points-mutations.sh plants each bug in the translated function's
 body as the normalizer wrote it (`<prefix>Surface`), translates the changed
 body with the same signature and tables, puts it in a scratch copy of
-`edPointProg` in a temporary directory, and runs all 147 vectors on that
-copy with the same harnesses. It first runs them on the unchanged program,
-where all must pass, and checks that each changed body translates to a
-different function under the same key. It fails unless every bug is
-caught. It takes about 40 s.
+`edPointProg` in a temporary directory, and runs the vectors of the bug's
+own set on that copy with the same harnesses: the 147 point vectors for a
+point bug, and since the lookup tables the 99 table vectors for a table
+bug (see "The planted bugs for the tables"). It first runs all 246 on the
+unchanged program, where all must pass, and checks that each changed body
+translates to a different function under the same key. It fails unless
+every bug is caught. It takes about 8 min 30 s, nearly all of it the table
+vectors that invert.
 
 | bug | vectors that fail |
 |---|---|
@@ -5815,34 +5818,36 @@ Tests/PointsKAT.lean takes 28 s.
 The six table functions of `reference/go1.24.7/edwards25519/tables.go` in
 the Phase 1 set (`projLookupTable.FromP3`, `affineLookupTable.FromP3`, and
 `FromP3` and `SelectInto` of `nafLookupTable5` and `nafLookupTable8`) and
-the four table types now parse and normalize, so each reaches lowering; no
+the four table types parse and normalize, so each reaches lowering; no
 trusted file changed for this.
 
 * **Already parsed.** The bodies were already emitted and parsed, with no
   rewrite: `v.points[i+1].FromP3(tmpP3.fromP1xP1(tmpP1xP1.Add(q,
-  &v.points[i])))` and `*dest = v.points[x/2]` parse as they are. So do the
+  &v.points[i])))` (`AddAffine` for the affine tables, and `&q2` in place
+  of `q` for the two NAF tables, `q2` being `2·q`) and
+  `*dest = v.points[x/2]` parse as they are. So do the
   `int8` forms of the two selectors outside the set (`x >> 7`,
   `uint8((x + xmask) ^ xmask)`, `int8(-128)`, `var y int8`), which are
   among the oracle fixtures now. Tests/Table.lean gives each tree.
 * **`int8` in the surface tree.** A type named `int8` is
   `SType.basic "int8"`, as for the other predeclared integer names
   (`basicTypeNames`), and go-oracle prints it so. A conversion `int8(e)` is
-  a call of the name `int8`, as go/parser reads it. `GoType` has no `int8`
-  yet, so lowering refuses the type by name: `Lower.resolve` gives
-  "type int8 (want one of the seven basic types)", which makes the
-  signature table of any set holding a `SelectInto` head refuse as a whole.
+  a call of the name `int8`, as go/parser reads it. `GoType` had no `int8`
+  at first, so lowering refused the type by name (`Lower.resolve`, "want
+  one of the seven basic types"), and with it the signature table of any
+  set holding a `SelectInto` head. `GoType.int8` now exists and lowering
+  takes `int8` as its eighth basic type (see "`int8`" below).
 * **The heads.** The table file is in `SIG_FILES` (tools/normalize-go.py)
   beside the point file, so its six heads are emitted
   (`<prefix>SigSrc`, `<prefix>Sig`) and compared by `oracle-check.sh asts`
   with go/parser's reading of the pinned file.
 * **The table types, ahead of linking.** A file of `SIG_FILES` with no link
-  function has its type declarations emitted too (`pending_type_files`):
-  `edwards25519TablesTypesSrc` and its parse `edwards25519TablesTypes`, in
-  no type table yet. They are the package entry `edwards25519#tables` of
-  `--fragments` and of the AST table, with no rewrite, so go-oracle checks
-  the text against the pinned file as it is. When the table functions
-  become link functions, these declarations become the link section's
-  (`edwards25519LinkOwnTypes`) and the separate entry goes away.
+  function has its type declarations emitted too (`pending_type_files`),
+  as a separate constant and package entry (`#<stem>`) checked by go-oracle
+  against the pinned file as it is. The table types went this way until the
+  table functions became link functions; they are now the link section's
+  (`edwards25519LinkOwnTypes`), and `edwards25519TablesTypes` and the entry
+  `edwards25519#tables` are gone (see "The linked set").
 
 ### The linked set
 
@@ -5949,7 +5954,13 @@ The rest was already lowered:
   pointer, with an `int8` index.
 * A method call on an element of an array field (`v.points[i+1].FromP3(…)`)
   and `&v.points[i]` as an argument are `hptr` places with a field step and
-  an index step, the index evaluated once and bounds-checked.
+  an index step, the index evaluated once. The bound is checked when the
+  element is read or written through the pointer, not when the address is
+  formed; every target reads or writes through each such pointer (`FromP3`
+  writes through the receiver, `Add` and `AddAffine` read through
+  `&v.points[i]`), so each run stops where Go panics. An address formed out
+  of range and never used would give a result where Go panics; no target
+  has the form.
 * The nested chain `v.points[i+1].FromP3(tmpP3.fromP1xP1(
   tmpP1xP1.Add(q, &v.points[i])))` uses the existing call lifting,
   innermost first, as Go calls them.
@@ -6059,15 +6070,16 @@ and computes every expected value with the package's own code.
 
 ### The planted bugs for the tables
 
-tools/points-mutations.sh now plants eight bugs. A table bug is run
+tools/points-mutations.sh now plants nine bugs. A table bug is run
 against the 99 table vectors, a point bug against the 147 point vectors as
 before (a point vector calls no table function, and the table vectors that
 invert take a minute and a half a run); the unchanged program first passes
-all 246. The script takes about 7 min 20 s.
+all 246. The script takes about 8 min 30 s.
 
 | bug | vectors that fail |
 |---|---|
 | `nafLookupTable5.SelectInto`: `x/2` replaced by `x>>1` | 1: x = -1 |
+| `nafLookupTable8.SelectInto`: `x/2` replaced by `x>>1` | 1: x = -1 |
 | `nafLookupTable5.FromP3`: adding `q` instead of `q2` | 3: `nafLookupTable5.FromP3` 3 |
 | `nafLookupTable8.SelectInto`: the store dropped (`_ = v.points[x/2]`) | 67: every `nafLookupTable8.SelectInto` vector that returns |
 | `nafLookupTable8.FromP3`: one fewer iteration (`i < 62`) | 3: `nafLookupTable8.FromP3` 3 |

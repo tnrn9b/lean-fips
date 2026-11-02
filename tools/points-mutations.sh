@@ -25,6 +25,7 @@
 #   index-shift   nafLookupTable5.SelectInto: `x/2` replaced by `x>>1`, which
 #                 rounds down (x = -1 reads index -1, not 0); for division by
 #                 2 this is also division rounding down
+#   index-shift-8 the same in nafLookupTable8.SelectInto
 #   naf5-add-q    nafLookupTable5.FromP3: adding `q` instead of `q2` = 2·q,
 #                 so the table holds q, 2q, 3q, … instead of q, 3q, 5q, …
 #   store-dropped nafLookupTable8.SelectInto: the store into `*dest` dropped
@@ -75,6 +76,10 @@ BUGS = [
      r"if p.x == (Element{}) {",
      "points"),
     ("index-shift", "nafLookupTable5.SelectInto", "nafLookupTable5SelectInto",
+     r"*dest = v.points[x/2]",
+     r"*dest = v.points[x>>1]",
+     "tables"),
+    ("index-shift-8", "nafLookupTable8.SelectInto", "nafLookupTable8SelectInto",
      r"*dest = v.points[x/2]",
      r"*dest = v.points[x>>1]",
      "tables"),
