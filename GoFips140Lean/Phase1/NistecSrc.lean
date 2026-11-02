@@ -61,56 +61,57 @@
   `translated` for a function with a `<prefix>Ast` and `lowerFn` for a whole
   function.
 
-  | function                   | prefix                    | lower      |
-  |----------------------------|---------------------------|------------|
-  | NewP224Point               | newP224Point              | addrOf     |
-  | P224Point.SetGenerator     | p224PointSetGenerator     | exprStmt   |
-  | P224Point.Set              | p224PointSet              | exprStmt   |
-  | p224B                      | p224B                     | translated |
-  | p224Polynomial             | p224Polynomial            | exprStmt   |
-  | P224Point.Add              | p224PointAdd              | sel        |
-  | P224Point.Double           | p224PointDouble           | sel        |
-  | P224Point.Select           | p224PointSelect           | exprStmt   |
-  | p224Sqrt                   | p224Sqrt                  | call       |
-  | NewP256Point               | newP256Point              | addrOf     |
-  | P256Point.SetGenerator     | p256PointSetGenerator     | exprStmt   |
-  | P256Point.Set              | p256PointSet              | exprStmt   |
-  | p256B                      | p256B                     | translated |
-  | p256Polynomial             | p256Polynomial            | exprStmt   |
-  | P256Point.Add              | p256PointAdd              | addrOf     |
-  | P256Point.Double           | p256PointDouble           | addrOf     |
-  | p256AffinePoint.Projective | p256AffinePointProjective | addrOf     |
-  | P256Point.AddAffine        | p256PointAddAffine        | addrOf     |
-  | P256Point.Select           | p256PointSelect           | exprStmt   |
-  | boothW5                    | boothW5                   | ret        |
-  | P256Point.Negate           | p256PointNegate           | call       |
-  | boothW6                    | boothW6                   | ret        |
-  | p256AffinePoint.Negate     | p256AffinePointNegate     | call       |
-  | p256Sqrt                   | p256Sqrt                  | call       |
-  | p256Square                 | nistecP256Square          | exprStmt   |
-  | NewP384Point               | newP384Point              | addrOf     |
-  | P384Point.SetGenerator     | p384PointSetGenerator     | exprStmt   |
-  | P384Point.Set              | p384PointSet              | exprStmt   |
-  | p384B                      | p384B                     | translated |
-  | p384Polynomial             | p384Polynomial            | exprStmt   |
-  | P384Point.Add              | p384PointAdd              | sel        |
-  | P384Point.Double           | p384PointDouble           | sel        |
-  | P384Point.Select           | p384PointSelect           | exprStmt   |
-  | p384Sqrt                   | p384Sqrt                  | call       |
-  | p384SqrtCandidate          | p384SqrtCandidate         | call       |
-  | NewP521Point               | newP521Point              | addrOf     |
-  | P521Point.SetGenerator     | p521PointSetGenerator     | exprStmt   |
-  | P521Point.Set              | p521PointSet              | exprStmt   |
-  | p521B                      | p521B                     | translated |
-  | p521Polynomial             | p521Polynomial            | exprStmt   |
-  | P521Point.Add              | p521PointAdd              | sel        |
-  | P521Point.Double           | p521PointDouble           | sel        |
-  | P521Point.Select           | p521PointSelect           | exprStmt   |
-  | p521Sqrt                   | p521Sqrt                  | call       |
-  | p521SqrtCandidate          | p521SqrtCandidate         | exprStmt   |
+  | function                   | prefix                    | lower       |
+  |----------------------------|---------------------------|-------------|
+  | NewP224Point               | newP224Point              | lowerProgFn |
+  | P224Point.SetGenerator     | p224PointSetGenerator     | exprStmt    |
+  | P224Point.Set              | p224PointSet              | lowerProgFn |
+  | p224B                      | p224B                     | lowerProgFn |
+  | p224Polynomial             | p224Polynomial            | lowerProgFn |
+  | P224Point.Add              | p224PointAdd              | lowerProgFn |
+  | P224Point.Double           | p224PointDouble           | lowerProgFn |
+  | P224Point.Select           | p224PointSelect           | lowerProgFn |
+  | p224Sqrt                   | p224Sqrt                  | call        |
+  | NewP256Point               | newP256Point              | lowerProgFn |
+  | P256Point.SetGenerator     | p256PointSetGenerator     | exprStmt    |
+  | P256Point.Set              | p256PointSet              | lowerProgFn |
+  | p256B                      | p256B                     | lowerProgFn |
+  | p256Polynomial             | p256Polynomial            | lowerProgFn |
+  | P256Point.Add              | p256PointAdd              | lowerProgFn |
+  | P256Point.Double           | p256PointDouble           | lowerProgFn |
+  | p256AffinePoint.Projective | p256AffinePointProjective | lowerProgFn |
+  | P256Point.AddAffine        | p256PointAddAffine        | lowerProgFn |
+  | P256Point.Select           | p256PointSelect           | lowerProgFn |
+  | boothW5                    | boothW5                   | ret         |
+  | P256Point.Negate           | p256PointNegate           | lowerProgFn |
+  | boothW6                    | boothW6                   | ret         |
+  | p256AffinePoint.Negate     | p256AffinePointNegate     | lowerProgFn |
+  | p256Sqrt                   | p256Sqrt                  | lowerProgFn |
+  | p256Square                 | nistecP256Square          | lowerProgFn |
+  | NewP384Point               | newP384Point              | lowerProgFn |
+  | P384Point.SetGenerator     | p384PointSetGenerator     | exprStmt    |
+  | P384Point.Set              | p384PointSet              | lowerProgFn |
+  | p384B                      | p384B                     | lowerProgFn |
+  | p384Polynomial             | p384Polynomial            | lowerProgFn |
+  | P384Point.Add              | p384PointAdd              | lowerProgFn |
+  | P384Point.Double           | p384PointDouble           | lowerProgFn |
+  | P384Point.Select           | p384PointSelect           | lowerProgFn |
+  | p384Sqrt                   | p384Sqrt                  | lowerProgFn |
+  | p384SqrtCandidate          | p384SqrtCandidate         | lowerProgFn |
+  | NewP521Point               | newP521Point              | lowerProgFn |
+  | P521Point.SetGenerator     | p521PointSetGenerator     | exprStmt    |
+  | P521Point.Set              | p521PointSet              | lowerProgFn |
+  | p521B                      | p521B                     | lowerProgFn |
+  | p521Polynomial             | p521Polynomial            | lowerProgFn |
+  | P521Point.Add              | p521PointAdd              | lowerProgFn |
+  | P521Point.Double           | p521PointDouble           | lowerProgFn |
+  | P521Point.Select           | p521PointSelect           | lowerProgFn |
+  | p521Sqrt                   | p521Sqrt                  | lowerProgFn |
+  | p521SqrtCandidate          | p521SqrtCandidate         | lowerProgFn |
 -/
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Lower
+import GoFips140Lean.Phase1.NistecFiatSrc
 
 namespace Go.Phase1.Nistec.Src
 
@@ -134,16 +135,11 @@ def newP224PointFragment : String :=
 #guard newP224PointFragment ≠ newP224PointSrc
 
 set_option maxRecDepth 100000 in
-/-- `NewP224Point`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `addrOf` (tools/refusals.tsv): address-of. -/
+/-- `NewP224Point`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `newP224PointFn`, at the end. -/
 def newP224PointSurface : List Go.Surface.SStmt :=
   fromExternal go "return &P224Point{\n    x: new(P224Element),\n    y: new(P224Element).One(),\n    z: new(P224Element),\n}"
-
--- `Go.lower` refuses `NewP224Point` at `addrOf`, as tools/refusals.tsv records:
--- address-of.
-#guard (match Go.lower newP224PointSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-- `NewP224Point`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -196,16 +192,10 @@ def p224PointSetSrc : String :=
   "p.x.Set(q.x);\np.y.Set(q.y);\np.z.Set(q.z);\nreturn p"
 
 set_option maxRecDepth 100000 in
-/-- `P224Point.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `P224Point.Set`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p224PointSetFn`, at the end. -/
 def p224PointSetSurface : List Go.Surface.SStmt :=
   fromExternal go "p.x.Set(q.x);\np.y.Set(q.y);\np.z.Set(q.z);\nreturn p"
-
--- `Go.lower` refuses `P224Point.Set` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p224PointSetSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `P224Point.Set`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -235,16 +225,11 @@ def p224BFragment : String :=
 #guard p224BFragment ≠ p224BSrc
 
 set_option maxRecDepth 100000 in
-/-- `p224B`'s body, parsed into the surface tree. -/
+/-- `p224B`'s body after the rewrites `b-var`, `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p224BFn`, at the end. -/
 def p224BSurface : List Go.Surface.SStmt :=
   fromExternal go "return _p224B"
-
-set_option maxRecDepth 100000 in
-/-- `p224B`'s body, translated onto the evaluated forms: a translation
-    of the syntax only (pointers, package-level names, receivers and
-    types are not modelled; see the module header). -/
-def p224BAst : List Go.GoStmt :=
-  Go.lowered p224BSurface (by decide)
 
 /-- `p224B`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -275,16 +260,11 @@ def p224PolynomialFragment : String :=
 #guard p224PolynomialFragment ≠ p224PolynomialSrc
 
 set_option maxRecDepth 100000 in
-/-- `p224Polynomial`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `p224Polynomial`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p224PolynomialFn`, at the end. -/
 def p224PolynomialSurface : List Go.Surface.SStmt :=
   fromExternal go "y2.Square(x);\ny2.Mul(y2, x);\n\nthreeX := new(P224Element).Add(x, x);\nthreeX.Add(threeX, x);\ny2.Sub(y2, threeX);\n\nreturn y2.Add(y2, p224B())"
-
--- `Go.lower` refuses `p224Polynomial` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p224PolynomialSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `p224Polynomial`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -315,16 +295,11 @@ def p224PointAddFragment : String :=
 #guard p224PointAddFragment ≠ p224PointAddSrc
 
 set_option maxRecDepth 100000 in
-/-- `P224Point.Add`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `sel` (tools/refusals.tsv): selector .x. -/
+/-- `P224Point.Add`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p224PointAddFn`, at the end. -/
 def p224PointAddSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(P224Element).Mul(p1.x, p2.x);\nt1 := new(P224Element).Mul(p1.y, p2.y);\nt2 := new(P224Element).Mul(p1.z, p2.z);\nt3 := new(P224Element).Add(p1.x, p1.y);\nt4 := new(P224Element).Add(p2.x, p2.y);\nt3.Mul(t3, t4);\nt4.Add(t0, t1);\nt3.Sub(t3, t4);\nt4.Add(p1.y, p1.z);\nx3 := new(P224Element).Add(p2.y, p2.z);\nt4.Mul(t4, x3);\nx3.Add(t1, t2);\nt4.Sub(t4, x3);\nx3.Add(p1.x, p1.z);\ny3 := new(P224Element).Add(p2.x, p2.z);\nx3.Mul(x3, y3);\ny3.Add(t0, t2);\ny3.Sub(x3, y3);\nz3 := new(P224Element).Mul(p224B(), t2);\nx3.Sub(y3, z3);\nz3.Add(x3, x3);\nx3.Add(x3, z3);\nz3.Sub(t1, x3);\nx3.Add(t1, x3);\ny3.Mul(p224B(), y3);\nt1.Add(t2, t2);\nt2.Add(t1, t2);\ny3.Sub(y3, t2);\ny3.Sub(y3, t0);\nt1.Add(y3, y3);\ny3.Add(t1, y3);\nt1.Add(t0, t0);\nt0.Add(t1, t0);\nt0.Sub(t0, t2);\nt1.Mul(t4, y3);\nt2.Mul(t0, y3);\ny3.Mul(x3, z3);\ny3.Add(y3, t2);\nx3.Mul(t3, x3);\nx3.Sub(x3, t1);\nz3.Mul(t4, z3);\nt1.Mul(t3, t0);\nz3.Add(z3, t1);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
-
--- `Go.lower` refuses `P224Point.Add` at `sel`, as tools/refusals.tsv records:
--- selector .x.
-#guard (match Go.lower p224PointAddSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("sel", "selector .x")
 
 /-- `P224Point.Add`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -354,16 +329,11 @@ def p224PointDoubleFragment : String :=
 #guard p224PointDoubleFragment ≠ p224PointDoubleSrc
 
 set_option maxRecDepth 100000 in
-/-- `P224Point.Double`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `sel` (tools/refusals.tsv): selector .x. -/
+/-- `P224Point.Double`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p224PointDoubleFn`, at the end. -/
 def p224PointDoubleSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(P224Element).Square(p.x);\nt1 := new(P224Element).Square(p.y);\nt2 := new(P224Element).Square(p.z);\nt3 := new(P224Element).Mul(p.x, p.y);\nt3.Add(t3, t3);\nz3 := new(P224Element).Mul(p.x, p.z);\nz3.Add(z3, z3);\ny3 := new(P224Element).Mul(p224B(), t2);\ny3.Sub(y3, z3);\nx3 := new(P224Element).Add(y3, y3);\ny3.Add(x3, y3);\nx3.Sub(t1, y3);\ny3.Add(t1, y3);\ny3.Mul(x3, y3);\nx3.Mul(x3, t3);\nt3.Add(t2, t2);\nt2.Add(t2, t3);\nz3.Mul(p224B(), z3);\nz3.Sub(z3, t2);\nz3.Sub(z3, t0);\nt3.Add(z3, z3);\nz3.Add(z3, t3);\nt3.Add(t0, t0);\nt0.Add(t3, t0);\nt0.Sub(t0, t2);\nt0.Mul(t0, z3);\ny3.Add(y3, t0);\nt0.Mul(p.y, p.z);\nt0.Add(t0, t0);\nz3.Mul(t0, z3);\nx3.Sub(x3, z3);\nz3.Mul(t0, t1);\nz3.Add(z3, z3);\nz3.Add(z3, z3);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
-
--- `Go.lower` refuses `P224Point.Double` at `sel`, as tools/refusals.tsv records:
--- selector .x.
-#guard (match Go.lower p224PointDoubleSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("sel", "selector .x")
 
 /-- `P224Point.Double`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -385,16 +355,10 @@ def p224PointSelectSrc : String :=
   "q.x.Select(p1.x, p2.x, cond);\nq.y.Select(p1.y, p2.y, cond);\nq.z.Select(p1.z, p2.z, cond);\nreturn q"
 
 set_option maxRecDepth 100000 in
-/-- `P224Point.Select`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `P224Point.Select`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p224PointSelectFn`, at the end. -/
 def p224PointSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "q.x.Select(p1.x, p2.x, cond);\nq.y.Select(p1.y, p2.y, cond);\nq.z.Select(p1.z, p2.z, cond);\nreturn q"
-
--- `Go.lower` refuses `P224Point.Select` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p224PointSelectSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `P224Point.Select`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -456,16 +420,10 @@ def newP256PointSrc : String :=
   "p := &P256Point{};\np.y.One();\nreturn p"
 
 set_option maxRecDepth 100000 in
-/-- `NewP256Point`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv): address-of. -/
+/-- `NewP256Point`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `newP256PointFn`, at the end. -/
 def newP256PointSurface : List Go.Surface.SStmt :=
   fromExternal go "p := &P256Point{};\np.y.One();\nreturn p"
-
--- `Go.lower` refuses `NewP256Point` at `addrOf`, as tools/refusals.tsv records:
--- address-of.
-#guard (match Go.lower newP256PointSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-- `NewP256Point`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -518,16 +476,10 @@ def p256PointSetSrc : String :=
   "p.x.Set(&q.x);\np.y.Set(&q.y);\np.z.Set(&q.z);\nreturn p"
 
 set_option maxRecDepth 100000 in
-/-- `P256Point.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `P256Point.Set`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256PointSetFn`, at the end. -/
 def p256PointSetSurface : List Go.Surface.SStmt :=
   fromExternal go "p.x.Set(&q.x);\np.y.Set(&q.y);\np.z.Set(&q.z);\nreturn p"
-
--- `Go.lower` refuses `P256Point.Set` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p256PointSetSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `P256Point.Set`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -557,16 +509,11 @@ def p256BFragment : String :=
 #guard p256BFragment ≠ p256BSrc
 
 set_option maxRecDepth 100000 in
-/-- `p256B`'s body, parsed into the surface tree. -/
+/-- `p256B`'s body after the rewrites `b-var`, `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256BFn`, at the end. -/
 def p256BSurface : List Go.Surface.SStmt :=
   fromExternal go "return _p256B"
-
-set_option maxRecDepth 100000 in
-/-- `p256B`'s body, translated onto the evaluated forms: a translation
-    of the syntax only (pointers, package-level names, receivers and
-    types are not modelled; see the module header). -/
-def p256BAst : List Go.GoStmt :=
-  Go.lowered p256BSurface (by decide)
 
 /-- `p256B`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -597,16 +544,11 @@ def p256PolynomialFragment : String :=
 #guard p256PolynomialFragment ≠ p256PolynomialSrc
 
 set_option maxRecDepth 100000 in
-/-- `p256Polynomial`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `p256Polynomial`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256PolynomialFn`, at the end. -/
 def p256PolynomialSurface : List Go.Surface.SStmt :=
   fromExternal go "y2.Square(x);\ny2.Mul(y2, x);\n\nthreeX := new(P256Element).Add(x, x);\nthreeX.Add(threeX, x);\ny2.Sub(y2, threeX);\n\nreturn y2.Add(y2, p256B())"
-
--- `Go.lower` refuses `p256Polynomial` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p256PolynomialSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `p256Polynomial`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -637,16 +579,11 @@ def p256PointAddFragment : String :=
 #guard p256PointAddFragment ≠ p256PointAddSrc
 
 set_option maxRecDepth 100000 in
-/-- `P256Point.Add`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `addrOf` (tools/refusals.tsv): address-of. -/
+/-- `P256Point.Add`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256PointAddFn`, at the end. -/
 def p256PointAddSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(P256Element).Mul(&p1.x, &p2.x);\nt1 := new(P256Element).Mul(&p1.y, &p2.y);\nt2 := new(P256Element).Mul(&p1.z, &p2.z);\nt3 := new(P256Element).Add(&p1.x, &p1.y);\nt4 := new(P256Element).Add(&p2.x, &p2.y);\nt3.Mul(t3, t4);\nt4.Add(t0, t1);\nt3.Sub(t3, t4);\nt4.Add(&p1.y, &p1.z);\nx3 := new(P256Element).Add(&p2.y, &p2.z);\nt4.Mul(t4, x3);\nx3.Add(t1, t2);\nt4.Sub(t4, x3);\nx3.Add(&p1.x, &p1.z);\ny3 := new(P256Element).Add(&p2.x, &p2.z);\nx3.Mul(x3, y3);\ny3.Add(t0, t2);\ny3.Sub(x3, y3);\nz3 := new(P256Element).Mul(p256B(), t2);\nx3.Sub(y3, z3);\nz3.Add(x3, x3);\nx3.Add(x3, z3);\nz3.Sub(t1, x3);\nx3.Add(t1, x3);\ny3.Mul(p256B(), y3);\nt1.Add(t2, t2);\nt2.Add(t1, t2);\ny3.Sub(y3, t2);\ny3.Sub(y3, t0);\nt1.Add(y3, y3);\ny3.Add(t1, y3);\nt1.Add(t0, t0);\nt0.Add(t1, t0);\nt0.Sub(t0, t2);\nt1.Mul(t4, y3);\nt2.Mul(t0, y3);\ny3.Mul(x3, z3);\ny3.Add(y3, t2);\nx3.Mul(t3, x3);\nx3.Sub(x3, t1);\nz3.Mul(t4, z3);\nt1.Mul(t3, t0);\nz3.Add(z3, t1);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
-
--- `Go.lower` refuses `P256Point.Add` at `addrOf`, as tools/refusals.tsv records:
--- address-of.
-#guard (match Go.lower p256PointAddSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-- `P256Point.Add`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -676,16 +613,11 @@ def p256PointDoubleFragment : String :=
 #guard p256PointDoubleFragment ≠ p256PointDoubleSrc
 
 set_option maxRecDepth 100000 in
-/-- `P256Point.Double`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `addrOf` (tools/refusals.tsv): address-of. -/
+/-- `P256Point.Double`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256PointDoubleFn`, at the end. -/
 def p256PointDoubleSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(P256Element).Square(&p.x);\nt1 := new(P256Element).Square(&p.y);\nt2 := new(P256Element).Square(&p.z);\nt3 := new(P256Element).Mul(&p.x, &p.y);\nt3.Add(t3, t3);\nz3 := new(P256Element).Mul(&p.x, &p.z);\nz3.Add(z3, z3);\ny3 := new(P256Element).Mul(p256B(), t2);\ny3.Sub(y3, z3);\nx3 := new(P256Element).Add(y3, y3);\ny3.Add(x3, y3);\nx3.Sub(t1, y3);\ny3.Add(t1, y3);\ny3.Mul(x3, y3);\nx3.Mul(x3, t3);\nt3.Add(t2, t2);\nt2.Add(t2, t3);\nz3.Mul(p256B(), z3);\nz3.Sub(z3, t2);\nz3.Sub(z3, t0);\nt3.Add(z3, z3);\nz3.Add(z3, t3);\nt3.Add(t0, t0);\nt0.Add(t3, t0);\nt0.Sub(t0, t2);\nt0.Mul(t0, z3);\ny3.Add(y3, t0);\nt0.Mul(&p.y, &p.z);\nt0.Add(t0, t0);\nz3.Mul(t0, z3);\nx3.Sub(x3, z3);\nz3.Mul(t0, t1);\nz3.Add(z3, z3);\nz3.Add(z3, z3);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
-
--- `Go.lower` refuses `P256Point.Double` at `addrOf`, as tools/refusals.tsv records:
--- address-of.
-#guard (match Go.lower p256PointDoubleSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-- `P256Point.Double`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -707,16 +639,10 @@ def p256AffinePointProjectiveSrc : String :=
   "pp := &P256Point{x: p.x, y: p.y};\npp.z.One();\nreturn pp"
 
 set_option maxRecDepth 100000 in
-/-- `p256AffinePoint.Projective`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv): address-of. -/
+/-- `p256AffinePoint.Projective`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256AffinePointProjectiveFn`, at the end. -/
 def p256AffinePointProjectiveSurface : List Go.Surface.SStmt :=
   fromExternal go "pp := &P256Point{x: p.x, y: p.y};\npp.z.One();\nreturn pp"
-
--- `Go.lower` refuses `p256AffinePoint.Projective` at `addrOf`, as tools/refusals.tsv records:
--- address-of.
-#guard (match Go.lower p256AffinePointProjectiveSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-- `p256AffinePoint.Projective`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -746,16 +672,11 @@ def p256PointAddAffineFragment : String :=
 #guard p256PointAddAffineFragment ≠ p256PointAddAffineSrc
 
 set_option maxRecDepth 100000 in
-/-- `P256Point.AddAffine`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `addrOf` (tools/refusals.tsv): address-of. -/
+/-- `P256Point.AddAffine`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256PointAddAffineFn`, at the end. -/
 def p256PointAddAffineSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(P256Element).Mul(&p1.x, &p2.x);\nt1 := new(P256Element).Mul(&p1.y, &p2.y);\nt3 := new(P256Element).Add(&p2.x, &p2.y);\nt4 := new(P256Element).Add(&p1.x, &p1.y);\nt3.Mul(t3, t4);\nt4.Add(t0, t1);\nt3.Sub(t3, t4);\nt4.Mul(&p2.y, &p1.z);\nt4.Add(t4, &p1.y);\ny3 := new(P256Element).Mul(&p2.x, &p1.z);\ny3.Add(y3, &p1.x);\nz3 := new(P256Element).Mul(p256B(), &p1.z);\nx3 := new(P256Element).Sub(y3, z3);\nz3.Add(x3, x3);\nx3.Add(x3, z3);\nz3.Sub(t1, x3);\nx3.Add(t1, x3);\ny3.Mul(p256B(), y3);\nt1.Add(&p1.z, &p1.z);\nt2 := new(P256Element).Add(t1, &p1.z);\ny3.Sub(y3, t2);\ny3.Sub(y3, t0);\nt1.Add(y3, y3);\ny3.Add(t1, y3);\nt1.Add(t0, t0);\nt0.Add(t1, t0);\nt0.Sub(t0, t2);\nt1.Mul(t4, y3);\nt2.Mul(t0, y3);\ny3.Mul(x3, z3);\ny3.Add(y3, t2);\nx3.Mul(t3, x3);\nx3.Sub(x3, t1);\nz3.Mul(t4, z3);\nt1.Mul(t3, t0);\nz3.Add(z3, t1);\n\nq.x.Select(&p1.x, x3, infinity);\nq.y.Select(&p1.y, y3, infinity);\nq.z.Select(&p1.z, z3, infinity);\nreturn q"
-
--- `Go.lower` refuses `P256Point.AddAffine` at `addrOf`, as tools/refusals.tsv records:
--- address-of.
-#guard (match Go.lower p256PointAddAffineSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-- `P256Point.AddAffine`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -777,16 +698,10 @@ def p256PointSelectSrc : String :=
   "q.x.Select(&p1.x, &p2.x, cond);\nq.y.Select(&p1.y, &p2.y, cond);\nq.z.Select(&p1.z, &p2.z, cond);\nreturn q"
 
 set_option maxRecDepth 100000 in
-/-- `P256Point.Select`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `P256Point.Select`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256PointSelectFn`, at the end. -/
 def p256PointSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "q.x.Select(&p1.x, &p2.x, cond);\nq.y.Select(&p1.y, &p2.y, cond);\nq.z.Select(&p1.z, &p2.z, cond);\nreturn q"
-
--- `Go.lower` refuses `P256Point.Select` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p256PointSelectSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `P256Point.Select`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -838,16 +753,11 @@ def p256PointNegateFragment : String :=
 #guard p256PointNegateFragment ≠ p256PointNegateSrc
 
 set_option maxRecDepth 100000 in
-/-- `P256Point.Negate`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `call` (tools/refusals.tsv): call of new (want len, min or a conversion). -/
+/-- `P256Point.Negate`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256PointNegateFn`, at the end. -/
 def p256PointNegateSurface : List Go.Surface.SStmt :=
   fromExternal go "negY := new(P256Element);\nnegY.Sub(negY, &p.y);\np.y.Select(negY, &p.y, cond);\nreturn p"
-
--- `Go.lower` refuses `P256Point.Negate` at `call`, as tools/refusals.tsv records:
--- call of new (want len, min or a conversion).
-#guard (match Go.lower p256PointNegateSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "call of new (want len, min or a conversion)")
 
 /-- `P256Point.Negate`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -899,16 +809,11 @@ def p256AffinePointNegateFragment : String :=
 #guard p256AffinePointNegateFragment ≠ p256AffinePointNegateSrc
 
 set_option maxRecDepth 100000 in
-/-- `p256AffinePoint.Negate`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `call` (tools/refusals.tsv): call of new (want len, min or a conversion). -/
+/-- `p256AffinePoint.Negate`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256AffinePointNegateFn`, at the end. -/
 def p256AffinePointNegateSurface : List Go.Surface.SStmt :=
   fromExternal go "negY := new(P256Element);\nnegY.Sub(negY, &p.y);\np.y.Select(negY, &p.y, cond);\nreturn p"
-
--- `Go.lower` refuses `p256AffinePoint.Negate` at `call`, as tools/refusals.tsv records:
--- call of new (want len, min or a conversion).
-#guard (match Go.lower p256AffinePointNegateSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "call of new (want len, min or a conversion)")
 
 /-- `p256AffinePoint.Negate`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -938,16 +843,11 @@ def p256SqrtFragment : String :=
 #guard p256SqrtFragment ≠ p256SqrtSrc
 
 set_option maxRecDepth 100000 in
-/-- `p256Sqrt`'s body after the rewrites above, parsed into the surface
-    tree. `Go.lower` refuses it at `call` (tools/refusals.tsv): call of new (want len, min or a conversion). -/
+/-- `p256Sqrt`'s body after the rewrites `define-split`, `field-qual`, `rename` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p256SqrtFn`, at the end. -/
 def p256SqrtSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(P256Element);\nt1 := new(P256Element);\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nnistecP256Square(t0, x, 1);\nt0.Mul(x, t0);\nnistecP256Square(t1, t0, 2);\nt0.Mul(t0, t1);\nnistecP256Square(t1, t0, 4);\nt0.Mul(t0, t1);\nnistecP256Square(t1, t0, 8);\nt0.Mul(t0, t1);\nnistecP256Square(t1, t0, 16);\nt0.Mul(t0, t1);\nnistecP256Square(t0, t0, 32);\nt0.Mul(x, t0);\nnistecP256Square(t0, t0, 96);\nt0.Mul(x, t0);\nnistecP256Square(t0, t0, 94);\n\n\nt1.Square(t0);\nif t1.Equal(x) != 1 {\n    return false\n};\ne.Set(t0);\nreturn true"
-
--- `Go.lower` refuses `p256Sqrt` at `call`, as tools/refusals.tsv records:
--- call of new (want len, min or a conversion).
-#guard (match Go.lower p256SqrtSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "call of new (want len, min or a conversion)")
 
 /-- `p256Sqrt`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -970,16 +870,11 @@ def nistecP256SquareSrc : String :=
   "e.Square(x);\nfor i := 1; i < n; i++ {\n    e.Square(e)\n}"
 
 set_option maxRecDepth 100000 in
-/-- `p256Square`'s body after the rewrites above, parsed into the surface
-    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `p256Square`'s body after the rewrites `field-qual`, `rename` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `nistecP256SquareFn`, at the end. -/
 def nistecP256SquareSurface : List Go.Surface.SStmt :=
   fromExternal go "e.Square(x);\nfor i := 1; i < n; i++ {\n    e.Square(e)\n}"
-
--- `Go.lower` refuses `p256Square` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower nistecP256SquareSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `p256Square`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -1010,16 +905,11 @@ def newP384PointFragment : String :=
 #guard newP384PointFragment ≠ newP384PointSrc
 
 set_option maxRecDepth 100000 in
-/-- `NewP384Point`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `addrOf` (tools/refusals.tsv): address-of. -/
+/-- `NewP384Point`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `newP384PointFn`, at the end. -/
 def newP384PointSurface : List Go.Surface.SStmt :=
   fromExternal go "return &P384Point{\n    x: new(P384Element),\n    y: new(P384Element).One(),\n    z: new(P384Element),\n}"
-
--- `Go.lower` refuses `NewP384Point` at `addrOf`, as tools/refusals.tsv records:
--- address-of.
-#guard (match Go.lower newP384PointSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-- `NewP384Point`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1072,16 +962,10 @@ def p384PointSetSrc : String :=
   "p.x.Set(q.x);\np.y.Set(q.y);\np.z.Set(q.z);\nreturn p"
 
 set_option maxRecDepth 100000 in
-/-- `P384Point.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `P384Point.Set`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384PointSetFn`, at the end. -/
 def p384PointSetSurface : List Go.Surface.SStmt :=
   fromExternal go "p.x.Set(q.x);\np.y.Set(q.y);\np.z.Set(q.z);\nreturn p"
-
--- `Go.lower` refuses `P384Point.Set` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p384PointSetSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `P384Point.Set`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1111,16 +995,11 @@ def p384BFragment : String :=
 #guard p384BFragment ≠ p384BSrc
 
 set_option maxRecDepth 100000 in
-/-- `p384B`'s body, parsed into the surface tree. -/
+/-- `p384B`'s body after the rewrites `b-var`, `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384BFn`, at the end. -/
 def p384BSurface : List Go.Surface.SStmt :=
   fromExternal go "return _p384B"
-
-set_option maxRecDepth 100000 in
-/-- `p384B`'s body, translated onto the evaluated forms: a translation
-    of the syntax only (pointers, package-level names, receivers and
-    types are not modelled; see the module header). -/
-def p384BAst : List Go.GoStmt :=
-  Go.lowered p384BSurface (by decide)
 
 /-- `p384B`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -1151,16 +1030,11 @@ def p384PolynomialFragment : String :=
 #guard p384PolynomialFragment ≠ p384PolynomialSrc
 
 set_option maxRecDepth 100000 in
-/-- `p384Polynomial`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `p384Polynomial`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384PolynomialFn`, at the end. -/
 def p384PolynomialSurface : List Go.Surface.SStmt :=
   fromExternal go "y2.Square(x);\ny2.Mul(y2, x);\n\nthreeX := new(P384Element).Add(x, x);\nthreeX.Add(threeX, x);\ny2.Sub(y2, threeX);\n\nreturn y2.Add(y2, p384B())"
-
--- `Go.lower` refuses `p384Polynomial` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p384PolynomialSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `p384Polynomial`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -1191,16 +1065,11 @@ def p384PointAddFragment : String :=
 #guard p384PointAddFragment ≠ p384PointAddSrc
 
 set_option maxRecDepth 100000 in
-/-- `P384Point.Add`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `sel` (tools/refusals.tsv): selector .x. -/
+/-- `P384Point.Add`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384PointAddFn`, at the end. -/
 def p384PointAddSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(P384Element).Mul(p1.x, p2.x);\nt1 := new(P384Element).Mul(p1.y, p2.y);\nt2 := new(P384Element).Mul(p1.z, p2.z);\nt3 := new(P384Element).Add(p1.x, p1.y);\nt4 := new(P384Element).Add(p2.x, p2.y);\nt3.Mul(t3, t4);\nt4.Add(t0, t1);\nt3.Sub(t3, t4);\nt4.Add(p1.y, p1.z);\nx3 := new(P384Element).Add(p2.y, p2.z);\nt4.Mul(t4, x3);\nx3.Add(t1, t2);\nt4.Sub(t4, x3);\nx3.Add(p1.x, p1.z);\ny3 := new(P384Element).Add(p2.x, p2.z);\nx3.Mul(x3, y3);\ny3.Add(t0, t2);\ny3.Sub(x3, y3);\nz3 := new(P384Element).Mul(p384B(), t2);\nx3.Sub(y3, z3);\nz3.Add(x3, x3);\nx3.Add(x3, z3);\nz3.Sub(t1, x3);\nx3.Add(t1, x3);\ny3.Mul(p384B(), y3);\nt1.Add(t2, t2);\nt2.Add(t1, t2);\ny3.Sub(y3, t2);\ny3.Sub(y3, t0);\nt1.Add(y3, y3);\ny3.Add(t1, y3);\nt1.Add(t0, t0);\nt0.Add(t1, t0);\nt0.Sub(t0, t2);\nt1.Mul(t4, y3);\nt2.Mul(t0, y3);\ny3.Mul(x3, z3);\ny3.Add(y3, t2);\nx3.Mul(t3, x3);\nx3.Sub(x3, t1);\nz3.Mul(t4, z3);\nt1.Mul(t3, t0);\nz3.Add(z3, t1);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
-
--- `Go.lower` refuses `P384Point.Add` at `sel`, as tools/refusals.tsv records:
--- selector .x.
-#guard (match Go.lower p384PointAddSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("sel", "selector .x")
 
 /-- `P384Point.Add`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1230,16 +1099,11 @@ def p384PointDoubleFragment : String :=
 #guard p384PointDoubleFragment ≠ p384PointDoubleSrc
 
 set_option maxRecDepth 100000 in
-/-- `P384Point.Double`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `sel` (tools/refusals.tsv): selector .x. -/
+/-- `P384Point.Double`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384PointDoubleFn`, at the end. -/
 def p384PointDoubleSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(P384Element).Square(p.x);\nt1 := new(P384Element).Square(p.y);\nt2 := new(P384Element).Square(p.z);\nt3 := new(P384Element).Mul(p.x, p.y);\nt3.Add(t3, t3);\nz3 := new(P384Element).Mul(p.x, p.z);\nz3.Add(z3, z3);\ny3 := new(P384Element).Mul(p384B(), t2);\ny3.Sub(y3, z3);\nx3 := new(P384Element).Add(y3, y3);\ny3.Add(x3, y3);\nx3.Sub(t1, y3);\ny3.Add(t1, y3);\ny3.Mul(x3, y3);\nx3.Mul(x3, t3);\nt3.Add(t2, t2);\nt2.Add(t2, t3);\nz3.Mul(p384B(), z3);\nz3.Sub(z3, t2);\nz3.Sub(z3, t0);\nt3.Add(z3, z3);\nz3.Add(z3, t3);\nt3.Add(t0, t0);\nt0.Add(t3, t0);\nt0.Sub(t0, t2);\nt0.Mul(t0, z3);\ny3.Add(y3, t0);\nt0.Mul(p.y, p.z);\nt0.Add(t0, t0);\nz3.Mul(t0, z3);\nx3.Sub(x3, z3);\nz3.Mul(t0, t1);\nz3.Add(z3, z3);\nz3.Add(z3, z3);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
-
--- `Go.lower` refuses `P384Point.Double` at `sel`, as tools/refusals.tsv records:
--- selector .x.
-#guard (match Go.lower p384PointDoubleSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("sel", "selector .x")
 
 /-- `P384Point.Double`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1261,16 +1125,10 @@ def p384PointSelectSrc : String :=
   "q.x.Select(p1.x, p2.x, cond);\nq.y.Select(p1.y, p2.y, cond);\nq.z.Select(p1.z, p2.z, cond);\nreturn q"
 
 set_option maxRecDepth 100000 in
-/-- `P384Point.Select`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `P384Point.Select`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384PointSelectFn`, at the end. -/
 def p384PointSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "q.x.Select(p1.x, p2.x, cond);\nq.y.Select(p1.y, p2.y, cond);\nq.z.Select(p1.z, p2.z, cond);\nreturn q"
-
--- `Go.lower` refuses `P384Point.Select` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p384PointSelectSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `P384Point.Select`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1300,16 +1158,11 @@ def p384SqrtFragment : String :=
 #guard p384SqrtFragment ≠ p384SqrtSrc
 
 set_option maxRecDepth 100000 in
-/-- `p384Sqrt`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `call` (tools/refusals.tsv): call of new (want len, min or a conversion). -/
+/-- `p384Sqrt`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384SqrtFn`, at the end. -/
 def p384SqrtSurface : List Go.Surface.SStmt :=
   fromExternal go "candidate := new(P384Element);\np384SqrtCandidate(candidate, x);\nsquare := new(P384Element).Square(candidate);\nif square.Equal(x) != 1 {\n    return false\n};\ne.Set(candidate);\nreturn true"
-
--- `Go.lower` refuses `p384Sqrt` at `call`, as tools/refusals.tsv records:
--- call of new (want len, min or a conversion).
-#guard (match Go.lower p384SqrtSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "call of new (want len, min or a conversion)")
 
 /-- `p384Sqrt`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -1340,16 +1193,11 @@ def p384SqrtCandidateFragment : String :=
 #guard p384SqrtCandidateFragment ≠ p384SqrtCandidateSrc
 
 set_option maxRecDepth 100000 in
-/-- `p384SqrtCandidate`'s body after the rewrites above, parsed into the surface
-    tree. `Go.lower` refuses it at `call` (tools/refusals.tsv): call of new (want len, min or a conversion). -/
+/-- `p384SqrtCandidate`'s body after the rewrites `var-define`, `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p384SqrtCandidateFn`, at the end. -/
 def p384SqrtCandidateSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(P384Element);\nt1 := new(P384Element);\nt2 := new(P384Element);\n\nz.Square(x);\nz.Mul(x, z);\nz.Square(z);\nt0.Mul(x, z);\nz.Square(t0);\nfor s := 1; s < 3; s++ {\n    z.Square(z)\n};\nt1.Mul(t0, z);\nt2.Square(t1);\nz.Mul(x, t2);\nfor s := 0; s < 5; s++ {\n    t2.Square(t2)\n};\nt1.Mul(t1, t2);\nt2.Square(t1);\nfor s := 1; s < 12; s++ {\n    t2.Square(t2)\n};\nt1.Mul(t1, t2);\nfor s := 0; s < 7; s++ {\n    t1.Square(t1)\n};\nt1.Mul(z, t1);\nz.Square(t1);\nz.Mul(x, z);\nt2.Square(z);\nfor s := 1; s < 31; s++ {\n    t2.Square(t2)\n};\nt1.Mul(t1, t2);\nt2.Square(t1);\nfor s := 1; s < 63; s++ {\n    t2.Square(t2)\n};\nt1.Mul(t1, t2);\nt2.Square(t1);\nfor s := 1; s < 126; s++ {\n    t2.Square(t2)\n};\nt1.Mul(t1, t2);\nfor s := 0; s < 3; s++ {\n    t1.Square(t1)\n};\nt0.Mul(t0, t1);\nfor s := 0; s < 33; s++ {\n    t0.Square(t0)\n};\nz.Mul(z, t0);\nfor s := 0; s < 64; s++ {\n    z.Square(z)\n};\nz.Mul(x, z);\nfor s := 0; s < 30; s++ {\n    z.Square(z)\n}"
-
--- `Go.lower` refuses `p384SqrtCandidate` at `call`, as tools/refusals.tsv records:
--- call of new (want len, min or a conversion).
-#guard (match Go.lower p384SqrtCandidateSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "call of new (want len, min or a conversion)")
 
 /-- `p384SqrtCandidate`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -1380,16 +1228,11 @@ def newP521PointFragment : String :=
 #guard newP521PointFragment ≠ newP521PointSrc
 
 set_option maxRecDepth 100000 in
-/-- `NewP521Point`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `addrOf` (tools/refusals.tsv): address-of. -/
+/-- `NewP521Point`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `newP521PointFn`, at the end. -/
 def newP521PointSurface : List Go.Surface.SStmt :=
   fromExternal go "return &P521Point{\n    x: new(P521Element),\n    y: new(P521Element).One(),\n    z: new(P521Element),\n}"
-
--- `Go.lower` refuses `NewP521Point` at `addrOf`, as tools/refusals.tsv records:
--- address-of.
-#guard (match Go.lower newP521PointSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("addrOf", "address-of")
 
 /-- `NewP521Point`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1442,16 +1285,10 @@ def p521PointSetSrc : String :=
   "p.x.Set(q.x);\np.y.Set(q.y);\np.z.Set(q.z);\nreturn p"
 
 set_option maxRecDepth 100000 in
-/-- `P521Point.Set`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `P521Point.Set`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521PointSetFn`, at the end. -/
 def p521PointSetSurface : List Go.Surface.SStmt :=
   fromExternal go "p.x.Set(q.x);\np.y.Set(q.y);\np.z.Set(q.z);\nreturn p"
-
--- `Go.lower` refuses `P521Point.Set` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p521PointSetSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `P521Point.Set`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1481,16 +1318,11 @@ def p521BFragment : String :=
 #guard p521BFragment ≠ p521BSrc
 
 set_option maxRecDepth 100000 in
-/-- `p521B`'s body, parsed into the surface tree. -/
+/-- `p521B`'s body after the rewrites `b-var`, `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521BFn`, at the end. -/
 def p521BSurface : List Go.Surface.SStmt :=
   fromExternal go "return _p521B"
-
-set_option maxRecDepth 100000 in
-/-- `p521B`'s body, translated onto the evaluated forms: a translation
-    of the syntax only (pointers, package-level names, receivers and
-    types are not modelled; see the module header). -/
-def p521BAst : List Go.GoStmt :=
-  Go.lowered p521BSurface (by decide)
 
 /-- `p521B`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -1521,16 +1353,11 @@ def p521PolynomialFragment : String :=
 #guard p521PolynomialFragment ≠ p521PolynomialSrc
 
 set_option maxRecDepth 100000 in
-/-- `p521Polynomial`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `p521Polynomial`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521PolynomialFn`, at the end. -/
 def p521PolynomialSurface : List Go.Surface.SStmt :=
   fromExternal go "y2.Square(x);\ny2.Mul(y2, x);\n\nthreeX := new(P521Element).Add(x, x);\nthreeX.Add(threeX, x);\ny2.Sub(y2, threeX);\n\nreturn y2.Add(y2, p521B())"
-
--- `Go.lower` refuses `p521Polynomial` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p521PolynomialSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `p521Polynomial`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -1561,16 +1388,11 @@ def p521PointAddFragment : String :=
 #guard p521PointAddFragment ≠ p521PointAddSrc
 
 set_option maxRecDepth 100000 in
-/-- `P521Point.Add`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `sel` (tools/refusals.tsv): selector .x. -/
+/-- `P521Point.Add`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521PointAddFn`, at the end. -/
 def p521PointAddSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(P521Element).Mul(p1.x, p2.x);\nt1 := new(P521Element).Mul(p1.y, p2.y);\nt2 := new(P521Element).Mul(p1.z, p2.z);\nt3 := new(P521Element).Add(p1.x, p1.y);\nt4 := new(P521Element).Add(p2.x, p2.y);\nt3.Mul(t3, t4);\nt4.Add(t0, t1);\nt3.Sub(t3, t4);\nt4.Add(p1.y, p1.z);\nx3 := new(P521Element).Add(p2.y, p2.z);\nt4.Mul(t4, x3);\nx3.Add(t1, t2);\nt4.Sub(t4, x3);\nx3.Add(p1.x, p1.z);\ny3 := new(P521Element).Add(p2.x, p2.z);\nx3.Mul(x3, y3);\ny3.Add(t0, t2);\ny3.Sub(x3, y3);\nz3 := new(P521Element).Mul(p521B(), t2);\nx3.Sub(y3, z3);\nz3.Add(x3, x3);\nx3.Add(x3, z3);\nz3.Sub(t1, x3);\nx3.Add(t1, x3);\ny3.Mul(p521B(), y3);\nt1.Add(t2, t2);\nt2.Add(t1, t2);\ny3.Sub(y3, t2);\ny3.Sub(y3, t0);\nt1.Add(y3, y3);\ny3.Add(t1, y3);\nt1.Add(t0, t0);\nt0.Add(t1, t0);\nt0.Sub(t0, t2);\nt1.Mul(t4, y3);\nt2.Mul(t0, y3);\ny3.Mul(x3, z3);\ny3.Add(y3, t2);\nx3.Mul(t3, x3);\nx3.Sub(x3, t1);\nz3.Mul(t4, z3);\nt1.Mul(t3, t0);\nz3.Add(z3, t1);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
-
--- `Go.lower` refuses `P521Point.Add` at `sel`, as tools/refusals.tsv records:
--- selector .x.
-#guard (match Go.lower p521PointAddSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("sel", "selector .x")
 
 /-- `P521Point.Add`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1600,16 +1422,11 @@ def p521PointDoubleFragment : String :=
 #guard p521PointDoubleFragment ≠ p521PointDoubleSrc
 
 set_option maxRecDepth 100000 in
-/-- `P521Point.Double`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `sel` (tools/refusals.tsv): selector .x. -/
+/-- `P521Point.Double`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521PointDoubleFn`, at the end. -/
 def p521PointDoubleSurface : List Go.Surface.SStmt :=
   fromExternal go "t0 := new(P521Element).Square(p.x);\nt1 := new(P521Element).Square(p.y);\nt2 := new(P521Element).Square(p.z);\nt3 := new(P521Element).Mul(p.x, p.y);\nt3.Add(t3, t3);\nz3 := new(P521Element).Mul(p.x, p.z);\nz3.Add(z3, z3);\ny3 := new(P521Element).Mul(p521B(), t2);\ny3.Sub(y3, z3);\nx3 := new(P521Element).Add(y3, y3);\ny3.Add(x3, y3);\nx3.Sub(t1, y3);\ny3.Add(t1, y3);\ny3.Mul(x3, y3);\nx3.Mul(x3, t3);\nt3.Add(t2, t2);\nt2.Add(t2, t3);\nz3.Mul(p521B(), z3);\nz3.Sub(z3, t2);\nz3.Sub(z3, t0);\nt3.Add(z3, z3);\nz3.Add(z3, t3);\nt3.Add(t0, t0);\nt0.Add(t3, t0);\nt0.Sub(t0, t2);\nt0.Mul(t0, z3);\ny3.Add(y3, t0);\nt0.Mul(p.y, p.z);\nt0.Add(t0, t0);\nz3.Mul(t0, z3);\nx3.Sub(x3, z3);\nz3.Mul(t0, t1);\nz3.Add(z3, z3);\nz3.Add(z3, z3);\n\nq.x.Set(x3);\nq.y.Set(y3);\nq.z.Set(z3);\nreturn q"
-
--- `Go.lower` refuses `P521Point.Double` at `sel`, as tools/refusals.tsv records:
--- selector .x.
-#guard (match Go.lower p521PointDoubleSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("sel", "selector .x")
 
 /-- `P521Point.Double`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1631,16 +1448,10 @@ def p521PointSelectSrc : String :=
   "q.x.Select(p1.x, p2.x, cond);\nq.y.Select(p1.y, p2.y, cond);\nq.z.Select(p1.z, p2.z, cond);\nreturn q"
 
 set_option maxRecDepth 100000 in
-/-- `P521Point.Select`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `P521Point.Select`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521PointSelectFn`, at the end. -/
 def p521PointSelectSurface : List Go.Surface.SStmt :=
   fromExternal go "q.x.Select(p1.x, p2.x, cond);\nq.y.Select(p1.y, p2.y, cond);\nq.z.Select(p1.z, p2.z, cond);\nreturn q"
-
--- `Go.lower` refuses `P521Point.Select` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p521PointSelectSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `P521Point.Select`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1670,16 +1481,11 @@ def p521SqrtFragment : String :=
 #guard p521SqrtFragment ≠ p521SqrtSrc
 
 set_option maxRecDepth 100000 in
-/-- `p521Sqrt`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `call` (tools/refusals.tsv): call of new (want len, min or a conversion). -/
+/-- `p521Sqrt`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521SqrtFn`, at the end. -/
 def p521SqrtSurface : List Go.Surface.SStmt :=
   fromExternal go "candidate := new(P521Element);\np521SqrtCandidate(candidate, x);\nsquare := new(P521Element).Square(candidate);\nif square.Equal(x) != 1 {\n    return false\n};\ne.Set(candidate);\nreturn true"
-
--- `Go.lower` refuses `p521Sqrt` at `call`, as tools/refusals.tsv records:
--- call of new (want len, min or a conversion).
-#guard (match Go.lower p521SqrtSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("call", "call of new (want len, min or a conversion)")
 
 /-- `p521Sqrt`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -1702,16 +1508,11 @@ def p521SqrtCandidateSrc : String :=
   "z.Square(x);\nfor s := 1; s < 519; s++ {\n    z.Square(z)\n}"
 
 set_option maxRecDepth 100000 in
-/-- `p521SqrtCandidate`'s body after the rewrite above, parsed into the surface
-    tree. `Go.lower` refuses it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `p521SqrtCandidate`'s body after the rewrites `field-qual` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `p521SqrtCandidateFn`, at the end. -/
 def p521SqrtCandidateSurface : List Go.Surface.SStmt :=
   fromExternal go "z.Square(x);\nfor s := 1; s < 519; s++ {\n    z.Square(z)\n}"
-
--- `Go.lower` refuses `p521SqrtCandidate` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower p521SqrtCandidateSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `p521SqrtCandidate`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
@@ -1761,5 +1562,601 @@ set_option maxRecDepth 100000 in
 /-- The package's type declarations, parsed by the `go_typedecl` grammar. -/
 def nistecTypes : List Go.Surface.STypeDecl :=
   fromExternal go_typedecl "type P224Point struct { x *P224Element; y *P224Element; z *P224Element }; type p224Table [15]*P224Point; type P256Point struct { x P256Element; y P256Element; z P256Element }; type p256AffinePoint struct { x P256Element; y P256Element }; type p256OrdElement [4]uint64; type p256Table [16]P256Point; type p256AffineTable [32]p256AffinePoint; type P384Point struct { x *P384Element; y *P384Element; z *P384Element }; type p384Table [15]*P384Point; type P521Point struct { x *P521Element; y *P521Element; z *P521Element }; type p521Table [15]*P521Point"
+
+/-! ## Linked functions
+
+  The link functions (the manifest's `link` lists) make several linked
+  sets, `p224`, `p256`, `p384`, `p521`, one per file's `link_set` (tools/manifest.toml): each is
+  one program with the functions of `nistec/fiat`, all under their unqualified
+  names, so `t0.Mul(x, t0)` calls the set's own Element's `Mul`. Each link
+  function is translated whole with its signature by `Go.lowerProgFn` into
+  a `Go.GoFunc`, `<prefix>Fn`, in its set's subsection below, against that
+  set's declarations, named `nistec<Set>Link…`:
+
+  * the type declarations `…LinkTypes`: those of `nistec/fiat`, then the
+    package's own (`nistecTypes`, above). The one list gives both the type
+    table `…LinkTypeTable` and the declarations the package is given as
+    written (`Go.Pkg.withTypes`), so the two cannot disagree;
+  * the signatures `…LinkSigs`: the set's link functions' and those of the
+    methods of `nistec/fiat` that they call by name on a type they name
+    (`link_with_callees` in tools/normalize-go.py). The one list gives both
+    the signature table `…LinkSigTable` and the package `…LinkPkg`, and
+    the `#guard` below each holds the package's variadic functions to the
+    variadic signatures of that list;
+  * the package `…LinkPkg`: `Go.pkgOfd` over those signatures and no
+    declarations, with its types as written, its struct locals whose
+    address is taken on the heap (`Go.Pkg.withHeapStructs`), and the
+    package variables the set's link functions read, typed by
+    `…LinkVarTypes`.
+
+  A package variable declared `var x *T`, with no initialiser, is set by
+  the `sync.Once` in the body of a function that the rewrite `b-var`
+  replaces with `return x`: `x, _ = new(T).SetBytes([]byte{…})`. Its bytes
+  are copied below from that body in the pinned file, token by token
+  (`…Link<Name>Bytes`), and the normalizer holds `SetBytes`'s head in the
+  pinned files to returning `(*T, error)` (`link_vars`). The values are
+  generated from Go in GoFips140Lean/Phase1/NistecVars.lean and checked
+  against these bytes by Tests/NistecVars.lean.
+
+  Each set has its own tables, so the whole functions above and the
+  programs built from them do not change. Each `<prefix>Fn` is
+  `Go.loweredProgFn …`, with the proof that `lowerProgFn` succeeds checked
+  `by decide +kernel`.
+-/
+
+/-! ### The linked set `p224` (p224.go) -/
+
+/-- The set's type declarations: those of `nistec/fiat`, then the package's own
+    (`nistecTypes`). -/
+def nistecP224LinkTypes : List Go.Surface.STypeDecl :=
+  Go.Phase1.NistecFiat.Src.nistecFiatTypes ++ nistecTypes
+
+set_option maxRecDepth 100000 in
+/-- The link section's type table, from `nistecP224LinkTypes`. -/
+def nistecP224LinkTypeTable : Go.TypeTable :=
+  Go.typeTabled nistecP224LinkTypes (by decide)
+
+/-- The signatures of the link functions and of the functions of `nistec/fiat` they call.
+    Both tables below are built from this one list. -/
+def nistecP224LinkSigs : List Go.Surface.SSig :=
+  [ newP224PointSig
+  , p224PointSetSig
+  , p224BSig
+  , p224PolynomialSig
+  , p224PointAddSig
+  , p224PointDoubleSig
+  , p224PointSelectSig
+  , Go.Phase1.NistecFiat.Src.p224ElementOneSig
+  , Go.Phase1.NistecFiat.Src.p224ElementSetSig
+  , Go.Phase1.NistecFiat.Src.p224ElementAddSig
+  , Go.Phase1.NistecFiat.Src.p224ElementSubSig
+  , Go.Phase1.NistecFiat.Src.p224ElementMulSig
+  , Go.Phase1.NistecFiat.Src.p224ElementSquareSig
+  , Go.Phase1.NistecFiat.Src.p224ElementSelectSig ]
+
+set_option maxRecDepth 100000 in
+/-- The link section's signature table. -/
+def nistecP224LinkSigTable : Go.SigTable :=
+  Go.sigTabled nistecP224LinkTypeTable nistecP224LinkSigs (by decide)
+
+/-- The 1 package variable the link functions read, as declared: normalized
+    by `decl_text`, with the file's rewrites, and joined with `; `. -/
+def nistecP224LinkVarsSrc : String :=
+  "var _p224B *P224Element"
+
+/-- Each package variable the link functions read, with its type `*T`, as
+    declared. -/
+def nistecP224LinkVarTypes : List (String × Go.Surface.SType) :=
+  [ ("_p224B", .ptr (.named none "P224Element")) ]
+
+/-- The 28 bytes `_p224B` is set to with `P224Element.SetBytes`, in the `sync.Once`
+    of the function the rewrite `b-var` replaces, copied token by token
+    from the pinned file. -/
+def nistecP224Link_p224BBytes : List UInt8 :=
+  [0xb4, 0x5, 0xa, 0x85, 0xc, 0x4, 0xb3, 0xab, 0xf5, 0x41, 0x32, 0x56, 0x50, 0x44, 0xb0, 0xb7, 0xd7, 0xbf, 0xd8, 0xba, 0x27, 0xb, 0x39, 0x43, 0x23, 0x55, 0xff, 0xb4]
+
+set_option maxRecDepth 100000 in
+/-- The package of the link functions. -/
+def nistecP224LinkPkg : Go.Pkg :=
+  { ((Go.pkgOfd nistecP224LinkTypeTable nistecP224LinkSigs [] (by decide)).withTypes
+      nistecP224LinkTypes).withHeapStructs with
+    globals := nistecP224LinkVarTypes }
+
+-- The package's variadic functions are exactly those whose signature in
+-- `nistecP224LinkSigs`, the list both tables are built from, is variadic.
+#guard nistecP224LinkSigs.filterMap (fun s => if s.variadic then (Go.Lower.sigKey s).toOption
+  else none) = nistecP224LinkPkg.variadic
+-- Each package variable has one name, which, as `Go.Lower.nameOk` asks of a
+-- package variable declared `x := &T{…}`, is not `_`, `bits` or `errors`, nor
+-- the name of a type or of a package constant.
+#guard Go.allDistinct (nistecP224LinkVarTypes.map Prod.fst) &&
+  nistecP224LinkVarTypes.all fun (n, _) => n != "_" && n != "bits" && n != "errors" &&
+    !Go.Lower.isTypeName nistecP224LinkTypeTable n && (nistecP224LinkPkg.consts.lookup n).isNone
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `NewP224Point` (p224.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def newP224PointFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable newP224PointSig newP224PointSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P224Point.Set` (p224.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def p224PointSetFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PointSetSig p224PointSetSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p224B` (p224.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def p224BFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224BSig p224BSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p224Polynomial` (p224.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
+    in the source body. -/
+def p224PolynomialFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PolynomialSig p224PolynomialSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P224Point.Add` (p224.go), translated whole by `Go.lowerProgFn` for linking: 47 statements
+    in the source body. -/
+def p224PointAddFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PointAddSig p224PointAddSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P224Point.Double` (p224.go), translated whole by `Go.lowerProgFn` for linking: 38 statements
+    in the source body. -/
+def p224PointDoubleFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PointDoubleSig p224PointDoubleSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P224Point.Select` (p224.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def p224PointSelectFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PointSelectSig p224PointSelectSurface (by decide +kernel)
+
+/-! ### The linked set `p256` (p256.go) -/
+
+/-- The set's type declarations: those of `nistec/fiat`, then the package's own
+    (`nistecTypes`). -/
+def nistecP256LinkTypes : List Go.Surface.STypeDecl :=
+  Go.Phase1.NistecFiat.Src.nistecFiatTypes ++ nistecTypes
+
+set_option maxRecDepth 100000 in
+/-- The link section's type table, from `nistecP256LinkTypes`. -/
+def nistecP256LinkTypeTable : Go.TypeTable :=
+  Go.typeTabled nistecP256LinkTypes (by decide)
+
+/-- The signatures of the link functions and of the functions of `nistec/fiat` they call.
+    Both tables below are built from this one list. -/
+def nistecP256LinkSigs : List Go.Surface.SSig :=
+  [ newP256PointSig
+  , p256PointSetSig
+  , p256BSig
+  , p256PolynomialSig
+  , p256PointAddSig
+  , p256PointDoubleSig
+  , p256AffinePointProjectiveSig
+  , p256PointAddAffineSig
+  , p256PointSelectSig
+  , p256PointNegateSig
+  , p256AffinePointNegateSig
+  , p256SqrtSig
+  , nistecP256SquareSig
+  , Go.Phase1.NistecFiat.Src.p256ElementOneSig
+  , Go.Phase1.NistecFiat.Src.p256ElementEqualSig
+  , Go.Phase1.NistecFiat.Src.p256ElementSetSig
+  , Go.Phase1.NistecFiat.Src.p256ElementAddSig
+  , Go.Phase1.NistecFiat.Src.p256ElementSubSig
+  , Go.Phase1.NistecFiat.Src.p256ElementMulSig
+  , Go.Phase1.NistecFiat.Src.p256ElementSquareSig
+  , Go.Phase1.NistecFiat.Src.p256ElementSelectSig ]
+
+set_option maxRecDepth 100000 in
+/-- The link section's signature table. -/
+def nistecP256LinkSigTable : Go.SigTable :=
+  Go.sigTabled nistecP256LinkTypeTable nistecP256LinkSigs (by decide)
+
+/-- The 1 package variable the link functions read, as declared: normalized
+    by `decl_text`, with the file's rewrites, and joined with `; `. -/
+def nistecP256LinkVarsSrc : String :=
+  "var _p256B *P256Element"
+
+/-- Each package variable the link functions read, with its type `*T`, as
+    declared. -/
+def nistecP256LinkVarTypes : List (String × Go.Surface.SType) :=
+  [ ("_p256B", .ptr (.named none "P256Element")) ]
+
+/-- The 32 bytes `_p256B` is set to with `P256Element.SetBytes`, in the `sync.Once`
+    of the function the rewrite `b-var` replaces, copied token by token
+    from the pinned file. -/
+def nistecP256Link_p256BBytes : List UInt8 :=
+  [0x5a, 0xc6, 0x35, 0xd8, 0xaa, 0x3a, 0x93, 0xe7, 0xb3, 0xeb, 0xbd, 0x55, 0x76, 0x98, 0x86, 0xbc, 0x65, 0x1d, 0x6, 0xb0, 0xcc, 0x53, 0xb0, 0xf6, 0x3b, 0xce, 0x3c, 0x3e, 0x27, 0xd2, 0x60, 0x4b]
+
+set_option maxRecDepth 100000 in
+/-- The package of the link functions. -/
+def nistecP256LinkPkg : Go.Pkg :=
+  { ((Go.pkgOfd nistecP256LinkTypeTable nistecP256LinkSigs [] (by decide)).withTypes
+      nistecP256LinkTypes).withHeapStructs with
+    globals := nistecP256LinkVarTypes }
+
+-- The package's variadic functions are exactly those whose signature in
+-- `nistecP256LinkSigs`, the list both tables are built from, is variadic.
+#guard nistecP256LinkSigs.filterMap (fun s => if s.variadic then (Go.Lower.sigKey s).toOption
+  else none) = nistecP256LinkPkg.variadic
+-- Each package variable has one name, which, as `Go.Lower.nameOk` asks of a
+-- package variable declared `x := &T{…}`, is not `_`, `bits` or `errors`, nor
+-- the name of a type or of a package constant.
+#guard Go.allDistinct (nistecP256LinkVarTypes.map Prod.fst) &&
+  nistecP256LinkVarTypes.all fun (n, _) => n != "_" && n != "bits" && n != "errors" &&
+    !Go.Lower.isTypeName nistecP256LinkTypeTable n && (nistecP256LinkPkg.consts.lookup n).isNone
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `NewP256Point` (p256.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
+    in the source body. -/
+def newP256PointFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable newP256PointSig newP256PointSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P256Point.Set` (p256.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def p256PointSetFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointSetSig p256PointSetSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p256B` (p256.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def p256BFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256BSig p256BSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p256Polynomial` (p256.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
+    in the source body. -/
+def p256PolynomialFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PolynomialSig p256PolynomialSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P256Point.Add` (p256.go), translated whole by `Go.lowerProgFn` for linking: 47 statements
+    in the source body. -/
+def p256PointAddFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointAddSig p256PointAddSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P256Point.Double` (p256.go), translated whole by `Go.lowerProgFn` for linking: 38 statements
+    in the source body. -/
+def p256PointDoubleFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointDoubleSig p256PointDoubleSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p256AffinePoint.Projective` (p256.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
+    in the source body. -/
+def p256AffinePointProjectiveFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256AffinePointProjectiveSig p256AffinePointProjectiveSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P256Point.AddAffine` (p256.go), translated whole by `Go.lowerProgFn` for linking: 40 statements
+    in the source body. -/
+def p256PointAddAffineFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointAddAffineSig p256PointAddAffineSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P256Point.Select` (p256.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def p256PointSelectFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointSelectSig p256PointSelectSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P256Point.Negate` (p256.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def p256PointNegateFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointNegateSig p256PointNegateSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p256AffinePoint.Negate` (p256.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def p256AffinePointNegateFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256AffinePointNegateSig p256AffinePointNegateSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p256Sqrt` (p256.go), translated whole by `Go.lowerProgFn` for linking: 21 statements
+    in the source body. -/
+def p256SqrtFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256SqrtSig p256SqrtSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p256Square` (p256.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def nistecP256SquareFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable nistecP256SquareSig nistecP256SquareSurface (by decide +kernel)
+
+/-! ### The linked set `p384` (p384.go) -/
+
+/-- The set's type declarations: those of `nistec/fiat`, then the package's own
+    (`nistecTypes`). -/
+def nistecP384LinkTypes : List Go.Surface.STypeDecl :=
+  Go.Phase1.NistecFiat.Src.nistecFiatTypes ++ nistecTypes
+
+set_option maxRecDepth 100000 in
+/-- The link section's type table, from `nistecP384LinkTypes`. -/
+def nistecP384LinkTypeTable : Go.TypeTable :=
+  Go.typeTabled nistecP384LinkTypes (by decide)
+
+/-- The signatures of the link functions and of the functions of `nistec/fiat` they call.
+    Both tables below are built from this one list. -/
+def nistecP384LinkSigs : List Go.Surface.SSig :=
+  [ newP384PointSig
+  , p384PointSetSig
+  , p384BSig
+  , p384PolynomialSig
+  , p384PointAddSig
+  , p384PointDoubleSig
+  , p384PointSelectSig
+  , p384SqrtSig
+  , p384SqrtCandidateSig
+  , Go.Phase1.NistecFiat.Src.p384ElementOneSig
+  , Go.Phase1.NistecFiat.Src.p384ElementEqualSig
+  , Go.Phase1.NistecFiat.Src.p384ElementSetSig
+  , Go.Phase1.NistecFiat.Src.p384ElementAddSig
+  , Go.Phase1.NistecFiat.Src.p384ElementSubSig
+  , Go.Phase1.NistecFiat.Src.p384ElementMulSig
+  , Go.Phase1.NistecFiat.Src.p384ElementSquareSig
+  , Go.Phase1.NistecFiat.Src.p384ElementSelectSig ]
+
+set_option maxRecDepth 100000 in
+/-- The link section's signature table. -/
+def nistecP384LinkSigTable : Go.SigTable :=
+  Go.sigTabled nistecP384LinkTypeTable nistecP384LinkSigs (by decide)
+
+/-- The 1 package variable the link functions read, as declared: normalized
+    by `decl_text`, with the file's rewrites, and joined with `; `. -/
+def nistecP384LinkVarsSrc : String :=
+  "var _p384B *P384Element"
+
+/-- Each package variable the link functions read, with its type `*T`, as
+    declared. -/
+def nistecP384LinkVarTypes : List (String × Go.Surface.SType) :=
+  [ ("_p384B", .ptr (.named none "P384Element")) ]
+
+/-- The 48 bytes `_p384B` is set to with `P384Element.SetBytes`, in the `sync.Once`
+    of the function the rewrite `b-var` replaces, copied token by token
+    from the pinned file. -/
+def nistecP384Link_p384BBytes : List UInt8 :=
+  [0xb3, 0x31, 0x2f, 0xa7, 0xe2, 0x3e, 0xe7, 0xe4, 0x98, 0x8e, 0x5, 0x6b, 0xe3, 0xf8, 0x2d, 0x19, 0x18, 0x1d, 0x9c, 0x6e, 0xfe, 0x81, 0x41, 0x12, 0x3, 0x14, 0x8, 0x8f, 0x50, 0x13, 0x87, 0x5a, 0xc6, 0x56, 0x39, 0x8d, 0x8a, 0x2e, 0xd1, 0x9d, 0x2a, 0x85, 0xc8, 0xed, 0xd3, 0xec, 0x2a, 0xef]
+
+set_option maxRecDepth 100000 in
+/-- The package of the link functions. -/
+def nistecP384LinkPkg : Go.Pkg :=
+  { ((Go.pkgOfd nistecP384LinkTypeTable nistecP384LinkSigs [] (by decide)).withTypes
+      nistecP384LinkTypes).withHeapStructs with
+    globals := nistecP384LinkVarTypes }
+
+-- The package's variadic functions are exactly those whose signature in
+-- `nistecP384LinkSigs`, the list both tables are built from, is variadic.
+#guard nistecP384LinkSigs.filterMap (fun s => if s.variadic then (Go.Lower.sigKey s).toOption
+  else none) = nistecP384LinkPkg.variadic
+-- Each package variable has one name, which, as `Go.Lower.nameOk` asks of a
+-- package variable declared `x := &T{…}`, is not `_`, `bits` or `errors`, nor
+-- the name of a type or of a package constant.
+#guard Go.allDistinct (nistecP384LinkVarTypes.map Prod.fst) &&
+  nistecP384LinkVarTypes.all fun (n, _) => n != "_" && n != "bits" && n != "errors" &&
+    !Go.Lower.isTypeName nistecP384LinkTypeTable n && (nistecP384LinkPkg.consts.lookup n).isNone
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `NewP384Point` (p384.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def newP384PointFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable newP384PointSig newP384PointSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P384Point.Set` (p384.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def p384PointSetFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PointSetSig p384PointSetSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p384B` (p384.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def p384BFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384BSig p384BSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p384Polynomial` (p384.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
+    in the source body. -/
+def p384PolynomialFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PolynomialSig p384PolynomialSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P384Point.Add` (p384.go), translated whole by `Go.lowerProgFn` for linking: 47 statements
+    in the source body. -/
+def p384PointAddFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PointAddSig p384PointAddSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P384Point.Double` (p384.go), translated whole by `Go.lowerProgFn` for linking: 38 statements
+    in the source body. -/
+def p384PointDoubleFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PointDoubleSig p384PointDoubleSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P384Point.Select` (p384.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def p384PointSelectFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PointSelectSig p384PointSelectSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p384Sqrt` (p384.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
+    in the source body. -/
+def p384SqrtFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384SqrtSig p384SqrtSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p384SqrtCandidate` (p384.go), translated whole by `Go.lowerProgFn` for linking: 37 statements
+    in the source body. -/
+def p384SqrtCandidateFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384SqrtCandidateSig p384SqrtCandidateSurface (by decide +kernel)
+
+/-! ### The linked set `p521` (p521.go) -/
+
+/-- The set's type declarations: those of `nistec/fiat`, then the package's own
+    (`nistecTypes`). -/
+def nistecP521LinkTypes : List Go.Surface.STypeDecl :=
+  Go.Phase1.NistecFiat.Src.nistecFiatTypes ++ nistecTypes
+
+set_option maxRecDepth 100000 in
+/-- The link section's type table, from `nistecP521LinkTypes`. -/
+def nistecP521LinkTypeTable : Go.TypeTable :=
+  Go.typeTabled nistecP521LinkTypes (by decide)
+
+/-- The signatures of the link functions and of the functions of `nistec/fiat` they call.
+    Both tables below are built from this one list. -/
+def nistecP521LinkSigs : List Go.Surface.SSig :=
+  [ newP521PointSig
+  , p521PointSetSig
+  , p521BSig
+  , p521PolynomialSig
+  , p521PointAddSig
+  , p521PointDoubleSig
+  , p521PointSelectSig
+  , p521SqrtSig
+  , p521SqrtCandidateSig
+  , Go.Phase1.NistecFiat.Src.p521ElementOneSig
+  , Go.Phase1.NistecFiat.Src.p521ElementEqualSig
+  , Go.Phase1.NistecFiat.Src.p521ElementSetSig
+  , Go.Phase1.NistecFiat.Src.p521ElementAddSig
+  , Go.Phase1.NistecFiat.Src.p521ElementSubSig
+  , Go.Phase1.NistecFiat.Src.p521ElementMulSig
+  , Go.Phase1.NistecFiat.Src.p521ElementSquareSig
+  , Go.Phase1.NistecFiat.Src.p521ElementSelectSig ]
+
+set_option maxRecDepth 100000 in
+/-- The link section's signature table. -/
+def nistecP521LinkSigTable : Go.SigTable :=
+  Go.sigTabled nistecP521LinkTypeTable nistecP521LinkSigs (by decide)
+
+/-- The 1 package variable the link functions read, as declared: normalized
+    by `decl_text`, with the file's rewrites, and joined with `; `. -/
+def nistecP521LinkVarsSrc : String :=
+  "var _p521B *P521Element"
+
+/-- Each package variable the link functions read, with its type `*T`, as
+    declared. -/
+def nistecP521LinkVarTypes : List (String × Go.Surface.SType) :=
+  [ ("_p521B", .ptr (.named none "P521Element")) ]
+
+/-- The 66 bytes `_p521B` is set to with `P521Element.SetBytes`, in the `sync.Once`
+    of the function the rewrite `b-var` replaces, copied token by token
+    from the pinned file. -/
+def nistecP521Link_p521BBytes : List UInt8 :=
+  [0x0, 0x51, 0x95, 0x3e, 0xb9, 0x61, 0x8e, 0x1c, 0x9a, 0x1f, 0x92, 0x9a, 0x21, 0xa0, 0xb6, 0x85, 0x40, 0xee, 0xa2, 0xda, 0x72, 0x5b, 0x99, 0xb3, 0x15, 0xf3, 0xb8, 0xb4, 0x89, 0x91, 0x8e, 0xf1, 0x9, 0xe1, 0x56, 0x19, 0x39, 0x51, 0xec, 0x7e, 0x93, 0x7b, 0x16, 0x52, 0xc0, 0xbd, 0x3b, 0xb1, 0xbf, 0x7, 0x35, 0x73, 0xdf, 0x88, 0x3d, 0x2c, 0x34, 0xf1, 0xef, 0x45, 0x1f, 0xd4, 0x6b, 0x50, 0x3f, 0x0]
+
+set_option maxRecDepth 100000 in
+/-- The package of the link functions. -/
+def nistecP521LinkPkg : Go.Pkg :=
+  { ((Go.pkgOfd nistecP521LinkTypeTable nistecP521LinkSigs [] (by decide)).withTypes
+      nistecP521LinkTypes).withHeapStructs with
+    globals := nistecP521LinkVarTypes }
+
+-- The package's variadic functions are exactly those whose signature in
+-- `nistecP521LinkSigs`, the list both tables are built from, is variadic.
+#guard nistecP521LinkSigs.filterMap (fun s => if s.variadic then (Go.Lower.sigKey s).toOption
+  else none) = nistecP521LinkPkg.variadic
+-- Each package variable has one name, which, as `Go.Lower.nameOk` asks of a
+-- package variable declared `x := &T{…}`, is not `_`, `bits` or `errors`, nor
+-- the name of a type or of a package constant.
+#guard Go.allDistinct (nistecP521LinkVarTypes.map Prod.fst) &&
+  nistecP521LinkVarTypes.all fun (n, _) => n != "_" && n != "bits" && n != "errors" &&
+    !Go.Lower.isTypeName nistecP521LinkTypeTable n && (nistecP521LinkPkg.consts.lookup n).isNone
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `NewP521Point` (p521.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def newP521PointFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable newP521PointSig newP521PointSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P521Point.Set` (p521.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def p521PointSetFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PointSetSig p521PointSetSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p521B` (p521.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def p521BFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521BSig p521BSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p521Polynomial` (p521.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
+    in the source body. -/
+def p521PolynomialFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PolynomialSig p521PolynomialSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P521Point.Add` (p521.go), translated whole by `Go.lowerProgFn` for linking: 47 statements
+    in the source body. -/
+def p521PointAddFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PointAddSig p521PointAddSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P521Point.Double` (p521.go), translated whole by `Go.lowerProgFn` for linking: 38 statements
+    in the source body. -/
+def p521PointDoubleFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PointDoubleSig p521PointDoubleSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `P521Point.Select` (p521.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def p521PointSelectFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PointSelectSig p521PointSelectSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p521Sqrt` (p521.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
+    in the source body. -/
+def p521SqrtFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521SqrtSig p521SqrtSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `p521SqrtCandidate` (p521.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def p521SqrtCandidateFn : Go.GoFunc :=
+  Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521SqrtCandidateSig p521SqrtCandidateSurface (by decide +kernel)
 
 end Go.Phase1.Nistec.Src

@@ -54,7 +54,10 @@
 # whose functions the link functions call under their unqualified names, as
 # one linked set (the edwards25519 points with the field): the link section
 # reads their type declarations and the signatures of the functions called
-# (`emit_link_with_fns` in tools/normalize-go.py). In the Phase 0 form (no
+# (`emit_link_with_fns` in tools/normalize-go.py). `link_set` names, with
+# `link_with`, the linked set a file's link functions belong to when one
+# package makes several programs (the four nistec curves): each set has a
+# link section of its own. In the Phase 0 form (no
 # `translate` list), a link function keeps its `<prefix>Ast` unless it is
 # listed under `link_only`.
 #
@@ -1230,10 +1233,23 @@ lean_namespace = "Go.Phase1.Nistec.Src"
 # tools/normalize-go.py (`field-qual` for `fiat.`, `define-split`,
 # `var-define`). Beside the functions of the Phase 1 set, each lists the
 # helpers they call: `p256Square`, `p384SqrtCandidate`, `p521SqrtCandidate`
-# and the four `pNNNB`, accepted by `--check-scope` as deferred callees
-# (SCOPE_DEFERRED_CALLEES). Each `pNNNB` body is replaced by `return _pNNNB`
-# (its `b-var` rewrite), which `Go.lower` accepts, so it is translated.
-translate = ["p224B"]
+# and the four `pNNNB`, accepted by `--check-scope` as whole callees
+# (SCOPE_CALLEES). Each `pNNNB` body is replaced by `return _pNNNB` (its
+# `b-var` rewrite). The point functions and their helpers are link
+# functions, linked with the fiat field under unqualified names, one linked
+# set per curve (`link_set`): each file's link section reads the fiat type
+# declarations and the package's own, and the signatures of the fiat
+# methods it calls. The package variable `_pNNNB` is typed in the link
+# section from its declaration, and the bytes `SetBytes` decodes are copied
+# from the pNNNB body; its limbs come from
+# GoFips140Lean/Phase1/NistecVars.lean and are checked by
+# Tests/NistecVars.lean. The other functions (the four `SetGenerator`,
+# `boothW5`, `boothW6`, `p224Sqrt`) keep their refusal lines.
+translate = []
+link = ["NewP224Point", "P224Point.Set", "p224B", "p224Polynomial", "P224Point.Add",
+        "P224Point.Double", "P224Point.Select"]
+link_with = ["nistec/fiat"]
+link_set = "p224"
 
 [[file.function]]
 name = "NewP224Point"
@@ -1289,7 +1305,13 @@ package = "nistec"
 out = "GoFips140Lean/Phase1/NistecSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecSrc"
 lean_namespace = "Go.Phase1.Nistec.Src"
-translate = ["p256B"]
+translate = []
+link = ["NewP256Point", "P256Point.Set", "p256B", "p256Polynomial", "P256Point.Add",
+        "P256Point.Double", "p256AffinePoint.Projective", "P256Point.AddAffine",
+        "P256Point.Select", "P256Point.Negate", "p256AffinePoint.Negate", "p256Sqrt",
+        "p256Square"]
+link_with = ["nistec/fiat"]
+link_set = "p256"
 
 [[file.function]]
 name = "NewP256Point"
@@ -1382,7 +1404,11 @@ package = "nistec"
 out = "GoFips140Lean/Phase1/NistecSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecSrc"
 lean_namespace = "Go.Phase1.Nistec.Src"
-translate = ["p384B"]
+translate = []
+link = ["NewP384Point", "P384Point.Set", "p384B", "p384Polynomial", "P384Point.Add",
+        "P384Point.Double", "P384Point.Select", "p384Sqrt", "p384SqrtCandidate"]
+link_with = ["nistec/fiat"]
+link_set = "p384"
 
 [[file.function]]
 name = "NewP384Point"
@@ -1442,7 +1468,11 @@ package = "nistec"
 out = "GoFips140Lean/Phase1/NistecSrc.lean"
 lean_module = "GoFips140Lean.Phase1.NistecSrc"
 lean_namespace = "Go.Phase1.Nistec.Src"
-translate = ["p521B"]
+translate = []
+link = ["NewP521Point", "P521Point.Set", "p521B", "p521Polynomial", "P521Point.Add",
+        "P521Point.Double", "P521Point.Select", "p521Sqrt", "p521SqrtCandidate"]
+link_with = ["nistec/fiat"]
+link_set = "p521"
 
 [[file.function]]
 name = "NewP521Point"

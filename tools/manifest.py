@@ -91,6 +91,11 @@ class PinnedFile:
     # call by their unqualified names, as one linked set (`link_with`, by
     # `package`; `emit_link_with_fns` in tools/normalize-go.py).
     link_with: list[str] | None = None
+    # With `link_with`: the linked set the file's link functions belong to,
+    # when one package makes several (the four nistec curves, each its own
+    # program). Files of one package with the same `link_set` are one set; a
+    # package whose files give none is one set.
+    link_set: str | None = None
     # In the Phase 0 form (no `translate` list), the link functions whose
     # `<prefix>Ast` is not emitted: they are translated only whole.
     link_only: list[str] | None = None
@@ -219,7 +224,7 @@ def _file(table, index):
         table,
         {"path", "sha256", "package", "out", "lean_module", "lean_namespace", "function",
          "translate", "std", "whole", "link", "link_name", "link_imports", "link_only",
-         "link_with"},
+         "link_with", "link_set"},
         where, "[[file]]",
     )
     functions = [
@@ -277,6 +282,12 @@ def _file(table, index):
         if "link_name" in table or "link_imports" in table:
             raise ManifestError("%s: link_with may not be combined with link_name or "
                                 "link_imports" % where)
+    link_set = _get(table, "link_set", str, where, required=False)
+    if link_set is not None:
+        if link_with is None:
+            raise ManifestError("%s: link_set is for a file with link_with" % where)
+        if not link_set.isidentifier() or not link_set.isascii():
+            raise ManifestError("%s: link_set must be an identifier, got %r" % (where, link_set))
     return PinnedFile(
         path=path,
         sha256=_get(table, "sha256", str, where),
@@ -293,6 +304,7 @@ def _file(table, index):
         link_imports=_string_list(table, "link_imports", where, required=False),
         link_only=link_only,
         link_with=link_with,
+        link_set=link_set,
     )
 
 

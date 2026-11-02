@@ -36,6 +36,8 @@ import GoFips140Lean.Phase1.SliceHarness
 import GoFips140Lean.Phase1.PointHarness
 import GoFips140Lean.Phase1.P256Ref
 import GoFips140Lean.Phase1.NistecSrc
+import GoFips140Lean.Phase1.NistecVars
+import GoFips140Lean.Phase1.NistecProg
 import GoFips140Lean.Phase1.Pbkdf2Src
 import GoFips140Lean.Phase1.RsaSrc
 import GoFips140Lean.Phase1.Sha256Src

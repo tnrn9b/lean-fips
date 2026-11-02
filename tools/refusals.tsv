@@ -63,46 +63,12 @@ fips140/mlkem/mlkem1024.go	-	GenerateKeyInternal1024	addrOf	address-of
 fips140/mlkem/mlkem1024.go	DecapsulationKey1024	EncapsulationKey	addrOf	address-of
 fips140/mlkem/mlkem768.go	-	GenerateKeyInternal768	addrOf	address-of
 fips140/mlkem/mlkem768.go	DecapsulationKey768	EncapsulationKey	addrOf	address-of
-fips140/nistec/p224.go	-	NewP224Point	addrOf	address-of
-fips140/nistec/p224.go	-	p224Polynomial	exprStmt	expression statement
 fips140/nistec/p224.go	-	p224Sqrt	call	call of new (want len, min or a conversion)
-fips140/nistec/p224.go	P224Point	Add	sel	selector .x
-fips140/nistec/p224.go	P224Point	Double	sel	selector .x
-fips140/nistec/p224.go	P224Point	Select	exprStmt	expression statement
-fips140/nistec/p224.go	P224Point	Set	exprStmt	expression statement
 fips140/nistec/p224.go	P224Point	SetGenerator	exprStmt	expression statement
-fips140/nistec/p256.go	-	NewP256Point	addrOf	address-of
 fips140/nistec/p256.go	-	boothW5	ret	at most one result
 fips140/nistec/p256.go	-	boothW6	ret	at most one result
-fips140/nistec/p256.go	-	p256Polynomial	exprStmt	expression statement
-fips140/nistec/p256.go	-	p256Sqrt	call	call of new (want len, min or a conversion)
-fips140/nistec/p256.go	-	p256Square	exprStmt	expression statement
-fips140/nistec/p256.go	P256Point	Add	addrOf	address-of
-fips140/nistec/p256.go	P256Point	AddAffine	addrOf	address-of
-fips140/nistec/p256.go	P256Point	Double	addrOf	address-of
-fips140/nistec/p256.go	P256Point	Negate	call	call of new (want len, min or a conversion)
-fips140/nistec/p256.go	P256Point	Select	exprStmt	expression statement
-fips140/nistec/p256.go	P256Point	Set	exprStmt	expression statement
 fips140/nistec/p256.go	P256Point	SetGenerator	exprStmt	expression statement
-fips140/nistec/p256.go	p256AffinePoint	Negate	call	call of new (want len, min or a conversion)
-fips140/nistec/p256.go	p256AffinePoint	Projective	addrOf	address-of
-fips140/nistec/p384.go	-	NewP384Point	addrOf	address-of
-fips140/nistec/p384.go	-	p384Polynomial	exprStmt	expression statement
-fips140/nistec/p384.go	-	p384Sqrt	call	call of new (want len, min or a conversion)
-fips140/nistec/p384.go	-	p384SqrtCandidate	call	call of new (want len, min or a conversion)
-fips140/nistec/p384.go	P384Point	Add	sel	selector .x
-fips140/nistec/p384.go	P384Point	Double	sel	selector .x
-fips140/nistec/p384.go	P384Point	Select	exprStmt	expression statement
-fips140/nistec/p384.go	P384Point	Set	exprStmt	expression statement
 fips140/nistec/p384.go	P384Point	SetGenerator	exprStmt	expression statement
-fips140/nistec/p521.go	-	NewP521Point	addrOf	address-of
-fips140/nistec/p521.go	-	p521Polynomial	exprStmt	expression statement
-fips140/nistec/p521.go	-	p521Sqrt	call	call of new (want len, min or a conversion)
-fips140/nistec/p521.go	-	p521SqrtCandidate	exprStmt	expression statement
-fips140/nistec/p521.go	P521Point	Add	sel	selector .x
-fips140/nistec/p521.go	P521Point	Double	sel	selector .x
-fips140/nistec/p521.go	P521Point	Select	exprStmt	expression statement
-fips140/nistec/p521.go	P521Point	Set	exprStmt	expression statement
 fips140/nistec/p521.go	P521Point	SetGenerator	exprStmt	expression statement
 fips140/pbkdf2/pbkdf2.go	-	divRoundUp	binop	operator /
 fips140/rsa/cast.go	-	testPrivateKey	define	one name and one value
