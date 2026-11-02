@@ -212,9 +212,9 @@ each covered by a test and by review:
 
 Where this section and the text above differ, this section holds.
 
-**The scan.** With the front end in place, 34 of the 38 functions (31
+**The scan.** With the front end in place, 33 of the 38 functions (31
 targets and 7 helpers) lower with no change to the lowering. Pointer fields and calls
-inside a literal already lower. Four are refused:
+inside a literal already lower. Five are refused:
 - `p256Sqrt`, `p384Sqrt` and `p521Sqrt`: their named result
   `(isSquare bool)` needs a `bool` type, and `return true` and
   `return false` need boolean literals;
