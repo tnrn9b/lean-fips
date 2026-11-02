@@ -111,7 +111,13 @@
 #                       drop-vars removes that declaration; go-oracle must
 #                       refuse the list as missing a declaration that a whole
 #                       function names.
-#                    Exits 0 only if all eight mutations are caught.
+#                    9. the link files' own types: NORMALIZE_GO_MUTATE_FRAGMENTS=
+#                       bump-link-types increases the first literal of the
+#                       last declaration of the `#link` entry (the table
+#                       file's, which has no rewrite but is read with the
+#                       point file's); go-oracle must refuse it as rendering
+#                       differently from the pinned files.
+#                    Exits 0 only if all nine mutations are caught.
 #
 # Exit codes: 0 ok. 1 the producers disagree, either producer refuses a file or
 # construct (go-oracle or the normalizer, in both modes), a pinned file differs
@@ -446,7 +452,26 @@ PY
         fi
         vwhat+=("$vmut ($vdesc)")
       done
-      echo "oracle-check: mutation-asts PASS ($what caught: $nderived differing lines; fixture $fxwhat caught: $(grep -c '^[<>]' "$tmp/fx-diff.txt") differing lines; a statement dropped from $mutfn caught by the originals comparison; swap-params ($sigwhat) caught: $nsig differing lines; parameter names swapped in $swapfn's signature text caught against the pinned file; swap-results ($reswhat) caught: $nres differing lines; ${vwhat[0]} and ${vwhat[1]} caught against the pinned files)"
+      # 9. The link files' own type declarations against the pinned files,
+      # through the entry whose rewrites go-oracle also applies to the table
+      # file, which has none of its own: a changed literal in the table
+      # file's last declaration must render differently.
+      NORMALIZE_GO_MUTATE_FRAGMENTS=bump-link-types python3 "$ROOT/tools/normalize-go.py" --fragments \
+        > "$tmp/frags-lt.json" 2> "$tmp/frags-lt.err" \
+        || { echo "oracle-check: mutation-asts FAIL: the bump-link-types mutation could not be planted:" >&2; head -n 20 "$tmp/frags-lt.err" >&2; exit 1; }
+      local ltdesc
+      ltdesc="$(sed -n 's/^normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS: //p' "$tmp/frags-lt.err")"
+      [[ -n "$ltdesc" ]] || { echo "oracle-check: mutation-asts FAIL: the bump-link-types mutation named no entry" >&2; exit 1; }
+      if "$tmp/go-oracle" asts "$tmp/frags-lt.json" > /dev/null 2> "$tmp/mut-lt.err"; then
+        echo "oracle-check: mutation-asts FAIL: the bump-link-types mutation ($ltdesc) went unnoticed" >&2
+        exit 1
+      fi
+      if ! grep -q "the normalized type declarations and the pinned files render differently" "$tmp/mut-lt.err"; then
+        echo "oracle-check: mutation-asts FAIL: the bump-link-types mutation failed for another reason:" >&2
+        head -n 20 "$tmp/mut-lt.err" >&2
+        exit 1
+      fi
+      echo "oracle-check: mutation-asts PASS ($what caught: $nderived differing lines; fixture $fxwhat caught: $(grep -c '^[<>]' "$tmp/fx-diff.txt") differing lines; a statement dropped from $mutfn caught by the originals comparison; swap-params ($sigwhat) caught: $nsig differing lines; parameter names swapped in $swapfn's signature text caught against the pinned file; swap-results ($reswhat) caught: $nres differing lines; ${vwhat[0]} and ${vwhat[1]} caught against the pinned files; bump-link-types ($ltdesc) caught against the pinned files)"
       exit 0
       ;;
   esac

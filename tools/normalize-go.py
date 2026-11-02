@@ -1910,8 +1910,9 @@ def link_files_rewrite(lfs, root):
     file of the entry with the entry's rewrites made. The files that have a
     rewrite must have the same one; a file with none (tables.go) is read
     with it too, so it must be one the rewrite leaves unchanged: no
-    `<qualifier>.` in it, and no declaration of the type or struct the
-    zero-size field removal names. A file it would change is refused here,
+    `<qualifier>.` in it, and no declaration, alone or in a `type ( … )`
+    group (`declared_type_names`), of the type or struct the zero-size
+    field removal names. A file it would change is refused here,
     and a change missed here would make go-oracle's rendering differ from
     the normalized text, which fails the check."""
     rws = [REWRITE_FILES.get(q.path) for q in lfs]
@@ -1931,12 +1932,45 @@ def link_files_rewrite(lfs, root):
                     b.kind == "punct" and b.text == b".":
                 sys.exit("normalize-go: %s: a link file with no rewrite uses the qualifier %s, "
                          "which the other link files' rewrite removes" % (q.path, rw["qualifier"]))
-        for a, b in zip(toks, toks[1:]):
-            if a.kind == "ident" and a.text == b"type" and b.kind == "ident" and \
-                    b.text.decode("utf-8") in (rw["incomparable"][0], rw["incomparable"][2]):
+        for name in declared_type_names(toks):
+            if name in (rw["incomparable"][0], rw["incomparable"][2]):
                 sys.exit("normalize-go: %s: a link file with no rewrite declares %s, which the "
-                         "other link files' rewrite changes" % (q.path, b.text.decode("utf-8")))
+                         "other link files' rewrite changes" % (q.path, name))
     return rw
+
+
+def declared_type_names(toks):
+    """The names the type declarations among the tokens `toks` declare, both
+    `type T …` and each spec of a group `type ( T …; U … )`: in a group, a
+    name is the first token of a spec, at the group's own depth, after the
+    `(`, a `;`, or a newline."""
+    names = []
+    for k, t in enumerate(toks[:-1]):
+        if not (t.kind == "ident" and t.text == b"type"):
+            continue
+        b = toks[k + 1]
+        if b.kind == "ident":
+            names.append(b.text.decode("utf-8"))
+            continue
+        if not (b.kind == "punct" and b.text == b"("):
+            continue
+        depth, start = 0, True
+        for c in toks[k + 2:]:
+            if c.kind == "punct" and c.text in (b"(", b"[", b"{"):
+                depth, start = depth + 1, False
+                continue
+            if c.kind == "punct" and c.text in (b")", b"]", b"}"):
+                if depth == 0:
+                    break
+                depth -= 1
+                continue
+            if depth == 0 and c.kind == "punct" and c.text == b";":
+                start = True
+                continue
+            if depth == 0 and c.kind == "ident" and (start or c.nl_before):
+                names.append(c.text.decode("utf-8"))
+            start = False
+    return names
 
 
 def link_own_types(group, root):
@@ -3007,7 +3041,8 @@ def swap_sig_params(sig):
     return out.decode("utf-8"), (a.text.decode("utf-8"), b.text.decode("utf-8"))
 
 
-FRAGMENT_MUTATIONS = ("drop-statement", "swap-sig-params", "bump-vars", "drop-vars")
+FRAGMENT_MUTATIONS = ("drop-statement", "swap-sig-params", "bump-vars", "drop-vars",
+                      "bump-link-types")
 
 
 def mutate_vars(vs, how):
@@ -3075,7 +3110,10 @@ def fragments_json(built, root):
     NORMALIZE_GO_MUTATE_FRAGMENTS=swap-sig-params plants `swap_sig_params` in
     the first `sigsrc` with two parameter names (named on stderr).
     NORMALIZE_GO_MUTATE_FRAGMENTS=bump-vars and drop-vars plant
-    `mutate_vars` in the first program package with declarations."""
+    `mutate_vars` in the first program package with declarations, and
+    bump-link-types plants `bump-vars` in the link files' own type
+    declarations of the first package with `link_with` (the last of them is
+    the table file's, which has no rewrite of its own)."""
     mutate = os.environ.get("NORMALIZE_GO_MUTATE_FRAGMENTS")
     if mutate and mutate not in FRAGMENT_MUTATIONS:
         sys.exit("normalize-go: unknown NORMALIZE_GO_MUTATE_FRAGMENTS=%r (known: %s)"
@@ -3151,9 +3189,17 @@ def fragments_json(built, root):
             # same rewrites made (`stripqual`, `dropfield`).
             lfs = link_files(group)
             rw = link_files_rewrite(lfs, root)
+            own = link_own_types(group, root)
+            if mutate == "bump-link-types":
+                m = mutate_vars(own, "bump-vars")
+                if m is not None:
+                    own = m[0]
+                    sys.stderr.write("normalize-go: NORMALIZE_GO_MUTATE_FRAGMENTS: %s: %s\n"
+                                     % (pf.package + LINK_TYPES_SUFFIX, m[1]))
+                    mutate = None
             lentry = {
                 "name": pf.package + LINK_TYPES_SUFFIX,
-                "decls": "; ".join(link_own_types(group, root)),
+                "decls": "; ".join(own),
                 "package": clause,
                 "declfiles": [os.path.join(root, q.path) for q in lfs],
             }
@@ -4201,6 +4247,16 @@ def selftest_manifest(failures, expect):
     finally:
         REWRITE_FILES.clear()
         REWRITE_FILES.update(saved_rw)
+    expect("selftest_declared_type_names: alone and in a group, not a field's type or a type switch",
+           declared_type_names(goscan.tokens(
+               b"type A struct{ p Point }\n"
+               b"type (\n\tPoint struct {\n\t\tx, y B\n\t}\n\tC [2]Point; D = int\n)\n"
+               b"func f(x any) { switch x.(type) {} }\n")),
+           ["A", "Point", "C", "D"])
+    expect("selftest_declared_type_names: the table file's four types",
+           declared_type_names(goscan.tokens(read_pinned(
+               [q for q in link_files(egroup) if q.path == TABLES_FILE][0], ROOT).encode("utf-8"))),
+           ["projLookupTable", "affineLookupTable", "nafLookupTable5", "nafLookupTable8"])
     expect("selftest_link_vars: a form other than the two is refused",
            LINK_VAR_BYTES.match("var x, _ = f([]byte{1})") is None
            and LINK_VAR_INIT.match("var x = g(new(T))") is None, True)
