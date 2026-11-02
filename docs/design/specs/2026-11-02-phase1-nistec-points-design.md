@@ -207,3 +207,45 @@ each covered by a test and by review:
 - All gates pass.
 - NOTES lists the re-pins, the b assumption, the seven deferred functions,
   and what stays out of the kernel with its measured cost.
+
+## Amendment 1 (2026-11-02): bool, and what the scan found
+
+Where this section and the text above differ, this section holds.
+
+**The scan.** With the front end in place, 34 of the 38 functions (31
+targets and 7 helpers) lower with no change to the lowering. Pointer fields and calls
+inside a literal already lower. Four are refused:
+- `p256Sqrt`, `p384Sqrt` and `p521Sqrt`: their named result
+  `(isSquare bool)` needs a `bool` type, and `return true` and
+  `return false` need boolean literals;
+- `p256AffinePoint.Projective`: the keyed literal
+  `&P256Point{x: p.x, y: p.y}` leaves out `z`;
+- `p256Square`: the loop `for i := 1; i < n; i++` starts at a constant other
+  than 0 and has a parameter as bound.
+
+**`bool`.** `GoType.bool` and the literals `true` and `false` are added.
+Booleans are already values (`GoValue.bool`). `Go.zeroVal` gains
+`.bool ↦ false`, and `evalExpr` gains an arm for the literal. This changes
+`Semantics.lean`, which is re-pinned once, in the same commit as the
+lowering changes. `Syntax.lean` is not pinned. `Value.lean`, `Program.lean`,
+`Prelude.lean` and `Bits.lean` still do not change. Guards: the zero value
+of a named `bool` result is `false`; `return true` and `return false` give
+those values; a `bool` used in arithmetic or converted to an integer type is
+refused, as Go's type checker refuses it.
+The errors piece needs `bool` too (`SetBytes` calls `!p256Sqrt(y, y)`).
+
+**Expected re-pins**, replacing the list in "Trusted core": Semantics
+(`bool`), Lower and Analysis (omitted fields in a keyed literal, the loop
+from a nonzero constant to a parameter bound, `bool` results).
+
+**The loop.** `for i := 1; i < n; i++` with `n` a parameter runs `n - 1`
+times when `n ≥ 1` and zero times otherwise, as in Go. Guards cover
+`n = 0`, `n = 1` and `n = 2`, and a negative `n`.
+
+**The name `p256Square`.** nistec's helper `p256Square(e, x, n)` and fiat's
+`p256Square(out1, arg1)` are different functions in different Go packages,
+but share one key in an unqualified link set. The P-256 program resolves
+the clash with a recorded rename of nistec's helper, applied to its
+declaration and every call site in nistec, with the reason given in
+the manifest. A linked program whose keys are not distinct is refused when
+it is built, not only by a test guard.

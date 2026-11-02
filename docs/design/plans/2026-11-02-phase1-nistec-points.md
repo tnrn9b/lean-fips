@@ -23,10 +23,11 @@ checked against the pinned go1.24.7 sources.
 - **Proofs:** kernel-only. No `native_decide` or `bv_decide`, and
   `ALLOW_NATIVE` stays empty.
 - **Pinned files:**
-  - `Lower.lean` and `Analysis.lean` are re-pinned at most once each, both
-    in Task 2.
-  - `Semantics.lean`, `Value.lean`, `Program.lean`, `Prelude.lean` and
-    `Bits.lean` do not change. If one must, stop and report; the change
+  - `Semantics.lean`, `Lower.lean` and `Analysis.lean` are re-pinned at
+    most once each, all in Task 2 (Semantics only for `bool`, per spec
+    Amendment 1).
+  - `Value.lean`, `Program.lean`, `Prelude.lean` and `Bits.lean` do not
+    change. If one must, stop and report; the change
     needs a spec amendment first.
   - Tasks 1, 3 and 4 change no trusted file.
   - Each re-pin goes in the same commit as its change, with a history line
@@ -132,9 +133,16 @@ checked against the pinned go1.24.7 sources.
 
 ### Task 2: Lowering for pointer fields and keyed literals
 
+Spec Amendment 1 adds to this task: `GoType.bool` with the literals `true`
+and `false` (Semantics re-pin), omitted fields in a keyed literal, the loop
+`for i := 1; i < n; i++` with a parameter bound, the recorded rename of
+nistec's `p256Square` helper, and refusing a linked program whose keys are
+not distinct when it is built. Each gets the guards the amendment lists.
+
 **Files:**
-- Modify: `GoFips140Lean/Go/Lower.lean`, `Analysis.lean`, `Syntax.lean`,
-  `tools/check-axioms.sh` (two re-pins)
+- Modify: `GoFips140Lean/Go/Semantics.lean`, `Lower.lean`, `Analysis.lean`,
+  `Syntax.lean`, `tools/normalize-go.py` and `tools/manifest.toml` (the
+  rename), `tools/check-axioms.sh` (up to three re-pins)
 - Test: `Tests/Lower.lean` (a `Nistec` section), `Tests/Rejection.lean`,
   `Tests/Heap.lean`
 
