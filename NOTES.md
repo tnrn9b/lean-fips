@@ -5331,12 +5331,13 @@ None is needed by a target here.
   docstring of `sliceOk` in Go/Lower.lean says "never" without this
   qualification; it is recorded here rather than re-pinning Lower for
   wording.
-* **Stale Semantics comments.** The note on the loop rule in
-  Go/Semantics.lean still says that `loopBoundSafe` refuses any body that
-  writes through a pointer or makes a call. It now admits one under a
-  constant bound, or under a bound that reads no location and only names
-  whose address the body never takes (see "The loop-bound rule" above and
-  Go/Analysis.lean). Left for the next change to that file.
+* **Stale Analysis comment.** Go/Analysis.lean says, at the `.addr` arm of
+  `readsStore`, that `&p` reads nothing at `p`. Since `&p` checks that the
+  location exists (see "The bound of a taken address" below), it does read
+  it. The classification is still sound: whether a location exists cannot
+  change under a write (a write keeps array lengths, struct fields and the
+  heap's length), so a write between two evaluations of `&p` never changes
+  its result. Recorded here rather than re-pinning Analysis for wording.
 * **The vendored DSLean change 11** (a `:` inside slice brackets) is opt-in;
   the count in "DSLean changes Phase 1 needed" is corrected to seven Phase 1
   changes, eleven in all.
@@ -6139,7 +6140,8 @@ cell past the end of the heap gives no result. This only turns values Go
 does not have into refusals; no result that was Go's changes. The
 docstring of `resolvePlace` now says that `&p` checks the location. The
 narrower alternative (checking only each index step against its array's
-length) was not needed: the full read costs no measurable kernel time.
+length) was not needed: every kernel check stayed within run-to-run noise except
+`add64_source`, which went from 47 ms to about 51 ms.
 
 Tests/Heap.lean pins it: `&a[3]` of a three-element frame array, `&s.f[2]`
 through a heap pointer, a missing field and a dangling cell give no result;
