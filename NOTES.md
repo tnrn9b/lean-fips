@@ -5724,8 +5724,9 @@ computes every expected value with the package's own code. Every one of the
   that `affineCached.FromP3` does stop there. `point_vars_kernel` avoids
   `Invert` differently, by taking the inverse of z as given and checking
   that it is one (see "The package variables" above).
-* **Call depth.** `edPointFuel` is eight; `Point.Add` and
-  `affineCached.FromP3` need seven, measured in Edwards25519Prog.lean.
+* **Call depth.** `edPointFuel` was eight; `Point.Add` and
+  `affineCached.FromP3` need seven, measured in Edwards25519Prog.lean. It
+  is nine since the lookup tables (see "The linked set" below).
 
 ### The planted bugs
 
@@ -5862,8 +5863,13 @@ proof checked `by decide +kernel`; their `refusals.tsv` rows are gone.
   `drop-incomparable`). tables.go has no rewrite, so the normalizer
   (`link_files_rewrite`) refuses the entry unless those rewrites change
   nothing in it: no `field.` qualifier and no declaration of `Point` or
-  `incomparable`. A change it missed would still make go-oracle's
-  rendering differ from the normalized text.
+  `incomparable`, alone (`type Point …`) or in a group (`type ( … )`,
+  read by `declared_type_names`). A change it missed would still make
+  go-oracle's rendering differ from the normalized text, which is the
+  check: the normalizer builds the table file's part without the rewrites,
+  go-oracle's side with them. `oracle-check.sh mutation-asts` shows it
+  (its ninth mutation, `bump-link-types`, changes `[64]affineCached` in
+  the table file's last declaration, and go-oracle must refuse it).
 * **The program.** `edTableFns` (GoFips140Lean/Phase1/Edwards25519Prog.lean)
   holds the six, keyed by receiver type; `edPointProg` is
   `edPointFns ++ edFieldLinkProg ++ edTableFns`, the tables last so that
@@ -5876,3 +5882,229 @@ proof checked `by decide +kernel`; their `refusals.tsv` rows are gone.
   spare level); guards measure that eight returns and seven runs out.
 * **`runPointVoid`** runs a method that returns nothing (every table
   method) with heap operands and gives every operand's value after it.
+
+### `int8`
+
+* **Type and value.** `GoType.int8` (Syntax.lean) and `GoValue.i8 (v :
+  Int8)` (Value.lean). Prelude names `int8 := Int8` and ten conversions,
+  twenty-two in all: out of `int8`, sign extension then reinterpretation
+  (`i8_to_u8`, `i8_to_u32`, `i8_to_u64`, `i8_to_i32`, `i8_to_int`); into
+  `int8`, the low eight bits reinterpreted (`u8_to_i8`, `u32_to_i8`,
+  `u64_to_i8`, `i32_to_i8`, `int_to_i8`). `int8(x)` of an `int8` is the
+  identity.
+* **The rules** (Semantics.lean, the record `i8Ops` and an `.i8` arm in
+  each operation):
+  - `+ - * & | ^ &^` wrap modulo 2^8;
+  - `/` and `%` truncate toward zero, `-128 / -1 = -128` and
+    `-128 % -1 = 0`; a zero divisor stops the run (Go panics);
+  - `<<` and `>>` take an unsigned count (a negative `int8` count stops);
+    `<<` gives 0 from a count of 8 on, and `>>` is arithmetic, giving 0 or
+    -1 from a count of 8 on (`-5 >> 7 = -1`);
+  - `== != < <= > >=`, unary `-` and `^`, `min`, the zero value;
+  - an `int8` index is converted to `int` and bounds-checked, so a negative
+    or too large index stops: `t[x/2]` reads element 0 for x = -1, 0 and 1
+    and stops for x = -2, -3 and -128;
+  - an untyped constant becomes an `int8` only if it is below 2^7
+    (`coerceLit`).
+  `int8` meets no other integer type in an operation (`int8 + uint8`
+  stops), as Go refuses the mix.
+* **The probe.** tools/goprobe-shift `check6` prints 573 lines: every
+  operator at all pairs of -128, -1, 0, 1 and 127 (`/` and `%` at the
+  nonzero divisors), shifts by 0, 1, 7, 8, 9, 63, 64, 255 and 2^63 and by
+  an `int8` count, and the conversions both ways at boundary values
+  (`int8(int(200)) = -56`, `uint8(int8(-1)) = 255`,
+  `int8(int32(-129)) = 127`). Tests/Int8.lean has one `#guard` per line,
+  each after the probe line as a comment, all operands variables as in the
+  probe, and 22 guards the probe cannot print (division by zero, constants
+  that do not fit, mixed types, the index rule). Every line agrees. The
+  probe ran on go1.24.13 darwin/arm64 only: `int8` arithmetic and
+  conversions do not depend on the target in Go, but no linux/amd64 run is
+  claimed.
+* **Constants that do not fit.** Lowering refuses a constant out of range
+  where it types the constant: `var y int8 = 200`, `return 200` from a
+  function returning `int8`, a struct field or a call argument ("the
+  constant 200 is out of range for its type"). Elsewhere, `int8(200)` and
+  `x + 200` with `x int8`, lowering keeps the constant as written and the
+  evaluator stops when it reaches it (Tests/Rejection.lean,
+  `GoTest.Int8Refusals`), as it already did for `uint8(300)`. So no
+  constant is ever wrapped. A constant in code that never runs lowers and
+  is never refused, though Go's compiler refuses the program: the
+  embedding accepts it, but gives no value Go would not.
+
+### The lowering for the tables
+
+Lower.lean gained two forms, and was re-pinned for them once:
+
+* `int8` as a basic type (`basicType?`, `isIntType`, `litFits` with
+  n < 2^7, `stypeOf`, `zeroLit`).
+* A value read of an element of a field or of an element
+  (`v.points[x/2]`, `a[i][j]`): a load of the place `splace` gives the
+  operand, then the element, as `splace` takes an index (a pointer to an
+  array, an array, or in a program a slice). It was refused before ("want
+  a name").
+
+The rest was already lowered:
+
+* `*dest = v.points[x/2]` is the existing whole-struct store through a
+  pointer, with an `int8` index.
+* A method call on an element of an array field (`v.points[i+1].FromP3(…)`)
+  and `&v.points[i]` as an argument are `hptr` places with a field step and
+  an index step, the index evaluated once and bounds-checked.
+* The nested chain `v.points[i+1].FromP3(tmpP3.fromP1xP1(
+  tmpP1xP1.Add(q, &v.points[i])))` uses the existing call lifting,
+  innermost first, as Go calls them.
+* `tmpP3`, `tmpP1xP1` and `q2` have methods called on them and are
+  promoted to the heap by the existing per-package rule; none is passed as
+  a frame pointer (Tests/Lower.lean, `Tables`).
+* The loops `i < 7` and `i < 63` are the existing counted loop.
+
+Tests/Lower.lean has `nafLookupTable5SelectInto_lower_eq` and
+`projLookupTableFromP3_lower_eq` (`decide +kernel`) from the real bodies,
+and a `#guard` tying each emitted function to this package's lowering.
+
+**The order of a call statement.** Go fixes the order of the calls in a
+statement, not when the other operands are evaluated relative to them. The
+embedding accepts an operand read beside a call only when every order Go
+permits gives the same result; this is the existing order check of the
+lowering, which needed no change. Every operand read of a statement that
+lifts a call, other than the first call's own arguments (the outer
+receiver `&v.points[i+1]` included), must be stable: a local whose address
+is never taken, a parameter so used, a constant or a temporary, never a
+load through a location. A method call with a pointer receiver on
+`&a.f[e]` reads only the index variables and the base pointer when the
+receiver is evaluated, never the element's contents, so it is refused when
+a call among its arguments can write the index variables or the base
+pointer, or when the receiver operand itself reads a cell (a pointer kept
+in an element). The `FromP3` chains are accepted: the lowering computes the
+receiver after the inner calls, and under this rule no order differs.
+Tests/Lower.lean (`Tables.Chain`) runs such a chain (element i read,
+element i+1 written: 111011), a receiver taken by address while an inner
+call writes its element (71), and refuses a written index, a written base
+and a receiver read from a cell.
+
+### Pinned files re-pinned for the tables
+
+Four trusted files were re-pinned, once each, all in one commit with a
+history line each in tools/check-axioms.sh:
+
+* `Value.lean` (fc7ce3db… to f7d8f01b…): `GoValue.i8`, with its arm of
+  the hand-written `DecidableEq`.
+* `Prelude.lean` (1272f0f5… to 33786b9f…): `int8` and its ten conversions.
+* `Semantics.lean` (5b5d6b77… to f610373b…): `i8Ops` and an `.i8`/`.int8`
+  arm in each operation, each a case that was a refusal, so no existing
+  result changes; three stale docstrings corrected at the same time (see
+  "Docstring corrections deferred").
+* `Lower.lean` (facb452e… to 1eee8b2f…): the two forms above. Every
+  function lowered before lowers to the same tree: the `repr` of every
+  translated function and statement list of the library (205 constants)
+  was byte-identical before and after.
+
+`Analysis.lean`, `Program.lean` and `Bits.lean` did not change, and nothing
+trusted changed after that commit. The fuel change (`edPointFuel` eight to
+nine, "The linked set" above) is in an untrusted file.
+
+### Known answers from Go for the tables
+
+Tests/TablesKAT.lean holds 99 vectors, generated by tools/gen-tables-kat.sh
+from tools/kat/zz_tables_kat_gen_test.go, written in the style of the
+points' generator: it runs inside the pinned package (`-tags purego`),
+after the same sha256 checks with tables.go added, and builds every operand
+and computes every expected value with the package's own code.
+
+| function | vectors |
+|---|---|
+| `projLookupTable.FromP3`, `affineLookupTable.FromP3`, `nafLookupTable5.FromP3`, `nafLookupTable8.FromP3` | 3 each |
+| `nafLookupTable5.SelectInto` | 17 (6 that panic) |
+| `nafLookupTable8.SelectInto` | 70 (3 that panic) |
+
+* **Inputs.** Each `FromP3` of the identity and of the generator on a zero
+  receiver, and of 3·G on a receiver holding the generator's table, so
+  every element is rewritten; every element of the result is compared.
+  `SelectInto` on the generator's table into a zero destination: every odd
+  x the table serves (1 to 15, and 1 to 127); x = -1, which reads element
+  0 because -1/2 is 0 in Go (the vector that tells `x/2` from `x>>1`);
+  x = 0 and the largest even x (14, 126); and the x whose index x/2 is out
+  of range, where Go panics: -3, -2 and -128 for both tables, and 16, 17
+  and 127 for `nafLookupTable5`. One past `nafLookupTable8`'s last odd
+  value is 128, which is not an `int8`.
+* **The harnesses** (PointHarness.lean). `tableCall` runs a method that
+  returns nothing, with the operands on the heap, and gives every
+  operand's value after it, provided the package variables are left as
+  they were: a vector states the table `FromP3` wrote and `q` unchanged,
+  or the element `SelectInto` copied and the table unchanged. An index out
+  of range is a Go run-time panic, which the evaluator gives as
+  `.typeError` (an out-of-range index is `none` in an expression), never
+  `.msg`; `tableStop` counts any stop but running out of fuel, and only
+  when a control call, the same call with x = 1, returns. `#guard`s show
+  that a control out of range too, an unknown function and a run out of
+  fuel are not counted. The two `isSome` checks of an out-of-range
+  `SelectInto` in Edwards25519Prog.lean, which any stop would have
+  passed, gave way to these.
+* **Interpreter times** (one vector, `#eval`): `nafLookupTable8.FromP3`
+  20.7 s (64 inversions; the process 1.36 GB), `affineLookupTable.FromP3`
+  2.5 s, `nafLookupTable5.FromP3` 0.17 s. Tests/TablesKAT.lean builds in
+  79 s, 1.9 GB.
+* **Kernel.** Ten vectors, all `SelectInto`, are checked again in
+  `tables_kat_kernel`: x = 3, 15, -1, -3 and 16 of `nafLookupTable5`, and
+  x = 1, 127, -1, -3 and -128 of `nafLookupTable8`. Alone, each took
+  0.6 s to 1.1 s of kernel time. **Nothing in the kernel runs
+  `Element.Invert`**: `affineLookupTable.FromP3` and
+  `nafLookupTable8.FromP3` invert and are `#guard` only, and the existing
+  check holds the subset to it (a `#guard` runs each of its vectors on the
+  program without `Element.Invert`). `projLookupTable.FromP3` and
+  `nafLookupTable5.FromP3` do not invert but are left out as well: alone,
+  one vector took 39.1 s and 11.5 GB, and 45.2 s and 13.1 GB, over the
+  30 s and 8 GB a kernel check here may take. The tables `SelectInto`
+  reads are literals from Go, so its vectors run no `FromP3`.
+
+### The planted bugs for the tables
+
+tools/points-mutations.sh now plants eight bugs. A table bug is run
+against the 99 table vectors, a point bug against the 147 point vectors as
+before (a point vector calls no table function, and the table vectors that
+invert take a minute and a half a run); the unchanged program first passes
+all 246. The script takes about 7 min 20 s.
+
+| bug | vectors that fail |
+|---|---|
+| `nafLookupTable5.SelectInto`: `x/2` replaced by `x>>1` | 1: x = -1 |
+| `nafLookupTable5.FromP3`: adding `q` instead of `q2` | 3: `nafLookupTable5.FromP3` 3 |
+| `nafLookupTable8.SelectInto`: the store dropped (`_ = v.points[x/2]`) | 67: every `nafLookupTable8.SelectInto` vector that returns |
+| `nafLookupTable8.FromP3`: one fewer iteration (`i < 62`) | 3: `nafLookupTable8.FromP3` 3 |
+
+`x>>1` differs from `x/2` only at x = -1 among the vectors (-2, -3 and
+-128 stop either way); division by 2 rounding down is the same function as
+`x>>1`, so it is not planted separately. The dropped store still reads and
+bounds-checks the element, so the three out-of-range vectors still pass.
+
+### Over-refusals found for the tables
+
+None is needed by a target:
+
+* `int8(-128)`, with `-128` written under the conversion, is refused: an
+  untyped constant under unary minus has no type here. This is shared
+  with every signed type.
+* A value read through a pointer beside any call in the same statement is
+  refused even when the call can change nothing:
+  `use(t.points[0], t.bump(&j))` gives the order refusal though `bump`
+  writes only `j` (Tests/Lower.lean). Binding the read to a local first is
+  accepted.
+* `==` or `!=` between two errors still stops (see the points).
+
+### Kernel times and memory for the tables
+
+The profiler's "type checking" figure, in a scratch copy of the file with
+the profiler on that declaration alone, one job at a time; the whole
+`lean` process's peak memory for the KAT theorems:
+
+| check | before the tables | now |
+|---|---|---|
+| `eval_mul_lit` | 3.98 s | 4.02 s, 4.04 s |
+| `p256Mul_eval` | 3.89 s | 3.94 s, 3.98 s |
+| `add64_source` | 45.5 ms | 46 ms, 46 ms |
+| `point_vars_kernel` | 18.9 s; 6.49 GB | 19.2 s; 6.52 GB |
+| `points_kat_kernel` | 20.4 s; 6.87 GB | 20.7 s; 6.93 GB |
+| `tables_kat_kernel` | (new) | 1.33 s, 1.35 s; 1.90 GB (most of it the `#guard`s) |
+
+`p256_kat_kernel` keeps its limit of 400000 heartbeats; the other kernel
+checks run at the default.
