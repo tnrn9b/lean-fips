@@ -55,11 +55,13 @@
 // of the package's whole functions' entries, it also fails unless every
 // pinned package-level declaration those bodies name is in "vars"; see
 // `varsComplete`. A package entry for declarations the normalizer rewrote
-// (the edwards25519 point types, `<package>#link`) carries the rewrites'
-// options ("stripqual", "stripnames", "dropfield"), and its pinned files are
-// read with the same rewrites made. A package entry for the declarations of
-// one file emitted ahead of its translation (the edwards25519 table types,
-// `<package>#tables`) carries none: its pinned file is read as it is.
+// (the edwards25519 point and table types, `<package>#link`) carries the
+// rewrites' options ("stripqual", "stripnames", "dropfield"), and its pinned
+// files are read with the same rewrites made; the normalizer checks that
+// they change nothing in a file it did not rewrite (the table file). A
+// package entry for the declarations of one file emitted ahead of its
+// translation (`<package>#<stem>`; none at present) carries none: its
+// pinned file is read as it is.
 package main
 
 import (

@@ -112,12 +112,12 @@
   | fiatScalarToMontgomery     | fiatScalarToMontgomery    | lowerProgFn |
   | fiatScalarToBytes          | fiatScalarToBytes         | lowerProgFn |
   | fiatScalarFromBytes        | fiatScalarFromBytes       | lowerProgFn |
-  | projLookupTable.FromP3     | projLookupTableFromP3     | exprStmt    |
-  | affineLookupTable.FromP3   | affineLookupTableFromP3   | exprStmt    |
-  | nafLookupTable5.FromP3     | nafLookupTable5FromP3     | exprStmt    |
-  | nafLookupTable8.FromP3     | nafLookupTable8FromP3     | exprStmt    |
-  | nafLookupTable5.SelectInto | nafLookupTable5SelectInto | assign      |
-  | nafLookupTable8.SelectInto | nafLookupTable8SelectInto | assign      |
+  | projLookupTable.FromP3     | projLookupTableFromP3     | lowerProgFn |
+  | affineLookupTable.FromP3   | affineLookupTableFromP3   | lowerProgFn |
+  | nafLookupTable5.FromP3     | nafLookupTable5FromP3     | lowerProgFn |
+  | nafLookupTable8.FromP3     | nafLookupTable8FromP3     | lowerProgFn |
+  | nafLookupTable5.SelectInto | nafLookupTable5SelectInto | lowerProgFn |
+  | nafLookupTable8.SelectInto | nafLookupTable8SelectInto | lowerProgFn |
 -/
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Lower
@@ -1327,16 +1327,10 @@ def projLookupTableFromP3Src : String :=
   "v.points[0].FromP3(q);\ntmpP3 := Point{};\ntmpP1xP1 := projP1xP1{};\nfor i := 0; i < 7; i++ {\n\n\n\n    v.points[i+1].FromP3(tmpP3.fromP1xP1(tmpP1xP1.Add(q, &v.points[i])))\n}"
 
 set_option maxRecDepth 100000 in
-/-- `projLookupTable.FromP3`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `projLookupTable.FromP3`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `projLookupTableFromP3Fn`, at the end. -/
 def projLookupTableFromP3Surface : List Go.Surface.SStmt :=
   fromExternal go "v.points[0].FromP3(q);\ntmpP3 := Point{};\ntmpP1xP1 := projP1xP1{};\nfor i := 0; i < 7; i++ {\n\n\n\n    v.points[i+1].FromP3(tmpP3.fromP1xP1(tmpP1xP1.Add(q, &v.points[i])))\n}"
-
--- `Go.lower` refuses `projLookupTable.FromP3` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower projLookupTableFromP3Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `projLookupTable.FromP3`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1358,16 +1352,10 @@ def affineLookupTableFromP3Src : String :=
   "v.points[0].FromP3(q);\ntmpP3 := Point{};\ntmpP1xP1 := projP1xP1{};\nfor i := 0; i < 7; i++ {\n\n    v.points[i+1].FromP3(tmpP3.fromP1xP1(tmpP1xP1.AddAffine(q, &v.points[i])))\n}"
 
 set_option maxRecDepth 100000 in
-/-- `affineLookupTable.FromP3`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `affineLookupTable.FromP3`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `affineLookupTableFromP3Fn`, at the end. -/
 def affineLookupTableFromP3Surface : List Go.Surface.SStmt :=
   fromExternal go "v.points[0].FromP3(q);\ntmpP3 := Point{};\ntmpP1xP1 := projP1xP1{};\nfor i := 0; i < 7; i++ {\n\n    v.points[i+1].FromP3(tmpP3.fromP1xP1(tmpP1xP1.AddAffine(q, &v.points[i])))\n}"
-
--- `Go.lower` refuses `affineLookupTable.FromP3` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower affineLookupTableFromP3Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `affineLookupTable.FromP3`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1389,16 +1377,10 @@ def nafLookupTable5FromP3Src : String :=
   "v.points[0].FromP3(q);\nq2 := Point{};\nq2.Add(q, q);\ntmpP3 := Point{};\ntmpP1xP1 := projP1xP1{};\nfor i := 0; i < 7; i++ {\n    v.points[i+1].FromP3(tmpP3.fromP1xP1(tmpP1xP1.Add(&q2, &v.points[i])))\n}"
 
 set_option maxRecDepth 100000 in
-/-- `nafLookupTable5.FromP3`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `nafLookupTable5.FromP3`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `nafLookupTable5FromP3Fn`, at the end. -/
 def nafLookupTable5FromP3Surface : List Go.Surface.SStmt :=
   fromExternal go "v.points[0].FromP3(q);\nq2 := Point{};\nq2.Add(q, q);\ntmpP3 := Point{};\ntmpP1xP1 := projP1xP1{};\nfor i := 0; i < 7; i++ {\n    v.points[i+1].FromP3(tmpP3.fromP1xP1(tmpP1xP1.Add(&q2, &v.points[i])))\n}"
-
--- `Go.lower` refuses `nafLookupTable5.FromP3` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower nafLookupTable5FromP3Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `nafLookupTable5.FromP3`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1420,16 +1402,10 @@ def nafLookupTable8FromP3Src : String :=
   "v.points[0].FromP3(q);\nq2 := Point{};\nq2.Add(q, q);\ntmpP3 := Point{};\ntmpP1xP1 := projP1xP1{};\nfor i := 0; i < 63; i++ {\n    v.points[i+1].FromP3(tmpP3.fromP1xP1(tmpP1xP1.AddAffine(&q2, &v.points[i])))\n}"
 
 set_option maxRecDepth 100000 in
-/-- `nafLookupTable8.FromP3`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `nafLookupTable8.FromP3`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `nafLookupTable8FromP3Fn`, at the end. -/
 def nafLookupTable8FromP3Surface : List Go.Surface.SStmt :=
   fromExternal go "v.points[0].FromP3(q);\nq2 := Point{};\nq2.Add(q, q);\ntmpP3 := Point{};\ntmpP1xP1 := projP1xP1{};\nfor i := 0; i < 63; i++ {\n    v.points[i+1].FromP3(tmpP3.fromP1xP1(tmpP1xP1.AddAffine(&q2, &v.points[i])))\n}"
-
--- `Go.lower` refuses `nafLookupTable8.FromP3` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower nafLookupTable8FromP3Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
 
 /-- `nafLookupTable8.FromP3`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1451,16 +1427,10 @@ def nafLookupTable5SelectIntoSrc : String :=
   "*dest = v.points[x/2]"
 
 set_option maxRecDepth 100000 in
-/-- `nafLookupTable5.SelectInto`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
+/-- `nafLookupTable5.SelectInto`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `nafLookupTable5SelectIntoFn`, at the end. -/
 def nafLookupTable5SelectIntoSurface : List Go.Surface.SStmt :=
   fromExternal go "*dest = v.points[x/2]"
-
--- `Go.lower` refuses `nafLookupTable5.SelectInto` at `assign`, as tools/refusals.tsv records:
--- one target (a name or x[i]) and one value.
-#guard (match Go.lower nafLookupTable5SelectIntoSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 /-- `nafLookupTable5.SelectInto`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1482,16 +1452,10 @@ def nafLookupTable8SelectIntoSrc : String :=
   "*dest = v.points[x/2]"
 
 set_option maxRecDepth 100000 in
-/-- `nafLookupTable8.SelectInto`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `assign` (tools/refusals.tsv): one target (a name or x[i]) and one value. -/
+/-- `nafLookupTable8.SelectInto`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `nafLookupTable8SelectIntoFn`, at the end. -/
 def nafLookupTable8SelectIntoSurface : List Go.Surface.SStmt :=
   fromExternal go "*dest = v.points[x/2]"
-
--- `Go.lower` refuses `nafLookupTable8.SelectInto` at `assign`, as tools/refusals.tsv records:
--- one target (a name or x[i]) and one value.
-#guard (match Go.lower nafLookupTable8SelectIntoSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("assign", "one target (a name or x[i]) and one value")
 
 /-- `nafLookupTable8.SelectInto`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (see the section at the end). -/
@@ -1560,27 +1524,6 @@ def edwards25519DeclsSrc : String :=
 
 /-- No whole function uses a package-level declaration, so the list is empty. -/
 def edwards25519Decls : List Go.Surface.SStmt := []
-
-/-! ## Type declarations ahead of translation
-
-  The type declarations of each pinned file whose functions' heads are
-  emitted ahead of their translation and that has no link function yet
-  (`SIG_FILES` and `pending_type_files` in tools/normalize-go.py),
-  normalized by `decl_text` as the other type declarations are, and parsed
-  by the `go_typedecl` grammar. They are in no type table yet.
-  `tools/oracle-check.sh asts` compares each parse with go/parser's reading
-  of the same text, and that text with go/parser's reading of the pinned
-  file.
--/
-
-/-- The 4 type declarations of tables.go, normalized and joined with `; `. -/
-def edwards25519TablesTypesSrc : String :=
-  "type projLookupTable struct { points [8]projCached }; type affineLookupTable struct { points [8]affineCached }; type nafLookupTable5 struct { points [8]projCached }; type nafLookupTable8 struct { points [64]affineCached }"
-
-set_option maxRecDepth 100000 in
-/-- The type declarations of tables.go, parsed by the `go_typedecl` grammar. -/
-def edwards25519TablesTypes : List Go.Surface.STypeDecl :=
-  fromExternal go_typedecl "type projLookupTable struct { points [8]projCached }; type affineLookupTable struct { points [8]affineCached }; type nafLookupTable5 struct { points [8]projCached }; type nafLookupTable8 struct { points [64]affineCached }"
 
 /-! ## Whole functions
 
@@ -1838,14 +1781,14 @@ def fiatScalarFromBytesFn : Go.GoFunc :=
   `by decide +kernel`.
 -/
 
-/-- The link files' 5 type declarations, normalized and joined with `; `, after the rewrites `drop-incomparable`, `field-qual`: Point's zero-size field `_ incomparable` and the declaration `type incomparable [0]func()` removed; the qualified type `field.Element` written `Element`. -/
+/-- The link files' 9 type declarations, normalized and joined with `; `, after the rewrites `drop-incomparable`, `field-qual`: Point's zero-size field `_ incomparable` and the declaration `type incomparable [0]func()` removed; the qualified type `field.Element` written `Element`. -/
 def edwards25519LinkOwnTypesSrc : String :=
-  "type projP1xP1 struct { X Element; Y Element; Z Element; T Element }; type projP2 struct { X Element; Y Element; Z Element }; type Point struct { x Element; y Element; z Element; t Element }; type projCached struct { YplusX Element; YminusX Element; Z Element; T2d Element }; type affineCached struct { YplusX Element; YminusX Element; T2d Element }"
+  "type projP1xP1 struct { X Element; Y Element; Z Element; T Element }; type projP2 struct { X Element; Y Element; Z Element }; type Point struct { x Element; y Element; z Element; t Element }; type projCached struct { YplusX Element; YminusX Element; Z Element; T2d Element }; type affineCached struct { YplusX Element; YminusX Element; T2d Element }; type projLookupTable struct { points [8]projCached }; type affineLookupTable struct { points [8]affineCached }; type nafLookupTable5 struct { points [8]projCached }; type nafLookupTable8 struct { points [64]affineCached }"
 
 set_option maxRecDepth 100000 in
 /-- The link files' type declarations, parsed by the `go_typedecl` grammar. -/
 def edwards25519LinkOwnTypes : List Go.Surface.STypeDecl :=
-  fromExternal go_typedecl "type projP1xP1 struct { X Element; Y Element; Z Element; T Element }; type projP2 struct { X Element; Y Element; Z Element }; type Point struct { x Element; y Element; z Element; t Element }; type projCached struct { YplusX Element; YminusX Element; Z Element; T2d Element }; type affineCached struct { YplusX Element; YminusX Element; T2d Element }"
+  fromExternal go_typedecl "type projP1xP1 struct { X Element; Y Element; Z Element; T Element }; type projP2 struct { X Element; Y Element; Z Element }; type Point struct { x Element; y Element; z Element; t Element }; type projCached struct { YplusX Element; YminusX Element; Z Element; T2d Element }; type affineCached struct { YplusX Element; YminusX Element; T2d Element }; type projLookupTable struct { points [8]projCached }; type affineLookupTable struct { points [8]affineCached }; type nafLookupTable5 struct { points [8]projCached }; type nafLookupTable8 struct { points [64]affineCached }"
 
 /-- The link section's type declarations: those of `edwards25519/field`, then the link files'
     own. -/
@@ -1886,6 +1829,12 @@ def edwards25519LinkSigs : List Go.Surface.SSig :=
   , projCachedCondNegSig
   , affineCachedCondNegSig
   , checkInitializedSig
+  , projLookupTableFromP3Sig
+  , affineLookupTableFromP3Sig
+  , nafLookupTable5FromP3Sig
+  , nafLookupTable8FromP3Sig
+  , nafLookupTable5SelectIntoSig
+  , nafLookupTable8SelectIntoSig
   , Go.Phase1.Edwards25519Field.Src.elementZeroSig
   , Go.Phase1.Edwards25519Field.Src.elementOneSig
   , Go.Phase1.Edwards25519Field.Src.elementAddSig
@@ -2141,5 +2090,47 @@ set_option maxHeartbeats 800000 in
     in the source body. -/
 def checkInitializedFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable checkInitializedSig checkInitializedSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `projLookupTable.FromP3` (tables.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def projLookupTableFromP3Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projLookupTableFromP3Sig projLookupTableFromP3Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `affineLookupTable.FromP3` (tables.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
+    in the source body. -/
+def affineLookupTableFromP3Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineLookupTableFromP3Sig affineLookupTableFromP3Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `nafLookupTable5.FromP3` (tables.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
+    in the source body. -/
+def nafLookupTable5FromP3Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable nafLookupTable5FromP3Sig nafLookupTable5FromP3Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `nafLookupTable8.FromP3` (tables.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
+    in the source body. -/
+def nafLookupTable8FromP3Fn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable nafLookupTable8FromP3Sig nafLookupTable8FromP3Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `nafLookupTable5.SelectInto` (tables.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def nafLookupTable5SelectIntoFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable nafLookupTable5SelectIntoSig nafLookupTable5SelectIntoSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `nafLookupTable8.SelectInto` (tables.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def nafLookupTable8SelectIntoFn : Go.GoFunc :=
+  Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable nafLookupTable8SelectIntoSig nafLookupTable8SelectIntoSurface (by decide +kernel)
 
 end Go.Phase1.Edwards25519.Src

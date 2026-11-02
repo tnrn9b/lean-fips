@@ -58,19 +58,28 @@ private def points : SExpr := .sel (.ident "v") "points"
 
 /-! ## The table types
 
-  The four declarations of the table file, emitted ahead of its translation
-  (`pending_type_files` in tools/normalize-go.py) and parsed: each a struct
-  whose one field `points` is an array of `projCached` or `affineCached`. -/
+  The four declarations of the table file, parsed: each a struct whose one
+  field `points` is an array of `projCached` or `affineCached`. The table
+  file's functions are link functions, so its declarations are among the
+  link files' own (`edwards25519LinkOwnTypes`), after the five of the point
+  file, and from there in the one list `edwards25519LinkTypes` that gives
+  both the link section's type table and its package's declarations. -/
 
-#guard edwards25519TablesTypes =
+/-- The four table types, as the table file declares them. -/
+def tableTypes : List STypeDecl :=
   [ .defn "projLookupTable" (.strct [("points", .array 8 (.named none "projCached"))])
   , .defn "affineLookupTable" (.strct [("points", .array 8 (.named none "affineCached"))])
   , .defn "nafLookupTable5" (.strct [("points", .array 8 (.named none "projCached"))])
   , .defn "nafLookupTable8" (.strct [("points", .array 64 (.named none "affineCached"))]) ]
 
--- They are not yet in the link section's declarations.
-#guard edwards25519LinkOwnTypes.all fun
-  | .defn n _ | .alias n _ => !n.endsWith "LookupTable" && !n.startsWith "nafLookupTable"
+#guard edwards25519LinkOwnTypes.length = 9
+#guard edwards25519LinkOwnTypes.drop 5 = tableTypes
+-- They end the link section's declarations, and each of the four names
+-- is declared there once.
+#guard edwards25519LinkTypes.drop (edwards25519LinkTypes.length - 4) = tableTypes
+#guard ["projLookupTable", "affineLookupTable", "nafLookupTable5", "nafLookupTable8"].all
+  fun t => (edwards25519LinkTypes.filter fun
+    | .defn n _ | .alias n _ => n == t).length == 1
 
 /-! ## `int8` in a body
 

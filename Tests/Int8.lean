@@ -13,8 +13,10 @@ in its `check6` (go1.24.13 darwin/arm64, `GOTOOLCHAIN=local`; see the probe's
 (so `-128 / -1 = -128` and `-128 % -1 = 0`); `<<` and `>>` by 0, 1, 7 and 8
 (and `-5 >> 7`, which is -1: `>>` is arithmetic); unary `-` and `^`; and the
 conversions out of `int8` into `uint8`, `uint32`, `uint64`, `int32`, `int64`
-and `int`, and back, at each type's boundary values. Each operand is a
-variable, as in the probe, so no constant is folded.
+and `int`, and back, at each type's boundary values; then `<<` and `>>` by
+the `uint` counts 9, 63, 64, 255 and 2^63 at -128, -5, -1, 0, 1 and 127 (0,
+or -1 for `>>` of a negative value), and by an `int8` count of 3. Each
+operand is a variable, as in the probe, so no constant is folded.
 
 The second section has what the probe cannot print: a zero divisor stops
 evaluation, an untyped constant that does not fit `int8` is refused, and an
@@ -36,6 +38,10 @@ def bin8 (op : GoBinOp) (a b : Int8) : Option GoValue :=
 /-- Go `a << k` or `a >> k` for `a : int8` and a variable `k : uint`. -/
 def shift8 (op : GoBinOp) (a : Int8) (k : UInt64) : Option GoValue :=
   evalExpr (withEnv [("a", .i8 a), ("k", .u64 k)]) (.bin op (.var "a") (.var "k"))
+
+/-- Go `a << k` or `a >> k` for `a : int8` and a variable `k : int8`. -/
+def shift8i8 (op : GoBinOp) (a k : Int8) : Option GoValue :=
+  evalExpr (withEnv [("a", .i8 a), ("k", .i8 k)]) (.bin op (.var "a") (.var "k"))
 
 /-- A unary operator on a variable `a : int8`. -/
 def un8 (f : GoExpr → GoExpr) (a : Int8) : Option GoValue :=
@@ -1053,6 +1059,147 @@ def conv (t : GoType) (v : GoValue) : Option GoValue :=
 #guard conv .int8 (.i64 200) = some (.i8 (-56))
 -- i8 from int 9223372036854775807 = -1
 #guard conv .int8 (.i64 9223372036854775807) = some (.i8 (-1))
+
+-- i8 shl -128 9 = 0
+#guard shift8 .shl (-128) 9 = some (.i8 0)
+-- i8 shr -128 9 = -1
+#guard shift8 .shr (-128) 9 = some (.i8 (-1))
+-- i8 shl -128 63 = 0
+#guard shift8 .shl (-128) 63 = some (.i8 0)
+-- i8 shr -128 63 = -1
+#guard shift8 .shr (-128) 63 = some (.i8 (-1))
+-- i8 shl -128 64 = 0
+#guard shift8 .shl (-128) 64 = some (.i8 0)
+-- i8 shr -128 64 = -1
+#guard shift8 .shr (-128) 64 = some (.i8 (-1))
+-- i8 shl -128 255 = 0
+#guard shift8 .shl (-128) 255 = some (.i8 0)
+-- i8 shr -128 255 = -1
+#guard shift8 .shr (-128) 255 = some (.i8 (-1))
+-- i8 shl -128 9223372036854775808 = 0
+#guard shift8 .shl (-128) 9223372036854775808 = some (.i8 0)
+-- i8 shr -128 9223372036854775808 = -1
+#guard shift8 .shr (-128) 9223372036854775808 = some (.i8 (-1))
+-- i8 shl -5 9 = 0
+#guard shift8 .shl (-5) 9 = some (.i8 0)
+-- i8 shr -5 9 = -1
+#guard shift8 .shr (-5) 9 = some (.i8 (-1))
+-- i8 shl -5 63 = 0
+#guard shift8 .shl (-5) 63 = some (.i8 0)
+-- i8 shr -5 63 = -1
+#guard shift8 .shr (-5) 63 = some (.i8 (-1))
+-- i8 shl -5 64 = 0
+#guard shift8 .shl (-5) 64 = some (.i8 0)
+-- i8 shr -5 64 = -1
+#guard shift8 .shr (-5) 64 = some (.i8 (-1))
+-- i8 shl -5 255 = 0
+#guard shift8 .shl (-5) 255 = some (.i8 0)
+-- i8 shr -5 255 = -1
+#guard shift8 .shr (-5) 255 = some (.i8 (-1))
+-- i8 shl -5 9223372036854775808 = 0
+#guard shift8 .shl (-5) 9223372036854775808 = some (.i8 0)
+-- i8 shr -5 9223372036854775808 = -1
+#guard shift8 .shr (-5) 9223372036854775808 = some (.i8 (-1))
+-- i8 shl -1 9 = 0
+#guard shift8 .shl (-1) 9 = some (.i8 0)
+-- i8 shr -1 9 = -1
+#guard shift8 .shr (-1) 9 = some (.i8 (-1))
+-- i8 shl -1 63 = 0
+#guard shift8 .shl (-1) 63 = some (.i8 0)
+-- i8 shr -1 63 = -1
+#guard shift8 .shr (-1) 63 = some (.i8 (-1))
+-- i8 shl -1 64 = 0
+#guard shift8 .shl (-1) 64 = some (.i8 0)
+-- i8 shr -1 64 = -1
+#guard shift8 .shr (-1) 64 = some (.i8 (-1))
+-- i8 shl -1 255 = 0
+#guard shift8 .shl (-1) 255 = some (.i8 0)
+-- i8 shr -1 255 = -1
+#guard shift8 .shr (-1) 255 = some (.i8 (-1))
+-- i8 shl -1 9223372036854775808 = 0
+#guard shift8 .shl (-1) 9223372036854775808 = some (.i8 0)
+-- i8 shr -1 9223372036854775808 = -1
+#guard shift8 .shr (-1) 9223372036854775808 = some (.i8 (-1))
+-- i8 shl 0 9 = 0
+#guard shift8 .shl 0 9 = some (.i8 0)
+-- i8 shr 0 9 = 0
+#guard shift8 .shr 0 9 = some (.i8 0)
+-- i8 shl 0 63 = 0
+#guard shift8 .shl 0 63 = some (.i8 0)
+-- i8 shr 0 63 = 0
+#guard shift8 .shr 0 63 = some (.i8 0)
+-- i8 shl 0 64 = 0
+#guard shift8 .shl 0 64 = some (.i8 0)
+-- i8 shr 0 64 = 0
+#guard shift8 .shr 0 64 = some (.i8 0)
+-- i8 shl 0 255 = 0
+#guard shift8 .shl 0 255 = some (.i8 0)
+-- i8 shr 0 255 = 0
+#guard shift8 .shr 0 255 = some (.i8 0)
+-- i8 shl 0 9223372036854775808 = 0
+#guard shift8 .shl 0 9223372036854775808 = some (.i8 0)
+-- i8 shr 0 9223372036854775808 = 0
+#guard shift8 .shr 0 9223372036854775808 = some (.i8 0)
+-- i8 shl 1 9 = 0
+#guard shift8 .shl 1 9 = some (.i8 0)
+-- i8 shr 1 9 = 0
+#guard shift8 .shr 1 9 = some (.i8 0)
+-- i8 shl 1 63 = 0
+#guard shift8 .shl 1 63 = some (.i8 0)
+-- i8 shr 1 63 = 0
+#guard shift8 .shr 1 63 = some (.i8 0)
+-- i8 shl 1 64 = 0
+#guard shift8 .shl 1 64 = some (.i8 0)
+-- i8 shr 1 64 = 0
+#guard shift8 .shr 1 64 = some (.i8 0)
+-- i8 shl 1 255 = 0
+#guard shift8 .shl 1 255 = some (.i8 0)
+-- i8 shr 1 255 = 0
+#guard shift8 .shr 1 255 = some (.i8 0)
+-- i8 shl 1 9223372036854775808 = 0
+#guard shift8 .shl 1 9223372036854775808 = some (.i8 0)
+-- i8 shr 1 9223372036854775808 = 0
+#guard shift8 .shr 1 9223372036854775808 = some (.i8 0)
+-- i8 shl 127 9 = 0
+#guard shift8 .shl 127 9 = some (.i8 0)
+-- i8 shr 127 9 = 0
+#guard shift8 .shr 127 9 = some (.i8 0)
+-- i8 shl 127 63 = 0
+#guard shift8 .shl 127 63 = some (.i8 0)
+-- i8 shr 127 63 = 0
+#guard shift8 .shr 127 63 = some (.i8 0)
+-- i8 shl 127 64 = 0
+#guard shift8 .shl 127 64 = some (.i8 0)
+-- i8 shr 127 64 = 0
+#guard shift8 .shr 127 64 = some (.i8 0)
+-- i8 shl 127 255 = 0
+#guard shift8 .shl 127 255 = some (.i8 0)
+-- i8 shr 127 255 = 0
+#guard shift8 .shr 127 255 = some (.i8 0)
+-- i8 shl 127 9223372036854775808 = 0
+#guard shift8 .shl 127 9223372036854775808 = some (.i8 0)
+-- i8 shr 127 9223372036854775808 = 0
+#guard shift8 .shr 127 9223372036854775808 = some (.i8 0)
+-- i8 shl by int8 -128 3 = 0
+#guard shift8i8 .shl (-128) 3 = some (.i8 0)
+-- i8 shr by int8 -128 3 = -16
+#guard shift8i8 .shr (-128) 3 = some (.i8 (-16))
+-- i8 shl by int8 -1 3 = -8
+#guard shift8i8 .shl (-1) 3 = some (.i8 (-8))
+-- i8 shr by int8 -1 3 = -1
+#guard shift8i8 .shr (-1) 3 = some (.i8 (-1))
+-- i8 shl by int8 0 3 = 0
+#guard shift8i8 .shl 0 3 = some (.i8 0)
+-- i8 shr by int8 0 3 = 0
+#guard shift8i8 .shr 0 3 = some (.i8 0)
+-- i8 shl by int8 1 3 = 8
+#guard shift8i8 .shl 1 3 = some (.i8 8)
+-- i8 shr by int8 1 3 = 0
+#guard shift8i8 .shr 1 3 = some (.i8 0)
+-- i8 shl by int8 127 3 = -8
+#guard shift8i8 .shl 127 3 = some (.i8 (-8))
+-- i8 shr by int8 127 3 = 15
+#guard shift8i8 .shr 127 3 = some (.i8 15)
 
 /-! ## What the probe cannot print -/
 

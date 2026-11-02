@@ -5842,3 +5842,37 @@ trusted file changed for this.
   the text against the pinned file as it is. When the table functions
   become link functions, these declarations become the link section's
   (`edwards25519LinkOwnTypes`) and the separate entry goes away.
+
+### The linked set
+
+The six table functions are link functions of the edwards25519 point set
+(`link` and `link_with = ["edwards25519/field"]` on tables.go in
+tools/manifest.toml), translated whole by `Go.lowerProgFn` at the end of
+GoFips140Lean/Phase1/Edwards25519Src.lean, each with its lowering-success
+proof checked `by decide +kernel`; their `refusals.tsv` rows are gone.
+
+* **The table types.** With link functions, tables.go's four type
+  declarations are among the link files' own, `edwards25519LinkOwnTypes`
+  (after the point file's five), so the one list `edwards25519LinkTypes`
+  gives the type table and the package's declarations, as for the points.
+  `edwards25519TablesTypes` and the entry `edwards25519#tables` are gone;
+  the `#link` entry of `--fragments` lists both pinned files.
+* **One set of rewrites per entry.** go-oracle reads every file of an
+  entry with the entry's rewrites (the point file's `field-qual` and
+  `drop-incomparable`). tables.go has no rewrite, so the normalizer
+  (`link_files_rewrite`) refuses the entry unless those rewrites change
+  nothing in it: no `field.` qualifier and no declaration of `Point` or
+  `incomparable`. A change it missed would still make go-oracle's
+  rendering differ from the normalized text.
+* **The program.** `edTableFns` (GoFips140Lean/Phase1/Edwards25519Prog.lean)
+  holds the six, keyed by receiver type; `edPointProg` is
+  `edPointFns ++ edFieldLinkProg ++ edTableFns`, the tables last so that
+  every function the point functions call is found where it was. A guard
+  holds the six keys to the next six entries of `edwards25519LinkSigs`.
+* **Fuel.** A table's `FromP3` is one call deeper than the deepest point
+  function: `nafLookupTable5.FromP3` → `Point.Add` → … and
+  `affineLookupTable.FromP3` → `affineCached.FromP3` → `Invert` → … are
+  eight with the harness's call. `edPointFuel` is now nine (eight plus a
+  spare level); guards measure that eight returns and seven runs out.
+* **`runPointVoid`** runs a method that returns nothing (every table
+  method) with heap operands and gives every operand's value after it.

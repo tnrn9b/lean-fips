@@ -44,12 +44,6 @@ fips140/ecdsa/ecdsa.go	-	P256	call	callee or arity (want len(e), min(a, b) or T(
 fips140/ecdsa/ecdsa.go	-	P384	call	callee or arity (want len(e), min(a, b) or T(e))
 fips140/ecdsa/ecdsa.go	-	P521	call	callee or arity (want len(e), min(a, b) or T(e))
 fips140/ecdsa/ecdsa.go	PrivateKey	PublicKey	addrOf	address-of
-fips140/edwards25519/tables.go	affineLookupTable	FromP3	exprStmt	expression statement
-fips140/edwards25519/tables.go	nafLookupTable5	FromP3	exprStmt	expression statement
-fips140/edwards25519/tables.go	nafLookupTable5	SelectInto	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/tables.go	nafLookupTable8	FromP3	exprStmt	expression statement
-fips140/edwards25519/tables.go	nafLookupTable8	SelectInto	assign	one target (a name or x[i]) and one value
-fips140/edwards25519/tables.go	projLookupTable	FromP3	exprStmt	expression statement
 fips140/hmac/hmac.go	-	MarkAsUsedInKDF	assign	one target (a name or x[i]) and one value
 fips140/hmac/hmac.go	HMAC	BlockSize	call	callee or arity (want len(e), min(a, b) or T(e))
 fips140/hmac/hmac.go	HMAC	Size	call	callee or arity (want len(e), min(a, b) or T(e))

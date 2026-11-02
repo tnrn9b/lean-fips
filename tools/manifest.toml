@@ -843,10 +843,15 @@ out = "GoFips140Lean/Phase1/Edwards25519Src.lean"
 lean_module = "GoFips140Lean.Phase1.Edwards25519Src"
 lean_namespace = "Go.Phase1.Edwards25519.Src"
 translate = []
-# The table functions' heads (`SelectInto` takes `x int8`) and the four table
-# types are emitted ahead of their translation (`SIG_FILES` and
-# `pending_type_files` in tools/normalize-go.py) and checked by
-# `oracle-check.sh asts` against this file.
+# The table functions are link functions in the same linked set as the point
+# functions of edwards25519.go: keyed by their receiver types, with the four
+# table types among the link files' own type declarations
+# (`edwards25519LinkOwnTypes`), which `oracle-check.sh asts` checks against
+# this file and edwards25519.go. This file has no rewrites; the link files'
+# entry carries edwards25519.go's, which change nothing here.
+link = ["projLookupTable.FromP3", "affineLookupTable.FromP3", "nafLookupTable5.FromP3",
+        "nafLookupTable8.FromP3", "nafLookupTable5.SelectInto", "nafLookupTable8.SelectInto"]
+link_with = ["edwards25519/field"]
 
 [[file.function]]
 name = "FromP3"

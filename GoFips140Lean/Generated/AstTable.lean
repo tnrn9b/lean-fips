@@ -564,7 +564,6 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
 def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=
   [ ("edwards25519", Go.Phase1.Edwards25519.Src.edwards25519Types)
   , ("edwards25519#link", Go.Phase1.Edwards25519.Src.edwards25519LinkOwnTypes)
-  , ("edwards25519#tables", Go.Phase1.Edwards25519.Src.edwards25519TablesTypes)
   , ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldTypes)
   , ("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)
   ]
@@ -572,7 +571,6 @@ def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=
 def Go.Generated.packageTable : List (String × String) :=
   [ ("edwards25519", Go.Phase1.Edwards25519.Src.edwards25519Package)
   , ("edwards25519#link", Go.Phase1.Edwards25519.Src.edwards25519Package)
-  , ("edwards25519#tables", Go.Phase1.Edwards25519.Src.edwards25519Package)
   , ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldPackage)
   , ("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)
   ]

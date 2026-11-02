@@ -137,8 +137,9 @@ def pointTypes : List STypeDecl :=
   fromExternal go_typedecl "type projP1xP1 struct { X Element; Y Element; Z Element; T Element }; type projP2 struct { X Element; Y Element; Z Element }; type Point struct { x Element; y Element; z Element; t Element }; type projCached struct { YplusX Element; YminusX Element; Z Element; T2d Element }; type affineCached struct { YplusX Element; YminusX Element; T2d Element }"
 
 #guard pointTypes.length = 5
--- They are the declarations the link section is built from.
-#guard decide (pointTypes = Go.Phase1.Edwards25519.Src.edwards25519LinkOwnTypes)
+-- They are the first of the declarations the link section is built from
+-- (the table file's four follow; Tests/Table.lean).
+#guard decide (pointTypes = Go.Phase1.Edwards25519.Src.edwards25519LinkOwnTypes.take 5)
 #guard pointTypes[2]? =
   some (.defn "Point" (.strct (["x", "y", "z", "t"].map (·, .named none "Element"))))
 

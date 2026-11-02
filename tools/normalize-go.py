@@ -1904,6 +1904,41 @@ def link_files(group):
     return [pf for pf, _records in group if pf.link]
 
 
+def link_files_rewrite(lfs, root):
+    """The one declaration rewrite (`REWRITE_FILES`) of the link files `lfs`,
+    or None, for the `#link` entry of `--fragments`: go-oracle reads every
+    file of the entry with the entry's rewrites made. The files that have a
+    rewrite must have the same one; a file with none (tables.go) is read
+    with it too, so it must be one the rewrite leaves unchanged: no
+    `<qualifier>.` in it, and no declaration of the type or struct the
+    zero-size field removal names. A file it would change is refused here,
+    and a change missed here would make go-oracle's rendering differ from
+    the normalized text, which fails the check."""
+    rws = [REWRITE_FILES.get(q.path) for q in lfs]
+    some = [rw for rw in rws if rw is not None]
+    if any(rw != some[0] for rw in some):
+        sys.exit("normalize-go: the link files %s have different rewrites"
+                 % ", ".join(q.path for q in lfs))
+    if not some:
+        return None
+    rw = some[0]
+    for q, r in zip(lfs, rws):
+        if r is not None:
+            continue
+        toks = goscan.tokens(read_pinned(q, root).encode("utf-8"))
+        for a, b in zip(toks, toks[1:]):
+            if a.kind == "ident" and a.text.decode("utf-8") == rw["qualifier"] and \
+                    b.kind == "punct" and b.text == b".":
+                sys.exit("normalize-go: %s: a link file with no rewrite uses the qualifier %s, "
+                         "which the other link files' rewrite removes" % (q.path, rw["qualifier"]))
+        for a, b in zip(toks, toks[1:]):
+            if a.kind == "ident" and a.text == b"type" and b.kind == "ident" and \
+                    b.text.decode("utf-8") in (rw["incomparable"][0], rw["incomparable"][2]):
+                sys.exit("normalize-go: %s: a link file with no rewrite declares %s, which the "
+                         "other link files' rewrite changes" % (q.path, b.text.decode("utf-8")))
+    return rw
+
+
 def link_own_types(group, root):
     """The normalized type declarations of the link files of `group`, with
     their files' declaration rewrites (`extract_type_decls`)."""
@@ -2605,9 +2640,9 @@ SIG_PACKAGES = DECL_PACKAGES | frozenset({"math/bits"})
 # The pinned files whose functions' heads are emitted though the functions
 # are not whole: the edwards25519 point file, whose heads (one of them
 # variadic, `checkInitialized(points ...*Point)`) are parsed, and checked by
-# `go-oracle asts` against the pinned file, ahead of their translation; and
-# the edwards25519 table file, whose heads (`SelectInto(dest *projCached,
-# x int8)`) are parsed the same way ahead of its translation.
+# `go-oracle asts` against the pinned file; and the edwards25519 table file,
+# whose heads (`SelectInto(dest *projCached, x int8)`) are parsed the same
+# way. The functions of both are now link functions.
 #
 # A file here with no link functions also has its type declarations emitted
 # ahead of its translation (`pending_type_files`), as `<pkg><Stem>TypesSrc`
@@ -3115,20 +3150,17 @@ def fragments_json(built, root):
             # with their rewrites: go-oracle reads the pinned files with the
             # same rewrites made (`stripqual`, `dropfield`).
             lfs = link_files(group)
-            rws = [REWRITE_FILES.get(q.path) for q in lfs]
-            if any(rw != rws[0] for rw in rws):
-                sys.exit("normalize-go: package %s: its link files have different rewrites"
-                         % pf.package)
+            rw = link_files_rewrite(lfs, root)
             lentry = {
                 "name": pf.package + LINK_TYPES_SUFFIX,
                 "decls": "; ".join(link_own_types(group, root)),
                 "package": clause,
                 "declfiles": [os.path.join(root, q.path) for q in lfs],
             }
-            if rws[0] is not None:
-                lentry["stripqual"] = rws[0]["qualifier"]
-                lentry["stripnames"] = list(rws[0]["names"])
-                lentry["dropfield"] = list(rws[0]["incomparable"])
+            if rw is not None:
+                lentry["stripqual"] = rw["qualifier"]
+                lentry["stripnames"] = list(rw["names"])
+                lentry["dropfield"] = list(rw["incomparable"])
             out.append(lentry)
         for q, stem in pending_type_files(group):
             # The type declarations of a file emitted ahead of its
@@ -3917,29 +3949,28 @@ def selftest_manifest(failures, expect):
            [("edwards25519", ["declfiles", "decls", "name", "package", "varfiles", "varusers"],
              2, "package edwards25519"),
             ("edwards25519#link", ["declfiles", "decls", "dropfield", "name", "package",
-                                   "stripnames", "stripqual"], 1, "package edwards25519"),
-            ("edwards25519#tables", ["declfiles", "decls", "name", "package"], 1,
-             "package edwards25519"),
+                                   "stripnames", "stripqual"], 2, "package edwards25519"),
             ("edwards25519/field", ["declfiles", "decls", "name", "package", "varfiles", "vars",
                                     "varusers"], 4, "package field"),
             ("nistec/fiat", ["declfiles", "decls", "name", "package"], 8, "package fiat")])
     expect("selftest_fragments: each package's type declarations",
-           [e["decls"].count("type ") for e in fr_pkgs], [5, 5, 4, 2, 24])
-    expect("selftest_fragments: the table types' entry, emitted ahead of the table file's "
-           "translation (pending_type_files), with no rewrite",
-           (fr_pkgs[2]["decls"], [os.path.relpath(p, ROOT) for p in fr_pkgs[2]["declfiles"]]),
-           ("type projLookupTable struct { points [8]projCached }; "
-            "type affineLookupTable struct { points [8]affineCached }; "
-            "type nafLookupTable5 struct { points [8]projCached }; "
-            "type nafLookupTable8 struct { points [64]affineCached }", [TABLES_FILE]))
-    expect("selftest_fragments: the point types' entry carries the rewrites' options, so "
-           "go-oracle reads the pinned file with them",
+           [e["decls"].count("type ") for e in fr_pkgs], [5, 9, 2, 24])
+    expect("selftest_fragments: the link files' entry holds the table file's types after the "
+           "point file's (the table file has link functions, so no entry of its own)",
+           fr_pkgs[1]["decls"].split("; type ")[5:],
+           ["projLookupTable struct { points [8]projCached }",
+            "affineLookupTable struct { points [8]affineCached }",
+            "nafLookupTable5 struct { points [8]projCached }",
+            "nafLookupTable8 struct { points [64]affineCached }"])
+    expect("selftest_fragments: the link files' entry carries the point file's rewrites' "
+           "options, so go-oracle reads both pinned files with them (they change nothing in "
+           "the table file)",
            (fr_pkgs[1]["stripqual"], fr_pkgs[1]["stripnames"], fr_pkgs[1]["dropfield"],
             [os.path.relpath(p, ROOT) for p in fr_pkgs[1]["declfiles"]]),
-           ("field", ["Element"], ["Point", "_", "incomparable"], [POINT_FILE]))
+           ("field", ["Element"], ["Point", "_", "incomparable"], [POINT_FILE, TABLES_FILE]))
     expect("selftest_fragments: the package-level declarations the whole field functions use, "
            "`var x = e` written `x := e`",
-           fr_pkgs[3]["vars"],
+           fr_pkgs[2]["vars"],
            "const maskLow51Bits uint64 = (1 << 51) - 1; feZero := &Element{0, 0, 0, 0, 0}; "
            "feOne := &Element{1, 0, 0, 0, 0}; sqrtM1 := &Element{1718705420411056, "
            "234908883556509, 2233514472574048, 2117202627021982, 765476049583133}")
@@ -4123,6 +4154,53 @@ def selftest_manifest(failures, expect):
            sorted(r.fn.key for _p, r in link_with_callees(egroup)),
            sorted("Element." + m for m in ("Zero", "One", "Add", "Subtract", "Negate", "Invert",
                                            "Set", "Select", "Swap", "Multiply", "Square", "Equal")))
+    # The table file's type declarations: in the link files' own once the
+    # file has link functions (`link_own_types`), and emitted ahead of its
+    # translation (`pending_type_files`) only while it has none.
+    tables_decls = ["type projLookupTable struct { points [8]projCached }",
+                    "type affineLookupTable struct { points [8]affineCached }",
+                    "type nafLookupTable5 struct { points [8]projCached }",
+                    "type nafLookupTable8 struct { points [64]affineCached }"]
+    expect("selftest_pending_types: with link functions, the table file's types are the link "
+           "files' own, after the point file's, and none is pending",
+           ([q.path for q in link_files(egroup)], link_own_types(egroup, ROOT)[5:],
+            pending_type_files(egroup), emit_pending_types(egroup)),
+           ([POINT_FILE, TABLES_FILE], tables_decls, [], []))
+    egroup_nl = [(dataclasses.replace(q, link=None, link_with=None) if q.path == TABLES_FILE
+                  else q, rs) for q, rs in egroup]
+    expect("selftest_pending_types: without link functions, the table file's types are pending "
+           "and not among the link files' own",
+           ([(q.path, stem) for q, stem in pending_type_files(egroup_nl)],
+            [q.path for q in link_files(egroup_nl)], len(link_own_types(egroup_nl, ROOT)),
+            "def edwards25519TablesTypes :" in "\n".join(emit_pending_types(egroup_nl))),
+           ([(TABLES_FILE, "tables")], [POINT_FILE], 5, True))
+    expect("selftest_link_files_rewrite: the point file's rewrite, which changes nothing in the "
+           "table file", link_files_rewrite(link_files(egroup), ROOT),
+           REWRITE_FILES[POINT_FILE])
+    expect("selftest_link_files_rewrite: none for files with no rewrite",
+           link_files_rewrite([q for q in link_files(egroup) if q.path == TABLES_FILE], ROOT),
+           None)
+    saved_rw = dict(REWRITE_FILES)
+    try:
+        REWRITE_FILES[TABLES_FILE] = {"qualifier": "subtle", "names": ("X",),
+                                      "incomparable": ("A", "_", "B")}
+        raises("selftest_link_files_rewrite: link files with different rewrites are refused",
+               lambda: link_files_rewrite(link_files(egroup), ROOT), SystemExit,
+               "have different rewrites")
+        del REWRITE_FILES[TABLES_FILE]
+        REWRITE_FILES[POINT_FILE] = dict(saved_rw[POINT_FILE], qualifier="subtle")
+        raises("selftest_link_files_rewrite: a file with no rewrite that uses the qualifier "
+               "is refused", lambda: link_files_rewrite(link_files(egroup), ROOT), SystemExit,
+               TABLES_FILE, "uses the qualifier subtle")
+        REWRITE_FILES[POINT_FILE] = dict(saved_rw[POINT_FILE],
+                                         incomparable=("nafLookupTable5", "_", "incomparable"))
+        raises("selftest_link_files_rewrite: a file with no rewrite that declares the struct "
+               "the rewrite changes is refused",
+               lambda: link_files_rewrite(link_files(egroup), ROOT), SystemExit,
+               TABLES_FILE, "declares nafLookupTable5")
+    finally:
+        REWRITE_FILES.clear()
+        REWRITE_FILES.update(saved_rw)
     expect("selftest_link_vars: a form other than the two is refused",
            LINK_VAR_BYTES.match("var x, _ = f([]byte{1})") is None
            and LINK_VAR_INIT.match("var x = g(new(T))") is None, True)
@@ -4177,10 +4255,11 @@ def selftest_manifest(failures, expect):
            "of the point file (25 targets and checkInitialized) and of the table file (6)",
            len([l for l in table.splitlines() if l.endswith("Sig)")]),
            91 + 31 + 18 + 2 + 1 + 26 + 6)
-    expect("selftest_ast_table: the table file's type declarations, ahead of its translation",
-           ('("edwards25519#tables", Go.Phase1.Edwards25519.Src.edwards25519TablesTypes)' in table,
-            '("edwards25519#tables", Go.Phase1.Edwards25519.Src.edwards25519Package)' in table),
-           (True, True))
+    expect("selftest_ast_table: the table file's type declarations are the link files' own, "
+           "with no entry of their own",
+           ('("edwards25519#link", Go.Phase1.Edwards25519.Src.edwards25519LinkOwnTypes)' in table,
+            "edwards25519#tables" in table, "edwards25519TablesTypes" in table),
+           (True, False, False))
     expect("selftest_ast_table: the package's declarations and name",
            ('("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)' in table,
             '("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)' in table), (True, True))
@@ -4207,8 +4286,8 @@ def selftest_manifest(failures, expect):
            mutate_vars(["const m uint64 = 7", "x := &E{1, 0}"], "drop-vars")[0],
            ["const m uint64 = 7"])
     expect("selftest_fragments: a program package names its whole functions",
-           (len(fr_pkgs[3]["varusers"]), "edwards25519/field.Element.Pow22523" in fr_pkgs[3]["varusers"],
-            "edwards25519/field.Element.Equal" in fr_pkgs[3]["varusers"]), (31, True, True))
+           (len(fr_pkgs[2]["varusers"]), "edwards25519/field.Element.Pow22523" in fr_pkgs[2]["varusers"],
+            "edwards25519/field.Element.Equal" in fr_pkgs[2]["varusers"]), (31, True, True))
     # The oracle's two-way package-declaration check trusts `varusers`: an
     # emptied list would let a dropped declaration pass. So the scalar
     # package's 18 whole functions are pinned by name here too. The point

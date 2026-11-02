@@ -121,7 +121,8 @@ func main() {
 // `/` and `%` with every nonzero divisor, so `-128 / -1` and `-128 % -1`
 // are in it), shifts by 0, 1, 7 and 8, unary minus and `^`, and the
 // conversions between int8 and uint8, uint32, uint64, int32, int64 and int,
-// both ways. Variables, not constants, so nothing is folded at compile time.
+// both ways; then shifts by 9, 63, 64, 255 and 1<<63, and by an int8 count
+// of 3. Variables, not constants, so nothing is folded at compile time.
 // One line per case, `i8 <op> <operands> = <result>`; Tests/Int8.lean has
 // one guard per line.
 func check6() {
@@ -184,6 +185,17 @@ func check6() {
 	}
 	for _, x := range []int{-9223372036854775808, -129, -128, -1, 0, 1, 127, 128, 200, 9223372036854775807} {
 		fmt.Println("i8 from int", x, "=", int8(x))
+	}
+	for _, a := range []int8{-128, -5, -1, 0, 1, 127} {
+		for _, k := range []uint{9, 63, 64, 255, 1 << 63} {
+			fmt.Println("i8 shl", a, k, "=", a<<k)
+			fmt.Println("i8 shr", a, k, "=", a>>k)
+		}
+	}
+	var k3 int8 = 3
+	for _, a := range vs {
+		fmt.Println("i8 shl by int8", a, k3, "=", a<<k3)
+		fmt.Println("i8 shr by int8", a, k3, "=", a>>k3)
 	}
 }
 

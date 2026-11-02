@@ -2065,9 +2065,10 @@ end Points
 /-! ## The edwards25519 lookup tables
 
 `Go.lowerProgFn` on the six table functions of tables.go, from their real
-source bodies, in the point set of the section above with the four table
-types and the six table signatures added (`int8` now resolves, so the
-`SelectInto` heads join the signature table). All six lower. Two are pinned
+source bodies, in the linked point set, whose type declarations hold the
+four table types and whose signatures the six table heads (`int8`
+resolves, so the `SelectInto` heads are in the signature table). All six
+lower, each to the function the generated module translates. Two are pinned
 exactly as theorems: `nafLookupTable5.SelectInto`, whose `*dest =
 v.points[x/2]` is a whole-struct copy through a pointer with an `int8`
 index, and `projLookupTable.FromP3`, whose loop body is the nested chain
@@ -2077,8 +2078,8 @@ namespace Tables
 
 open Go.Phase1.Edwards25519.Src
 
-/-- The point set's types and the four table types, as written. -/
-def tys : List STypeDecl := edwards25519LinkTypes ++ edwards25519TablesTypes
+/-- The linked set's types, the four table types among them, as written. -/
+def tys : List STypeDecl := edwards25519LinkTypes
 
 set_option maxRecDepth 100000 in
 /-- Their type table. -/
@@ -2093,8 +2094,10 @@ def tableFns : List (SSig × List SStmt) :=
   , (nafLookupTable5SelectIntoSig, nafLookupTable5SelectIntoSurface)
   , (nafLookupTable8SelectIntoSig, nafLookupTable8SelectIntoSurface) ]
 
-/-- The point set's signatures and the six. -/
-def sigs : List SSig := edwards25519LinkSigs ++ tableFns.map Prod.fst
+/-- The linked set's signatures, the six among them. -/
+def sigs : List SSig := edwards25519LinkSigs
+
+#guard tableFns.all fun (sig, _) => sigs.contains sig
 
 set_option maxRecDepth 100000 in
 /-- Their signature table: `x int8` resolves. -/
@@ -2113,8 +2116,21 @@ def lp (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
 
 -- `x int8` is `GoType.int8`.
 #guard (st.lookup "nafLookupTable5.SelectInto").map (·.getLast?) = some (some .int8)
--- All six lower.
+-- All six lower, each to the function the generated module translates
+-- (`<prefix>Fn`, in the linked point program).
 #guard tableFns.all fun (sig, body) => (lp sig body).isOk
+#guard decide (lp projLookupTableFromP3Sig projLookupTableFromP3Surface =
+  .ok projLookupTableFromP3Fn)
+#guard decide (lp affineLookupTableFromP3Sig affineLookupTableFromP3Surface =
+  .ok affineLookupTableFromP3Fn)
+#guard decide (lp nafLookupTable5FromP3Sig nafLookupTable5FromP3Surface =
+  .ok nafLookupTable5FromP3Fn)
+#guard decide (lp nafLookupTable8FromP3Sig nafLookupTable8FromP3Surface =
+  .ok nafLookupTable8FromP3Fn)
+#guard decide (lp nafLookupTable5SelectIntoSig nafLookupTable5SelectIntoSurface =
+  .ok nafLookupTable5SelectIntoFn)
+#guard decide (lp nafLookupTable8SelectIntoSig nafLookupTable8SelectIntoSurface =
+  .ok nafLookupTable8SelectIntoFn)
 
 /-- `projCached` and the tables' types, resolved. -/
 def projCachedT : GoType :=
@@ -2255,8 +2271,17 @@ def sigBad : SSig := fromExternal go_sig "func (t *T) Bad()"
 def sigReset : SSig := fromExternal go_sig "func (u *U) reset() *C"
 def sigBadU : SSig := fromExternal go_sig "func (u *U) BadU()"
 def sigMain : SSig := fromExternal go_sig "func main() uint64"
+def sigPut : SSig := fromExternal go_sig "func (c *C) Put(n uint64)"
+def sigClobber : SSig := fromExternal go_sig "func (t *T) clobber() uint64"
+def sigClob : SSig := fromExternal go_sig "func (t *T) Clob()"
+def sigMain2 : SSig := fromExternal go_sig "func main2() uint64"
+def sigUse : SSig := fromExternal go_sig "func use(a C, b uint64) uint64"
+def sigBump : SSig := fromExternal go_sig "func (t *T) bump(p *int) uint64"
+def sigBumpT : SSig := fromExternal go_sig "func (t *T) bumpT(p **T) uint64"
+def sigVal : SSig := fromExternal go_sig "func (t *T) Val() uint64"
 def sigsC : List SSig :=
-  [sigSet, sigId, sigFill, sigAt, sigAtT, sigBad, sigReset, sigBadU, sigMain]
+  [sigSet, sigId, sigFill, sigAt, sigAtT, sigBad, sigReset, sigBadU, sigMain,
+   sigPut, sigClobber, sigClob, sigMain2, sigUse, sigBump, sigBumpT, sigVal]
 
 def stC : SigTable := sigTabled ttC sigsC (by decide)
 def pkC : Pkg := (pkgOfd ttC sigsC [] (by decide)).withTypes tysC
@@ -2313,6 +2338,48 @@ def refusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 #guard refusal sigBadU (fromExternal go "u.ps[0].Set(u.reset())") = orderRefusal
 -- With nothing an inner call could change, the same shapes are accepted.
 #guard refusal sigBad (fromExternal go "var i int; t.points[i].Set(t.points[i+1].Id())") = none
+
+/-! An inner call that writes the receiver's element itself is accepted: the
+receiver `&t.points[0]` is an address, which reads `t` and the index and
+never the element, so the order Go leaves open cannot change it. Then `Put`
+runs after `clobber` in every order, and the element ends as `Put` leaves
+it: `clobber` writes 1 (`Put(0)`), and `Put(7)` writes 71 over it. -/
+
+def putBody : List SStmt := fromExternal go "c.n = n*10 + 1"
+def clobberBody : List SStmt := fromExternal go "t.points[0].Put(0); return 7"
+def clobBody : List SStmt := fromExternal go "t.points[0].Put(t.clobber())"
+def main2Body : List SStmt := fromExternal go "t := new(T); t.Clob(); return t.points[0].n"
+
+#guard refusal sigClob clobBody = none
+
+/-- Run `main2`, when every function lowers and the run returns. -/
+def runMain2 : Option (Option GoValue) :=
+  match lpC sigPut putBody, lpC sigClobber clobberBody, lpC sigClob clobBody,
+      lpC sigMain2 main2Body with
+  | .ok p, .ok c, .ok k, .ok m =>
+      match runProgWith pkC.inits [("C.Put", p), ("T.clobber", c), ("T.Clob", k), ("main2", m)] 5
+          "main2" [] { env := [], store := { arrays := fun _ => #[] } } with
+      | .ok (v, _) => some v
+      | .error _ => none
+  | _, _, _, _ => none
+
+#guard runMain2 = some (some (.u64 71))
+
+/-! A value read of an element of an array field, `t.points[i]` (the form
+`SelectInto` copies), next to a call in the same statement is refused when
+the call may change the index or the base pointer. It is refused too when
+the call can change neither: the read loads through a pointer, which the
+ordering rule never takes as unchangeable (an over-refusal; no target has
+the form). -/
+
+#guard refusal sigVal (fromExternal go "var i int; return use(t.points[i], t.bump(&i))") =
+  orderRefusal
+#guard refusal sigVal (fromExternal go "return use(t.points[0], t.bumpT(&t))") = orderRefusal
+#guard refusal sigVal (fromExternal go "var j int; return use(t.points[0], t.bump(&j))") =
+  orderRefusal
+-- Apart from a call, the same read is accepted.
+#guard refusal sigVal (fromExternal go "var i int; a := t.points[i]; return use(a, t.bump(&i))") =
+  none
 
 end Chain
 

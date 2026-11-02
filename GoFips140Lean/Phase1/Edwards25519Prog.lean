@@ -441,8 +441,11 @@ def depthOps : List GoValue := [elementValue #v[0, 0, 0, 0, 0], elementValue #v[
   the link functions of GoFips140Lean/Phase1/Edwards25519Src.lean (the
   section "Linked functions"), translated with the field's names
   unqualified, as one linked set with the field. The program is these 26
-  functions and the linked field program `edFieldLinkProg` (the field's
-  whole and link functions, `byteorder` and `subtle`). -/
+  functions, the linked field program `edFieldLinkProg` (the field's whole
+  and link functions, `byteorder` and `subtle`), and the six table
+  functions of tables.go, link functions of the same set (`edTableFns`).
+  The table functions come last, so every function the others call is
+  found where it was before they joined. -/
 
 open Go.Phase1.Edwards25519.Src in
 /-- The 26 point functions, keyed as `Go.Program` keys them. -/
@@ -474,24 +477,46 @@ def edPointFns : Program :=
   , ("affineCached.CondNeg", affineCachedCondNegFn)
   , ("checkInitialized", checkInitializedFn) ]
 
-/-- The linked point program: the point functions and the linked field
-    program. -/
-def edPointProg : Program := edPointFns ++ edFieldLinkProg
+open Go.Phase1.Edwards25519.Src in
+/-- The six table functions of tables.go, keyed by their receiver types:
+    `FromP3` of the four lookup tables and `SelectInto` of the two NAF
+    tables. -/
+def edTableFns : Program :=
+  [ ("projLookupTable.FromP3", projLookupTableFromP3Fn)
+  , ("affineLookupTable.FromP3", affineLookupTableFromP3Fn)
+  , ("nafLookupTable5.FromP3", nafLookupTable5FromP3Fn)
+  , ("nafLookupTable8.FromP3", nafLookupTable8FromP3Fn)
+  , ("nafLookupTable5.SelectInto", nafLookupTable5SelectIntoFn)
+  , ("nafLookupTable8.SelectInto", nafLookupTable8SelectIntoFn) ]
 
--- Each point function is under the key lowering gives its signature
--- (`Go.Lower.sigKey`), in the order of the link section's signature list,
--- whose first 26 entries are theirs; so a call `v.X.Multiply(…)` or
--- `checkInitialized(…)` that lowering keyed finds the function it means.
+/-- The linked point program: the point functions, the linked field
+    program, and the table functions. -/
+def edPointProg : Program := edPointFns ++ edFieldLinkProg ++ edTableFns
+
+-- Each point and table function is under the key lowering gives its
+-- signature (`Go.Lower.sigKey`), in the order of the link section's
+-- signature list, whose first 26 entries are the point functions' and next
+-- 6 the table functions'; so a call `v.X.Multiply(…)`,
+-- `v.points[0].FromP3(q)` or `checkInitialized(…)` that lowering keyed finds
+-- the function it means.
 open Go.Phase1.Edwards25519.Src in
 #guard ((edwards25519LinkSigs.take 26).mapM Go.Lower.sigKey).toOption == some (edPointFns.map Prod.fst)
+open Go.Phase1.Edwards25519.Src in
+#guard (((edwards25519LinkSigs.drop 26).take 6).mapM Go.Lower.sigKey).toOption ==
+  some (edTableFns.map Prod.fst)
 
 -- Every key of the linked program is distinct, so `Program.lookup` finds the
 -- one function of that name.
-#guard edPointProg.length == 60 && allDistinct (edPointProg.map Prod.fst)
+#guard edPointProg.length == 66 && allDistinct (edPointProg.map Prod.fst)
 
--- No type of the linked set (the field's and the point types) is named like
--- a linked package, so a method key `T.m` cannot resolve to a function of
--- `byteorder` or `subtle`.
+-- The link section's type table holds the four table types, each a struct
+-- with one array field `points` of `projCached` or `affineCached` elements.
+#guard ["projLookupTable", "affineLookupTable", "nafLookupTable5", "nafLookupTable8"].all
+  fun n => (Go.Phase1.Edwards25519.Src.edwards25519LinkTypeTable.lookup n).isSome
+
+-- No type of the linked set (the field's, the point and the table types) is
+-- named like a linked package, so a method key `T.m` cannot resolve to a
+-- function of `byteorder` or `subtle`.
 #guard Go.Phase1.Edwards25519.Src.edwards25519LinkTypeTable.all fun (n, _) =>
   n != edByteorderPkg.name && n != edSubtlePkg.name
 
@@ -546,9 +571,10 @@ def d2InitFn : GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable
     d2InitSig edwards25519LinkD2InitSurface (by decide +kernel)
 
-/-- The call depth the point functions need, measured below: seven, plus one
-    spare level. -/
-def edPointFuel : Nat := 8
+/-- The call depth the point and table functions need, measured below:
+    eight (seven for the point functions, eight for a table's `FromP3`),
+    plus one spare level. -/
+def edPointFuel : Nat := 9
 
 /-- `d2`'s value as Go's package initialisation computes it: `initD2` run in
     the linked program, after the field's package variables and those before
@@ -719,5 +745,79 @@ def depthPoint : GoValue := pointValue Go.Phase1.Edwards25519.PointVars.generato
 #guard runPointPanic "affineCached.FromP3"
   [elementsValue ["YplusX", "YminusX", "T2d"] [#v[0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0],
     #v[0, 0, 0, 0, 0]], depthPoint] [.ref 0, .ref 1] 6 = some .outOfFuel
+
+/-! ### The tables
+
+  A table is a struct whose one field `points` is an array of `projCached`
+  or `affineCached` values; its methods take the receiver as a pointer and
+  return nothing. `runPointVoid` runs such a method with the operands on
+  the heap, as `runPoint` runs one that returns its receiver.
+
+  A table's `FromP3` is one call deeper than the point function it calls:
+  `nafLookupTable5.FromP3` calls `Point.Add`, and `affineLookupTable.FromP3`
+  calls `affineCached.FromP3`, which inverts. With the fuel eight both
+  return; with seven they run out. -/
+
+/-- Run the method `method`, which returns nothing, of the linked point
+    program on the operands `vals`, `refs` and `extra` as for `runPointAt`.
+    Every operand's value after the call. -/
+def runPointVoid (method : String) (vals : List GoValue) (refs : List Nat)
+    (extra : List GoValue := []) (fuel : Nat := edPointFuel) : Option (List GoValue) :=
+  match runPointAll method vals (refs.map .ref ++ extra.map .val) fuel with
+  | some { ret := none, vars := vs, .. } => some vs
+  | _ => none
+
+/-- A table value: the struct whose field `points` holds `es`. -/
+def tableValue (es : List GoValue) : GoValue := .strct [("points", .arr es)]
+
+/-- A `projCached` whose four coordinates are `Element{k, 0, 0, 0, 0}`. -/
+def cachedK (k : UInt64) : GoValue :=
+  elementsValue ["YplusX", "YminusX", "Z", "T2d"] (List.replicate 4 #v[k, 0, 0, 0, 0])
+
+/-- An `affineCached` whose three coordinates are `Element{k, 0, 0, 0, 0}`. -/
+def affineK (k : UInt64) : GoValue :=
+  elementsValue ["YplusX", "YminusX", "T2d"] (List.replicate 3 #v[k, 0, 0, 0, 0])
+
+/-- A `nafLookupTable5` whose element `j` is `cachedK j`. -/
+def naf5K : GoValue := tableValue ((List.range 8).map (cachedK ·.toUInt64))
+
+/-- `naf5K` and a `projCached` destination. -/
+def naf5Ops : List GoValue := [naf5K, cachedK 99]
+
+-- `v.SelectInto(dest, x)` copies element `x/2` into `dest` and leaves the
+-- table alone: x = 3 and x = 15 read elements 1 and 7, and x = -1 reads
+-- element 0, as `-1/2` is 0 in Go. x = -3 (`-3/2` is -1) and x = 16 stop.
+#guard runPointVoid "nafLookupTable5.SelectInto" naf5Ops [0, 1] [.i8 3] =
+  some [naf5K, cachedK 1]
+#guard runPointVoid "nafLookupTable5.SelectInto" naf5Ops [0, 1] [.i8 15] =
+  some [naf5K, cachedK 7]
+#guard runPointVoid "nafLookupTable5.SelectInto" naf5Ops [0, 1] [.i8 (-1)] =
+  some [naf5K, cachedK 0]
+#guard (runPointPanic "nafLookupTable5.SelectInto" naf5Ops [.ref 0, .ref 1, .val (.i8 (-3))]).isSome
+#guard (runPointPanic "nafLookupTable5.SelectInto" naf5Ops [.ref 0, .ref 1, .val (.i8 16)]).isSome
+-- The 8-bit table has 64 elements: x = 127 reads element 63.
+#guard runPointVoid "nafLookupTable8.SelectInto"
+  [tableValue ((List.range 64).map (affineK ·.toUInt64)), affineK 99] [0, 1] [.i8 127] =
+  some [tableValue ((List.range 64).map (affineK ·.toUInt64)), affineK 63]
+
+/-- A zero `projLookupTable` and `nafLookupTable5`, and a zero
+    `affineLookupTable`, as receivers of `FromP3`. -/
+def projTable0 : GoValue := tableValue (List.replicate 8 (cachedK 0))
+def affineTable0 : GoValue := tableValue (List.replicate 8 (affineK 0))
+
+-- `FromP3` on the generator writes the table and leaves `q` alone; element 0
+-- is `projCached.FromP3` of the generator.
+#guard (match runPointVoid "nafLookupTable5.FromP3" [projTable0, depthPoint] [0, 1],
+    runPoint "projCached.FromP3" (cachedK 0) [depthPoint] with
+  | some [.strct [("points", .arr (e0 :: _ :: _))], q], some c => e0 == c && q == depthPoint
+  | _, _ => false)
+
+#guard runPointPanic "nafLookupTable5.FromP3" [projTable0, depthPoint] [.ref 0, .ref 1] 8 = none
+#guard runPointPanic "nafLookupTable5.FromP3" [projTable0, depthPoint] [.ref 0, .ref 1] 7
+  = some .outOfFuel
+#guard runPointPanic "affineLookupTable.FromP3" [affineTable0, depthPoint] [.ref 0, .ref 1] 8
+  = none
+#guard runPointPanic "affineLookupTable.FromP3" [affineTable0, depthPoint] [.ref 0, .ref 1] 7
+  = some .outOfFuel
 
 end Go.Phase1.Edwards25519
