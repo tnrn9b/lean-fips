@@ -20,10 +20,14 @@
   else (not running out of fuel, and not a fault of the fragment), AND a
   control call, the same function with the same arguments on initialized
   operands, returns normally. The message is part of the result, so a vector
-  states which panic it expects.
+  states which panic it expects. A table's `SelectInto` with an index out of
+  range panics at run time, which the evaluator reports as `.typeError`, so
+  `tableStop` counts any stop but running out of fuel, again only with a
+  control call that returns.
 
-  Nothing here is translated or written from Go. Tests/PointsKAT.lean checks
-  these runs against values computed by the Go code itself.
+  Nothing here is translated or written from Go. Tests/PointsKAT.lean and
+  Tests/TablesKAT.lean check these runs against values computed by the Go
+  code itself.
 -/
 import GoFips140Lean.Phase1.Edwards25519Prog
 
@@ -113,6 +117,44 @@ def pointPanic (prog : Program) (f : String) (vals : List GoValue) (refs : List 
   | some (.msg s) => if (pointRun prog f ctlVals refs extra).isSome then some s else none
   | _ => none
 
+/-! ### The tables
+
+  A table method returns nothing (`FromP3`, `SelectInto`). `tableCall`
+  gives every operand's value after the call, so a vector states both what
+  the method writes (the table `FromP3` fills, the element `SelectInto`
+  copies into `dest`) and that the operand Go leaves alone (`q`, or the
+  table) is left alone.
+
+  `SelectInto` with an index out of range is a Go run-time panic, not a
+  `panic(…)` of the source, and the evaluator gives it as `.typeError` (an
+  index out of range is `none` in an expression; see the reading of
+  `GoPanic` in Semantics.lean), never `.msg`. So `tableStop` counts any
+  abnormal stop but running out of fuel, and only when a control call, the
+  same call with the plain arguments `ctlExtra` (an index in range) on the
+  same operands, returns normally: a fault of the fragment, or a function
+  that cannot start, fails the control too. The reason is part of the
+  result, so a vector states which stop it expects. -/
+
+/-- A method that returns nothing: every operand's value after the call,
+    provided it returns normally and leaves the package variables as they
+    were. -/
+def tableCall (prog : Program) (f : String) (vals : List GoValue) (refs : List Nat)
+    (extra : List GoValue) : Option (List GoValue) :=
+  match pointRun prog f vals refs extra with
+  | some { ret := none, vars := vs, .. } => some vs
+  | _ => none
+
+/-- The reason the call of `f` on `vals` stopped, with the plain arguments
+    `extra`: `none` unless it stopped abnormally, not for lack of fuel
+    (`fuel`, for the call that stops only), and the control call with
+    `ctlExtra` returns normally. -/
+def tableStop (prog : Program) (f : String) (vals : List GoValue) (refs : List Nat)
+    (extra ctlExtra : List GoValue) (fuel : Nat := edPointFuel) : Option GoPanic :=
+  match runPointPanicIn edPointGlobals prog f vals (refs.map .ref ++ extra.map .val) fuel with
+  | some .outOfFuel => none
+  | some p => if (tableCall prog f vals refs ctlExtra).isSome then some p else none
+  | none => none
+
 /-! ### `checkInitialized`, called directly
 
   `checkInitialized(points ...*Point)` takes the slice of its arguments.
@@ -199,5 +241,23 @@ def hU : GoValue := pointV (List.replicate 4 #v[0, 0, 0, 0, 0])
 -- `pointCall` needs the receiver pointer back: `Equal` returns an `int`, refused.
 #guard (pointCall edPointProg "Point.Set" [hU, hG] [0, 1] []).isSome
 #guard pointCall edPointProg "Point.Equal" [hG, hG] [0, 1] [] = none
+
+-- `SelectInto` out of range: x = -3 (`-3/2` is -1) and x = 16 stop, and the
+-- control with x = 1 returns. Not counted: a control out of range too, an
+-- unknown function, a run out of fuel, or `tableCall` of a method that
+-- returns a value.
+#guard tableStop edPointProg "nafLookupTable5.SelectInto" naf5Ops [0, 1] [.i8 (-3)] [.i8 1]
+  = some .typeError
+#guard tableStop edPointProg "nafLookupTable5.SelectInto" naf5Ops [0, 1] [.i8 16] [.i8 1]
+  = some .typeError
+#guard tableStop edPointProg "nafLookupTable5.SelectInto" naf5Ops [0, 1] [.i8 (-3)] [.i8 16]
+  = none
+#guard tableStop edPointProg "nafLookupTable5.NoSuchMethod" naf5Ops [0, 1] [.i8 (-3)] [.i8 1]
+  = none
+#guard tableStop edPointProg "nafLookupTable5.FromP3" [projTable0, hG] [0, 1] [] [] (fuel := 7)
+  = none
+#guard tableCall edPointProg "nafLookupTable5.SelectInto" naf5Ops [0, 1] [.i8 1]
+  = some [naf5K, cachedK 0]
+#guard tableCall edPointProg "Point.Set" [hU, hG] [0, 1] [] = none
 
 end Go.Phase1.Points

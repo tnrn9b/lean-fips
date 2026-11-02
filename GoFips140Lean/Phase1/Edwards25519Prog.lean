@@ -786,15 +786,15 @@ def naf5Ops : List GoValue := [naf5K, cachedK 99]
 
 -- `v.SelectInto(dest, x)` copies element `x/2` into `dest` and leaves the
 -- table alone: x = 3 and x = 15 read elements 1 and 7, and x = -1 reads
--- element 0, as `-1/2` is 0 in Go. x = -3 (`-3/2` is -1) and x = 16 stop.
+-- element 0, as `-1/2` is 0 in Go. x = -3 (`-3/2` is -1) and x = 16 panic
+-- in Go; GoFips140Lean/Phase1/PointHarness.lean checks those with its panic
+-- rule (`tableStop`), which needs a control call that returns.
 #guard runPointVoid "nafLookupTable5.SelectInto" naf5Ops [0, 1] [.i8 3] =
   some [naf5K, cachedK 1]
 #guard runPointVoid "nafLookupTable5.SelectInto" naf5Ops [0, 1] [.i8 15] =
   some [naf5K, cachedK 7]
 #guard runPointVoid "nafLookupTable5.SelectInto" naf5Ops [0, 1] [.i8 (-1)] =
   some [naf5K, cachedK 0]
-#guard (runPointPanic "nafLookupTable5.SelectInto" naf5Ops [.ref 0, .ref 1, .val (.i8 (-3))]).isSome
-#guard (runPointPanic "nafLookupTable5.SelectInto" naf5Ops [.ref 0, .ref 1, .val (.i8 16)]).isSome
 -- The 8-bit table has 64 elements: x = 127 reads element 63.
 #guard runPointVoid "nafLookupTable8.SelectInto"
   [tableValue ((List.range 64).map (affineK ·.toUInt64)), affineK 99] [0, 1] [.i8 127] =
