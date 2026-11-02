@@ -27,8 +27,8 @@
   (A3) Go `>>` is arithmetic on signed operands and logical on unsigned
        operands; Lean's `>>>` on IntN/UIntN agrees.
   (A4) Conversions between integer types truncate or extend according to the
-       SOURCE type's signedness, then reinterpret into the target. Twelve
-       conversions are named below. Three (`int_to_u64`, `u64_to_u8`,
+       SOURCE type's signedness, then reinterpret into the target.
+       Twenty-two conversions are named below. Three (`int_to_u64`, `u64_to_u8`,
        `u8_to_u64`) were added on 2026-10-30 for the nistec fiat code
        (`Select`, `ToBytes`, `FromBytes`); tools/goprobe-shift tests each at
        its boundary values, and was run on go1.24.7 linux/amd64 and on
@@ -36,9 +36,20 @@
        `u8_to_int`, was added on 2026-10-31 for the edwards25519 field
        (`IsNegative`'s `int(b)` of a byte); its probe (check5: 0, 1, 127,
        128, 255) was run on go1.24.13 darwin/arm64.
+       Ten more were added on 2026-11-01 for the edwards25519 lookup
+       tables, which take an `int8`: `int8` to each of `uint8`, `uint32`,
+       `uint64`, `int32` and `int` (sign-extend to the target's width,
+       then reinterpret), and each of those to `int8` (truncate to
+       the low 8 bits, then reinterpret), twenty-two in all. Their probe
+       (check6: from `int8` at -128, -1, 0, 1, 127; into `int8` at each
+       type's boundary values, `int8(int(200)) = -56` among them) was run
+       on go1.24.13 darwin/arm64. check6 also probes `int8` under (A2),
+       (A3) and (A5): every operator at each pair of -128, -1, 0, 1, 127,
+       `-128 / -1 = -128` and `-128 % -1 = 0` included, and shifts by 0,
+       1, 7 and 8.
   (A5) For a nonzero divisor, Go's `/` and `%` on each fragment integer type
-       (uint8/byte, uint16, uint32, uint64, uint, int32, and int, which is
-       the 64-bit `Int64`) agree with Lean's `/`
+       (uint8/byte, uint16, uint32, uint64, uint, int8, int32, and int,
+       which is the 64-bit `Int64`) agree with Lean's `/`
        and `%` on the corresponding IntN/UIntN: division truncates toward
        zero, the remainder takes the sign of the dividend, and for the most
        negative value MinInt, `MinInt / -1 = MinInt` and `MinInt % -1 = 0`
@@ -52,6 +63,9 @@
          uint32: 7/2, max/10, max%10;
          uint64: 7/2, 7%4, max/10, max%10;
          uint: 7/2, max%10.
+       Probed (go1.24.13 darwin/arm64, check6):
+         int8: every dividend -128, -1, 0, 1, 127 with every nonzero
+           divisor among them, the MinInt pair included.
        Cases not in this list were not probed.
 
   NOT MODELLED HERE: goroutines, channels, interfaces, defer/panic/recover,
@@ -72,6 +86,7 @@ abbrev uint8  := UInt8
 abbrev uint16 := UInt16
 abbrev uint32 := UInt32
 abbrev uint64 := UInt64
+abbrev int8   := Int8
 abbrev int32  := Int32
 
 /-- Go `bool`. -/
@@ -121,5 +136,36 @@ abbrev slice (α : Type) := Array α
 @[inline] def u8_to_u64  (x : uint8)  : uint64 := x.toUInt64
 /-- Go `int(x)` for `x : uint8`. Zero-extend into 64 bits, then reinterpret. -/
 @[inline] def u8_to_int  (x : uint8)  : int    := x.toUInt64.toInt64
+
+/-! ### `int8`
+
+  Ten conversions, added for the edwards25519 lookup tables. Out of `int8`,
+  Go sign-extends (the source is signed) to the target's width and then
+  reinterprets; into `int8`, it keeps the low 8 bits and reinterprets them
+  as signed. -/
+
+/-- Go `uint8(x)` for `x : int8`. Reinterpret, same width. -/
+@[inline] def i8_to_u8   (x : int8)   : uint8  := x.toUInt8
+/-- Go `uint32(x)` for `x : int8`. Sign-extend to 32 bits, then reinterpret. -/
+@[inline] def i8_to_u32  (x : int8)   : uint32 := x.toInt32.toUInt32
+/-- Go `uint64(x)` for `x : int8`. Sign-extend to 64 bits, then reinterpret. -/
+@[inline] def i8_to_u64  (x : int8)   : uint64 := x.toInt64.toUInt64
+/-- Go `int32(x)` for `x : int8`. Sign-extend. -/
+@[inline] def i8_to_i32  (x : int8)   : int32  := x.toInt32
+/-- Go `int(x)` for `x : int8`. Sign-extend. -/
+@[inline] def i8_to_int  (x : int8)   : int    := x.toInt64
+/-- Go `int8(x)` for `x : uint8`. Reinterpret, same width. -/
+@[inline] def u8_to_i8   (x : uint8)  : int8   := x.toInt8
+/-- Go `int8(x)` for `x : uint32`. Truncate to the low 8 bits, then
+    reinterpret. Lean core has no `UInt32.toInt8`, so this goes through
+    `uint8`. -/
+@[inline] def u32_to_i8  (x : uint32) : int8   := x.toUInt8.toInt8
+/-- Go `int8(x)` for `x : uint64`. Truncate to the low 8 bits, then
+    reinterpret, through `uint8` as for `u32_to_i8`. -/
+@[inline] def u64_to_i8  (x : uint64) : int8   := x.toUInt8.toInt8
+/-- Go `int8(x)` for `x : int32`. Truncate to the low 8 bits. -/
+@[inline] def i32_to_i8  (x : int32)  : int8   := x.toInt8
+/-- Go `int8(x)` for `x : int`. Truncate to the low 8 bits. -/
+@[inline] def int_to_i8  (x : int)    : int8   := x.toInt8
 
 end Go

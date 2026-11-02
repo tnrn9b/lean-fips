@@ -24,6 +24,7 @@ inductive GoType where
   | uint8
   | uint32
   | uint64
+  | int8
   | int32
   | int64
   | int
@@ -58,6 +59,10 @@ def GoType.eqDec : (a b : GoType) → Decidable (a = b)
   | .uint64, b => by
       cases b
       case uint64 => exact isTrue rfl
+      all_goals exact isFalse nofun
+  | .int8, b => by
+      cases b
+      case int8 => exact isTrue rfl
       all_goals exact isFalse nofun
   | .int32, b => by
       cases b

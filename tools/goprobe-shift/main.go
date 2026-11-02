@@ -21,7 +21,8 @@
 //     exercise is not covered. Ten are probed over their interesting range;
 //     that one is present but not stressed. The last three, int_to_u64,
 //     u64_to_u8 and u8_to_u64, are check4, at their boundary values, and
-//     the twelfth, u8_to_int, is check5.
+//     the twelfth, u8_to_int, is check5. The ten int8 conversions are
+//     check6, with int8's operators and shifts.
 //
 // The cases that matter most are the ones where Lean DISAGREES with Go: a shift
 // at or beyond the operand width. Lean's `>>>` reduces the count modulo the
@@ -42,7 +43,10 @@
 // whose values are pinned by Tests/Prelude.lean. check4 was also run on
 // go1.24.13 darwin/arm64 (2026-10-30, GOTOOLCHAIN=local), with the same
 // values. check5 (u8_to_int) was run on go1.24.13 darwin/arm64 on
-// 2026-10-31 (GOTOOLCHAIN=local). Before check4 was added, the whole program was run on go1.24.7
+// 2026-10-31 (GOTOOLCHAIN=local). check6 (int8: operators, shifts and the
+// ten conversions to and from int8) was run on go1.24.13 darwin/arm64 on
+// 2026-11-01 (GOTOOLCHAIN=local); Tests/Int8.lean pins each of its lines.
+// Before check4 was added, the whole program was run on go1.24.7
 // linux/amd64 (x86_64) on 2026-10-29 with GOTOOLCHAIN=local. The earlier run,
 // quoted in the comments of Tests/SemanticsExpr.lean, was go1.27.3
 // darwin/arm64 on 2026-10-28.
@@ -110,6 +114,77 @@ func main() {
 	check3()
 	check4()
 	check5()
+	check6()
+}
+
+// check6 probes int8: every operator at -128, -1, 0, 1 and 127 (each pair;
+// `/` and `%` with every nonzero divisor, so `-128 / -1` and `-128 % -1`
+// are in it), shifts by 0, 1, 7 and 8, unary minus and `^`, and the
+// conversions between int8 and uint8, uint32, uint64, int32, int64 and int,
+// both ways. Variables, not constants, so nothing is folded at compile time.
+// One line per case, `i8 <op> <operands> = <result>`; Tests/Int8.lean has
+// one guard per line.
+func check6() {
+	fmt.Println("-- round 6: int8 --")
+	vs := []int8{-128, -1, 0, 1, 127}
+	for _, a := range vs {
+		for _, b := range vs {
+			fmt.Println("i8 add", a, b, "=", a+b)
+			fmt.Println("i8 sub", a, b, "=", a-b)
+			fmt.Println("i8 mul", a, b, "=", a*b)
+			fmt.Println("i8 and", a, b, "=", a&b)
+			fmt.Println("i8 or", a, b, "=", a|b)
+			fmt.Println("i8 xor", a, b, "=", a^b)
+			fmt.Println("i8 andnot", a, b, "=", a&^b)
+			if b != 0 {
+				fmt.Println("i8 div", a, b, "=", a/b)
+				fmt.Println("i8 mod", a, b, "=", a%b)
+			}
+			fmt.Println("i8 eq", a, b, "=", a == b)
+			fmt.Println("i8 ne", a, b, "=", a != b)
+			fmt.Println("i8 lt", a, b, "=", a < b)
+			fmt.Println("i8 le", a, b, "=", a <= b)
+			fmt.Println("i8 gt", a, b, "=", a > b)
+			fmt.Println("i8 ge", a, b, "=", a >= b)
+		}
+	}
+	for _, a := range vs {
+		for _, k := range []uint{0, 1, 7, 8} {
+			fmt.Println("i8 shl", a, k, "=", a<<k)
+			fmt.Println("i8 shr", a, k, "=", a>>k)
+		}
+		fmt.Println("i8 neg", a, "=", -a)
+		fmt.Println("i8 not", a, "=", ^a)
+	}
+	var m5 int8 = -5
+	fmt.Println("i8 shr", m5, 7, "=", m5>>uint(7))
+	for _, a := range vs {
+		fmt.Println("i8 to uint8", a, "=", uint8(a))
+		fmt.Println("i8 to uint32", a, "=", uint32(a))
+		fmt.Println("i8 to uint64", a, "=", uint64(a))
+		fmt.Println("i8 to int32", a, "=", int32(a))
+		fmt.Println("i8 to int64", a, "=", int64(a))
+		fmt.Println("i8 to int", a, "=", int(a))
+		fmt.Println("i8 to int8", a, "=", int8(a))
+	}
+	for _, x := range []uint8{0, 1, 127, 128, 200, 255} {
+		fmt.Println("i8 from uint8", x, "=", int8(x))
+	}
+	for _, x := range []uint32{0, 1, 127, 128, 255, 256, 0xFFFFFF80, 0xFFFFFFFF} {
+		fmt.Println("i8 from uint32", x, "=", int8(x))
+	}
+	for _, x := range []uint64{0, 1, 127, 128, 255, 256, 0xFFFFFFFFFFFFFF80, 0xFFFFFFFFFFFFFFFF} {
+		fmt.Println("i8 from uint64", x, "=", int8(x))
+	}
+	for _, x := range []int32{-2147483648, -129, -128, -1, 0, 1, 127, 128, 200, 2147483647} {
+		fmt.Println("i8 from int32", x, "=", int8(x))
+	}
+	for _, x := range []int64{-9223372036854775808, -129, -128, -1, 0, 1, 127, 128, 200, 9223372036854775807} {
+		fmt.Println("i8 from int64", x, "=", int8(x))
+	}
+	for _, x := range []int{-9223372036854775808, -129, -128, -1, 0, 1, 127, 128, 200, 9223372036854775807} {
+		fmt.Println("i8 from int", x, "=", int8(x))
+	}
 }
 
 // check5 probes the conversion Prelude added for the edwards25519 field:

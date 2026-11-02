@@ -60,6 +60,7 @@ inductive GoValue where
   | u8 (v : UInt8)
   | u32 (v : UInt32)
   | u64 (v : UInt64)
+  | i8 (v : Int8)
   | i32 (v : Int32)
   | i64 (v : Int64)
   | sl (s : SliceRef)
@@ -96,6 +97,12 @@ def GoValue.eqDec : (a b : GoValue) → Decidable (a = b)
   | .u64 x, b => by
       cases b
       case u64 y =>
+        exact decidable_of_iff (x = y)
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .i8 x, b => by
+      cases b
+      case i8 y =>
         exact decidable_of_iff (x = y)
           ⟨fun h => by subst h; rfl, fun h => by injection h⟩
       all_goals exact isFalse nofun

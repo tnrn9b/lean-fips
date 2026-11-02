@@ -449,7 +449,7 @@ def copyParsed : List GoStmt :=
   These guards pin the SURFACE tree, the tree `go-oracle asts` prints, as
   the call and selector guards in `Tests/GrammarExpr.lean` do: `Go.lower`
   refuses every form in this section except `return` with at most one result
-  and `var x T` at one of the seven basic types, because the evaluated tree has
+  and `var x T` at one of the eight basic types, because the evaluated tree has
   no multi-value assignment, increment, expression statement or multi-result
   return. The refusals are pinned in `Tests/Lower.lean` and below.
 

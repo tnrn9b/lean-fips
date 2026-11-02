@@ -503,7 +503,7 @@ end Go
   Amendment 2 (conversions are calls) replaced those rules with the one generic call rule, and an atom is a
   keyword to Lean's scanner, so the names had to stop being atoms: `uint32(e)`
   is now a call of the identifier `uint32`, exactly as go/parser reads it, and
-  `Go.lower` recognises `len`, `min` and the seven type names by identifier
+  `Go.lower` recognises `len`, `min` and the eight type names by identifier
   and arity. Go itself permits them as identifiers (they are predeclared, not
   keywords), and so does this grammar now. `lower`'s recognition is by name,
   not by scope: see `Tests/Rejection.lean`, "Predeclared names are ordinary
@@ -743,7 +743,7 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
 
   -- `var x T`. One rule, with the type parsed as an expression (or a
   -- `TypeE`) and checked by `Go.Surface.mkVarDecl`; `Go.lower` admits the
-  -- seven scalar types of `GoType` and refuses any other. Before the one generic call rule (spec Amendment 2) there was
+  -- eight scalar types of `GoType` and refuses any other. Before the one generic call rule (spec Amendment 2) there was
   -- one rule per type, each naming the type as an ATOM; an atom is a keyword
   -- to Lean's scanner, so `uint32(e)` could not then be an ordinary call of
   -- the identifier `uint32`. `slice` is absent because Go's zero slice is

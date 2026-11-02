@@ -565,7 +565,7 @@ def gSel (v x y : Int64) : State :=
 
   These guards pin the SURFACE tree, the tree `go-oracle asts` prints, and not
   a lowered one: `Go.lower` refuses every form in this section except a call of
-  `len`, `min` or one of the seven conversions, because the evaluated tree has
+  `len`, `min` or one of the eight conversions, because the evaluated tree has
   no call, selector, `!`, `&`, `/`, `%`, `&&` or `||`. The refusals are pinned
   in `Tests/Lower.lean` and `Tests/Rejection.lean`.
 

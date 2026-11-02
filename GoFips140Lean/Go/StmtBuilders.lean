@@ -240,7 +240,7 @@ instance (e : SExpr) [NotSelector e] : NotSelector (paren e) := ⟨⟩
   integer type names (`byte` and `rune` kept as written, as `Go/Syntax.lean`
   keeps `byte` apart from `uint8`), and `SType.named` otherwise, which is how
   `go-oracle asts` prints it. go/parser cannot tell a predeclared name from a
-  defined one either; `Go.lower` accepts the seven of today's `GoType` and
+  defined one either; `Go.lower` accepts the eight of today's `GoType` and
   refuses every other type by name. -/
 
 /-- A type with no expression reading: `[N]T`, `[]T`, or a pointer to one. -/

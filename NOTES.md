@@ -4910,26 +4910,23 @@ statement is unchanged.
 
 ### Docstring corrections deferred
 
-Four docstrings of pinned files are out of date. They are recorded here
-and not fixed, so that the files are not re-pinned again for wording; each
-is to be corrected at the next re-pin of its file:
+One docstring of a pinned file is out of date. It is recorded here and
+not fixed, so that the file is not re-pinned again for wording; it is to
+be corrected at the next re-pin of its file:
 
-* The note in Go/Semantics.lean on the loop rule still says that
-  `loopBoundSafe` refuses any loop body that writes through a pointer or
-  makes a call. It now admits one under a constant bound when the body
-  never takes the counter's address (see Go/Analysis.lean).
-* The `sameKind` wording in Go/Semantics.lean should say plainly that a
-  frame pointer and a heap pointer are compared by kind only, not by
-  pointee type, which is sound for well-typed Go input.
 * The package-variable note in Go/Program.lean says an initialiser is
   evaluated in the starting state. It is evaluated in the state as
   allocation has reached it, whose environment is the caller's frame. For
   the struct literals of constants used here this makes no difference.
-* The module note on equality in Go/Semantics.lean (beside `eqComparable`)
-  counts "an error other than against `nil`" among the values that are
-  not comparable in Go. Errors are comparable in Go; the evaluator refuses
-  comparing an error with anything but `nil`, which is an over-refusal
-  (see the first item of "Over-refusals found for the points").
+
+Three more, all in Go/Semantics.lean, were corrected when that file was
+re-pinned for `int8`: the note on the loop rule (it said `loopBoundSafe`
+refuses any body that writes through a pointer or makes a call, which
+stopped being true when constant bounds were admitted), the `sameKind`
+wording (pointers are compared by kind only, not by pointee type), and the
+module note on equality (it counted an error among the values Go cannot
+compare; Go can, and the evaluator's refusal of two errors is an
+over-refusal).
 
 ### Build and kernel times
 

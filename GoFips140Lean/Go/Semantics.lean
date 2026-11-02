@@ -13,21 +13,21 @@
   Go/Analysis.lean (the static checks the evaluator applies), Go/Program.lean
   (calls and fuel) and Go/Lower.lean (the translation from the surface tree
   to the evaluated tree), NOT PRELUDE ALONE. Each is pinned by sha256 in
-  tools/check-axioms.sh. Prelude holds the types, the twelve conversions and
+  tools/check-axioms.sh. Prelude holds the types, the twenty-two conversions and
   assumptions (A1)-(A5); it declares no operator. (A2) is about overflow of
   `+ - * / <<` and (A3) about `>>`, so the following Go-to-Lean
   correspondences are made HERE, are not covered by any Prelude assumption,
   and are trusted exactly as Prelude is (validated empirically -- the KAT,
   and tools/goprobe-shift for the shifts -- and not proved):
     1. the bitwise operators `& | ^` and unary `^`, mapped to Lean's
-       `&&& ||| ^^^ ~~~` in the five `IntOps` records;
+       `&&& ||| ^^^ ~~~` in the six `IntOps` records;
     2. the comparison primitives `lt` and `eq` in the same records, including
-       that Lean's `Int32 <` and `Int64 <` are the SIGNED order and `UInt32 <`
+       that Lean's `Int8 <`, `Int32 <` and `Int64 <` are the SIGNED order and `UInt32 <`
        (etc.) the UNSIGNED one, as Go's are;
     3. `andNot`, Go's `&^`, as `a &&& ~~~b` (in `applyIntOp`);
     4. `min2Val`, Go's builtin `min` on two operands;
-    5. `convVal`'s five identity conversions `T(x)` for `x : T`. Prelude names
-       twelve conversions; the five identities are this file's. ONE of them
+    5. `convVal`'s six identity conversions `T(x)` for `x : T`. Prelude names
+       twenty-two conversions; the six identities are this file's. ONE of them
        (`int`/`int64` as one type) re-encodes (A1); `byte`/`uint8` is not (A1)
        at all -- that pair is an abbrev in Prelude's own types, and (A1) is
        only about `int` being 64-bit;
@@ -89,10 +89,10 @@ namespace Go
 
 /-! ## Per-width operator records
 
-  The fragment has five integer types. Rather than repeat thirteen operator
-  rules five times, the width-specific Lean operators are bundled once per
+  The fragment has six integer types. Rather than repeat thirteen operator
+  rules six times, the width-specific Lean operators are bundled once per
   width and the rules are written once against the bundle. A reader checking
-  this file against the Go spec reads the five records below to see which Lean
+  this file against the Go spec reads the six records below to see which Lean
   operator models which Go operator at which width, and then reads `binVal`
   once.
 
@@ -141,6 +141,14 @@ def u32Ops : IntOps UInt32 :=
 
 /-- Go `uint64`. -/
 def u64Ops : IntOps UInt64 :=
+  { xor := (· ^^^ ·), and := (· &&& ·), or := (· ||| ·), not := (~~~ ·)
+  , add := (· + ·), sub := (· - ·), mul := (· * ·)
+  , lt := fun a b => decide (a < b), eq := (· == ·)
+  , div := fun a b => if b == 0 then none else some (a / b)
+  , mod := fun a b => if b == 0 then none else some (a % b) }
+
+/-- Go `int8`. -/
+def i8Ops : IntOps Int8 :=
   { xor := (· ^^^ ·), and := (· &&& ·), or := (· ||| ·), not := (~~~ ·)
   , add := (· + ·), sub := (· - ·), mul := (· * ·)
   , lt := fun a b => decide (a < b), eq := (· == ·)
@@ -214,6 +222,7 @@ def coerceLit (n : Nat) : GoValue → Option GoValue
   | .u8  _ => if n < 2 ^ 8  then some (.u8  (UInt8.ofNat n))  else none
   | .u32 _ => if n < 2 ^ 32 then some (.u32 (UInt32.ofNat n)) else none
   | .u64 _ => if n < 2 ^ 64 then some (.u64 (UInt64.ofNat n)) else none
+  | .i8 _  => if n < 2 ^ 7  then some (.i8  (Int8.ofNat n))   else none
   | .i32 _ => if n < 2 ^ 31 then some (.i32 (Int32.ofNat n))  else none
   | .i64 _ => if n < 2 ^ 63 then some (.i64 (Int64.ofNat n))  else none
   -- Go has no conversion from an integer constant to a slice, a bool, an
@@ -236,6 +245,7 @@ def coerceLitToType (t : GoType) (n : Nat) : Option GoValue :=
   | .byte | .uint8 => coerceLit n (.u8 0)
   | .uint32 => coerceLit n (.u32 0)
   | .uint64 => coerceLit n (.u64 0)
+  | .int8 => coerceLit n (.i8 0)
   | .int32 => coerceLit n (.i32 0)
   | .int64 | .int => coerceLit n (.i64 0)
   | .slice _ | .array _ _ | .strct _ | .ptr _ | .error => none
@@ -304,6 +314,7 @@ def countOf : GoValue → Option Nat
   | .u8 v => some v.toNat
   | .u32 v => some v.toNat
   | .u64 v => some v.toNat
+  | .i8 v => if v.toInt < 0 then none else some v.toInt.toNat
   | .i32 v => if v.toInt < 0 then none else some v.toInt.toNat
   | .i64 v => if v.toInt < 0 then none else some v.toInt.toNat
   | .sl _ => none
@@ -317,6 +328,7 @@ def shlVal (x : GoValue) (k : Nat) : Option GoValue :=
   | .u8 v  => some (.u8  (if k ≥ 8  then 0 else v <<< UInt8.ofNat k))
   | .u32 v => some (.u32 (if k ≥ 32 then 0 else v <<< UInt32.ofNat k))
   | .u64 v => some (.u64 (if k ≥ 64 then 0 else v <<< UInt64.ofNat k))
+  | .i8 v  => some (.i8  (if k ≥ 8  then 0 else v <<< Int8.ofNat k))
   | .i32 v => some (.i32 (if k ≥ 32 then 0 else v <<< Int32.ofNat k))
   | .i64 v => some (.i64 (if k ≥ 64 then 0 else v <<< Int64.ofNat k))
   -- Go has no shift on slices or bools.
@@ -333,6 +345,9 @@ def shrVal (x : GoValue) (k : Nat) : Option GoValue :=
   | .u8 v  => some (.u8  (if k ≥ 8  then 0 else v >>> UInt8.ofNat k))
   | .u32 v => some (.u32 (if k ≥ 32 then 0 else v >>> UInt32.ofNat k))
   | .u64 v => some (.u64 (if k ≥ 64 then 0 else v >>> UInt64.ofNat k))
+  | .i8 v =>
+      some (.i8 (if k ≥ 8 then (if v.toInt < 0 then -1 else 0)
+                 else v >>> Int8.ofNat k))
   | .i32 v =>
       some (.i32 (if k ≥ 32 then (if v.toInt < 0 then -1 else 0)
                   else v >>> Int32.ofNat k))
@@ -345,7 +360,7 @@ def shrVal (x : GoValue) (k : Nat) : Option GoValue :=
 
 /-! ## Conversions
 
-  `convVal` is EXACTLY Prelude's twelve conversion rules plus the five identity
+  `convVal` is EXACTLY Prelude's twenty-two conversion rules plus the six identity
   conversions `T(x)` where `x` already has type `T` (the identities are this
   file's own correspondence; see the header, item 5). Every other
   source/target pair is `none`: the fragment admits only the conversions
@@ -361,9 +376,10 @@ def convVal (t : GoType) (v : GoValue) : Option GoValue :=
   | .byte, .u8 x | .uint8, .u8 x => some (.u8 x)
   | .uint32, .u32 x => some (.u32 x)
   | .uint64, .u64 x => some (.u64 x)
+  | .int8, .i8 x => some (.i8 x)
   | .int32, .i32 x => some (.i32 x)
   | .int64, .i64 x | .int, .i64 x => some (.i64 x)
-  -- Prelude's twelve rules, each named for the Go conversion it models
+  -- Prelude's twenty-two rules, each named for the Go conversion it models
   | .uint32, .u8 x => some (.u32 (u8_to_u32 x))
   | .uint32, .i32 x => some (.u32 (i32_to_u32 x))
   | .uint64, .u32 x => some (.u64 (u32_to_u64 x))
@@ -376,6 +392,16 @@ def convVal (t : GoType) (v : GoValue) : Option GoValue :=
   | .byte, .u64 x | .uint8, .u64 x => some (.u8 (u64_to_u8 x))
   | .uint64, .u8 x => some (.u64 (u8_to_u64 x))
   | .int64, .u8 x | .int, .u8 x => some (.i64 (u8_to_int x))
+  | .byte, .i8 x | .uint8, .i8 x => some (.u8 (i8_to_u8 x))
+  | .uint32, .i8 x => some (.u32 (i8_to_u32 x))
+  | .uint64, .i8 x => some (.u64 (i8_to_u64 x))
+  | .int32, .i8 x => some (.i32 (i8_to_i32 x))
+  | .int64, .i8 x | .int, .i8 x => some (.i64 (i8_to_int x))
+  | .int8, .u8 x => some (.i8 (u8_to_i8 x))
+  | .int8, .u32 x => some (.i8 (u32_to_i8 x))
+  | .int8, .u64 x => some (.i8 (u64_to_i8 x))
+  | .int8, .i32 x => some (.i8 (i32_to_i8 x))
+  | .int8, .i64 x => some (.i8 (int_to_i8 x))
   -- everything else is outside the trusted surface
   | _, _ => none
 
@@ -388,6 +414,7 @@ def bnotVal : GoValue → Option GoValue
   | .u8 v => some (.u8 (u8Ops.not v))
   | .u32 v => some (.u32 (u32Ops.not v))
   | .u64 v => some (.u64 (u64Ops.not v))
+  | .i8 v => some (.i8 (i8Ops.not v))
   | .i32 v => some (.i32 (i32Ops.not v))
   | .i64 v => some (.i64 (i64Ops.not v))
   | .sl _ => none
@@ -400,6 +427,7 @@ def negVal : GoValue → Option GoValue
   | .u8 v => some (.u8 (u8Ops.sub 0 v))
   | .u32 v => some (.u32 (u32Ops.sub 0 v))
   | .u64 v => some (.u64 (u64Ops.sub 0 v))
+  | .i8 v => some (.i8 (i8Ops.sub 0 v))
   | .i32 v => some (.i32 (i32Ops.sub 0 v))
   | .i64 v => some (.i64 (i64Ops.sub 0 v))
   | .sl _ => none
@@ -435,8 +463,10 @@ def negVal : GoValue → Option GoValue
   Equality on arrays, structs and pointers is Go's (`eqComparable`): two
   arrays or structs are equal when their elements or fields are, and two
   pointers when they name the same location. A value that is not
-  comparable in Go -- a slice, an error other than against `nil`, or an
-  array or struct holding one -- is refused, never `false`.
+  comparable in Go -- a slice, or an array or struct holding one -- is
+  refused, never `false`. An error is comparable in Go, but here it is
+  compared only with `nil` (`binVal`); comparing two errors, or an array or
+  struct holding one, is refused, an over-refusal rather than a guess.
 
   `&&` on two bools is `.and`, the operator `&` names on integers (Go has
   no `&` on bools). Both operands are evaluated, which `evalExpr` can do
@@ -489,6 +519,7 @@ def eqComparable : GoValue → GoValue → Option Bool
   | .u8 a, .u8 b => some (a == b)
   | .u32 a, .u32 b => some (a == b)
   | .u64 a, .u64 b => some (a == b)
+  | .i8 a, .i8 b => some (a == b)
   | .i32 a, .i32 b => some (a == b)
   | .i64 a, .i64 b => some (a == b)
   | .bool a, .bool b => some (a == b)
@@ -537,6 +568,7 @@ def binVal (op : GoBinOp) : GoValue → GoValue → Option GoValue
   | .u8 a, .u8 b => applyIntOp u8Ops .u8 op a b
   | .u32 a, .u32 b => applyIntOp u32Ops .u32 op a b
   | .u64 a, .u64 b => applyIntOp u64Ops .u64 op a b
+  | .i8 a, .i8 b => applyIntOp i8Ops .i8 op a b
   | .i32 a, .i32 b => applyIntOp i32Ops .i32 op a b
   | .i64 a, .i64 b => applyIntOp i64Ops .i64 op a b
   -- Go defines == and != on bools and on slice-to-nil only; slice headers are
@@ -585,6 +617,7 @@ def min2Val : GoValue → GoValue → Option GoValue
   | .u8 a, .u8 b => some (.u8 (if u8Ops.lt a b then a else b))
   | .u32 a, .u32 b => some (.u32 (if u32Ops.lt a b then a else b))
   | .u64 a, .u64 b => some (.u64 (if u64Ops.lt a b then a else b))
+  | .i8 a, .i8 b => some (.i8 (if i8Ops.lt a b then a else b))
   | .i32 a, .i32 b => some (.i32 (if i32Ops.lt a b then a else b))
   | .i64 a, .i64 b => some (.i64 (if i64Ops.lt a b then a else b))
   -- Go's `min` is defined on ordered types only.
@@ -696,11 +729,14 @@ mutual
     (`reqNoPtr`, and a tuple writes `uint64`s; see "Where this agrees with
     Go" above). The OLD value can be one, a pointer parameter, and then
     `sameKind (.ptr _) (.u64 _) = false` is what refuses a tuple that
-    targets it. A frame pointer and a heap pointer are the same kind: both
-    are Go's `*T`, so an `hptr` may overwrite a pointer parameter. -/
+    targets it. Pointers are compared by kind only, never by the type they
+    point to: any two pointers, frame or heap, are the same kind, so an
+    `hptr` may overwrite a pointer parameter, and so may a pointer to a
+    value of another type. That is sound for well-typed Go input, where the
+    source's typing (kept by lowering) already rules the second out. -/
 def sameKind : GoValue → GoValue → Bool
   | .u8 _, .u8 _ | .u32 _, .u32 _ | .u64 _, .u64 _
-  | .i32 _, .i32 _ | .i64 _, .i64 _
+  | .i8 _, .i8 _ | .i32 _, .i32 _ | .i64 _, .i64 _
   | .sl _, .sl _ | .bool _, .bool _ | .ptr _, .ptr _
   | .ptr _, .hptr _ _ | .hptr _ _, .ptr _ | .hptr _ _, .hptr _ _
   | .hslice _ _ _ _ _, .hslice _ _ _ _ _ | .err _, .err _ => true
@@ -732,7 +768,7 @@ def GoValue.ptrsBelow (k : Nat) : GoValue → Bool
   | .ptr p => decide (p.frame < k)
   | .arr es => GoValue.ptrsBelowList k es
   | .strct fs => GoValue.ptrsBelowFields k fs
-  | .u8 _ | .u32 _ | .u64 _ | .i32 _ | .i64 _ | .sl _ | .bool _ | .hptr _ _
+  | .u8 _ | .u32 _ | .u64 _ | .i8 _ | .i32 _ | .i64 _ | .sl _ | .bool _ | .hptr _ _
   | .hslice _ _ _ _ _ | .err _ => true
 
 /-- `GoValue.ptrsBelow` over a list of values. -/
@@ -847,6 +883,7 @@ def zeroVal : GoType → Option GoValue
   | .byte | .uint8 => some (.u8 0)
   | .uint32 => some (.u32 0)
   | .uint64 => some (.u64 0)
+  | .int8 => some (.i8 0)
   | .int32 => some (.i32 0)
   | .int64 | .int => some (.i64 0)
   | .slice _ => none
@@ -1460,11 +1497,14 @@ def iterate (step : Nat → State → Except GoPanic (State × Flow))
   constructor so that adding one forces a decision at both.
 
   Pointers and calls were re-examined when they were added: a write through a
-  pointer and a call can change a variable without naming it, so
-  `loopBoundSafe` refuses any body that contains one
-  (`GoStmt.writesIndirectList`), a write to a place rooted at a local counts
-  as rebinding that local, and any write to a location counts as a store
-  write against a bound that loads from one.
+  pointer and a call can change a variable without naming it, so a body that
+  contains one (`GoStmt.writesIndirectList`) is admitted only when no such
+  write can reach the bound or the counter: the bound is a constant, or it
+  reads no location and the body takes the address of none of its
+  variables, and in either case the body never takes the counter's address
+  (`loopBoundSafe`). A write to a place rooted at a local counts as
+  rebinding that local, and any write to a location counts as a store write
+  against a bound that loads from one.
 
   Heap slices were re-examined in the same way. Re-slicing is an expression,
   so a body can change a slice's `len` only by assigning the name that holds

@@ -30,7 +30,7 @@ def refusedAs (s : List SStmt) (construct : String) : Bool :=
 
 /-- `Go.Lower.expr e` refuses, naming `construct`. For the expression forms
     the grammar parses and `lower` refuses (calls other than `len`, `min` and
-    the seven conversions, selectors, `!`, `&`, `/`, `%`, `&&`, `||`). -/
+    the eight conversions, selectors, `!`, `&`, `/`, `%`, `&&`, `||`). -/
 def exprRefusedAs (e : SExpr) (construct : String) : Bool :=
   match Go.Lower.expr e with
   | .ok _ => false
@@ -61,7 +61,7 @@ def exprLowersTo (e : SExpr) (g : GoExpr) : Bool :=
 
 #guard (Go.lower [SStmt.exprStmt (.call (.ident "f") [])]).isOk == false
 #guard refusedAs [SStmt.exprStmt (.call (.ident "f") [])] "exprStmt"
--- A call of anything but `len`, `min` or one of the seven conversions.
+-- A call of anything but `len`, `min` or one of the eight conversions.
 #guard refusedAs [SStmt.ret [.call (.ident "f") [.lit 1]]] "call"
 -- `len` with the wrong arity is not `len`.
 #guard refusedAs [SStmt.ret [.call (.ident "len") []]] "call"
@@ -2061,5 +2061,261 @@ def runMain (mainBody : List SStmt) : Option (Option GoValue × Nat) :=
 end Order
 
 end Points
+
+/-! ## The edwards25519 lookup tables
+
+`Go.lowerProgFn` on the six table functions of tables.go, from their real
+source bodies, in the point set of the section above with the four table
+types and the six table signatures added (`int8` now resolves, so the
+`SelectInto` heads join the signature table). All six lower. Two are pinned
+exactly as theorems: `nafLookupTable5.SelectInto`, whose `*dest =
+v.points[x/2]` is a whole-struct copy through a pointer with an `int8`
+index, and `projLookupTable.FromP3`, whose loop body is the nested chain
+`v.points[i+1].FromP3(tmpP3.fromP1xP1(tmpP1xP1.Add(q, &v.points[i])))`. -/
+
+namespace Tables
+
+open Go.Phase1.Edwards25519.Src
+
+/-- The point set's types and the four table types, as written. -/
+def tys : List STypeDecl := edwards25519LinkTypes ++ edwards25519TablesTypes
+
+set_option maxRecDepth 100000 in
+/-- Their type table. -/
+def tt : TypeTable := typeTabled tys (by decide)
+
+/-- The six table functions, with their bodies. -/
+def tableFns : List (SSig × List SStmt) :=
+  [ (projLookupTableFromP3Sig, projLookupTableFromP3Surface)
+  , (affineLookupTableFromP3Sig, affineLookupTableFromP3Surface)
+  , (nafLookupTable5FromP3Sig, nafLookupTable5FromP3Surface)
+  , (nafLookupTable8FromP3Sig, nafLookupTable8FromP3Surface)
+  , (nafLookupTable5SelectIntoSig, nafLookupTable5SelectIntoSurface)
+  , (nafLookupTable8SelectIntoSig, nafLookupTable8SelectIntoSurface) ]
+
+/-- The point set's signatures and the six. -/
+def sigs : List SSig := edwards25519LinkSigs ++ tableFns.map Prod.fst
+
+set_option maxRecDepth 100000 in
+/-- Their signature table: `x int8` resolves. -/
+def st : SigTable := sigTabled tt sigs (by decide)
+
+set_option maxRecDepth 100000 in
+/-- The package: types as written, struct locals on the heap, and the point
+    set's package variables. -/
+def pk : Pkg :=
+  { ((pkgOfd tt sigs [] (by decide)).withTypes tys).withHeapStructs with
+    globals := edwards25519LinkVarTypes }
+
+/-- `lowerProgFn` in the table package. -/
+def lp (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerProgFn pk tt st sig body
+
+-- `x int8` is `GoType.int8`.
+#guard (st.lookup "nafLookupTable5.SelectInto").map (·.getLast?) = some (some .int8)
+-- All six lower.
+#guard tableFns.all fun (sig, body) => (lp sig body).isOk
+
+/-- `projCached` and the tables' types, resolved. -/
+def projCachedT : GoType :=
+  .strct [("YplusX", Points.eltT), ("YminusX", Points.eltT), ("Z", Points.eltT),
+          ("T2d", Points.eltT)]
+def projTableT : GoType := .strct [("points", .array 8 projCachedT)]
+
+/-- `v.points[i]`, for the receiver `v`. -/
+def pts (i : GoExpr) : GoPlace := .idx (.fld (.deref (.var "v")) "points") i
+
+/-! ### `nafLookupTable5.SelectInto`: an `int8` index
+
+`*dest = v.points[x/2]` stores the element through `dest`: a load of the
+element of the array field through the receiver, indexed by `x/2` at
+`int8` (`Tests/Int8.lean` checks that a negative index stops evaluation). -/
+
+/-- What `nafLookupTable5SelectInto_lower_eq` pins. -/
+def selectInto5Fn : GoFunc :=
+  { params := [("v", .ptr projTableT), ("dest", .ptr projCachedT), ("x", .int8)],
+    body := [.store (.deref (.var "dest")) (.load (pts (.bin .div (.var "x") (.lit 2))))] }
+
+#guard decide (lp nafLookupTable5SelectIntoSig nafLookupTable5SelectIntoSurface = .ok selectInto5Fn)
+theorem nafLookupTable5SelectInto_lower_eq :
+    lp nafLookupTable5SelectIntoSig nafLookupTable5SelectIntoSurface = .ok selectInto5Fn := by
+  decide +kernel
+
+-- `nafLookupTable8.SelectInto` is the same body over 64 `affineCached`s.
+#guard (match lp nafLookupTable8SelectIntoSig nafLookupTable8SelectIntoSurface with
+  | .ok f => f.body == [.store (.deref (.var "dest")) (.load (pts (.bin .div (.var "x") (.lit 2))))]
+  | .error _ => false)
+
+/-! ### `projLookupTable.FromP3`: the nested chain
+
+`tmpP3 := Point{}` and `tmpP1xP1 := projP1xP1{}` have methods called on
+them, so both are declared on the heap and each call receives the heap
+pointer. In the loop, the calls are lifted innermost first: `Add` reads
+`&v.points[i]`, `fromP1xP1` takes its result, and only then does `FromP3`
+write through its receiver `&v.points[i+1]`. Go leaves the order of the
+receiver's evaluation and the inner calls open; it does not matter here,
+because the receiver's address reads only `v` and `i`, which no call can
+change (`i`'s address is never taken and `v` is a parameter), and the
+receiver is an address, so no call can change it either. -/
+
+/-- What `projLookupTableFromP3_lower_eq` pins. -/
+def projFromP3Fn : GoFunc :=
+  { params := [("v", .ptr projTableT), ("q", .ptr Points.pointT)],
+    body := [ .call "projCached.FromP3" [.addr (pts (.lit 0)), .var "q"]
+            , .varDeclHeap "tmpP3" Points.pointT
+            , .varDeclHeap "tmpP1xP1" Points.projP1xP1T
+            , .forCount "i" (.conv .int (.lit 7))
+                [ .callTo (some (.var "%t0")) "projP1xP1.Add"
+                    [Points.ha "tmpP1xP1", .var "q", .addr (pts (.var "i"))]
+                , .callTo (some (.var "%t1")) "Point.fromP1xP1" [Points.ha "tmpP3", .var "%t0"]
+                , .call "projCached.FromP3"
+                    [.addr (pts (.bin .add (.var "i") (.lit 1))), .var "%t1"] ] ] }
+
+#guard decide (lp projLookupTableFromP3Sig projLookupTableFromP3Surface = .ok projFromP3Fn)
+theorem projLookupTableFromP3_lower_eq :
+    lp projLookupTableFromP3Sig projLookupTableFromP3Surface = .ok projFromP3Fn := by
+  decide +kernel
+
+/-! ### Struct temporaries on the heap
+
+In every `FromP3`, `tmpP3`, `tmpP1xP1` and (in the two NAF tables) `q2`
+are declared with `varDeclHeap`, and no frame pointer to any of them is
+passed: each is passed as `&*x`, the heap pointer. -/
+
+/-- The statements of a body, loop bodies included. -/
+def flat : List GoStmt → List GoStmt
+  | [] => []
+  | .forCount i b body :: ss => .forCount i b body :: (flat body ++ flat ss)
+  | s :: ss => s :: flat ss
+
+/-- Is `&x` for a frame local `x` among a call's arguments? -/
+def passesFrame (x : String) : GoStmt → Bool
+  | .call _ args | .callTo _ _ args => args.contains (.addr (.var x))
+  | _ => false
+
+/-- The body declares each of `xs` on the heap and passes none as a frame
+    pointer. -/
+def onHeap (xs : List String) (r : Except Refusal GoFunc) : Bool :=
+  match r with
+  | .ok f =>
+      xs.all fun x =>
+        (flat f.body).any (fun s => match s with
+          | .varDeclHeap y _ => y == x
+          | _ => false)
+        && !(flat f.body).any (passesFrame x)
+        && !(flat f.body).any (fun s => match s with
+          | .varDecl y _ => y == x
+          | _ => false)
+  | .error _ => false
+
+#guard onHeap ["tmpP3", "tmpP1xP1"] (lp projLookupTableFromP3Sig projLookupTableFromP3Surface)
+#guard onHeap ["tmpP3", "tmpP1xP1"] (lp affineLookupTableFromP3Sig affineLookupTableFromP3Surface)
+#guard onHeap ["q2", "tmpP3", "tmpP1xP1"] (lp nafLookupTable5FromP3Sig nafLookupTable5FromP3Surface)
+#guard onHeap ["q2", "tmpP3", "tmpP1xP1"] (lp nafLookupTable8FromP3Sig nafLookupTable8FromP3Surface)
+-- `q2.Add(q, q)` receives `&*q2`, and the loop's `Add` takes `&q2` as `&*q2`.
+#guard (match lp nafLookupTable5FromP3Sig nafLookupTable5FromP3Surface with
+  | .ok f => (flat f.body).contains (.call "Point.Add" [Points.ha "q2", .var "q", .var "q"])
+      && (flat f.body).contains (.callTo (some (.var "%t0")) "projP1xP1.Add"
+            [Points.ha "tmpP1xP1", Points.ha "q2", .addr (pts (.var "i"))])
+  | .error _ => false)
+
+/-! ### The chain's order, observed
+
+A miniature of the chain: `C` holds one `uint64`, `T` holds `[3]C`.
+`c.Set(p)` writes `p.n*10 + 1` into `c`, and `c.Id()` returns `c`.
+`t.Fill()` runs `t.points[i+1].Set(t.points[i].Id())` for `i` = 0, 1, the
+chain's shape: element `i` is read through the inner call's result, and
+element `i+1` written by the outer call. From `points[0].n = 1` that gives
+11 and then 111; had the write landed in element `i`, or before the read,
+the numbers would differ.
+
+Then the refusals of the ordering rule: a call among the arguments that
+could change the receiver's index (`&i` passed) or its base pointer (`&t`
+passed), or a receiver that is read from a cell (a `*C` element of an
+array field) beside a call. In each, Go's freedom to evaluate the receiver
+before or after the inner call could change the result, so lowering
+refuses. -/
+
+namespace Chain
+
+/-- `C`, `T`, and `U`, whose array field holds pointers. -/
+def tysC : List STypeDecl :=
+  [ .defn "C" (.strct [("n", .basic "uint64")])
+  , .defn "T" (.strct [("points", .array 3 (.named none "C"))])
+  , .defn "U" (.strct [("ps", .array 2 (.ptr (.named none "C")))]) ]
+
+def ttC : TypeTable := typeTabled tysC (by decide)
+
+def sigSet : SSig := fromExternal go_sig "func (c *C) Set(p *C)"
+def sigId : SSig := fromExternal go_sig "func (c *C) Id() *C"
+def sigFill : SSig := fromExternal go_sig "func (t *T) Fill()"
+def sigAt : SSig := fromExternal go_sig "func (t *T) pick(p *int) *C"
+def sigAtT : SSig := fromExternal go_sig "func (t *T) pickT(p **T) *C"
+def sigBad : SSig := fromExternal go_sig "func (t *T) Bad()"
+def sigReset : SSig := fromExternal go_sig "func (u *U) reset() *C"
+def sigBadU : SSig := fromExternal go_sig "func (u *U) BadU()"
+def sigMain : SSig := fromExternal go_sig "func main() uint64"
+def sigsC : List SSig :=
+  [sigSet, sigId, sigFill, sigAt, sigAtT, sigBad, sigReset, sigBadU, sigMain]
+
+def stC : SigTable := sigTabled ttC sigsC (by decide)
+def pkC : Pkg := (pkgOfd ttC sigsC [] (by decide)).withTypes tysC
+
+def lpC (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerProgFn pkC ttC stC sig body
+
+def setBody : List SStmt := fromExternal go "c.n = p.n*10 + 1"
+def idBody : List SStmt := fromExternal go "return c"
+def fillBody : List SStmt :=
+  fromExternal go "for i := 0; i < 2; i++ {\n    t.points[i+1].Set(t.points[i].Id())\n}"
+def mainBody : List SStmt :=
+  fromExternal go "t := new(T); var z C; t.points[0].Set(&z); t.Fill(); return t.points[2].n*1000 + t.points[1].n"
+
+/-- Run `main`, when every function lowers and the run returns. -/
+def runMain : Option (Option GoValue) :=
+  match lpC sigSet setBody, lpC sigId idBody, lpC sigFill fillBody, lpC sigMain mainBody with
+  | .ok s, .ok i, .ok f, .ok m =>
+      match runProgWith pkC.inits [("C.Set", s), ("C.Id", i), ("T.Fill", f), ("main", m)] 5
+          "main" [] { env := [], store := { arrays := fun _ => #[] } } with
+      | .ok (v, _) => some v
+      | .error _ => none
+  | _, _, _, _ => none
+
+-- 1, then 11, then 111: element `i` read, element `i+1` written.
+#guard runMain = some (some (.u64 111011))
+-- The lowered loop body: the inner call on `&t.points[i]` first, then the
+-- outer call writing through `&t.points[i+1]`.
+#guard (match lpC sigFill fillBody with
+  | .ok f => f.body ==
+      [ .forCount "i" (.conv .int (.lit 2))
+          [ .callTo (some (.var "%t0")) "C.Id"
+              [.addr (.idx (.fld (.deref (.var "t")) "points") (.var "i"))]
+          , .call "C.Set"
+              [.addr (.idx (.fld (.deref (.var "t")) "points") (.bin .add (.var "i") (.lit 1))),
+               .var "%t0"] ] ]
+  | .error _ => false)
+
+/-- The refusal of the ordering rule. -/
+def orderRefusal : Option (String × String) :=
+  some ("func", "an operand read next to a call in the same statement, which a call " ++
+    "could change (Go leaves the order of the two unspecified)")
+
+def refusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match lpC sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+-- The inner call may change the index: refused.
+#guard refusal sigBad (fromExternal go "var i int; t.points[i].Set(t.pick(&i))") = orderRefusal
+-- The inner call may change the base pointer: refused.
+#guard refusal sigBad (fromExternal go "t.points[0].Set(t.pickT(&t))") = orderRefusal
+-- The receiver is read from a cell the inner call may write: refused.
+#guard refusal sigBadU (fromExternal go "u.ps[0].Set(u.reset())") = orderRefusal
+-- With nothing an inner call could change, the same shapes are accepted.
+#guard refusal sigBad (fromExternal go "var i int; t.points[i].Set(t.points[i+1].Id())") = none
+
+end Chain
+
+end Tables
 
 end Tests.Lower

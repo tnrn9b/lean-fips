@@ -595,7 +595,7 @@ Hint: Additional diagnostic information may be available using the `set_option d
   because `len`, `min` and the conversions were rules with fixed heads and an
   arbitrary call was not. Now: both parse, to `call`, as go/parser reads
   them (the same change spike (c) measured), and `lower` refuses both, since
-  it recognises only `len`, `min` and the seven conversions. -/
+  it recognises only `len`, `min` and the eight conversions. -/
 
 #guard (fromExternal go "ConstantTimeByteEq(v, 0)" : Go.Surface.SExpr)
   = .call (.ident "ConstantTimeByteEq") [.ident "v", .lit 0]
@@ -1679,3 +1679,45 @@ open Go Go.Surface Tests.Lower
   | .ok _ => false)
 
 end GoTest.PointRefusals
+
+/-! ## `int8`: a constant that does not fit is refused, never wrapped
+
+  Go's compiler refuses `int8(200)`, and `x + 200` for `x int8`: an untyped
+  constant must be representable in the type it is given. Both parse and
+  lower to the evaluated tree as they stand (class 3), and the evaluator
+  refuses them, where wrapping would give -56. The same constant at 127
+  fits and evaluates. Where lowering itself gives a constant its type (a
+  declared variable, a returned value), it refuses it by name. -/
+
+namespace GoTest.Int8Refusals
+
+open Go Go.Surface
+
+def rInt8 : State := { env := [("x", .i8 1)], store := rStore }
+
+-- `int8(200)`: lowered as written, refused by the evaluator.
+#guard GoTest.lx (fromExternal go "int8(200)") = .conv .int8 (.lit 200)
+#guard evalExpr rInt8 (GoTest.lx (fromExternal go "int8(200)")) = none
+#guard evalExpr rInt8 (GoTest.lx (fromExternal go "int8(128)")) = none
+#guard evalExpr rInt8 (GoTest.lx (fromExternal go "int8(127)")) = some (.i8 127)
+-- `x + 200`: likewise; `x + 127` wraps at run time, as Go's does.
+#guard GoTest.lx (fromExternal go "x + 200") = .bin .add (.var "x") (.lit 200)
+#guard evalExpr rInt8 (GoTest.lx (fromExternal go "x + 200")) = none
+#guard evalExpr rInt8 (GoTest.lx (fromExternal go "200 + x")) = none
+#guard evalExpr rInt8 (GoTest.lx (fromExternal go "x + 127")) = some (.i8 (-128))
+
+/-- `lowerFn` of `func f(x int8) int8` with this body: the refusal's detail. -/
+def int8FnRefusal (body : List SStmt) : Option String :=
+  match Go.lowerFn [] [] (fromExternal go_sig "func f(x int8) int8") body with
+  | .error r => some r.detail
+  | .ok _ => none
+
+-- A declared `int8` and a returned value give the constant its type in
+-- lowering, which refuses it there.
+#guard int8FnRefusal (fromExternal go "var y int8 = 200; return y")
+  = some "the constant 200 is out of range for its type"
+#guard int8FnRefusal (fromExternal go "return 200")
+  = some "the constant 200 is out of range for its type"
+#guard int8FnRefusal (fromExternal go "var y int8 = 127; return y") = none
+
+end GoTest.Int8Refusals

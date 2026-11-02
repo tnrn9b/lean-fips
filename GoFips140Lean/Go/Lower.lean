@@ -16,10 +16,10 @@
   the builders' refusal `Surface.rejectStmt` (an empty `define`) is reported
   as `"rejectStmt"`, so that it is never counted as a `define`.
 
-  **Recognised by name.** `len`, `min` and the seven basic type names are
+  **Recognised by name.** `len`, `min` and the eight basic type names are
   ordinary identifiers in the surface tree, called like any function, as
   go/parser reads them. `lower` recognises them by identifier and arity:
-  `len(e)` → `.len`, `min(a, b)` → `.min2`, and `T(e)` for one of the seven
+  `len(e)` → `.len`, `min(a, b)` → `.min2`, and `T(e)` for one of the eight
   types → `.conv`. Any other call is refused. So a grammar that produces calls
   generically needs no change here.
 
@@ -44,21 +44,22 @@ namespace Lower
 
 open Surface
 
-/-- One of the seven basic type names of today's fragment. -/
+/-- One of the eight basic type names of today's fragment. -/
 def basicType? : String → Option GoType
   | "byte" => some .byte
   | "uint8" => some .uint8
   | "uint32" => some .uint32
   | "uint64" => some .uint64
+  | "int8" => some .int8
   | "int32" => some .int32
   | "int64" => some .int64
   | "int" => some .int
   | _ => none
 
 /-- A predeclared type name, as a whole function sees it (`resolve`): the
-    seven basic types, `uint`, which is `uint64` on the 64-bit target
+    eight basic types, `uint`, which is `uint64` on the 64-bit target
     Prelude assumption (A1) fixes, and `error`. `lower`, which reads `var x T`
-    without a type table, keeps to the seven (`basicType?`). -/
+    without a type table, keeps to the eight (`basicType?`). -/
 def typeName? (n : String) : Option GoType :=
   match basicType? n with
   | some t => some t
@@ -103,13 +104,13 @@ def compoundOp? : String → Option GoBinOp
 def refuse {α : Type} (construct detail : String) : Except Refusal α :=
   .error { construct, detail }
 
-/-- A `var x T` type: one of the seven basic types. -/
+/-- A `var x T` type: one of the eight basic types. -/
 def varType : SType → Except Refusal GoType
   | .basic n =>
       match basicType? n with
       | some t => .ok t
-      | none => refuse "varDecl" s!"type {n} (want one of the seven basic types)"
-  | _ => refuse "varDecl" "type (want one of the seven basic types)"
+      | none => refuse "varDecl" s!"type {n} (want one of the eight basic types)"
+  | _ => refuse "varDecl" "type (want one of the eight basic types)"
 
 mutual
 
@@ -443,9 +444,9 @@ namespace Lower
 
 open Surface
 
-/-- One of the seven basic types: the targets of a named integer conversion. -/
+/-- One of the eight basic types: the targets of a named integer conversion. -/
 def isIntType : GoType → Bool
-  | .byte | .uint8 | .uint32 | .uint64 | .int32 | .int64 | .int => true
+  | .byte | .uint8 | .uint32 | .uint64 | .int8 | .int32 | .int64 | .int => true
   | _ => false
 
 /-- The refusal for a type name that is neither basic nor declared. -/
@@ -460,7 +461,7 @@ def resolve (tt : TypeTable) : SType → Except Refusal GoType
   | .basic n =>
       match basicType? n with
       | some t => .ok t
-      | none => refuse "basic" s!"type {n} (want one of the seven basic types)"
+      | none => refuse "basic" s!"type {n} (want one of the eight basic types)"
   | .named p n =>
       match p, basicType? n with
       | none, some t => .ok t
@@ -523,7 +524,7 @@ def resolveDecl (ds : List STypeDecl) : Nat → SType → Except Refusal GoType
   | _ + 1, .basic n =>
       match basicType? n with
       | some t => .ok t
-      | none => refuse "basic" s!"type {n} (want one of the seven basic types)"
+      | none => refuse "basic" s!"type {n} (want one of the eight basic types)"
   | k + 1, .named p n =>
       match p, basicType? n with
       | none, some t => .ok t
@@ -741,6 +742,7 @@ def litFits (t : GoType) (n : Nat) : Bool :=
   | .byte | .uint8 => n < 2 ^ 8
   | .uint32 => n < 2 ^ 32
   | .uint64 => n < 2 ^ 64
+  | .int8 => n < 2 ^ 7
   | .int32 => n < 2 ^ 31
   | .int64 | .int => n < 2 ^ 63
   | _ => false
@@ -893,6 +895,7 @@ def stypeOf : GoType → SType
   | .uint8 => .basic "uint8"
   | .uint32 => .basic "uint32"
   | .uint64 => .basic "uint64"
+  | .int8 => .basic "int8"
   | .int32 => .basic "int32"
   | .int64 => .basic "int64"
   | .int => .basic "int"
@@ -947,6 +950,7 @@ def zeroLit : GoType → Option GoExpr
   | .uint8 => some (.conv .uint8 (.lit 0))
   | .uint32 => some (.conv .uint32 (.lit 0))
   | .uint64 => some (.conv .uint64 (.lit 0))
+  | .int8 => some (.conv .int8 (.lit 0))
   | .int32 => some (.conv .int32 (.lit 0))
   | .int64 => some (.conv .int64 (.lit 0))
   | .int => some (.conv .int (.lit 0))
@@ -1114,16 +1118,36 @@ def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
               cmpOk tt sc op l' r'
               return .bin o l' r'
       | none => refuse "binop" s!"operator {op}"
-  | .index s i => do
-      let i' ← fexpr tt sc i
+  | .index s i =>
       match s with
-      | .ident x =>
+      | .ident x => do
+          let i' ← fexpr tt sc i
           match nameType tt sc x with
           | some (.ptr (.array _ _)) => return .load (.idx (.deref (.var x)) i')
           | some (.array _ _) => return .load (.idx (.var x) i')
           | some (.slice _) => return .index (.var x) i'
           | _ => refuse "index" s!"index of {x} (want a pointer to an array, an array or a slice)"
-      | _ => refuse "index" "indexed operand (want a name)"
+      -- An element of a field or of an element, `v.points[i]` or
+      -- `a[i][j]`: the operand's place followed by its declared types
+      -- (`splace`), as for a field of one (`.sel` below), then the element,
+      -- as `splace` takes it. The index is read as a count, so a negative
+      -- one stops evaluation, as Go panics.
+      | .sel _ _ | .index _ _ => do
+          let (p, t) ← splace tt sc "index" s
+          let i' ← fexpr tt sc i
+          match t with
+          | .ptr u =>
+              match arrayElem? sc.pkg u with
+              | some _ => return .load (.idx (.deref (placeValue p)) i')
+              | none => refuse "index" "an index of a pointer to a type that is not an array"
+          | .slice _ =>
+              if sc.prog then return .load (.sliceIdx (placeValue p) i')
+              else refuse "index" "an element of a slice that is not a name (only in a program)"
+          | _ =>
+              match arrayElem? sc.pkg t with
+              | some _ => return .load (.idx p i')
+              | none => refuse "index" "an index of an operand that is not an array, a pointer to one or a slice"
+      | _ => refuse "index" "indexed operand (want a name, a field or an element)"
   -- `errors.New(s)` for a constant string `s`, matched before the
   -- arguments are translated (a string constant is no value elsewhere); no
   -- local is named `errors` (`nameOk`).
