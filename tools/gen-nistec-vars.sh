@@ -2,7 +2,8 @@
 # Regenerate GoFips140Lean/Phase1/NistecVars.lean: the limbs of the nistec
 # package variables `_p224B`, `_p256B`, `_p384B` and `_p521B`, the curve
 # constant b of each curve, as Go's own `pNNNB()` leaves them (`SetBytes` on
-# the bytes written in p224.go, p256.go, p384.go and p521.go).
+# the bytes written in p224.go, p256.go, p384.go and p521.go), and known
+# answers for nistec's helper p256Square(e, x, n) at the edge of its loop.
 #
 # Requires a Go toolchain. The generator, tools/kat/zz_nistec_vars_gen_test.go,
 # is compiled INSIDE the real package crypto/internal/fips140/nistec, so the
@@ -138,6 +139,11 @@ cat <<EOF
   the pinned file, and that its limbs spell an integer below p, the form
   in which one limb vector has that encoding. NOTES.md records what is left
   assumed.
+
+  After them, known answers for nistec's helper \`p256Square(e, x, n)\`
+  (written \`nistecP256Square\` in the translation), run by Go at the edge of
+  its loop, n = -1, 0, 1 and 2, and once with \`e\` and \`x\` the same
+  Element; Tests/NistecVars.lean checks the translated helper against them.
 
   Provenance
     go version   $(go env GOVERSION)

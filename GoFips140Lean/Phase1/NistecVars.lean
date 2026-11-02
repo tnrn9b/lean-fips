@@ -20,6 +20,11 @@
   in which one limb vector has that encoding. NOTES.md records what is left
   assumed.
 
+  After them, known answers for nistec's helper `p256Square(e, x, n)`
+  (written `nistecP256Square` in the translation), run by Go at the edge of
+  its loop, n = -1, 0, 1 and 2, and once with `e` and `x` the same
+  Element; Tests/NistecVars.lean checks the translated helper against them.
+
   Provenance
     go version   go1.24.13
     GOARCH       arm64
@@ -68,5 +73,24 @@ def p384BLimbs : Vector UInt64 6 :=
     them. -/
 def p521BLimbs : Vector UInt64 9 :=
   #v[9229112929290838919, 8716614342792292383, 9483096404820661786, 13658055788812163295, 17341968657109368649, 18004364661793192068, 8597773255975950730, 1137525115498218144, 77]
+
+/-- The limbs of the P-256 Element 1, `new(fiat.P256Element).One()`, the
+    receiver `p256Square` starts from below. -/
+def p256OneLimbs : Vector UInt64 4 :=
+  #v[1, 18446744069414584320, 18446744073709551615, 4294967294]
+
+/-- nistec's `p256Square(e, x, n)` run by Go with `x` = `_p256B` and `e`
+    starting at 1: each `n` with the limbs `e` holds after the call. -/
+def p256SquareKAT : List (Int × Vector UInt64 4) :=
+  [ (-1, #v[1707770729001362596, 18063878723139358968, 14155388386757265186, 1313957630947564852])
+  , (0, #v[1707770729001362596, 18063878723139358968, 14155388386757265186, 1313957630947564852])
+  , (1, #v[1707770729001362596, 18063878723139358968, 14155388386757265186, 1313957630947564852])
+  , (2, #v[7472197811258329140, 9270647380946890827, 11999470611126376486, 13894737579584538331])
+  ]
+
+/-- `p256Square(a, a, 2)` run by Go, `a` starting at `_p256B`: the limbs
+    `a` holds after the call. -/
+def p256SquareAlias2 : Vector UInt64 4 :=
+  #v[7472197811258329140, 9270647380946890827, 11999470611126376486, 13894737579584538331]
 
 end Go.Phase1.Nistec.Vars

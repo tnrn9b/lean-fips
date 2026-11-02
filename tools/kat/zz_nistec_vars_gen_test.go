@@ -4,7 +4,8 @@
 // `_p384B` and `_p521B` as the package's own `p224B()`, `p256B()`, `p384B()`
 // and `p521B()` leave them (their `sync.Once` calls the field's `SetBytes` on
 // the bytes written in p224.go, p256.go, p384.go and p521.go), so the values
-// come from the stdlib code itself.
+// come from the stdlib code itself. It also prints known answers for nistec's
+// helper p256Square(e, x, n) at the edge of its loop (n = -1, 0, 1, 2).
 //
 // The limbs of a fiat Element are unexported in package fiat, so they are
 // read through unsafe.Pointer as the [n]uint64 the struct is laid out as (one
@@ -95,6 +96,34 @@ func TestGenNistecVars(t *testing.T) {
 		e, f := p521B(), new(fiat.P521Element)
 		emit("521", zzCheck(t, "P521Element", unsafe.Sizeof(*e), 9, e, unsafe.Pointer(e), f,
 			unsafe.Pointer(f)))
+	}
+	// Known answers for nistec's helper p256Square(e, x, n), which squares x
+	// into e and then squares e n-1 more times: x is _p256B, e starts at 1
+	// (so a result that left e alone would show), and n runs over -1, 0, 1
+	// and 2, the loop's edge; then once with e and x the same Element.
+	{
+		x := p256B()
+		one := new(fiat.P256Element).One()
+		l4 := func(e *fiat.P256Element) []uint64 { return zzLimbs(unsafe.Pointer(e), 4) }
+		fmt.Fprintf(&b, "/-- The limbs of the P-256 Element 1, `new(fiat.P256Element).One()`, the\n")
+		fmt.Fprintf(&b, "    receiver `p256Square` starts from below. -/\n")
+		fmt.Fprintf(&b, "def p256OneLimbs : Vector UInt64 4 :=\n  %s\n\n", zzVec(l4(one)))
+		fmt.Fprintf(&b, "/-- nistec's `p256Square(e, x, n)` run by Go with `x` = `_p256B` and `e`\n")
+		fmt.Fprintf(&b, "    starting at 1: each `n` with the limbs `e` holds after the call. -/\n")
+		fmt.Fprintf(&b, "def p256SquareKAT : List (Int × Vector UInt64 4) :=\n")
+		sep := "[ "
+		for _, n := range []int{-1, 0, 1, 2} {
+			e := new(fiat.P256Element).One()
+			p256Square(e, x, n)
+			fmt.Fprintf(&b, "  %s(%d, %s)\n", sep, n, zzVec(l4(e)))
+			sep = ", "
+		}
+		fmt.Fprintf(&b, "  ]\n\n")
+		a := new(fiat.P256Element).Set(x)
+		p256Square(a, a, 2)
+		fmt.Fprintf(&b, "/-- `p256Square(a, a, 2)` run by Go, `a` starting at `_p256B`: the limbs\n")
+		fmt.Fprintf(&b, "    `a` holds after the call. -/\n")
+		fmt.Fprintf(&b, "def p256SquareAlias2 : Vector UInt64 4 :=\n  %s\n\n", zzVec(l4(a)))
 	}
 	text := strings.TrimSuffix(b.String(), "\n")
 	if err := os.WriteFile(out, []byte(text), 0o644); err != nil {
