@@ -6174,3 +6174,24 @@ above, in both columns):
 | `slices_kat_kernel` | 7.71 s; 3.50 GB | 7.66 s, 7.49 s; 3.50 GB |
 | `ed25519_kat_kernel` | 6.53 s; 3.16 GB | 6.71 s, 6.43 s; 3.16 GB |
 | `p256_kat_kernel`, limit 400000 | 24.9 s; 7.65 GB | 25.0 s, 24.8 s; 7.67 GB; limit unchanged |
+
+## The nistec points
+
+### Loading the curve constant b
+
+Each curve's `_pNNNB` is put in its heap cell by `loadState`
+(GoFips140Lean/Phase1/NistecProg.lean), a harness step outside the trusted
+files, not by `Go.runProgWith`. The reason is that a fiat Element holds an
+array, and no `GoExpr` literal writes an array, so `allocGlobals` cannot be
+given the initialiser. `loadState` is `allocGlobals` with the values given
+instead of expressions: each variable gets a new cell after the operands,
+`State.globals` comes out last variable first, and a repeated name and a
+value holding a frame pointer are refused.
+
+Guards in NistecProg.lean pin it:
+- each curve's variables have distinct names and no frame pointer;
+- on two variables an expression can write, `loadState` gives the same
+  heap and `State.globals` as `allocGlobals`, after operands;
+- both refuse a repeated name.
+
+What `_pNNNB` holds is checked separately, in Tests/NistecVars.lean.

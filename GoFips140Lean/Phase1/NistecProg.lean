@@ -182,16 +182,33 @@ def p521Vars : List (String × GoValue) :=
 
 /-! ## The harness -/
 
+/-- The state with the operands `ops` as heap cells 0, 1, … and nothing
+    else, the state `Go.allocGlobals` starts from below. -/
+def opsState (ops : List GoValue) : State :=
+  { env := [], store := { arrays := fun _ => #[] }, heap := ops }
+
+/-- `Go.allocGlobals` with each initialiser's value given rather than an
+    expression: each variable in turn gets a new cell at the end of the heap,
+    recorded by prepending `(x, cell)` to `State.globals`, so the list comes
+    out last variable first, as `allocGlobals` leaves it. A name already
+    bound, and a value with a frame pointer in it (`GoValue.hasPtr`, the test
+    `reqNoPtr` makes), are refused, as `allocGlobals` refuses them. A fiat
+    Element holds an array, which no `GoExpr` literal writes, so
+    `allocGlobals` itself cannot load `_pNNNB`; the guards after `runNistec`
+    compare the two on variables an expression can write. -/
+def allocVals (st : State) : List (String × GoValue) → Option State
+  | [] => some st
+  | (x, v) :: vs =>
+      if (st.globals.lookup x).isSome || v.hasPtr then none
+      else allocVals
+        { st with heap := st.heap ++ [v], globals := (x, st.heap.length) :: st.globals } vs
+
 /-- The state a run starts from: the operands `ops` as heap cells 0, 1, …,
-    then each package variable of `vars` in its own cell, in order, recorded
-    in `State.globals`, where `global x` finds it. This is the state
-    `Go.runProgWith` would build had the initialiser a literal; a fiat
-    Element holds an array, which no `GoExpr` literal writes, so the cells
-    are given as values. -/
-def loadState (vars : List (String × GoValue)) (ops : List GoValue) : State :=
-  { env := [], store := { arrays := fun _ => #[] }, heap := ops ++ vars.map Prod.snd,
-    globals := (List.range vars.length).zip (vars.map Prod.fst) |>.map
-      fun (i, x) => (x, ops.length + i) }
+    then the package variables of `vars`, each in its own cell, in order
+    (`allocVals`). `none` if a name repeats or a value holds a frame
+    pointer. -/
+def loadState (vars : List (String × GoValue)) (ops : List GoValue) : Option State :=
+  allocVals (opsState ops) vars
 
 /-- The call depth the deepest function needs, six (`pNNNSqrt` →
     `Equal` → `Bytes` → `bytes` → `<curve>FromMontgomery` →
@@ -200,22 +217,26 @@ def nistecFuel : Nat := 7
 
 /-- Run function `fn` of `prog` with the package variables `vars`, on the
     arguments `args`, the operands `ops` on the heap (`loadState`). The value
-    `fn` returned, if any, and the state after it returned; `none` unless it
-    returns normally within `fuel`. -/
+    `fn` returned, if any, and the state after it returned; `none` unless the
+    variables load and `fn` returns normally within `fuel`. -/
 def runNistec (prog : Program) (vars : List (String × GoValue)) (fn : String)
     (args : List GoValue) (ops : List GoValue := []) (fuel : Nat := nistecFuel) :
-    Option (Option GoValue × State) :=
-  match runProg prog fuel fn args (loadState vars ops) with
+    Option (Option GoValue × State) := do
+  match runProg prog fuel fn args (← loadState vars ops) with
   | .ok r => some r
   | .error _ => none
 
-/-- The reason a run stopped abnormally, or `none` if it returned. -/
+/-- The reason a run stopped abnormally, or `none` if it returned; a
+    refusal to load the variables is `.typeError`, as `allocGlobals` gives. -/
 def nistecPanic (prog : Program) (vars : List (String × GoValue)) (fn : String)
     (args : List GoValue) (ops : List GoValue := []) (fuel : Nat := nistecFuel) :
     Option GoPanic :=
-  match runProg prog fuel fn args (loadState vars ops) with
-  | .ok _ => none
-  | .error p => some p
+  match loadState vars ops with
+  | none => some .typeError
+  | some st =>
+    match runProg prog fuel fn args st with
+    | .ok _ => none
+    | .error p => some p
 
 /-- The elements of the heap slice `v` in `st`, as bytes. -/
 def sliceBytes (st : State) : GoValue → Option (List UInt8)
@@ -230,7 +251,7 @@ def sliceBytes (st : State) : GoValue → Option (List UInt8)
 def elementBytesAt (prog : Program) (vars : List (String × GoValue)) (ty : String)
     (ops : List GoValue) (c : Nat) : Option (List UInt8) := do
   let (r, st) ← runNistec prog vars s!"{ty}.Bytes" [.hptr c []] ops
-  let before ← (loadState vars ops).heap[c]?
+  let before ← (← loadState vars ops).heap[c]?
   let after ← st.heap[c]?
   if after == before then sliceBytes st (← r) else none
 
@@ -261,5 +282,39 @@ def zeroElement (n : Nat) : GoValue := NistecFiat.elementValue (Vector.replicate
   [zeroElement 4, zeroElement 4] 6 = none
 #guard nistecPanic p256Prog p256Vars "p256Sqrt" [.hptr 0 [], .hptr 1 []]
   [zeroElement 4, zeroElement 4] 5 = some .outOfFuel
+
+/-! ### Loading the package variables, against `allocGlobals`
+
+  Each curve's variables have distinct names and no frame pointer, so
+  `loadState` accepts them. On variables whose initialisers an expression
+  can write, two of them so that their order shows, `loadState` gives the
+  heap and `State.globals` that `Go.allocGlobals` gives, after operands; and
+  both refuse a repeated name and a frame pointer. -/
+
+#guard [p224Vars, p256Vars, p384Vars, p521Vars].all fun vs =>
+  allDistinct (vs.map Prod.fst) && vs.all (fun (_, v) => !v.hasPtr) &&
+  (loadState vs [zeroElement 4]).isSome
+
+/-- Two initialisers an expression writes, and their values. -/
+def layoutExprs : List (String × GoExpr) :=
+  [("_a", .conv .uint64 (.lit 7)), ("_b", .strctLit [("x", .conv .uint64 (.lit 9))])]
+def layoutVals : List (String × GoValue) :=
+  [("_a", .u64 7), ("_b", .strct [("x", .u64 9)])]
+
+/-- The heap and globals of a state. -/
+def layoutOf (st : State) : List GoValue × List (String × Nat) := (st.heap, st.globals)
+
+#guard (loadState layoutVals [zeroElement 4, zeroElement 6]).map layoutOf ==
+  (match allocGlobals (opsState [zeroElement 4, zeroElement 6]) layoutExprs with
+   | .ok st => some (layoutOf st)
+   | .error _ => none)
+-- The globals come out last variable first, cells 2 and 3 after two operands.
+#guard (loadState layoutVals [zeroElement 4, zeroElement 6]).map (·.globals) ==
+  some [("_b", 3), ("_a", 2)]
+-- A repeated name, and a frame pointer, are refused by both.
+#guard (loadState [("_a", .u64 1), ("_a", .u64 2)] []).isNone &&
+  (match allocGlobals (opsState []) [("_a", .conv .uint64 (.lit 1)), ("_a", .conv .uint64 (.lit 2))]
+   with | .ok _ => false | .error _ => true)
+#guard (loadState [("_a", .ptr ⟨0, "v", []⟩)] []).isNone
 
 end Go.Phase1.Nistec
