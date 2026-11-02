@@ -344,4 +344,71 @@ def freshSt : State := { st0 with env := [("v", .u64 1)], heap := [.hptr 0 []] }
 #guard heapOf (runProg freshProg 5 "heapStoredH" [.hptr 0 []] freshSt)
   = some [.hptr 1 [], .u64 0]
 
+/-! ## Taking an address checks that the location exists
+
+  Go panics on `&a[i]` with `i` out of range when the address is taken,
+  whether or not the pointer is ever used. `&p` reads the location `p`
+  names and gives no result if there is none; a pointer that is never
+  dereferenced is still checked. -/
+
+/-- `a` is a frame array of three `uint64`s. -/
+def arrSt : State := { st0 with env := [("a", .arr [.u64 0, .u64 0, .u64 0])] }
+
+-- addr/frame/len: `&a[3]`, one past the end, gives no result.
+#guard evalExpr arrSt (.addr (.idx (.var "a") (.lit 3))) = none
+-- addr/frame/len-1: `&a[2]`, the last element, is a pointer to it.
+#guard evalExpr arrSt (.addr (.idx (.var "a") (.lit 2))) = some (.ptr ⟨0, "a", [.idx 2]⟩)
+-- addr/frame/whole: `&a` itself.
+#guard evalExpr arrSt (.addr (.var "a")) = some (.ptr ⟨0, "a", []⟩)
+-- addr/frame/unbound: `&x` for a name the frame does not hold gives no result.
+#guard evalExpr arrSt (.addr (.var "x")) = none
+
+/-- `s` points to heap cell 0, a struct whose field `f` is an array of two
+    `uint64`s. -/
+def fSt : State :=
+  { st0 with env := [("s", .hptr 0 [])],
+             heap := [.strct [("f", .arr [.u64 0, .u64 0])]] }
+
+/-- `&s.f[i]`, through the heap pointer `s`. -/
+def sfAddr (i : Nat) : GoExpr := .addr (.idx (.fld (.deref (.var "s")) "f") (.lit i))
+
+-- addr/heap/len: `&s.f[2]` gives no result.
+#guard evalExpr fSt (sfAddr 2) = none
+-- addr/heap/len-1: `&s.f[1]` is a heap pointer to the element.
+#guard evalExpr fSt (sfAddr 1) = some (.hptr 0 [.fld "f", .idx 1])
+-- addr/heap/field: a field the struct does not have gives no result.
+#guard evalExpr fSt (.addr (.fld (.deref (.var "s")) "g")) = none
+-- addr/heap/dangling: a cell past the end of the heap gives no result.
+#guard evalExpr { fSt with env := [("s", .hptr 5 [])] } (sfAddr 0) = none
+
+/-! ### An address passed to a callee that ignores it
+
+  `ignore(p *uint64)` returns at once. `v := new(T)` with
+  `T struct { points [2]uint64 }`, then `ignore(&v.points[i])`, then
+  `return 1`. Out of range, the run stops where Go panics, though nothing
+  reads through the pointer; the frame array `w` likewise. -/
+
+def pointsT : GoType := .strct [("points", .array 2 .uint64)]
+
+def ignoreProg (i : Nat) : Program :=
+  [ ("ignore", { params := [("p", .ptr .uint64)], body := [.retVoid] })
+  , ("heap", { params := []
+             , body := [ .define "v" (.newObj pointsT)
+                       , .call "ignore"
+                           [.addr (.idx (.fld (.deref (.var "v")) "points") (.lit i))]
+                       , .ret (u64 1) ] })
+  , ("frame", { params := []
+              , body := [ .varDecl "w" (.array 2 .uint64)
+                        , .call "ignore" [.addr (.idx (.var "w") (.lit i))]
+                        , .ret (u64 1) ] }) ]
+
+-- addr/call/heap/len: `ignore(&v.points[2])` stops.
+#guard panOf (runProg (ignoreProg 2) 5 "heap" [] st0) = some .typeError
+-- addr/call/heap/len-1: `ignore(&v.points[1])` returns.
+#guard retOf (runProg (ignoreProg 1) 5 "heap" [] st0) = some (some (.u64 1))
+-- addr/call/frame/len: `ignore(&w[2])` stops.
+#guard panOf (runProg (ignoreProg 2) 5 "frame" [] st0) = some .typeError
+-- addr/call/frame/len-1: `ignore(&w[1])` returns.
+#guard retOf (runProg (ignoreProg 1) 5 "frame" [] st0) = some (some (.u64 1))
+
 end Tests.Heap

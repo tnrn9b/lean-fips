@@ -1069,6 +1069,13 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  5bb795e0... 2026-11-02: `&p` checks that the location
+#                   exists: `evalExpr`'s `.addr` arm reads it (`readLoc`)
+#                   and gives no result if the read fails, so `&a[len]`
+#                   stops where Go panics even when the pointer is never
+#                   used. Only results that were not Go's become refusals;
+#                   every other result is unchanged. `resolvePlace`'s
+#                   docstring corrected to match. Before that:
 #   Semantics.lean  f610373b... 2026-11-01: `int8`: the operator record
 #                   `i8Ops`, its literal bound (`coerceLit`, `n < 2 ^ 7`),
 #                   shift count, shifts (arithmetic `>>`, saturating at 8),
@@ -1305,7 +1312,7 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "33786b9f9622a535d9c6f6436ccb0c87e05faaee2cd2d0460ceb9ccc29d9cb01  GoFips140Lean/Go/Prelude.lean"
-  "f610373b2ad5ba72316f0274712e177ab1d2797282e786e28f6d1c68b7a94ece  GoFips140Lean/Go/Semantics.lean"
+  "5bb795e076d999004c6909274844ab3909099abbc98d363fc6e767f2e458e4f1  GoFips140Lean/Go/Semantics.lean"
   "f7d8f01b951de49f129a50037879caa1e20a5d9621e4b7c43ba88134fabb4257  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "587caccb69e752b3ad6f275cf7ebd7e309f385f117288c09ee673ee1d8c2d8bb  GoFips140Lean/Go/Analysis.lean"

@@ -198,7 +198,10 @@ before the call, and bounds-checked": the index of `&v.points[i]` or of
 the receiver `v.points[i+1]` is evaluated once, before the call, and its
 bound is checked when the element is read or written through the pointer,
 not when the address is formed. Every target reads or writes through each
-such pointer, so each run stops where Go panics.
+such pointer, so each run stops where Go panics. Since then the evaluator
+also checks the location when the address is taken (`&p` reads it and
+gives no result if it does not exist), so an address formed out of range
+stops the run even if it is never used.
 
 **Fuel.** A table's `FromP3` is eight calls deep with the harness's call,
 one deeper than any point function, so the point program's fuel

@@ -5954,13 +5954,14 @@ The rest was already lowered:
   pointer, with an `int8` index.
 * A method call on an element of an array field (`v.points[i+1].FromP3(…)`)
   and `&v.points[i]` as an argument are `hptr` places with a field step and
-  an index step, the index evaluated once. The bound is checked when the
-  element is read or written through the pointer, not when the address is
-  formed; every target reads or writes through each such pointer (`FromP3`
-  writes through the receiver, `Add` and `AddAffine` read through
-  `&v.points[i]`), so each run stops where Go panics. An address formed out
-  of range and never used would give a result where Go panics; no target
-  has the form.
+  an index step, the index evaluated once. As built, the bound was checked
+  when the element was read or written through the pointer, not when the
+  address was formed; every target reads or writes through each such
+  pointer (`FromP3` writes through the receiver, `Add` and `AddAffine` read
+  through `&v.points[i]`), so each run stopped where Go panics. An address
+  formed out of range and never used gave a result where Go panics, though
+  no target has the form. That is fixed: the bound is now also checked when
+  the address is taken (see "The bound of a taken address" below).
 * The nested chain `v.points[i+1].FromP3(tmpP3.fromP1xP1(
   tmpP1xP1.Add(q, &v.points[i])))` uses the existing call lifting,
   innermost first, as Go calls them.
@@ -6120,3 +6121,54 @@ the profiler on that declaration alone, one job at a time; the whole
 
 `p256_kat_kernel` keeps its limit of 400000 heartbeats; the other kernel
 checks run at the default.
+
+### The bound of a taken address
+
+Go panics on `&a[i]` with `i` out of range when the address is taken,
+whether or not the pointer is used afterwards. The evaluator used to check
+an index only when the location was read or written, so `&a[len]` that was
+never dereferenced gave a value where Go panics. That contradicted "when
+the evaluator returns a value, it is Go's value", though no target has the
+form (see "The lowering for the tables").
+
+Fixed in `Semantics.lean` (re-pinned once, f610373b… to 5bb795e0…, with a
+history line in tools/check-axioms.sh): `evalExpr`'s `.addr p` arm resolves
+`p`, reads the location (`readLoc`) and gives the pointer only if the read
+succeeds. An index past the end, a missing field, an unbound variable or a
+cell past the end of the heap gives no result. This only turns values Go
+does not have into refusals; no result that was Go's changes. The
+docstring of `resolvePlace` now says that `&p` checks the location. The
+narrower alternative (checking only each index step against its array's
+length) was not needed: the full read costs no measurable kernel time.
+
+Tests/Heap.lean pins it: `&a[3]` of a three-element frame array, `&s.f[2]`
+through a heap pointer, a missing field and a dangling cell give no result;
+`&a[2]` and `&s.f[1]` give the pointer; and a program that passes
+`&v.points[2]` (heap) or `&w[2]` (frame) to a callee that returns at once
+stops, while index 1 returns. Seven of these `#guard`s fail on the old
+`Semantics.lean`, and the controls pass on both.
+
+No trusted file other than `Semantics.lean` changed, and no theorem
+statement changed. The `repr` of every library constant of type `GoFunc`,
+`List GoStmt` or `Program` (229: 179, 32 and 18) was byte-identical before
+and after. Every KAT module was rebuilt and passes; the planted bugs are
+all caught as before.
+
+Kernel times, the profiler's "type checking" figure in a scratch copy of
+the file with the profiler on that declaration alone, one job at a time;
+the whole `lean` process's peak memory for the KAT theorems. Both columns
+were taken on the same day, the first with the old `Semantics.lean`
+rebuilt in place (the machine ran about 10 % slower than for the table
+above, in both columns):
+
+| check | before | after (two runs) |
+|---|---|---|
+| `eval_mul_lit` | 4.52 s | 4.48 s, 4.55 s |
+| `p256Mul_eval` | 4.44 s | 4.42 s, 4.37 s |
+| `add64_source` | 47.1 ms | 50.6 ms, 50.5 ms |
+| `point_vars_kernel` | 20.6 s; 6.51 GB | 20.8 s, 20.6 s; 6.53 GB |
+| `points_kat_kernel` | 22.4 s; 6.93 GB | 22.5 s, 22.2 s; 6.94 GB |
+| `tables_kat_kernel` | 1.48 s; 1.90 GB | 1.50 s, 1.45 s; 1.90 GB |
+| `slices_kat_kernel` | 7.71 s; 3.50 GB | 7.66 s, 7.49 s; 3.50 GB |
+| `ed25519_kat_kernel` | 6.53 s; 3.16 GB | 6.71 s, 6.43 s; 3.16 GB |
+| `p256_kat_kernel`, limit 400000 | 24.9 s; 7.65 GB | 25.0 s, 24.8 s; 7.67 GB; limit unchanged |

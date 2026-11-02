@@ -1137,8 +1137,16 @@ def evalExpr (st : State) : GoExpr → Option GoValue
           let av ← evalExpr st a
           min2Val av (← coerceLit n av)
       | none, none => do min2Val (← evalExpr st a) (← evalExpr st b)
-  -- `&p`: the location `p` names, as a pointer value.
-  | .addr p => do some (← resolvePlace st p).toValue
+  -- `&p`: the location `p` names, as a pointer value, once the location is
+  -- known to exist. Go panics on `&a[i]` with `i` out of range when the
+  -- address is taken, whether or not the pointer is ever used, so the
+  -- location is read here and the value discarded; an index past the end, a
+  -- missing field, an unbound variable or a cell past the end of the heap
+  -- gives no result.
+  | .addr p => do
+      let q ← resolvePlace st p
+      let _ ← readLoc st q
+      some q.toValue
   -- The value at the location `p` names.
   | .load p => do readLoc st (← resolvePlace st p)
   -- `new(T)` allocates and `global x` reads the package variable table: each
@@ -1157,8 +1165,10 @@ def evalExpr (st : State) : GoExpr → Option GoValue
 /-- The location a place names, without reading it. `var x` is `x` in the
     CURRENT frame; `deref e` is wherever the pointer `e` evaluates to points,
     which may be a caller's frame or a heap cell. An index is read as a
-    `Nat`, as for slices; it is checked against the array's length when the
-    location is read or written, not here. -/
+    `Nat`, as for slices; it is not checked against the array's length here.
+    It is checked when the location is read or written, and when its address
+    is taken: `&p` (`evalExpr`'s `.addr` arm) reads the location and gives
+    no result unless it exists. -/
 def resolvePlace (st : State) : GoPlace → Option Loc
   | .var x => some (.frame ⟨st.frames.length, x, []⟩)
   | .idx p i => do
