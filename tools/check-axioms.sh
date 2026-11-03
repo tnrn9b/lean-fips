@@ -607,6 +607,10 @@ THEOREMS=(
   "Go.Gate.Bits.bitsAdd64_source"
   "Go.Gate.Bits.bitsSub64_source"
   "Go.Gate.Bits.bitsMul64_source"
+  # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
+  # at every fuel.
+  "Go.Compose.stubbed_eq"
+  "Go.Compose.stubbed_zero"
 )
 
 # ---------------------------------------------------------------------------

@@ -58,3 +58,4 @@ import GoFips140Lean.Gate.P256Rows
 import GoFips140Lean.Gate.P256Eval
 import GoFips140Lean.Gate.P256
 import GoFips140Lean.Gate.Bits
+import GoFips140Lean.Compose.Calls
