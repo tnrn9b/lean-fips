@@ -8,7 +8,7 @@
   multiplication its second operand below p, squaring its operand, addition
   and subtraction both. Each curve's `dec_montMul`, `dec_montSquare`,
   `dec_modAdd` and `dec_modSub` (Spec/Curve.lean) are exactly that
-  (`c224.fieldOk`, `c256.fieldOk`, `c384.fieldOk`).
+  (`c224.fieldOk`, `c256.fieldOk`, `c384.fieldOk`, `c521.fieldOk`).
 
   Given that, and limbs for b that are below p and decode to the curve's b,
   each of Algorithms 4, 5 and 6 (Spec/RCB.lean) run on limbs with those
@@ -122,5 +122,10 @@ theorem c384.fieldOk : c384.FieldOk (montMul Curves.p384.p Curves.p384.m')
 theorem c224.fieldOk : c224.FieldOk (montMul Curves.p224.p Curves.p224.m')
     (montSquare Curves.p224.p Curves.p224.m') (modAdd Curves.p224.p) (modSub Curves.p224.p) :=
   ⟨c224.dec_montMul, c224.dec_montSquare, c224.dec_modAdd, c224.dec_modSub⟩
+
+/-- P-521's limb operations, as its stubs compute them, decode to `Fp p`. -/
+theorem c521.fieldOk : c521.FieldOk (montMul Curves.p521.p Curves.p521.m')
+    (montSquare Curves.p521.p Curves.p521.m') (modAdd Curves.p521.p) (modSub Curves.p521.p) :=
+  ⟨c521.dec_montMul, c521.dec_montSquare, c521.dec_modAdd, c521.dec_modSub⟩
 
 end Go.Spec

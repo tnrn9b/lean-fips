@@ -11,6 +11,11 @@ on concrete limbs, and followed by its vector form, which carries the
 reference (`<c>MulRefWith <c>CmovznzU64Ref …`) to the generic arithmetic
 (`montMul p m' …`) through the curve's row and bridge lemmas.
 
+P-521's `Mul` and `Square` runs are composed instead of being one `kernel_rfl`
+each: the method's run is checked with its callee answered by a stub, for every
+result function, and the stub is shown sound from the callee's body theorems
+(see the comment above OPS).
+
 The 22 blocks differ between curves only in names and the limb count, so they
 are generated, and written into the curve's file between the lines
 
@@ -19,7 +24,7 @@ are generated, and written into the curve's file between the lines
 
     tools/gen-elem-any.py --emit     # rewrite the block in each curve's file
     tools/gen-elem-any.py --check    # fail if a block is not what --emit writes
-    tools/gen-elem-any.py --print C  # print curve C's block (p224, p256, p384)
+    tools/gen-elem-any.py --print C  # print curve C's block (p224, p256, p384, p521)
 
 The text outside the markers is hand-written: the stubs, the fragment check,
 the guard vectors `tv` (one per curve, `#v[k, k + 1, …]`), and the soundness
@@ -44,7 +49,26 @@ CURVES = {
     "p384": dict(file="GoFips140Lean/Gate/P384Any.lean", C="P384", c="p384", L=6,
                  prog="p384LinkProg", eta="vec6_eta", p="Curves.p384.p", m="Curves.p384.m'",
                  heartbeats="4000000"),
+    # P-521's `Mul` and `Square` call fiat functions of 1510 statements, too
+    # large for one `kernel_rfl`; their runs are composed (see below).
+    "p521": dict(file="GoFips140Lean/Gate/P521Any.lean", C="P521", c="p521", L=9,
+                 prog="p521LinkProg", eta="vec9_eta", p="Curves.p521.p", m="Curves.p521.m'",
+                 heartbeats="4000000",
+                 composed=dict(vec="vec9", stubs="fieldStubs", sound="fieldStubs_sound_link",
+                               mul="mulStub", square="squareStub")),
 }
+
+# The composed form of a `Mul` or `Square` run, for a curve with `composed`
+# set. The callee (`<c>Mul`, `<c>Square`) is answered by a stub
+# (`mulStub F`, `squareStub F`, GoFips140Lean/Gate/P521Eval.lean) and the
+# method's run is checked by `kernel_rfl` for EVERY result function `F`
+# (`canon_<op>_<pattern>_wrap`), so the kernel reduces the method and the call
+# frame, not the callee. The `_lit` theorem then instantiates `F` with fiat's
+# reference and rewrites the stubbed calls back into the program's calls with
+# `stubbed_eq` and the stubs' soundness (`fieldStubs_sound_link`), which rests
+# on the body theorems composed from the row pieces. Before the wrapper, one
+# `#guard` runs the real body (as for the other curves) and one runs the
+# wrapper's own equation with fiat's reference as `F`.
 
 # For each operation: (method, kind, reference, generic function, bridge rewrites).
 OPS = [
@@ -128,16 +152,68 @@ def block(cfg):
             binders = "(m : Nat) (s : Store) (g : List (String × Nat))"
             litvars = " ".join("%s%d" % (x, i) for x in cells for i in range(L))
             cbind = " (c : Int64)" if sel else ""
-            out.append(
-                "\nset_option maxRecDepth 100000 in\n"
-                "set_option maxHeartbeats %s in\n"
-                "kernel_rfl canon_%s_%s_lit : ∀ %s%s (%s : UInt64),\n"
-                "    invoke %s (callWith %s (m + 2)) %s\n"
-                "      (%s ++ %s)\n"
-                "      (canon s g %s)\n"
-                "    = .ok (some (.hptr 0 []), canon s g %s)\n" % (
-                    cfg["heartbeats"], name, pname, binders, cbind, litvars, prog, prog, method,
-                    ptr, extra, cellsv(cells, lit, None), cellsv(after, lit, lF)))
+            comp = cfg.get("composed")
+            if comp and name in ("mul", "square"):
+                vec, stubsn = comp["vec"], comp["stubs"]
+                mulref = fmt("{c}MulRefWith {c}CmovznzU64Ref")
+                sqref = fmt("{c}SquareRefWith {c}CmovznzU64Ref")
+                vt = "Vector UInt64 %d" % L
+                if name == "mul":
+                    Fty = "%s → %s → %s" % (vt, vt, vt)
+                    slist = '[("%sMul", %s F), ("%sSquare", %s (%s))]' % (
+                        cfg["c"], comp["mul"], cfg["c"], comp["square"], sqref)
+                    gW = "%s (%s %s)" % (vec, ref, " ".join(tv(o) for o in ops))
+                    lW = "%s (F %s)" % (vec, " ".join(lit(o) for o in ops))
+                else:
+                    Fty = "%s → %s" % (vt, vt)
+                    slist = '[("%sMul", %s (%s)), ("%sSquare", %s F)]' % (
+                        cfg["c"], comp["mul"], mulref, cfg["c"], comp["square"])
+                    gW = "%s (%s %s)" % (vec, ref, tv(ops[0]))
+                    lW = "%s (F %s)" % (vec, lit(ops[0]))
+                out.append(
+                    "\n#guard canonIs (invoke %s (stubbed %s %s 2) %s\n"
+                    "    (%s ++ %s)\n"
+                    "    (canon ⟨fun _ => #[]⟩ [] %s))\n"
+                    "  (.hptr 0 []) %s\n" % (
+                        prog, prog, stubsn, method, ptr, gextra, cellsv(cells, tv, None),
+                        cellsv(after, tv, gW)))
+                out.append(
+                    "\nset_option maxRecDepth 100000 in\n"
+                    "set_option maxHeartbeats %s in\n"
+                    "kernel_rfl canon_%s_%s_wrap : ∀ (F : %s) %s (%s : UInt64),\n"
+                    "    invoke %s (stubbed %s\n"
+                    "        %s (m + 2)) %s\n"
+                    "      (%s ++ %s)\n"
+                    "      (canon s g %s)\n"
+                    "    = .ok (some (.hptr 0 []), canon s g %s)\n" % (
+                        cfg["heartbeats"], name, pname, Fty, binders, litvars, prog, prog,
+                        slist, method, ptr, extra, cellsv(cells, lit, None),
+                        cellsv(after, lit, lW)))
+                out.append(
+                    "\ntheorem canon_%s_%s_lit : ∀ %s (%s : UInt64),\n"
+                    "    invoke %s (callWith %s (m + 2)) %s\n"
+                    "      (%s ++ %s)\n"
+                    "      (canon s g %s)\n"
+                    "    = .ok (some (.hptr 0 []), canon s g %s) := by\n"
+                    "  intro m s g %s\n"
+                    "  rw [← stubbed_eq %s (m + 2)]\n"
+                    "  have h := canon_%s_%s_wrap (%s) m s g %s\n"
+                    "  rw [%s_eq] at h\n"
+                    "  exact h\n" % (
+                        name, pname, binders, litvars, prog, prog, method, ptr, extra,
+                        cellsv(cells, lit, None), cellsv(after, lit, lF), litvars,
+                        comp["sound"], name, pname, ref, litvars, vec))
+            else:
+                out.append(
+                    "\nset_option maxRecDepth 100000 in\n"
+                    "set_option maxHeartbeats %s in\n"
+                    "kernel_rfl canon_%s_%s_lit : ∀ %s%s (%s : UInt64),\n"
+                    "    invoke %s (callWith %s (m + 2)) %s\n"
+                    "      (%s ++ %s)\n"
+                    "      (canon s g %s)\n"
+                    "    = .ok (some (.hptr 0 []), canon s g %s)\n" % (
+                        cfg["heartbeats"], name, pname, binders, cbind, litvars, prog, prog,
+                        method, ptr, extra, cellsv(cells, lit, None), cellsv(after, lit, lF)))
             hc = " (c : Int64) (hc : c.toUInt64.toNat ≤ 1)" if sel else ""
             idx = " ".join("%s[%d]" % (x, i) for x in cells for i in range(L))
             cuse = " c" if sel else ""

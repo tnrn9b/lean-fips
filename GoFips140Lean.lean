@@ -85,6 +85,7 @@ import GoFips140Lean.Gate.P521MulRows
 import GoFips140Lean.Gate.P521BodySplit
 import GoFips140Lean.Gate.P521Eval
 import GoFips140Lean.Gate.P521
+import GoFips140Lean.Gate.P521Any
 import GoFips140Lean.Spec.Decode
 import GoFips140Lean.Gate.PointRun
 import GoFips140Lean.Gate.PtrPoints
