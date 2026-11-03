@@ -25,7 +25,9 @@ comment naming the theorem of GoFips140Lean/Gate/P521Points.lean that states
 its call (by how its pointer arguments alias, and for `Select` a condition of
 0 or 1), or saying that none does: `q.Add(p, p)`, `q.Select(q, p2, c)` and
 `q.Select(q, q, c)` have no point theorem. The script fails unless it finds
-exactly 24 such vectors, 20 of them with a theorem.
+exactly 24 such vectors, 20 of them with a theorem, and unless the theorems
+those comments name are exactly the ones Tests/NistecFormulas.lean checks
+with `#check @Go.Gate.P521Points.<name>`, so that Lean checks every name.
 
 The kernel subset at the end of Tests/NistecKAT.lean repeats vectors and is
 not copied. The script fails unless it finds exactly 157 vectors, each with
@@ -43,6 +45,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = "Tests/NistecKAT.lean"
 OUT = "Tests/NistecFormulaKAT.lean"
+CHECKS = "Tests/NistecFormulas.lean"
 COUNT = 157
 
 # The theorems of GoFips140Lean/Gate/P521Points.lean, by the function and its
@@ -198,6 +201,12 @@ def render():
     assert len(notes) == P521_COUNT, "found %d P-521 table vectors, not %d" % (len(notes), P521_COUNT)
     stated = [n for n in notes if n.startswith("-- Go.Gate.")]
     assert len(stated) == P521_STATED, "%d P-521 vectors with a theorem, not %d" % (len(stated), P521_STATED)
+    named = {n[len("-- Go.Gate.P521Points."):] for n in stated}
+    checks = open(os.path.join(ROOT, CHECKS), encoding="utf-8").read()
+    checked = re.findall(r"^#check @Go\.Gate\.P521Points\.(\w+)$", checks, re.M)
+    assert len(checked) == len(set(checked)), "a P-521 theorem is checked twice in " + CHECKS
+    assert set(checked) == named, "the P-521 theorems named (%s) are not the ones %s checks (%s)" % (
+        ", ".join(sorted(named)), CHECKS, ", ".join(sorted(checked)))
     ndefs = len(re.findall(r"^def \w+ : GoValue :=", head, re.M))
     assert len(defs) == ndefs, "an operand definition is not in the expected form"
     out = HEADER.format(n=COUNT)

@@ -1394,13 +1394,31 @@ THEOREMS=(
   "Go.Gate.P521Rows.vtail_lit8"
   "Go.Gate.P521Rows.vtail_lit9"
   "Go.Gate.P521Rows.zeroV_nine"
+  "Go.Spec.c521.bLimbs_lt"
+  "Go.Spec.c521.b_lt"
+  "Go.Spec.c521.b_ok"
+  "Go.Spec.c521.dec_modAdd"
+  "Go.Spec.c521.dec_modSub"
+  "Go.Spec.c521.dec_montMul"
+  "Go.Spec.c521.dec_montSquare"
+  "Go.Spec.c521.dec_one"
+  "Go.Spec.c521.dec_zero"
+  "Go.Spec.c521.oneLimbs_lt"
+  "Go.Spec.c521.p_eq"
+  "Go.Spec.c521.pv_eq"
+  "Go.Spec.c521.rInv_ok"
+  "Go.Spec.c521.val_p"
+  "Go.Spec.c521.zeroLimbs_lt"
   # Straight-line statement lists (Compose/Seq.lean): two lists in sequence,
   # and the frame lemma, a block of fresh declarations run from any state
-  # that agrees on its reads. A long function's translation one piece at a
-  # time (Compose/LowerSplit.lean). P-521's Mul and Square through the
-  # evaluator, row by row and the tail (Gate/P521MulRows.lean): kernel_rfl
-  # from a small state, then from any state by the frame lemma, as montRow
-  # at P-521; and each body is exactly those pieces (Gate/P521BodySplit.lean).
+  # that agrees on the expressions it reads (words read through pointers
+  # included). A long function's translation one piece at a time
+  # (Compose/LowerSplit.lean). P-521's Mul and Square bodies, row by row
+  # (Gate/P521MulRows.lean): each row by kernel_rfl from a small state,
+  # then from any state by the frame lemma, as montRow at P-521; the tail
+  # (the final subtraction, the masked moves and the stores) proved
+  # directly from any state (tailAny, squareTailAny); and each body is
+  # exactly those pieces (Gate/P521BodySplit.lean).
   "Go.Compose.blockOver_straightLine"
   "Go.Compose.define_eq"
   "Go.Compose.evalExpr_load_extEnv"
@@ -1657,21 +1675,6 @@ THEOREMS=(
   "Go.Gate.P521MulRows.tail_parts"
   "Go.Gate.P521MulRows.u64At_lookup"
   "Go.Gate.P521MulRows.writeLoc_env"
-  "Go.Spec.c521.bLimbs_lt"
-  "Go.Spec.c521.b_lt"
-  "Go.Spec.c521.b_ok"
-  "Go.Spec.c521.dec_modAdd"
-  "Go.Spec.c521.dec_modSub"
-  "Go.Spec.c521.dec_montMul"
-  "Go.Spec.c521.dec_montSquare"
-  "Go.Spec.c521.dec_one"
-  "Go.Spec.c521.dec_zero"
-  "Go.Spec.c521.oneLimbs_lt"
-  "Go.Spec.c521.p_eq"
-  "Go.Spec.c521.pv_eq"
-  "Go.Spec.c521.rInv_ok"
-  "Go.Spec.c521.val_p"
-  "Go.Spec.c521.zeroLimbs_lt"
   # The P-521 Element methods from any state (Gate/P521Any.lean): the fragment
   # check, with p521Mul and p521Square checked on their pieces; the canonical
   # runs, Add, Sub and Select by kernel_rfl over nine-limb literals and Mul and

@@ -1,7 +1,10 @@
 # Phase 1: P-521's field multiply split by rows, and P-521's points
 
 Date: 2026-11-03
-Status: design approved, not yet implemented.
+Status: implemented, with the amendments at the end, which bring the
+design's text to what was built. NOTES ("The P-521 field multiply, split by
+rows" and "The P-521 points, at the level of formulas") records what was
+proved and what each check cost.
 
 ## Why
 
@@ -126,3 +129,76 @@ NOTES gains "The P-521 field multiply, split by rows" and "The P-521 points,
 at the level of formulas"; its "not proved" list drops P-521. The formulas
 design gains an amendment pointing here, which replaces Amendment 1's refusal
 with the measured outcome.
+
+## Amendments (2026-11-03)
+
+These amend the design above to match what was built. None weakens a
+statement: the theorems named under Scope are proved with the statements
+given there.
+
+1. **The frame lemma's reads are expressions.** Layer 1's frame lemma
+   (`straightLine_frame`) takes the expressions a block reads, each with
+   its value, rather than a set of names: a row reads the words of `arg2`
+   through a pointer, and that pointer is a frame pointer in the small
+   state of the row check and a heap pointer in the canonical runs, so a
+   set of names cannot say what is read. The block runs alike in any state
+   in which those expressions evaluate to those values and its declared
+   names are unbound.
+2. **The tail is a separate piece, proved directly.** The tail holds nine
+   calls of `p521CmovznzU64` and nine stores through `out1`, so it is not
+   straight-line and the frame lemma does not cover it. It is its own piece,
+   proved from any state: `tailAny` (and `squareTailAny`) runs the final
+   subtraction as a block under the frame lemma, then each masked move by a
+   lemma proved once for any state, program and fuel, then the stores to
+   any location outside the current frame. `out1` may coincide with an
+   operand.
+3. **The body split is staged.** Reducing the whole body's translation in
+   one `decide` passed 8 GB, so the split is checked in stages: the
+   `seq_split` tactic reassociates the parsed body into its ten pieces by a
+   propositional proof the kernel checks; one `kernel_rfl` per piece
+   checks that piece's translation, from a literal scope; and the generic
+   `fstmts_chain` and `lowerFn_of` (Compose/LowerSplit.lean) join them into
+   the function's translation (Gate/P521BodySplit.lean).
+4. **`p521MulBody` is `bodyOf p521MulFn`.** Stated as the projection
+   `p521MulFn.body`, any check relating it to the pieces by definitional
+   unfolding reduces the whole translation (3.6 GB before it was stopped).
+   `bodyOf` is a plain definition, which the kernel unfolds first; the body
+   is related to the pieces only by rewriting with `p521MulFn_eq`.
+5. **What `gen-p521-rows.py --check` compares against.** The generator reads
+   the parsed source of the two functions (`p521MulSrc`, `p521SquareSrc` in
+   GoFips140Lean/Phase1/NistecFiatSrc.lean), cuts it at the row boundaries,
+   checks the cut against the shape fiat generates, and `--check` fails if
+   the emitted blocks differ from what it writes from that source. The tie
+   between the source and the lowered program is the kernel's: each piece's
+   lowering `kernel_rfl` and the split above.
+6. **The `Mul`/`Square` `_lit` theorems and canonical runs are composed.**
+   They are theorems, not single `kernel_rfl`s. A `kernel_rfl` covers the
+   method wrapper and the call frame with the callee answered by a stub,
+   for every result function; the stubs (`mulStub`, `squareStub`) are proved
+   sound from the body theorems (`mulBody`, `squareBody`), and `stubbed_eq`
+   turns that soundness into an equality with the real calls. The canonical
+   runs are stated directly at the linked program's heap pointers, with any
+   store and globals; no relocation step was needed.
+7. **Row names are kept apart by number intervals.** fiat numbers its locals
+   in order, and each piece declares one interval of numbers; that two
+   pieces' names differ is checked by the intervals (`rowOk`, `rangeOk`),
+   one small `decide` per piece. Comparing each row's names with every
+   earlier name took 7.36 GB.
+8. **The budget is per check.** The 60 s of the design applies to each
+   check, not to each module. Every check is under 4 GB and 60 s on its
+   own (no row, tail, lowering or wrapper check exceeds 3.4 s and 2.33 GB),
+   but a module holds many checks: Gate/P521MulRows.lean takes about 99 s
+   (103 s in the serial build from empty) and about 3.1 GB as a module, and
+   Gate/P521BodySplit.lean 76 to 96 s and 2.6 GB. Both stay below the
+   4 GB line, so neither joins `HEAVY_LIB`.
+9. **The second check of each P-521 planted bug.** For the swapped row
+   operation, the vectors are the 16 P-521 `Mul` and `Square` known answers
+   of Tests/FiatKAT.lean, run on the shallow reference with the bug; the
+   point vectors do not read that reference. For the moved row cut, no
+   known answer reads the generated pieces, so the second check is the
+   generator: `--check` refuses the block with the moved cut, and the
+   generator with its cut moved refuses the source. For P-521's b, the point
+   vectors, as for P-256's. The P-521 bugs' builds run on the module's file
+   cut off after the expected declaration, under a 6 GB memory cap, since
+   Lean goes on elaborating after a failing `#guard` and would otherwise
+   hand later `kernel_rfl`s false equations.

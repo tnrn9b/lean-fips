@@ -29,7 +29,7 @@ functions of `nistec`'s 38. **23 are translations of the syntax only** (the
 of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
 `alias` translates.
 
-**Proved.** The axiom gate passes over **1137 library theorems and 118
+**Proved.** The axiom gate passes over **1600 library theorems and 118
 `Tests/` theorems** with an empty `ALLOW_NATIVE`; every footprint is within
 `{propext, Classical.choice, Quot.sound}`. In substance:
 
@@ -42,17 +42,17 @@ of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
   `Sub`, `Select`), run by the evaluator from the translated program, equal
   that arithmetic for every limb vector, aliased calls included; corollaries
   give the modular results for operands below p ("The P-256 gate").
-* **P-224 and P-384 fields, and P-521's in part**: the same for the five
-  Element methods of P-224 and P-384, and for P-521's `Add`, `Sub` and
-  `Select`. P-521's `Mul` and `Square` are refused on cost ("The P-521
-  field layer").
-* **Field calls from any state**: for P-224, P-256 and P-384, a field method
+* **P-224, P-384 and P-521 fields**: the same for the five Element methods
+  of P-224, P-384 and P-521. P-521's `Mul` and `Square` are checked one
+  Montgomery row at a time, each row a small check, and composed ("The
+  P-521 field multiply, split by rows").
+* **Field calls from any state**: for all four curves, a field method
   called from any state, with its pointers anywhere in the heap, gives the
   generic result (`pNNNElemStubs_sound`, through the relocation of
   GoFips140Lean/Compose/Reloc.lean), so a point function can be checked with
   each field call as one step.
 * **nistec points, at the level of formulas**: `Add`, `Double` and `Select`
-  of P-224, P-256 and P-384, and P-256's `Negate`, `Projective` and
+  of P-224, P-256, P-384 and P-521, and P-256's `Negate`, `Projective` and
   `AddAffine`, aliased calls included. For inputs below p, the result,
   decoded out of the Montgomery domain, is what the complete formulas of
   eprint 2015/1060 give (GoFips140Lean/Spec/RCB.lean, each algorithm with
@@ -69,10 +69,9 @@ of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
   one `kernel_rfl` check, and 2 prove the closed form of complete
   addition's Z by `grind` (Tests/Compose.lean).
 
-Not proved: P-521's `Mul` and `Square` and P-521's points, the other fiat
-functions, edwards25519, the group law, scalar multiplication and every
-nistec function that runs `Invert` or `Sqrt` have no theorem over all
-inputs; their evidence is below.
+Not proved: the other fiat functions, edwards25519, the group law, scalar
+multiplication and every nistec function that runs `Invert` or `Sqrt` have
+no theorem over all inputs; their evidence is below.
 
 **Tested against Go.** Each expected value comes from running the pinned Go
 package. Vectors are `#guard`s (for `subtle`, `decide` theorems on the
@@ -109,8 +108,9 @@ names it (below).
 | `XORBytes` | **DECLARED, NOT MODELLED** | **none, on purpose.** Only the aliasing precondition and the length rule | none |
 
 **Checks and trust.** `tools/normalize-go.py --check` and `--check-scope`,
-`tools/shallow-go.py --check`, `tools/gen-elem-any.py --check` and
-`tools/gen-formula-kat.py --check` pass. The Go-to-Lean correspondence is
+`tools/shallow-go.py --check`, `tools/gen-elem-any.py --check`,
+`tools/gen-p521-rows.py --check` and `tools/gen-formula-kat.py --check`
+pass. The Go-to-Lean correspondence is
 trusted at seven files under GoFips140Lean/Go/ (`Prelude`, `Semantics`,
 `Value`, `Bits`, `Analysis`, `Program`, `Lower`), pinned by sha256 in
 `TRUSTED_SHA256` in tools/check-axioms.sh. None is frozen: each has been
@@ -241,8 +241,8 @@ discovering them.
   claim. Coverage is partial: `copy_alias_self` is exact overlap at offset 0
   only (exact overlap at a non-zero shared offset is not proved in general),
   and inexact overlap is covered by two computed instances (forward and
-  backward) and not a general theorem. For the field methods of P-224, P-256
-  and P-384 (and P-521's `Add`, `Sub` and `Select`), the aliased calls
+  backward) and not a general theorem. For the field methods of all four
+  curves, the aliased calls
   (`e.Mul(e, e)` and the like); and for the nistec points, the aliased calls
   Go makes (`p.Add(p, t)`, `p.Double(p)`, the table lookup's
   `p.Select(p1, p, c)`, P-256's `p.AddAffine(p, t, c)` and the others in
@@ -266,14 +266,14 @@ discovering them.
   `ScalarMult` and P-256 generator table, and the edwards25519 point
   decoders. Functional-correctness
   theorems about translated Go exist for `subtle`, `math/bits`' `Add64`,
-  `Sub64` and `Mul64`, the field methods of P-224, P-256 and P-384 and
-  P-521's `Add`, `Sub` and `Select`, and the nistec point functions listed
+  `Sub64` and `Mul64`, the field methods of P-224, P-256, P-384 and P-521,
+  and the nistec point functions listed
   in the next item only; for everything else that runs, the evidence is
   known answers on chosen inputs, which can miss a bug that no vector
   reaches.
 - **The nistec point theorems are at the level of formulas, on the
   harness's layout.** They say what `Add`, `Double`, `Select` (P-224, P-256,
-  P-384) and P-256's `Negate`, `Projective` and `AddAffine` compute, and
+  P-384, P-521) and P-256's `Negate`, `Projective` and `AddAffine` compute, and
   stop there ("The nistec point formulas"):
   - **No group law yet.** The decoded result is what the complete formulas
     of eprint 2015/1060 (Algorithms 4, 5 and 6) give on the decoded inputs.
@@ -283,17 +283,10 @@ discovering them.
     no theorem.
   - **The theorems are stated over the known-answer harness's heap
     layout.** Each is about a call made by `nCall` (or `nFresh`) on the heap
-    the harness builds: the operand cells, then for P-224 and P-384 the
-    coordinate cells, then `_pNNNB`, with fuel `nistecFuel`. Nothing yet
+    the harness builds: the operand cells, then for P-224, P-384 and P-521
+    the coordinate cells, then `_pNNNB`, with fuel `nistecFuel`. Nothing yet
     says what a point function does when called from another state, such as
     from inside scalar multiplication with other frames and cells around it.
-  - **P-521's points are refused.** P-521's `Mul` and `Square` evaluator
-    checks are refused on cost, so P-521 has no field stubs and no point
-    theorems: Amendment 1 of
-    docs/design/specs/2026-11-03-phase1-nistec-formulas-design.md, and "The
-    P-521 field layer". Its `Add`, `Double` and `Select` are checked only
-    against Go's known answers, and the decoded specification only against
-    those answers.
   - **The stub precondition.** The field stubs answer a call only when
     every pointer argument is a heap pointer to an Element, any two
     pointers are equal or disjoint, two levels of fuel are left and a
@@ -1069,6 +1062,39 @@ the selected libraries and the project modules they import with one
 python3), so the parallel build that follows has nothing left; the gate
 passes the flag on. Without the flag, which CI does not set, nothing
 changes.
+
+**The P-521 split: a serial build from empty.** Measured on the
+development Mac at the end of the P-521 split, from an empty
+`.lake/build` (packages kept). Each of the 161 modules of GoFips140Lean,
+DSLean and Tests was built by its own `lake build M`, in import order (the
+order `SERIAL_BUILD=1` uses), each under the watchdog with
+`/usr/bin/time -l`, so each `lean` process ran alone and no `lake build`
+had a dependency left to build; then `SERIAL_BUILD=1 tools/check-axioms.sh`
+ran on the warm cache under the watchdog, and then every generator check
+CI runs.
+
+| step | time | peak |
+|---|---|---|
+| the 96 library modules, one at a time | 1123 s | 5.97 GB (P384Any) |
+| the 11 DSLean modules | 22 s | 1.40 GB |
+| the 54 Tests modules | 589 s | 9.41 GB (NistecVars) |
+| all 161, wall clock, with the watchdog's pauses | 1914 s | 9.41 GB |
+| `lake test` (everything built) | 0.3 s | — |
+| `SERIAL_BUILD=1 tools/check-axioms.sh` (everything built): PASS, 1600 library and 118 Tests theorems | 628 s | 1.45 GB |
+| the generator checks: `normalize-go.py --check`, `--check-scope` and `--selftest`, `shallow-go.py`, `gen-elem-any.py`, `gen-p521-rows.py` and `gen-formula-kat.py --check`, all passing | 172 s | — |
+
+That is 45 min 14 s in all, 31 min 54 s of it building, at 9.41 GB peak;
+the peaks are `/usr/bin/time`'s maximum resident size of each `lake build`.
+No module came near 16 GB, and the longest single build was 154 s
+(P384Any), so neither watchdog limit was approached. The slowest were
+P384Any (154 s), Tests/NistecKAT.lean (152 s), NistecFiatSrc (118 s),
+P521MulRows (103 s), P521BodySplit (89 s), Tests/TablesKAT.lean (82 s) and
+P384Eval (71 s). Against the point formulas' serial build (25 min 26 s of
+building), the P-521 split adds about 278 s of serial build (its modules
+are listed in "The P-521 field multiply, split by rows"), none of it above
+3.10 GB. CI's library step builds the library and DSLean, 1145 s here one
+module at a time, inside its 25 minutes; on the runner it builds four at a
+time on slower cores, which has not been timed.
 
 **How the per-function table was measured.** For each generated module
 (`GoFips140Lean/Phase1/*Src.lean` and `Fips140/SubtleSrc.lean`), a copy was
@@ -6713,14 +6739,17 @@ little faster today. The five new theorems are in the table above.
 ## The nistec point formulas
 
 The design is docs/design/specs/2026-11-03-phase1-nistec-formulas-design.md,
-with its two amendments: the any-state route under Decision 4, and
-Amendment 1, which refuses P-521's `Mul` and `Square` and drops P-521 from
-the point step. This first subsection says what the piece establishes; the
-later ones record how, and what each check cost.
+with its three amendments: the any-state route under Decision 4;
+Amendment 1, which refused P-521's `Mul` and `Square` and dropped P-521
+from the point step; and Amendment 2, which replaces that refusal with the
+measured outcome of splitting P-521's `Mul` and `Square` by rows
+(docs/design/specs/2026-11-03-phase1-p521-split-design.md), so that P-521
+is now covered as the other curves are. This first subsection says what the
+piece establishes; the later ones record how, and what each check cost.
 
 ### What is proved, under which hypotheses, and what is not
 
-**What is proved.** For P-224, P-256 and P-384, `Add`, `Double` and
+**What is proved.** For P-224, P-256, P-384 and P-521, `Add`, `Double` and
 `Select`, and for P-256 also `Negate`, `Projective` and `AddAffine`. Each
 call, run by the evaluator on the curve's linked program through the
 known-answer harness, returns normally and leaves every output coordinate
@@ -6738,23 +6767,23 @@ The aliased calls Go makes are stated as well: scalar multiplication's
 (`select_alias`), and P-256's `ScalarBaseMult` call
 `p.AddAffine(p, t, c)` (`addAffine_alias`). Two more aliased forms, which
 go1.24.7 does not make, are stated as extras: `q.Add(q, q)` (`add_alias`)
-and, for P-224 and P-384, `q.Add(p1, q)` (`add_alias_right`). In all,
-P-256 has eleven point theorems, and P-224 and P-384 eight each (aliased
-forms included); the tables are in "The P-256 points, at the level of
-formulas" and "The P-224 and P-384 points, at the level of formulas". They
-rest on:
+and, for P-224, P-384 and P-521, `q.Add(p1, q)` (`add_alias_right`). In
+all, P-256 has eleven point theorems, and P-224, P-384 and P-521 eight each
+(aliased forms included); the tables are in "The P-256 points, at the level
+of formulas", "The P-224 and P-384 points, at the level of formulas" and
+"The P-521 points, at the level of formulas". They rest on:
 
 - **the specification**, GoFips140Lean/Spec/RCB.lean: each algorithm once,
   line for line, with its closed form proved by `grind`;
 - **the curves**, Spec/Curve.lean: `c224`, `c256`, `c384` and `c521`, with b
   from SP 800-186 (§3.2.1.2, §3.2.1.3, §3.2.1.4 and §3.2.1.5), and the
   check that each package constant `_pNNNB` decodes to it (`b_ok`);
-- **the field layers**: the five Element methods of P-224 and P-384, as
-  P-256's, equal the generic arithmetic for every limb vector, aliased calls
-  included, and P-521's `Add`, `Sub` and `Select` do too;
+- **the field layers**: the five Element methods of P-224, P-384 and
+  P-521, as P-256's, equal the generic arithmetic for every limb vector,
+  aliased calls included;
 - **the stubs**: `stubbed_eq`, and `p224ElemStubs_sound`,
-  `p256ElemStubs_sound` and `p384ElemStubs_sound`, which let each field call
-  in a point function be checked as one step.
+  `p256ElemStubs_sound`, `p384ElemStubs_sound` and `p521ElemStubs_sound`,
+  which let each field call in a point function be checked as one step.
 
 **Hypotheses.**
 
@@ -6765,7 +6794,7 @@ rest on:
   (Tests/NistecFormulas.lean).
 - The call is the harness's: `nCall` (or `nFresh` for `Projective`) on the
   heap it builds, with fuel `nistecFuel`. That heap holds the operand cells,
-  then for P-224 and P-384 the coordinate cells, then `_pNNNB`. The
+  then for P-224, P-384 and P-521 the coordinate cells, then `_pNNNB`. The
   receiver's contents are arbitrary.
 
 **The stub precondition is not a hypothesis of the point theorems.** A stub
@@ -6797,19 +6826,23 @@ design's table, P-521's 24 included ("Agreement with Go on every known
 answer", below).
 
 **What is not proved** is listed under "What this does not cover": the
-group law, the theorems' fixed layout, P-521's points, and the stub
-precondition as a limit. Scalar multiplication, `Bytes`, `SetBytes`,
+group law, the theorems' fixed layout, and the stub precondition as a
+limit. Scalar multiplication, `Bytes`, `SetBytes`,
 and everything that runs `Invert` or `Sqrt` are out of scope.
 
-**Kernel figures.** Every point check takes at most 1.25 s and 1.76 GB
-(the point checks keep the field operations abstract). The largest checks
-of the piece are P-384's evaluator and canonical `Mul` and `Square` runs,
-15.4 to 15.8 s and up to 5.76 GB each, and P-384's fragment check, split
-in three because one check took 7.99 GB. The tables are in the "Kernel
+**Kernel figures.** Every point check takes at most 1.4 s in the kernel
+and 1.82 GB (the point checks keep the field operations abstract; the
+P-521 figures are the highest). The largest checks of the piece are
+P-384's evaluator and canonical `Mul` and `Square` runs, 15.4 to 15.8 s and
+up to 5.76 GB each, and P-384's fragment check, split in three because one
+check took 7.99 GB. P-521's `Mul` and `Square`, split by rows, have no
+check above 3.4 s and 2.33 GB. The tables are in the "Kernel
 times and memory" subsections below; P384Eval and P384Any are in
 HEAVY_LIB of tools/build-heavy.sh. The full build from empty at the end of
 the piece, and why its lighter modules were built one at a time, are under
-"Build time" ("The point formulas: a serial build from empty").
+"Build time" ("The point formulas: a serial build from empty"), and the
+one after the P-521 split under "The P-521 split: a serial build from
+empty".
 
 ### Patched calls, and the field methods from any state
 
@@ -6894,7 +6927,7 @@ Tests/NistecFormulas.lean checks the decoded specification against Go's known an
 - `Select`, `Negate` and `AddAffine` with a flag of 2 leave neither outcome.
 - A coordinate equal to p is not below p, and decodes to 0.
 
-**Out of scope here.** The group law, scalar multiplication, and everything that runs Invert or Sqrt. P-224 and P-384 are in "The P-224 and P-384 points, at the level of formulas"; P-521's points are refused (Amendment 1).
+**Out of scope here.** The group law, scalar multiplication, and everything that runs Invert or Sqrt. P-224 and P-384 are in "The P-224 and P-384 points, at the level of formulas", and P-521 in "The P-521 points, at the level of formulas".
 
 ### Kernel times and memory for the P-256 points
 
@@ -6991,7 +7024,9 @@ Whole files: GoFips140Lean/Gate/P224Eval.lean 23 s and 2.77 GB; GoFips140Lean/Ga
 - GoFips140Lean/Gate/P521.lean: `add_run`, `sub_run`, `select_run` and their `_alias` and `_correct` forms, with P-384's statements at nine limbs.
 - GoFips140Lean/Spec/Curve.lean: `c521`, with `rInv_ok` (R⁻¹ for R = 2^576), `b_ok` (`_p521B` decodes to the SP 800-186 b, 0x0051953e…1fd46b503f00), `dec_montMul`, `dec_montSquare`, `dec_modAdd`, `dec_modSub`, `oneLimbs` (2^55, the limb fiat's `p521SetOne` writes) and `zeroLimbs`.
 
-**What is refused, and why.** The evaluator checks of P-521 `Mul` and `Square` (`eval_mul_lit`, `eval_square_lit` and their aliased forms) are not stated, and with them neither are the `Mul`/`Square` gate theorems, the 22 canonical runs, the fragment check or `p521ElemStubs_sound`: the any-state stubs need all five methods. P-521's point theorems therefore have no field stubs to stand on. This is an open refusal on cost; no statement was weakened.
+`Mul` and `Square` were added later, split by rows: "The P-521 field multiply, split by rows", below. The rest of this subsection is the record of the refusal that came first (Amendment 1 of the design), kept because its figures are the reason for the split; Amendment 2 replaces it.
+
+**What was refused, and why (superseded).** The evaluator checks of P-521 `Mul` and `Square` (`eval_mul_lit`, `eval_square_lit` and their aliased forms) were not stated, and with them neither were the `Mul`/`Square` gate theorems, the 22 canonical runs, the fragment check or `p521ElemStubs_sound`: the any-state stubs need all five methods. P-521's point theorems therefore had no field stubs to stand on. This was an open refusal on cost; no statement was weakened.
 
 The design's budget for a single check is 60 s and 16 GB, aiming for 8 GB, and its route for P-521 was to measure the `Mul` check, split it row by row if it went over, and refuse with the measured numbers only if the split did not fit either. This refusal departs from that route: no P-521 `Mul` or `Square` check was run, and no row split was tried. No such check was launched, deliberately, to keep the development machine safe: the working rule on this branch was not to start a check predicted above 12 GB, a rule of the branch and not of the design, since the watchdog stops every `lean` and `lake` process at 16 GB. The grounds are an extrapolation from the measured four- and six-limb checks. The measured `Mul` evaluator check, net of the import (1.36 GB) for the time and as the whole process's peak:
 
@@ -7022,11 +7057,117 @@ So the band is about 11 to 16 GB, and the time 38 to 58 s, its top close to the 
 
 The aliased forms of all three measured the same within 0.1 s and 0.01 GB.
 
-**What a split would take.** The design's fallback is to check each row as its own theorem; it was not tried. For the evaluator check it would need a sequencing lemma through the evaluator and explicit states at the row boundaries: a lemma that `evalStmtList` on `s₁ ++ s₂` runs `s₂` from the state `s₁` leaves, carried through `runElementAt`, `runProg`, the method's call into `p521Mul` and the callee's frame, and an explicit state at each row boundary. That state holds every local declared so far (about 110 per row) and, in the canonical runs, an arbitrary store and globals as well; to keep the terms small each row lemma would have to quantify over the values of the live and dead locals. None of that machinery exists yet (the P-384 fragment check could be split only because `fragProg` is a conjunction over names), and building it for one curve's two methods is not reasonable effort at this stage. It is recorded as the route if P-521's point layer is wanted later.
+**What a split would take** (as judged before it was built; it was built, with the machinery described here, in "The P-521 field multiply, split by rows"). The design's fallback is to check each row as its own theorem; it was not tried then. For the evaluator check it would need a sequencing lemma through the evaluator and explicit states at the row boundaries: a lemma that `evalStmtList` on `s₁ ++ s₂` runs `s₂` from the state `s₁` leaves, carried through `runElementAt`, `runProg`, the method's call into `p521Mul` and the callee's frame, and an explicit state at each row boundary. That state holds every local declared so far (about 110 per row) and, in the canonical runs, an arbitrary store and globals as well; to keep the terms small each row lemma would have to quantify over the values of the live and dead locals. None of that machinery exists yet (the P-384 fragment check could be split only because `fragProg` is a conjunction over names), and building it for one curve's two methods is not reasonable effort at this stage. It is recorded as the route if P-521's point layer is wanted later.
 
 **Where P521Rows came from.** Like P384Rows it is hand-maintained Lean (its text was produced by a throwaway script, not kept). Every lemma in it is checked by the kernel against GoFips140Lean/Phase1/P521Ref.lean, which `tools/shallow-go.py --check` pins to the Go source, so a slip in its text cannot pass.
 
-**Costs.** Gate/P521Rows.lean 5.6 s and 0.70 GB; Gate/P521Eval.lean 10.0 s and 1.94 GB; Gate/P521.lean 1.6 s and 1.37 GB; Spec/Curve.lean, with c224 and c521, 1.0 s and 0.46 GB. None is near the 4 GB line of tools/build-heavy.sh.
+**Costs** (before `Mul` and `Square` were added; the current figures are in the next subsection). Gate/P521Rows.lean 5.6 s and 0.70 GB; Gate/P521Eval.lean 10.0 s and 1.94 GB; Gate/P521.lean 1.6 s and 1.37 GB; Spec/Curve.lean, with c224 and c521, 1.0 s and 0.46 GB. None is near the 4 GB line of tools/build-heavy.sh.
+
+### The P-521 field multiply, split by rows
+
+The design is docs/design/specs/2026-11-03-phase1-p521-split-design.md, with its amendments; Amendment 2 of the formulas design replaces Amendment 1's refusal with this outcome.
+
+**What is proved.** Everything the refusal above left out, with P-384's statements at nine limbs:
+- GoFips140Lean/Gate/P521Eval.lean: `eval_mul_lit`, `eval_mul`, `eval_mul_alias_lit`, `eval_mul_alias` and the same four for `Square`: each method run by the evaluator from `p521Prog` is the fiat reference, for every limb vector, distinct and aliased.
+- GoFips140Lean/Gate/P521.lean: `mul_run`, `square_run` and their `_alias` and `_correct` forms (`_correct` with R = 2^576).
+- GoFips140Lean/Gate/P521Any.lean: the 22 canonical runs, the fragment check (`p521_fragProg`) and `p521ElemStubs_sound : StubSound Nistec.p521Prog p521ElemStubs`; Spec/Decode.lean: `c521.fieldOk`.
+
+**The method.** Each of fiat's `p521Mul` and `p521Square` is 1510 statements. No check reduces a whole body.
+1. **Generic lemmas** (GoFips140Lean/Compose/Seq.lean, no curve named). `straightLine` (no return, break, loop or call); `evalStmtList_append` (a fallthrough continues with the rest of the list); and the frame lemma `straightLine_frame`: a straight-line block that reads given expressions, each with its value, and declares only fresh names, adds the same bindings in any state where those expressions have those values, and leaves the rest of the state as it was. The reads are expressions, not names, because a row reads the words of an operand through a pointer, which is a frame pointer in a row's own check and a heap pointer in the canonical runs.
+2. **Row pieces** (GoFips140Lean/Gate/P521MulRows.lean). tools/gen-p521-rows.py reads the parsed source (`p521MulSrc`, `p521SquareSrc`), cuts each body into row 0 (142 statements: the nine loads of `arg1` and the first row), rows 1 to 8 (164 each) and the tail (56), checks the cut against the shape fiat generates (each row starts with two declarations and `bits.Mul64(x_k, arg2[8])`, reads exactly the previous row's result, and so on), and emits the pieces between GENERATED markers; `--check` runs in CI. For each row: guards that the literal is that slice of the lowered body, its length, `straightLine` and `blockOver`; a `kernel_rfl` from a small state, with free words for the row's limb, the accumulator and the operand's nine limbs (`mulRow{k}_lit`), whose right-hand side is fiat's reference row; and the row from any state by the frame lemma (`mulRow{k}`). Square's rows are the same (`squareRow{k}`).
+3. **The tail.** Nine calls of `p521CmovznzU64` and nine stores through `out1`, so not straight-line. `tailAny` proves it from any state: the final subtraction as a block under the frame lemma (`tailSub`); each masked move by `cmov_pair`, proved once for any state, program and fuel; and the stores to any location outside the current frame (`stores_run`), which covers `out1` equal to either operand.
+4. **The body is those pieces** (GoFips140Lean/Gate/P521BodySplit.lean, GoFips140Lean/Compose/LowerSplit.lean). In stages: the `seq_split` tactic reassociates the parsed body into the ten pieces by a propositional proof (0.08 s in the kernel); one `kernel_rfl` per piece checks its translation from a literal scope (`mulLow{j}`); the generic `fstmts_chain` and `lowerFn_of` give `p521MulFn_eq : p521MulFn = {params, body := row0 ++ … ++ tail}`. `p521MulBody` is `bodyOf p521MulFn`, not the projection `p521MulFn.body`: relating the projection to anything by unfolding reduces the whole translation, so the body is only ever rewritten with `p521MulFn_eq`.
+5. **The bodies from any state** (Gate/P521Eval.lean). `mulBody` and `squareBody` chain row 0, eight `chainStep`s and `tailStep` from any state whose environment binds only the parameters, any operand pointers (equal or not) and any `out1` outside the callee's frame. fiat numbers its locals in order, and each piece declares one interval of numbers, so the rows' names are kept apart by intervals (`rowOk`, `rangeOk`, one small `decide` per piece).
+6. **Composed theorems.** `mulStub`/`squareStub` answer a call `p521Mul(o, x, y)` with the reference's words; `mulCall` shows that the answer is the real call's, from `mulBody`, so `fieldStubs_sound` holds. The `_lit` theorems are then a `kernel_rfl` over the method wrapper and the call frame with the callee stubbed, for every result function (`mulWrap_lit` and its three companions), and a rewrite with `stubbed_eq`. The seven canonical `Mul`/`Square` runs are built the same way at the linked program's heap pointers, with any store and globals (`canon_*_wrap`, `fieldStubs_sound_link`); no relocation was needed for them.
+
+**Tried and not used, each over budget** (measured under an inner memory cap, never committed):
+
+| attempt | measured | replaced by |
+|---|---|---|
+| `p521MulFn.body.length = 1510` by `decide +kernel` | stopped at 8.25 GB after 21 s | the staged split |
+| `p521MulBody := p521MulFn.body`, related to its pieces by `kernel_rfl` | past 3.6 GB in 7 s | `bodyOf` and `p521MulFn_eq` |
+| row 8's names against every earlier name, as string comparisons | 24.4 s, 7.36 GB | number intervals |
+| the linked program's lookups by `rfl` | 14.85 GB in the elaborator's defeq search | `lookup_append_some` |
+
+**Each piece's time and peak.** Each check was re-run alone in a fresh `lean` process importing the built modules, under the watchdog; the time is the whole process (the import alone is 1.6–1.9 s and 1.36–1.38 GB), the peak the process's, and the kernel time from the module profile.
+
+| piece | process time | peak | kernel |
+|---|---|---|---|
+| row 0, Mul and Square (`mulRow0_lit` + `row0_blockOver`) | 3.16–3.19 s | 1.71–1.74 GB | 1.57–1.59 s |
+| rows 1–8, Mul and Square (16 pieces) | 3.95–4.84 s | 1.95–1.97 GB | 2.38–2.97 s |
+| tail from a small state, Mul and Square | 2.05–2.09 s | 1.52 GB | 0.43–0.44 s |
+| `tailAny` (elaboration about 7 s) | 8.66 s | 1.65 GB | — |
+| `cmovFn_eq`, `cmov_pair`, `stores_run`, `tailSub_lit`, `tailSub`, `tail_parts`, `squareTailAny` | 1.63–2.32 s | 1.37–1.44 GB | — |
+| translation of rows 0–8, Mul and Square (18 `kernel_rfl`s) | 3.17–4.60 s | 1.83–2.13 GB | 1.45–2.62 s |
+| translation of the tail, Mul and Square | 2.30–2.40 s | 1.57 GB | 0.60–0.62 s |
+| `p521Mul_shadow`, `p521Square_shadow` (`decide` over the 1510 literal statements) | 5.06–5.26 s | 2.33 GB | 3.26–3.38 s |
+| `seq_split`, `promote`, `Fn_def` steps | 1.64–2.02 s | 1.36–1.47 GB | 0.00–0.27 s |
+| name intervals (18 checks, run together) | 6.96 s | 1.54 GB | 0.15–0.32 s each |
+| method wrappers, `mulWrap_lit` and three more | 2.66–2.94 s | 1.48 GB | 0.21–0.22 s |
+| canonical `Mul`/`Square` wrappers (7) | 2.62–2.82 s | 1.48–1.49 GB | 0.20–0.23 s |
+| canonical `Add`, `Sub`, `Select` runs (15) | 2.86–3.81 s | 1.59–1.86 GB | 0.54–1.53 s |
+| `mulPieces_frag`, `squarePieces_frag` | 2.41–2.93 s | 1.57–1.59 GB | 0.44 s |
+| `p521_frag_rest` | 4.43 s | 2.04 GB | 2.21 s |
+
+The largest single check is `p521Mul_shadow` at 3.4 s of kernel time and 2.33 GB, against the 38–58 s and 11–16 GB extrapolated above for one whole `Mul` check. Every check is under 4 GB and 60 s, and nothing joins `HEAVY_LIB`.
+
+**The measured whole.** The modules, each built alone by `lake build` from an empty `.lake/build` in the serial gate below ("Build time", "The P-521 split: a serial build from empty"):
+
+| module | time | peak |
+|---|---|---|
+| Compose/Seq.lean | 1.5 s | 0.53 GB |
+| Compose/LowerSplit.lean | 3.5 s | 1.51 GB |
+| Phase1/P521Ref.lean | 2.7 s | 0.52 GB |
+| Gate/P521Rows.lean | 5.9 s | 0.71 GB |
+| Gate/P521MulRows.lean | 103.4 s | 3.10 GB |
+| Gate/P521BodySplit.lean | 89.3 s | 2.60 GB |
+| Gate/P521Eval.lean | 23.4 s | 1.96 GB |
+| Gate/P521.lean | 2.1 s | 1.39 GB |
+| Gate/P521Any.lean | 34.6 s | 2.11 GB |
+| Gate/P521Points.lean | 20.4 s | 1.86 GB |
+| Spec/Decode.lean | 0.7 s | 0.43 GB |
+| Tests/NistecFormulas.lean (with the `#check`s) | 4.4 s | 1.46 GB |
+
+The times are `lake build` wall clock, lake's start included, and the peak is the maximum resident size `/usr/bin/time -l` reports. Compose/Seq, Compose/LowerSplit and the six gate modules from P521MulRows to P521Points take 278 s of serial build between them, P521MulRows and P521BodySplit 193 s of it; the highest peak is P521MulRows' 3.10 GB.
+
+The budget is per check, not per module (the design's amendment 8): P521MulRows and P521BodySplit hold well over two hundred checks between them, none above 2.33 GB, and stay under the 4 GB line as modules.
+
+**Guards.** Every `kernel_rfl` and `decide` comes directly after a concrete `#guard` of the same claim. The row guards run g2·g3, g3·g2 (`g3` = 2^521) and an all-ones accumulator; P521Eval's guards run the whole 1510-statement bodies through the real evaluator, distinct and aliased; P521Any guards that a `Select` condition of 2 makes the stub decline and the real body run. The row run guards are weaker than they look: `g3` has one non-zero limb, so in rows 1 to 8 several products are zero under them, and a planted subtraction in place of row 1's addition `x137, x138 = bits.Add64(x84, x118, x136)` passed all three run guards (it was caught by the guard comparing the literal with the lowered body). The `kernel_rfl`s are over free words and do not depend on the guards' operands.
+
+**Planted bugs.** tools/formula-mutations.sh plants three P-521 bugs: an operation swapped in row 0 of the shallow reference, the generator's row cut moved by one statement, and `c521`'s b changed ("The planted bugs for the point formulas", below). A row-1 bug was also planted by hand, once, to see the row guards fail: `x153, x154 = bits.Add64(x99, x134, x152)` in `p521MulRow1` made a subtraction, in a copy of P521MulRows.lean cut off before `mulRow1_lit`, run with `lake env lean -M 6000` under a 6 GB watchdog: exit 1, 7.0 s, 1.86 GB, errors at the literal-against-body guard and at two of the three run guards (g2·g3 and the all-ones accumulator; g3·g2 has the limb 0 in row 1).
+
+### The P-521 points, at the level of formulas
+
+**What is proved.** GoFips140Lean/Gate/P521Points.lean proves the P-521 point functions correct against the same complete formulas, with P-384's theorem names in the namespace `Go.Gate.P521Points`. Each function is run by the nistec harness (`nCall`) on `Nistec.p521Prog`. For inputs whose coordinates are below p, the run returns normally, every output coordinate is below p, and the result decoded out of the Montgomery domain (`c521.decP`) is:
+
+| theorem | call | decoded result |
+|---|---|---|
+| `add_correct` | `q.Add(p1, p2)`, three distinct operands | `rcbAdd b P1 P2` (Algorithm 4) |
+| `add_alias` | `q.Add(q, q)` | `rcbAdd b P P` |
+| `add_alias_left` | `q.Add(q, p2)` | `rcbAdd b P1 P2` |
+| `add_alias_right` | `q.Add(p1, q)` | `rcbAdd b P1 P2` |
+| `double_correct` | `q.Double(p)` | `rcbDouble b P` (Algorithm 6) |
+| `double_alias` | `q.Double(q)` | `rcbDouble b P` |
+| `select_correct` | `q.Select(p1, p2, c)`, c = 0 or 1 | `P1` if c = 1, `P2` if c = 0 |
+| `select_alias` | `p.Select(p1, p, c)`, c = 0 or 1 | `P1` if c = 1, `P` if c = 0 |
+
+`add_alias_left` is scalar multiplication's `p.Add(p, t)`, `double_alias` its `p.Double(p)`, and `select_alias` the table lookup's `p.Select(table[i-1], p, cond)` in `p521Table.Select` (go1.24.7 p521.go); `add_alias` and `add_alias_right` are extras, calls go1.24.7 does not make. Here `b` is `c521.bF`, the constant of SP 800-186 §3.2.1.5 (`c521.b_ok`). Each `*_run` theorem states the run for every limb vector, with no hypothesis below p.
+
+**How the runs are checked.** As for P-384, at nine limbs: `PointRun.runNistec_eq_S` with `p521ElemStubs_sound`; one `kernel_rfl` per function with the field operations abstract (`stubsF`, each operation wrapped in `eta9`), two for each `Select` form; `p521ElemStubs_eq` by `rfl`, which unfolds only the stubs. `p521Mul` and `p521Square` are reached only through `p521ElemStubs_sound`, never reduced or compared by unfolding.
+
+**Stub declines.** None, for the reasons given for P-224 and P-384. A declined call would leave a 1510-statement fiat body inline in the stubbed run, so each `Add` and `Double` check has two more guards than P-384's: the stubbed run at other field operations (`fsub` for `Mul`, and so on) gives the `kernel_rfl`'s right-hand side at those operations, and that result differs from the one at P-521's operations. A declined call would compute with the fiat body and fail the first.
+
+**The known answers.** 20 of the 24 P-521 `Add`, `Double` and `Select` vectors are calls these theorems state; tools/gen-formula-kat.py names the theorem in a comment before each vector in Tests/NistecFormulaKAT.lean, or says that none does (`q.Add(p, p)`, `q.Select(q, p2, c)` and `q.Select(q, q, c)`, the aliasings P-384 has no theorem for either). Tests/NistecFormulas.lean ends with a `#check` of each of the eight names, and the generator fails unless the names its comments use are exactly those checked.
+
+**Kernel times and memory.** Each check alone in a fresh `lake env lean -M 6000` process holding the file's definitions, its guards up to that check, and that `kernel_rfl` (so the process time grows with the guards kept); kernel time from the module profile.
+
+| check | kernel | process time | peak |
+|---|---|---|---|
+| `add_lit`, `add_alias_lit`, `add_alias_left_lit`, `add_alias_right_lit` | 1.33–1.39 s | 4.99–7.71 s | 1.80–1.82 GB |
+| `double_lit`, `double_alias_lit` | 1.20–1.21 s | 8.30–9.10 s | 1.77–1.78 GB |
+| `select0_lit`, `select1_lit`, `select_alias0_lit`, `select_alias1_lit` | 0.59–0.71 s | 8.92–10.01 s | 1.62–1.63 GB |
+
+The field operations stay abstract, so these cost about what P-384's point checks cost. GoFips140Lean/Gate/P521Points.lean builds in 20.5 s at 1.87 GB.
 
 ### The P-224 and P-384 points, at the level of formulas
 
@@ -7043,7 +7184,7 @@ The aliased forms of all three measured the same within 0.1 s and 0.01 GB.
 | `select_correct` | `q.Select(p1, p2, c)`, c = 0 or 1 | `P1` if c = 1, `P2` if c = 0 |
 | `select_alias` | `p.Select(p1, p, c)`, c = 0 or 1 | `P1` if c = 1, `P` if c = 0 |
 
-`select_alias` is the call the table lookup makes (`p.Select(table[i-1], p, cond)`, go1.24.7 p224.go and p384.go:337): each coordinate's `Select` has its receiver and second operand in one cell. P-256's table lookup makes the same call (p256.go:462), and P256Points now has `select_alias` too, with the same shape. `add_alias_left` is scalar multiplication's `p.Add(p, t)` and `double_alias` its `p.Double(p)` (p224.go and p384.go:363-380); `add_alias` and `add_alias_right` are extras, calls go1.24.7 does not make. Here `b` is `c224.bF` or `c384.bF`, the constant of SP 800-186 §3.2.1.2 or §3.2.1.4 (`c224.b_ok`, `c384.b_ok`). Each `*_run` theorem states the run for every limb vector, with no hypothesis below p; the field operations are `montMul` and `montSquare` at the curve's `m'` (`Curves.p224.m'`, `Curves.p384.m'`), `modAdd` and `modSub`. P-224 and P-384 have no `AddAffine`, `Negate` or `Projective` (go1.24.7 p224.go and p384.go). Their `Add` and `Double` make the same field calls, in the same order and with the same operand order, as P-256's; the kernel checks pin that order, since the field operations stay abstract in them. P-521 is not here: its `Mul` and `Square` evaluator checks are refused, and with them `p521ElemStubs_sound`, so it has no field stubs (Amendment 1 of the design, and "The P-521 field layer" above).
+`select_alias` is the call the table lookup makes (`p.Select(table[i-1], p, cond)`, go1.24.7 p224.go and p384.go:337): each coordinate's `Select` has its receiver and second operand in one cell. P-256's table lookup makes the same call (p256.go:462), and P256Points now has `select_alias` too, with the same shape. `add_alias_left` is scalar multiplication's `p.Add(p, t)` and `double_alias` its `p.Double(p)` (p224.go and p384.go:363-380); `add_alias` and `add_alias_right` are extras, calls go1.24.7 does not make. Here `b` is `c224.bF` or `c384.bF`, the constant of SP 800-186 §3.2.1.2 or §3.2.1.4 (`c224.b_ok`, `c384.b_ok`). Each `*_run` theorem states the run for every limb vector, with no hypothesis below p; the field operations are `montMul` and `montSquare` at the curve's `m'` (`Curves.p224.m'`, `Curves.p384.m'`), `modAdd` and `modSub`. P-224 and P-384 have no `AddAffine`, `Negate` or `Projective` (go1.24.7 p224.go and p384.go). Their `Add` and `Double` make the same field calls, in the same order and with the same operand order, as P-256's; the kernel checks pin that order, since the field operations stay abstract in them. P-521 is in "The P-521 points, at the level of formulas" above, with the same theorems.
 
 **Points of pointers.** A P-224 or P-384 point holds `x, y, z *fiat.PNNNElement`. The harness lays a point operand out as a cell of three heap pointers, with the coordinate cells after all the operands and `_pNNNB` after them, and reads each operand back through its pointer fields (`viewOf`). GoFips140Lean/Gate/PtrPoints.lean writes that heap out as `lay` (`layoutOps_lay`, for any list of points) and proves `nCallP_of_obs`, the counterpart of `P256Points.nCall_of_obs`: the harness's result follows from what the run leaves in the first cells, provided the run leaves the point cells as they were (`ptrsKept`, by `ptrsKept_of_take`). The definitions that do not depend on the curve or on how a point holds its coordinates (`runProgS`, `runNistecS`, `runNistec_eq_S`, `obs`, `ptP`, `selP`) are in GoFips140Lean/Gate/PointRun.lean, which PtrPoints builds on; P256Points keeps its names for them as abbreviations, with its statements unchanged, so PtrPoints does not depend on P256Points.
 
@@ -7051,7 +7192,7 @@ The aliased forms of all three measured the same within 0.1 s and 0.01 GB.
 
 **Stub declines.** None. Every field call's pointer arguments are heap pointers to Elements with an empty path: a point's pointer field (one of the coordinate cells), a `new` Element, or `_pNNNB`'s cell. Any two are equal or disjoint (an aliased call passes the same coordinate cell twice), the fuel is `nistecFuel`, and every `Select` condition is the theorem's 0 or 1. A declined call would leave the fiat body inline in the stubbed run, and the `kernel_rfl` would be refused. `Set` has no stub and runs its body.
 
-**Decoding, shared.** GoFips140Lean/Spec/Decode.lean proves `Curve.addWith_dec`, `Curve.addMixedWith_dec` and `Curve.doubleWith_dec` once for any curve, from `Curve.FieldOk` (each limb operation keeps "below p" and decodes to the operation of `Fp p`) and limbs for b below p that decode to b. `c224.fieldOk`, `c256.fieldOk` and `c384.fieldOk` are each curve's `dec_montMul`, `dec_montSquare`, `dec_modAdd` and `dec_modSub`. P256Points' `addL_dec`, `doubleL_dec` and `addMixedL_dec` keep their statements and are now one line each from these; the six helpers they used before (`lt_mul`, `lt_sq`, `lt_add`, `dec_mul`, `dec_sq`, `dec_add`) are removed, and `lt_sub` and `dec_sub`, which `negate_correct` uses, stay. The `_run` and `_obs` theorems stay per curve and per function: each is three to five lines around its kernel check, and the kernel check itself has to name the curve's program. The three `_map` lemmas of Spec/RCB.lean stay as they are, one per algorithm.
+**Decoding, shared.** GoFips140Lean/Spec/Decode.lean proves `Curve.addWith_dec`, `Curve.addMixedWith_dec` and `Curve.doubleWith_dec` once for any curve, from `Curve.FieldOk` (each limb operation keeps "below p" and decodes to the operation of `Fp p`) and limbs for b below p that decode to b. `c224.fieldOk`, `c256.fieldOk` and `c384.fieldOk` (and later `c521.fieldOk`) are each curve's `dec_montMul`, `dec_montSquare`, `dec_modAdd` and `dec_modSub`. P256Points' `addL_dec`, `doubleL_dec` and `addMixedL_dec` keep their statements and are now one line each from these; the six helpers they used before (`lt_mul`, `lt_sq`, `lt_add`, `dec_mul`, `dec_sq`, `dec_add`) are removed, and `lt_sub` and `dec_sub`, which `negate_correct` uses, stay. The `_run` and `_obs` theorems stay per curve and per function: each is three to five lines around its kernel check, and the kernel check itself has to name the curve's program. The three `_map` lemmas of Spec/RCB.lean stay as they are, one per algorithm.
 
 **Guards.** Before each `kernel_rfl`, `#guard`s on concrete limbs check the stubbed run and the real run (every field call running its fiat body) against its right-hand side at the real field operations; each `Select` form at both conditions. A guard also checks that `layoutOps true` is `lay` on concrete points, and that `nCall` gives `Add`'s result. Tests/NistecFormulas.lean checks, for each curve, the decoded specification against Go's known answers PNNNPoint.Add/6 and Double/1, with the run on the harness's pointer layout giving the vector's output; that a changed b or a changed operand no longer gives Add/6; that `Select` with a condition of 2 returns a receiver that is neither operand; and that a coordinate equal to p is not below p and decodes to 0.
 
@@ -7112,46 +7253,71 @@ All 110 agree. Guards also pin the counts: 157 vectors, 110 in the table,
 others (`NewPNNNPoint`, `Set`, `Polynomial`, `Sqrt`, `p256AffinePoint.Negate`)
 counted by function.
 
-**P-521.** P-521 has no point theorems (Amendment 1), but the check needs
-none: it decodes with `c521` and evaluates Spec/RCB.lean. So the
-specification agrees with Go's P-521 `Add`, `Double` and `Select` on all 24
-of its vectors, which is the only evidence about P-521's points beyond the
-known answers themselves.
+**P-521.** The check decodes with `c521` and evaluates Spec/RCB.lean, so
+it needs no point theorem; the specification agrees with Go's P-521 `Add`,
+`Double` and `Select` on all 24 of its vectors. 20 of the 24 are calls the
+P-521 point theorems state, and Tests/NistecFormulaKAT.lean names the
+theorem before each; the other four are aliasings no theorem states ("The
+P-521 points, at the level of formulas").
 
 **Cost.** Tests/NistecFormulaKAT.lean builds in 13 s at 1.44 GB;
 Tests/NistecFormulas.lean, with this section, runs in 3.7 s at 1.43 GB
-(`lake env lean`, under the watchdog). Neither is near the 4 GB line of
-tools/build-heavy.sh.
+(`lake env lean`, under the watchdog); with the P-521 `#check`s and the
+P521Points import added later, `lake build` takes 4.4 s at 1.46 GB.
+Neither is near the 4 GB line of tools/build-heavy.sh.
 
 ### The planted bugs for the point formulas
 
-tools/formula-mutations.sh plants five bugs. It checks each in two ways,
-and requires both to catch it:
+tools/formula-mutations.sh plants eight bugs: five in the formulas and
+the curves' b, and three for P-521's field multiply. It checks each in two
+ways, and requires both to catch it:
 
 1. **The build.** The bug is planted in a copy of the repository, made with
-   its build directory (copy-on-write on APFS, 1.3 s), and the module it is
-   in is rebuilt there. The build counts as catching the bug only if it
-   reports an error in the planted file within the declaration the bug is
-   meant to break (the closed form, `c256.b_ok` or the guard before it, or
-   `select_correct`); a failure anywhere else counts as not caught, which a
-   scratch run with the wrong declaration named confirmed. The file is then
-   restored, so each bug is planted alone; the repository is never written.
-2. **The known answers.** The agreement section is copied into a scratch
-   file with the same bug and run. For a bug in an algorithm, the scratch
-   file carries its own copy of Spec/RCB.lean's algorithms (everything
-   before the closed forms), so the check does not depend on the proofs the
-   bug breaks.
+   its build directory (copy-on-write on APFS, 1.3 s), and the module it
+   breaks is elaborated there. The build counts as catching the bug only if
+   it reports an error within the declaration the bug is meant to break (the
+   closed form, `c256.b_ok` or `c521.b_ok` or the guard before it,
+   `select_correct`, `row0_eq`, or the guards of `mulRow0_lit`); a failure
+   anywhere else counts as not caught, which a scratch run with the wrong
+   declaration named confirmed. The files are then restored, so each bug is
+   planted alone; the repository is never written. The P-521 bugs are not
+   run by `lake build`: Lean goes on elaborating after a failing `#guard`,
+   so a later `kernel_rfl` would be handed a false equation, and one such
+   run reached 7.2 GB. Their module's file is cut off after the expected
+   declaration, or before a `kernel_rfl` behind its guards, so the false
+   check never runs, and elaborated with `lake env lean -M 6000`.
+2. **A second check.** For the formulas and the curves' b, the known
+   answers: the agreement section is copied into a scratch file with the
+   same bug and run. For a bug in an algorithm, the scratch file carries its
+   own copy of Spec/RCB.lean's algorithms (everything before the closed
+   forms), so the check does not depend on the proofs the bug breaks. For
+   the swapped P-521 row operation, the 16 P-521 `Mul` and `Square` known
+   answers of Tests/FiatKAT.lean, run on a scratch copy of the shallow
+   reference with the bug. For the moved row cut, which no known answer
+   reads, the generator: `gen-p521-rows.py --check` must refuse the block
+   with the moved cut, and the generator with its cut moved must refuse the
+   source.
 
-The unchanged copy must build and every vector must agree first. Run under
-the watchdog: 46 s, 1.84 GB peak.
+The unchanged copy must build, the cut-off files must elaborate, every
+vector must agree and the generator must pass first. The whole run, under a
+copy of the watchdog with its limit lowered to 6 GB: 79 s, exit 0, peak
+1.84 GB (the build of P256Points with `select-flip`).
 
-| bug | the build | the known answers |
+| bug | the build (exit, peak) | the second check |
 |---|---|---|
 | `add-op`: Algorithm 4 step 8, `t3 ← t3 − t4` an addition | Spec.RCB fails: `grind` cannot prove `rcbAdd_closed` | 44 of 110 disagree: every `Add` vector of the four curves |
 | `mixed-op`: Algorithm 5 step 13, `X3 ← Y3 − Z3` an addition | Spec.RCB fails: `rcbAddMixed_closed` | 5 of the 6 `AddAffine` vectors with infinity 0 |
 | `double-op`: Algorithm 6 step 9, `Y3 ← Y3 − Z3` an addition | Spec.RCB fails: `rcbDouble_closed` | 20: every `Double` vector but the doubling of infinity, per curve |
 | `c256-b`: the last hex digit of `c256`'s b, 0x…604b to 0x…604c | Spec.Curve fails: the guard before `c256.b_ok` | 18: P-256's `Add` (8), `AddAffine` (5) and `Double` (5) |
 | `select-flip`: `if c = 1` read as `if c = 0` | Gate.P256Points fails: `select_correct`'s proof | 24: every `Select` vector but `q.Select(q, q, 1)`, 6 per curve |
+| `c521-b`: the last hex digit of `c521`'s b, 0x…3f00 to 0x…3f01 | Spec.Curve fails: the guard before `c521.b_ok` (1, 0.46 GB) | 13: P-521's `Add` (8) and `Double` (5) |
+| `p521-row-op`: in row 0 of the P-521 shallow reference, `(x30, x31) := add64 x25 x22 x29` a subtraction | Gate/P521Rows.lean, cut off after `row0_eq`, fails: its closing `rfl` (1, 0.44 GB) | 10 of the 16 P-521 field vectors: `Mul` 5, `Square` 5 |
+| `p521-cut`: the row cut moved by one statement, row 0's last addition opening row 1 | Gate/P521MulRows.lean, cut off before `mulRow0_lit`, fails: both of its run guards (1, 1.50 GB) | the generator: `--check` refuses the moved block (exit 1); with its row-0 length 141 and tail 57 it refuses the source, "row 1 does not start at statement 141" (exit 1) |
+
+The exits and peaks of the earlier five, in this run: `add-op`,
+`mixed-op` and `double-op` exit 1 at 0.49–0.51 GB, `c256-b` exit 1 at
+0.46 GB, `select-flip` exit 1 at 1.84 GB; each known-answer scratch run
+1.38 GB, the P-521 field scratch run 0.51 GB.
 
 For `select-flip` the build plants the bug in the statement of P-256's
 `select_correct`, and the known answers in the check's own `Select` clause,
@@ -7160,5 +7326,10 @@ agreeing are ones whose answer it does not change: for `mixed-op`, the two
 `AddAffine` vectors with infinity 1 and infinity plus the affine generator;
 for `double-op`, the doubling of infinity; for `select-flip`,
 `q.Select(q, q, 1)`; for `c256-b`, the three sums and the doubling that
-involve infinity, and the three `AddAffine` vectors just named. `add-op`
+involve infinity, and the three `AddAffine` vectors just named; for
+`c521-b`, likewise the three sums and the doubling that involve infinity,
+and every `Select` vector; for `p521-row-op`, the six field vectors on
+which the subtraction and the addition agree, because the word and the
+carry they take are zero there (every vector with the operand 0 among
+them). `add-op`
 changes every `Add` vector, infinity plus infinity included.

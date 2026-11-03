@@ -1,10 +1,12 @@
 # Phase 1: the nistec point formulas, proved
 
 Date: 2026-11-03
-Status: implemented, with two amendments: the any-state route (the
-amendment of 2026-11-03 under Decision 4) and Amendment 1 (P-521's `Mul`
-and `Square` refused, and P-521 dropped from the point step). NOTES ("The
-nistec point formulas") records what was proved.
+Status: implemented, with three amendments: the any-state route (the
+amendment of 2026-11-03 under Decision 4), Amendment 1 (P-521's `Mul`
+and `Square` refused, and P-521 dropped from the point step), and
+Amendment 2, which replaces Amendment 1's refusal with the measured
+outcome of the row-by-row split: P-521's `Mul`, `Square` and points are
+proved. NOTES ("The nistec point formulas") records what was proved.
 
 ## Why
 
@@ -271,3 +273,53 @@ four and six limbs and extrapolated to nine, not measured at nine. The
 criterion "the field gate theorems for P-224, P-384 and P-521" is met for
 P-224 and P-384, and for P-521's `Add`, `Sub` and `Select`; the rest is this
 refusal.
+
+## Amendment 2 (2026-11-03): P-521's Mul and Square split by rows, and P-521's points
+
+This amendment replaces Amendment 1's refusal with the measured outcome of
+the route that "The field layer for P-224, P-384 and P-521" sets out: the
+P-521 `Mul` check split row by row. The design of the split is
+docs/design/specs/2026-11-03-phase1-p521-split-design.md; NOTES ("The P-521
+field multiply, split by rows" and "The P-521 points, at the level of
+formulas") has the figures.
+
+**Built.** Everything Amendment 1 refused, with the statements this design
+gives the other curves at nine limbs:
+
+- the evaluator checks of P-521 `Mul` and `Square`, distinct and aliased
+  (`eval_mul_lit`, `eval_square_lit` and their forms, Gate/P521Eval.lean),
+  and the `Mul` and `Square` gate theorems (`mul_run`, `square_run` and their
+  `_alias` and `_correct` forms, Gate/P521.lean);
+- the 22 canonical runs, the fragment check and `p521ElemStubs_sound`
+  (Gate/P521Any.lean), and `c521.fieldOk` (Spec/Decode.lean);
+- the point theorems for P-521's `Add`, `Double` and `Select`, including the
+  aliased calls go1.24.7 makes, with the extras `add_alias` and
+  `add_alias_right` (Gate/P521Points.lean).
+
+**How.** Each callee body, 1510 statements, is checked as nine row pieces
+and a tail. Each row is a `kernel_rfl` from a small state, carried to any
+state by a frame lemma over the evaluator (Compose/Seq.lean); the tail is
+proved directly from any state. The body is shown to be exactly those
+pieces by a kernel-checked split of its translation. The `_lit` theorems and
+the canonical `Mul` and `Square` runs are composed: a `kernel_rfl` covers the
+method and the call frame with the callee answered by a stub, for every
+result function, and the stub is proved sound from the body theorems. No
+check reduces a whole body.
+
+**Measured.** Every check is under the design's budget and the 4 GB line of
+tools/build-heavy.sh: no row, tail, lowering or wrapper check exceeds
+3.4 s or 2.33 GB on its own. The direct checks Amendment 1 extrapolated
+were not needed; two whole-body steps that were tried on the way are
+recorded as over budget (reducing the whole body's translation passed 8 GB,
+and comparing every row's names with all earlier names took 7.36 GB), and
+both were replaced by the pieces. The modules are long, not heavy:
+Gate/P521MulRows.lean takes about 99 s (103 s in the serial build from
+empty) and peaks at about 3.1 GB as a module, and Gate/P521BodySplit.lean
+76 to 96 s at 2.6 GB; nothing joins
+`HEAVY_LIB`.
+
+**Consequence for the exit criteria.** "Every theorem in the table above,
+for every curve where the function exists" is met for P-521 as for the
+other curves, and so is "the field gate theorems for P-224, P-384 and
+P-521". Amendment 1 stays as the record of the refusal and its grounds;
+its extrapolation was not tested, since no whole `Mul` check was run.

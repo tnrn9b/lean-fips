@@ -16,14 +16,14 @@ standard library. Proved for all inputs:
   model (`XORBytes` is **declared, not modelled**: only its contract is
   stated);
 - the fiat field methods (`Mul`, `Square`, `Add`, `Sub`, `Select`) of P-224,
-  P-256 and P-384, and P-521's `Add`, `Sub` and `Select`, equal to generic
-  Montgomery and modular arithmetic;
-- the `nistec` point functions `Add`, `Double` and `Select` of P-224, P-256
-  and P-384, and P-256's `Negate`, `Projective` and `AddAffine`: decoded out
-  of the Montgomery domain, each result is what the complete formulas of
-  Renes, Costello and Batina (eprint 2015/1060) give, for points laid out as the
-  known-answer harness lays them out. The group law is not yet proved, and
-  P-521's points are not covered.
+  P-256, P-384 and P-521, equal to generic Montgomery and modular
+  arithmetic;
+- the `nistec` point functions `Add`, `Double` and `Select` of P-224, P-256,
+  P-384 and P-521, and P-256's `Negate`, `Projective` and `AddAffine`:
+  decoded out of the Montgomery domain, each result is what the complete
+  formulas of Renes, Costello and Batina (eprint 2015/1060) give, for points
+  laid out as the known-answer harness lays them out. The group law is not
+  yet proved.
 
 The theorems are about functional correctness only; constant-time behaviour
 is out of scope. The other functions of the Phase 1 set are refused or

@@ -1,6 +1,7 @@
 import GoFips140Lean.Gate.P256Points
 import GoFips140Lean.Gate.P384Points
 import GoFips140Lean.Gate.P224Points
+import GoFips140Lean.Gate.P521Points
 import Tests.NistecFormulaKAT
 
 /-! # The nistec point formulas on concrete points
@@ -20,7 +21,9 @@ import Tests.NistecFormulaKAT
      the decoded theorems' hypothesis; it decodes to the same element as 0.
   4. At the end of the file, every known answer: the decoded specification
      gives Go's output for all 110 of the 157 vectors whose function is in
-     the design's table, P-521's included. -/
+     the design's table, P-521's included.
+  5. Last, a `#check` of each P-521 point theorem that
+     Tests/NistecFormulaKAT.lean names. -/
 
 namespace Tests.NistecFormulas
 
@@ -460,3 +463,20 @@ def disagreements : List String := (inTable.filter (!agrees ·)).map Vec.id
 #guard disagreements == []
 
 end Tests.NistecFormulas.Agree
+
+/-! ## The P-521 theorems the vectors name
+
+  Tests/NistecFormulaKAT.lean names, in a comment before 20 of the 24 P-521
+  vectors, the theorem of GoFips140Lean/Gate/P521Points.lean that states its
+  call. Those 20 comments name the eight theorems below. Each `#check` fails
+  if its theorem is renamed or removed, and tools/gen-formula-kat.py fails
+  unless the names its comments use are exactly the names checked here. -/
+
+#check @Go.Gate.P521Points.add_correct
+#check @Go.Gate.P521Points.add_alias
+#check @Go.Gate.P521Points.add_alias_left
+#check @Go.Gate.P521Points.add_alias_right
+#check @Go.Gate.P521Points.double_correct
+#check @Go.Gate.P521Points.double_alias
+#check @Go.Gate.P521Points.select_correct
+#check @Go.Gate.P521Points.select_alias
