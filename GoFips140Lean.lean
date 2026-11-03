@@ -74,3 +74,7 @@ import GoFips140Lean.Gate.P384Rows
 import GoFips140Lean.Gate.P384Eval
 import GoFips140Lean.Gate.P384
 import GoFips140Lean.Gate.P384Any
+import GoFips140Lean.Gate.P224Rows
+import GoFips140Lean.Gate.P224Eval
+import GoFips140Lean.Gate.P224
+import GoFips140Lean.Gate.P224Any

@@ -318,4 +318,103 @@ theorem dec_zero : c384.dec zeroLimbs = 0 := by decide
 
 end c384
 
+/-! ## P-224 -/
+
+#guard 0 < 0xffffffffffffffffffffffffffffffff000000000000000000000001
+
+/-- P-224: the prime and m' of GoFips140Lean/Arith/Curves.lean, R⁻¹ mod p
+    for R = 2^256 (fiat holds the 224-bit field in four 64-bit limbs), and b
+    from FIPS 186-5 (§3.2.1.2). -/
+def c224 : Curve where
+  limbs := 4
+  p := 0xffffffffffffffffffffffffffffffff000000000000000000000001
+  pv := Curves.p224.p
+  m' := Curves.p224.m'
+  rInv := 0xfffffffefffffffffffffffffffffffe0000000100000000
+  b := 0xb4050a850c04b3abf54132565044b0b7d7bfd8ba270b39432355ffb4
+  pos := by decide
+
+namespace c224
+
+#guard val c224.pv == c224.p
+
+theorem pv_eq : val c224.pv = c224.p := by decide
+
+theorem val_p : val Curves.p224.p = c224.p := pv_eq
+
+#guard c224.p == 2 ^ 224 - 2 ^ 96 + 1
+
+theorem p_eq : c224.p = 2 ^ 224 - 2 ^ 96 + 1 := by decide
+
+#guard 2 ^ (64 * c224.limbs) * c224.rInv % c224.p == 1
+
+theorem rInv_ok : 2 ^ (64 * c224.limbs) * c224.rInv % c224.p = 1 := by decide
+
+#guard c224.b < c224.p
+
+theorem b_lt : c224.b < c224.p := by decide
+
+/-- Montgomery multiplication decodes to multiplication; the result is below
+    p when the second operand is. -/
+theorem dec_montMul {a b : Vector UInt64 4} (hb : val b < c224.p) :
+    val (montMul Curves.p224.p Curves.p224.m' a b) < c224.p ∧
+      c224.dec (montMul Curves.p224.p Curves.p224.m' a b) = c224.dec a * c224.dec b := by
+  have h := Curves.p224.mul_correct (a := a) (b := b) (by rw [val_p]; exact hb)
+  rw [val_p] at h
+  exact ⟨h.1, c224.dec_of_mont rInv_ok h.2⟩
+
+/-- Squaring is multiplication of an element by itself. -/
+theorem dec_montSquare {a : Vector UInt64 4} (ha : val a < c224.p) :
+    val (montSquare Curves.p224.p Curves.p224.m' a) < c224.p ∧
+      c224.dec (montSquare Curves.p224.p Curves.p224.m' a) = c224.dec a * c224.dec a :=
+  dec_montMul ha
+
+theorem dec_modAdd {a b : Vector UInt64 4} (ha : val a < c224.p) (hb : val b < c224.p) :
+    val (modAdd Curves.p224.p a b) < c224.p ∧
+      c224.dec (modAdd Curves.p224.p a b) = c224.dec a + c224.dec b := by
+  have h := Curves.p224.add_correct (a := a) (b := b) (by rw [val_p]; exact ha) (by rw [val_p]; exact hb)
+  rw [val_p] at h
+  exact ⟨by rw [h]; exact Nat.mod_lt _ c224.pos, c224.dec_of_add h⟩
+
+theorem dec_modSub {a b : Vector UInt64 4} (ha : val a < c224.p) (hb : val b < c224.p) :
+    val (modSub Curves.p224.p a b) < c224.p ∧
+      c224.dec (modSub Curves.p224.p a b) = c224.dec a - c224.dec b := by
+  have h := Curves.p224.sub_correct (a := a) (b := b) (by rw [val_p]; exact ha) (by rw [val_p]; exact hb)
+  rw [val_p] at h
+  exact ⟨by rw [h]; exact Nat.mod_lt _ c224.pos, c224.dec_of_sub hb h⟩
+
+#guard val Go.Phase1.Nistec.Vars.p224BLimbs < c224.p
+
+/-- `_p224B`, as Go's `p224B()` leaves it, is below p. -/
+theorem bLimbs_lt : val Go.Phase1.Nistec.Vars.p224BLimbs < c224.p := by decide
+
+#guard c224.dec Go.Phase1.Nistec.Vars.p224BLimbs == c224.bF
+
+/-- `_p224B` decodes to the FIPS 186-5 b. -/
+theorem b_ok : c224.dec Go.Phase1.Nistec.Vars.p224BLimbs = c224.bF := by decide
+
+/-- R mod p, the Montgomery form of 1: the limbs fiat's `p224SetOne` writes. -/
+def oneLimbs : Vector UInt64 4 := #v[18446744069414584320, 18446744073709551615, 0, 0]
+
+#guard val oneLimbs < c224.p
+
+theorem oneLimbs_lt : val oneLimbs < c224.p := by decide
+
+#guard c224.dec oneLimbs == 1
+
+theorem dec_one : c224.dec oneLimbs = 1 := by decide
+
+/-- The limbs of `new(P224Element)`: zero. -/
+def zeroLimbs : Vector UInt64 4 := #v[0, 0, 0, 0]
+
+#guard val zeroLimbs < c224.p
+
+theorem zeroLimbs_lt : val zeroLimbs < c224.p := by decide
+
+#guard c224.dec zeroLimbs == 0
+
+theorem dec_zero : c224.dec zeroLimbs = 0 := by decide
+
+end c224
+
 end Go.Spec
