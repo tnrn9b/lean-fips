@@ -1214,11 +1214,11 @@ kernel_rfl mulLow8 :
       = .ok (p521MulRow8, p521Scope p521MulPts mulLocals8)
 
 set_option maxRecDepth 100000 in
-/-- `p521Mul`'s the tail, parsed. -/
+/-- `p521Mul`'s tail, parsed. -/
 def mulSurf9 : List Go.Surface.SStmt :=
   fromExternal go "var x988 uint64;\nvar x989 uint64;\nx988, x989 = bits.Sub64(x969, 0xffffffffffffffff, uint64(0x0));\nvar x990 uint64;\nvar x991 uint64;\nx990, x991 = bits.Sub64(x971, 0xffffffffffffffff, uint64(p521Uint1(x989)));\nvar x992 uint64;\nvar x993 uint64;\nx992, x993 = bits.Sub64(x973, 0xffffffffffffffff, uint64(p521Uint1(x991)));\nvar x994 uint64;\nvar x995 uint64;\nx994, x995 = bits.Sub64(x975, 0xffffffffffffffff, uint64(p521Uint1(x993)));\nvar x996 uint64;\nvar x997 uint64;\nx996, x997 = bits.Sub64(x977, 0xffffffffffffffff, uint64(p521Uint1(x995)));\nvar x998 uint64;\nvar x999 uint64;\nx998, x999 = bits.Sub64(x979, 0xffffffffffffffff, uint64(p521Uint1(x997)));\nvar x1000 uint64;\nvar x1001 uint64;\nx1000, x1001 = bits.Sub64(x981, 0xffffffffffffffff, uint64(p521Uint1(x999)));\nvar x1002 uint64;\nvar x1003 uint64;\nx1002, x1003 = bits.Sub64(x983, 0xffffffffffffffff, uint64(p521Uint1(x1001)));\nvar x1004 uint64;\nvar x1005 uint64;\nx1004, x1005 = bits.Sub64(x985, 0x1ff, uint64(p521Uint1(x1003)));\nvar x1007 uint64;\n_, x1007 = bits.Sub64(x987, uint64(0x0), uint64(p521Uint1(x1005)));\nvar x1008 uint64;\np521CmovznzU64(&x1008, p521Uint1(x1007), x988, x969);\nvar x1009 uint64;\np521CmovznzU64(&x1009, p521Uint1(x1007), x990, x971);\nvar x1010 uint64;\np521CmovznzU64(&x1010, p521Uint1(x1007), x992, x973);\nvar x1011 uint64;\np521CmovznzU64(&x1011, p521Uint1(x1007), x994, x975);\nvar x1012 uint64;\np521CmovznzU64(&x1012, p521Uint1(x1007), x996, x977);\nvar x1013 uint64;\np521CmovznzU64(&x1013, p521Uint1(x1007), x998, x979);\nvar x1014 uint64;\np521CmovznzU64(&x1014, p521Uint1(x1007), x1000, x981);\nvar x1015 uint64;\np521CmovznzU64(&x1015, p521Uint1(x1007), x1002, x983);\nvar x1016 uint64;\np521CmovznzU64(&x1016, p521Uint1(x1007), x1004, x985);\nout1[0] = x1008;\nout1[1] = x1009;\nout1[2] = x1010;\nout1[3] = x1011;\nout1[4] = x1012;\nout1[5] = x1013;\nout1[6] = x1014;\nout1[7] = x1015;\nout1[8] = x1016"
 
-/-- The locals after `p521Mul`'s the tail, the latest first. -/
+/-- The locals after `p521Mul`'s tail, the latest first. -/
 def mulLocals9 : List (String × Option Go.Surface.SType) :=
   [("x1016", some (.basic "uint64")),
    ("x1015", some (.basic "uint64")),
@@ -1271,7 +1271,8 @@ theorem p521Mul_fstmts :
       = .ok (p521MulRow0 ++ p521MulRow1 ++ p521MulRow2 ++ p521MulRow3 ++ p521MulRow4 ++ p521MulRow5 ++ p521MulRow6 ++ p521MulRow7 ++ p521MulRow8 ++ p521MulTail, p521Scope p521MulPts mulLocals9) :=
   fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (mulLow0) mulLow1) mulLow2) mulLow3) mulLow4) mulLow5) mulLow6) mulLow7) mulLow8) mulLow9
 
-#guard addrShadowFree (p521MulPs.map Prod.fst) (p521MulRow0 ++ p521MulRow1 ++ p521MulRow2 ++ p521MulRow3 ++ p521MulRow4 ++ p521MulRow5 ++ p521MulRow6 ++ p521MulRow7 ++ p521MulRow8 ++ p521MulTail)
+#guard (Lower.distinct (p521MulPs.map Prod.fst) &&
+  addrShadowFree (p521MulPs.map Prod.fst) (p521MulRow0 ++ p521MulRow1 ++ p521MulRow2 ++ p521MulRow3 ++ p521MulRow4 ++ p521MulRow5 ++ p521MulRow6 ++ p521MulRow7 ++ p521MulRow8 ++ p521MulTail))
 
 theorem p521Mul_shadow :
     (Lower.distinct (p521MulPs.map Prod.fst) &&
@@ -1295,6 +1296,9 @@ theorem p521Mul_lowerFn :
       = .ok { params := p521MulPs, body := p521MulRow0 ++ p521MulRow1 ++ p521MulRow2 ++ p521MulRow3 ++ p521MulRow4 ++ p521MulRow5 ++ p521MulRow6 ++ p521MulRow7 ++ p521MulRow8 ++ p521MulTail } := by
   rw [p521MulSurface_split, ← p521Mul_promote]
   exact lowerFn_of p521Mul_params rfl rfl p521Mul_fstmts p521Mul_shadow rfl
+
+#guard p521MulFn.params == (lowerFnOrEmpty nistecFiatTypeTable nistecFiatSigTable p521MulSig p521MulSurface).params &&
+  p521MulFn.body == (lowerFnOrEmpty nistecFiatTypeTable nistecFiatSigTable p521MulSig p521MulSurface).body
 
 kernel_rfl p521MulFn_def :
     p521MulFn = lowerFnOrEmpty nistecFiatTypeTable nistecFiatSigTable p521MulSig p521MulSurface
@@ -2449,11 +2453,11 @@ kernel_rfl squareLow8 :
       = .ok (p521SquareRow8, p521Scope p521SquarePts squareLocals8)
 
 set_option maxRecDepth 100000 in
-/-- `p521Square`'s the tail, parsed. -/
+/-- `p521Square`'s tail, parsed. -/
 def squareSurf9 : List Go.Surface.SStmt :=
   fromExternal go "var x988 uint64;\nvar x989 uint64;\nx988, x989 = bits.Sub64(x969, 0xffffffffffffffff, uint64(0x0));\nvar x990 uint64;\nvar x991 uint64;\nx990, x991 = bits.Sub64(x971, 0xffffffffffffffff, uint64(p521Uint1(x989)));\nvar x992 uint64;\nvar x993 uint64;\nx992, x993 = bits.Sub64(x973, 0xffffffffffffffff, uint64(p521Uint1(x991)));\nvar x994 uint64;\nvar x995 uint64;\nx994, x995 = bits.Sub64(x975, 0xffffffffffffffff, uint64(p521Uint1(x993)));\nvar x996 uint64;\nvar x997 uint64;\nx996, x997 = bits.Sub64(x977, 0xffffffffffffffff, uint64(p521Uint1(x995)));\nvar x998 uint64;\nvar x999 uint64;\nx998, x999 = bits.Sub64(x979, 0xffffffffffffffff, uint64(p521Uint1(x997)));\nvar x1000 uint64;\nvar x1001 uint64;\nx1000, x1001 = bits.Sub64(x981, 0xffffffffffffffff, uint64(p521Uint1(x999)));\nvar x1002 uint64;\nvar x1003 uint64;\nx1002, x1003 = bits.Sub64(x983, 0xffffffffffffffff, uint64(p521Uint1(x1001)));\nvar x1004 uint64;\nvar x1005 uint64;\nx1004, x1005 = bits.Sub64(x985, 0x1ff, uint64(p521Uint1(x1003)));\nvar x1007 uint64;\n_, x1007 = bits.Sub64(x987, uint64(0x0), uint64(p521Uint1(x1005)));\nvar x1008 uint64;\np521CmovznzU64(&x1008, p521Uint1(x1007), x988, x969);\nvar x1009 uint64;\np521CmovznzU64(&x1009, p521Uint1(x1007), x990, x971);\nvar x1010 uint64;\np521CmovznzU64(&x1010, p521Uint1(x1007), x992, x973);\nvar x1011 uint64;\np521CmovznzU64(&x1011, p521Uint1(x1007), x994, x975);\nvar x1012 uint64;\np521CmovznzU64(&x1012, p521Uint1(x1007), x996, x977);\nvar x1013 uint64;\np521CmovznzU64(&x1013, p521Uint1(x1007), x998, x979);\nvar x1014 uint64;\np521CmovznzU64(&x1014, p521Uint1(x1007), x1000, x981);\nvar x1015 uint64;\np521CmovznzU64(&x1015, p521Uint1(x1007), x1002, x983);\nvar x1016 uint64;\np521CmovznzU64(&x1016, p521Uint1(x1007), x1004, x985);\nout1[0] = x1008;\nout1[1] = x1009;\nout1[2] = x1010;\nout1[3] = x1011;\nout1[4] = x1012;\nout1[5] = x1013;\nout1[6] = x1014;\nout1[7] = x1015;\nout1[8] = x1016"
 
-/-- The locals after `p521Square`'s the tail, the latest first. -/
+/-- The locals after `p521Square`'s tail, the latest first. -/
 def squareLocals9 : List (String × Option Go.Surface.SType) :=
   [("x1016", some (.basic "uint64")),
    ("x1015", some (.basic "uint64")),
@@ -2506,7 +2510,8 @@ theorem p521Square_fstmts :
       = .ok (p521SquareRow0 ++ p521SquareRow1 ++ p521SquareRow2 ++ p521SquareRow3 ++ p521SquareRow4 ++ p521SquareRow5 ++ p521SquareRow6 ++ p521SquareRow7 ++ p521SquareRow8 ++ p521SquareTail, p521Scope p521SquarePts squareLocals9) :=
   fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (fstmts_chain _ _ _ _ (squareLow0) squareLow1) squareLow2) squareLow3) squareLow4) squareLow5) squareLow6) squareLow7) squareLow8) squareLow9
 
-#guard addrShadowFree (p521SquarePs.map Prod.fst) (p521SquareRow0 ++ p521SquareRow1 ++ p521SquareRow2 ++ p521SquareRow3 ++ p521SquareRow4 ++ p521SquareRow5 ++ p521SquareRow6 ++ p521SquareRow7 ++ p521SquareRow8 ++ p521SquareTail)
+#guard (Lower.distinct (p521SquarePs.map Prod.fst) &&
+  addrShadowFree (p521SquarePs.map Prod.fst) (p521SquareRow0 ++ p521SquareRow1 ++ p521SquareRow2 ++ p521SquareRow3 ++ p521SquareRow4 ++ p521SquareRow5 ++ p521SquareRow6 ++ p521SquareRow7 ++ p521SquareRow8 ++ p521SquareTail))
 
 theorem p521Square_shadow :
     (Lower.distinct (p521SquarePs.map Prod.fst) &&
@@ -2530,6 +2535,9 @@ theorem p521Square_lowerFn :
       = .ok { params := p521SquarePs, body := p521SquareRow0 ++ p521SquareRow1 ++ p521SquareRow2 ++ p521SquareRow3 ++ p521SquareRow4 ++ p521SquareRow5 ++ p521SquareRow6 ++ p521SquareRow7 ++ p521SquareRow8 ++ p521SquareTail } := by
   rw [p521SquareSurface_split, ← p521Square_promote]
   exact lowerFn_of p521Square_params rfl rfl p521Square_fstmts p521Square_shadow rfl
+
+#guard p521SquareFn.params == (lowerFnOrEmpty nistecFiatTypeTable nistecFiatSigTable p521SquareSig p521SquareSurface).params &&
+  p521SquareFn.body == (lowerFnOrEmpty nistecFiatTypeTable nistecFiatSigTable p521SquareSig p521SquareSurface).body
 
 kernel_rfl p521SquareFn_def :
     p521SquareFn = lowerFnOrEmpty nistecFiatTypeTable nistecFiatSigTable p521SquareSig p521SquareSurface

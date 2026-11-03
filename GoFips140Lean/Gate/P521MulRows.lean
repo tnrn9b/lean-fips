@@ -2,6 +2,7 @@ import GoFips140Lean.Go.KernelRfl
 import GoFips140Lean.Compose.Seq
 import GoFips140Lean.Phase1.NistecFiatProg
 import GoFips140Lean.Gate.P521Rows
+import GoFips140Lean.Compose.Reloc
 
 /-! # The rows and the tail of P-521's field multiply, through the evaluator
 
@@ -99,6 +100,212 @@ private def accList (a : Acc 9) : List UInt64 := a.lo.toList ++ [a.hi]
 
 /-- A store that is not empty, for the tail's guards. -/
 private def tstore : Store := { arrays := fun _ => #[1, 2, 3] }
+
+/-! ## The tail's pieces from any state
+
+  The tail makes calls and writes through `out1`, so the frame lemma does not
+  reach past its final subtraction. The rest is two kinds of statement pair
+  or statement, each proved here once, from any state: a masked move
+  `var x uint64; p521CmovznzU64(&x, c, y, z)` (`cmov_pair`), and the stores
+  `out1[k] = y` to any location outside the current frame (`stores_run`). -/
+
+/-- `p521CmovznzU64`'s parameters and body, written out. -/
+def cmovFnLit : GoFunc :=
+  { params := [("out1", .ptr .uint64), ("arg1", .uint64), ("arg2", .uint64), ("arg3", .uint64)],
+    body := [.define "x1" (.bin .mul (.conv .uint64 (.var "arg1")) (.lit 18446744073709551615)),
+             .define "x2" (.bin .or (.bin .and (.var "x1") (.var "arg3"))
+               (.bin .and (.bnot (.var "x1")) (.var "arg2"))),
+             .store (.deref (.var "out1")) (.var "x2")] }
+
+#guard p521CmovznzU64Fn.params == cmovFnLit.params && p521CmovznzU64Fn.body == cmovFnLit.body
+
+kernel_rfl cmovFn_eq : p521CmovznzU64Fn = cmovFnLit
+
+/-- **A masked move from any state.** `var x uint64` then
+    `p521CmovznzU64(&x, c, y, z)`, run by any program that maps
+    `p521CmovznzU64` to fiat's function, with any fuel above zero, from any
+    state (any frames, heap, store and package variables) in which `c`, `y`
+    and `z` hold words: the state gains `x` bound to fiat's masked move, and
+    nothing else changes. -/
+theorem cmov_pair (σ : State) (prog : Program) (n : Nat)
+    (hprog : prog.lookup "p521CmovznzU64" = some p521CmovznzU64Fn)
+    (x c y z : String) (wc wy wz : UInt64)
+    (hc : σ.env.lookup c = some (.u64 wc)) (hy : σ.env.lookup y = some (.u64 wy))
+    (hz : σ.env.lookup z = some (.u64 wz)) (hxc : (c == x) = false) (hxy : (y == x) = false)
+    (hxz : (z == x) = false) (rest : List GoStmt) :
+    evalStmtList σ (.varDecl x .uint64 ::
+        .call "p521CmovznzU64" [.addr (.var x), .conv .uint64 (.var c), .var y, .var z] :: rest)
+        (callWith prog (n + 1))
+      = evalStmtList (extEnv σ [(x, .u64 (p521CmovznzU64Ref wc wy wz))]) rest
+        (callWith prog (n + 1)) := by
+  rw [cmovFn_eq] at hprog
+  have hn : nth? (σ.frames ++ [(x, GoValue.u64 0) :: σ.env]) σ.frames.length
+      = some ((x, GoValue.u64 0) :: σ.env) := by
+    have := nth?_append_right σ.frames [(x, GoValue.u64 0) :: σ.env] 0
+    simpa [nth?] using this
+  have hs : ∀ e', setNth? (σ.frames ++ [(x, GoValue.u64 0) :: σ.env]) σ.frames.length e'
+      = some (σ.frames ++ [e']) := by
+    intro e'
+    have := setNth?_append_right σ.frames [(x, GoValue.u64 0) :: σ.env] 0 e'
+    simpa [setNth?] using this
+  have had : addrShadowFree ["out1", "arg1", "arg2", "arg3"] cmovFnLit.body = true := by decide
+  simp only [cmovFnLit] at had
+  simp [evalStmtList, evalStmt, zeroVal, reqVal, evalArgs, evalExpr, resolvePlace, Loc.toValue,
+    List.lookup, hxc, hxy, hxz, hc, hy, hz, callWith, invoke, hprog, cmovFnLit, allDistinct,
+    bindParams, evalStmts, evalRhs, reqNoPtr, bind, Except.bind, readLoc,
+    readPtr, frameEnv, readPath, litLike, convVal, had, hn, hs, writeLoc, writePtr, updVar,
+    writePath, unsnoc?_concat, coerceLit, binVal, bnotVal, GoValue.hasPtr, Option.bind,
+    sameKind, applyIntOp, u64Ops, GoValue.ptrsBelow, p521CmovznzU64Ref, extEnv]
+
+theorem extEnv_env (s : State) (ext : List (String × GoValue)) : (extEnv s ext).env = ext ++ s.env :=
+  rfl
+
+/-- Bindings put in front twice are put in front once. Rewriting with this
+    keeps a state reached by many steps linear in size, where nested record
+    updates would repeat it in every field. -/
+theorem extEnv_extEnv (s : State) (e1 e2 : List (String × GoValue)) :
+    extEnv (extEnv s e1) e2 = extEnv s (e2 ++ e1) := by
+  cases s
+  simp [extEnv]
+
+/-- The masked moves `var x uint64; p521CmovznzU64(&x, c, y, z)`, one pair
+    for each `(x, c, y, z)`. -/
+def moveStmts : List (String × String × String × String) → List GoStmt
+  | [] => []
+  | (x, c, y, z) :: ms =>
+    .varDecl x .uint64 ::
+      .call "p521CmovznzU64" [.addr (.var x), .conv .uint64 (.var c), .var y, .var z] ::
+      moveStmts ms
+
+/-- `L` is not in the current frame of `σ`. -/
+def notCur (σ : State) : Loc → Prop
+  | .frame p => p.frame ≠ σ.frames.length
+  | .heap _ _ => True
+
+/-- The words `ws` written at `L`'s indices `k`, `k + 1`, …, in order. -/
+def writeWords (st : State) (L : Loc) : List UInt64 → Nat → Option State
+  | [], _ => some st
+  | w :: ws, k => (writeLoc st (L.push (.idx k)) (.u64 w)).bind fun st' => writeWords st' L ws (k + 1)
+
+/-- The outcome of a run that ends in the optional state. -/
+def okOr : Option State → Except GoPanic (State × Flow)
+  | some σ => .ok (σ, .fallthrough)
+  | none => .error .typeError
+
+/-- `out1[k] = y`, `out1[k + 1] = y'`, …: stores through `out1`. -/
+def storeStmts : List String → Nat → List GoStmt
+  | [], _ => []
+  | y :: ys, k => .store (.idx (.deref (.var "out1")) (.lit k)) (.var y) :: storeStmts ys (k + 1)
+
+theorem notCur_push {σ : State} {L : Loc} (s : Step) (h : notCur σ L) : notCur σ (L.push s) := by
+  cases L <;> simp_all [notCur, Loc.push]
+
+theorem notCur_of_flen {st st' : State} {L : Loc} (hl : st'.frames.length = st.frames.length)
+    (h : notCur st L) : notCur st' L := by
+  cases L <;> simp_all [notCur]
+
+/-- A write outside the current frame leaves the environment as it was. -/
+theorem writeLoc_env {st st' : State} {L : Loc} {v : GoValue} (hL : notCur st L)
+    (h : writeLoc st L v = some st') : st'.env = st.env := by
+  cases L with
+  | frame p =>
+    simp only [notCur] at hL
+    simp only [writeLoc, writePtr, hL, ite_false] at h
+    cases hf : nth? st.frames p.frame with
+    | none => simp [hf] at h
+    | some fr =>
+      cases hu : updVar fr p.var (fun w => writePath w p.path v) with
+      | none => simp [hf, hu] at h
+      | some fr' =>
+        cases hs : setNth? st.frames p.frame fr' with
+        | none => simp [hf, hu, hs] at h
+        | some fs => simp [hf, hu, hs] at h; subst h; rfl
+  | heap c path =>
+    simp only [writeLoc] at h
+    cases hn : nth? st.heap c with
+    | none => simp [hn] at h
+    | some w =>
+      cases hw : writePath w path v with
+      | none => simp [hn, hw] at h
+      | some w' =>
+        cases hs : setNth? st.heap c w' with
+        | none => simp [hn, hw, hs] at h
+        | some hp => simp [hn, hw, hs] at h; subst h; rfl
+
+/-- **Stores through `out1` from any state** in which `out1` points at `L`,
+    outside the current frame, and each stored name holds its word: the words
+    written at `L`'s indices in order (`writeWords`), and nothing else. -/
+theorem stores_run (L : Loc) (calls : Calls) :
+    ∀ (ps : List (String × UInt64)) (k : Nat) (σ : State), k + ps.length ≤ 2 ^ 64 →
+      (∀ p ∈ ps, σ.env.lookup p.1 = some (.u64 p.2)) →
+      σ.env.lookup "out1" = some L.toValue → notCur σ L →
+      evalStmtList σ (storeStmts (ps.map Prod.fst) k) calls = okOr (writeWords σ L (ps.map Prod.snd) k)
+  | [], k, σ, _, _, _, _ => rfl
+  | (y, w) :: ps, k, σ, hk, hp, hout, hL => by
+    have hy : σ.env.lookup y = some (.u64 w) := hp (y, w) (List.mem_cons_self ..)
+    have hk' : k < 2 ^ 64 := by simp at hk; omega
+    have hres : resolvePlace σ (.idx (.deref (.var "out1")) (.lit k)) = some (L.push (.idx k)) := by
+      cases L <;> simp [resolvePlace, evalExpr, hout, Loc.toValue, natOperand, litLike, hk']
+    simp only [List.map_cons, storeStmts, writeWords]
+    simp only [evalStmtList, evalStmt, evalRhs, evalExpr, hy, reqVal, reqNoPtr, hres, bind,
+      Except.bind, Option.map, GoValue.hasPtr, GoValue.ptrsBelow, Bool.not_true,
+      Bool.false_eq_true, ite_false]
+    cases hw : writeLoc σ (L.push (.idx k)) (.u64 w) with
+    | none => rfl
+    | some σ' =>
+      have he := writeLoc_env (notCur_push _ hL) hw
+      have hl := writeLoc_flen hw
+      simp only [Option.bind_some]
+      exact stores_run L calls ps (k + 1) σ' (by simp at hk ⊢; omega)
+        (fun p hp' => he ▸ hp p (List.mem_cons_of_mem _ hp')) (he ▸ hout) (notCur_of_flen hl hL)
+
+theorem u64At_lookup {env : List (String × GoValue)} {x : String} {w : UInt64}
+    (h : u64At env x = some w) : env.lookup x = some (.u64 w) := by
+  unfold u64At at h
+  split at h <;> simp_all
+
+theorem lookup_append_of_some (ext env : List (String × GoValue)) (x : String) (w : GoValue)
+    (h : ext.lookup x = some w) : (ext ++ env).lookup x = some w := by
+  induction ext with
+  | nil => simp at h
+  | cons p rest ih =>
+    obtain ⟨y, u⟩ := p
+    by_cases hxy : x = y
+    · subst hxy; simpa [List.lookup] using h
+    · have hb : (x == y) = false := by simp [hxy]
+      simp only [List.lookup, hb] at h
+      simp [List.lookup, hb, ih h]
+
+/-- fiat's final subtraction: the nine differences and the final borrow, as
+    `P521Ref.p521MulTail` computes them before the moves. -/
+def tailSubRef (r : Acc 9) : Vector UInt64 9 × UInt64 :=
+  let (x988, x989) := sub64 r.lo[0] (0xffffffffffffffff : UInt64) (0x0 : UInt64)
+  let (x990, x991) := sub64 r.lo[1] (0xffffffffffffffff : UInt64) x989
+  let (x992, x993) := sub64 r.lo[2] (0xffffffffffffffff : UInt64) x991
+  let (x994, x995) := sub64 r.lo[3] (0xffffffffffffffff : UInt64) x993
+  let (x996, x997) := sub64 r.lo[4] (0xffffffffffffffff : UInt64) x995
+  let (x998, x999) := sub64 r.lo[5] (0xffffffffffffffff : UInt64) x997
+  let (x1000, x1001) := sub64 r.lo[6] (0xffffffffffffffff : UInt64) x999
+  let (x1002, x1003) := sub64 r.lo[7] (0xffffffffffffffff : UInt64) x1001
+  let (x1004, x1005) := sub64 r.lo[8] (0x1ff : UInt64) x1003
+  let (_, x1007) := sub64 r.hi (0x0 : UInt64) x1005
+  (#v[x988, x990, x992, x994, x996, x998, x1000, x1002, x1004], x1007)
+
+/-- `P521Ref.p521MulTail` is the moves applied to `tailSubRef`'s result. -/
+theorem tailRef_eq (f : UInt64 → UInt64 → UInt64 → UInt64) (r : Acc 9) :
+    Go.Phase1.P521Ref.p521MulTail f r =
+      (let s := tailSubRef r
+       #v[f s.2 s.1[0] r.lo[0], f s.2 s.1[1] r.lo[1], f s.2 s.1[2] r.lo[2], f s.2 s.1[3] r.lo[3],
+          f s.2 s.1[4] r.lo[4], f s.2 s.1[5] r.lo[5], f s.2 s.1[6] r.lo[6], f s.2 s.1[7] r.lo[7],
+          f s.2 s.1[8] r.lo[8]]) := rfl
+
+theorem tailWords_eq {f : UInt64 → UInt64 → UInt64 → UInt64} {r : Acc 9} {d : Vector UInt64 9}
+    {b : UInt64} (h : tailSubRef r = (d, b)) :
+    (Go.Phase1.P521Ref.p521MulTail f r).toList =
+      [f b d[0] r.lo[0], f b d[1] r.lo[1], f b d[2] r.lo[2], f b d[3] r.lo[3], f b d[4] r.lo[4],
+       f b d[5] r.lo[5], f b d[6] r.lo[6], f b d[7] r.lo[7], f b d[8] r.lo[8]] := by
+  rw [tailRef_eq, h]
+  rfl
 
 /-! ## The pieces -/
 
@@ -3357,6 +3564,311 @@ theorem mulTail (acc : Acc 9) (o : Vector UInt64 9) (store : Store)
   rw [← vec9_eta lo, ← vec9_eta o] at h
   rw [h, p521MulTail_congr _ cmov (fun _ hc x y => p521CmovznzU64Ref_eq_cmov hc x y), tail_eq]
 
+/-! ### The tail from any state
+
+  The tail's final subtraction is a block over the accumulator words and
+  its own fresh names, so the frame lemma carries it to any state. The
+  nine moves and the nine stores follow from `cmov_pair` and `stores_run`.
+  The tail reads only the accumulator words and `out1`, so it is the same
+  whether or not `out1` is also `arg1` or `arg2`. -/
+
+/-- The tail's final subtraction: statements 1454 to 1482 of `p521Mul`'s lowered body. -/
+def p521MulTailSub : List GoStmt := [
+  decl "x988",
+  decl "x989",
+  .tuple [(some (.var "x988")), (some (.var "x989"))] .sub64 [(v "x969"), (.lit 18446744073709551615), (c64 0)],
+  decl "x990",
+  decl "x991",
+  .tuple [(some (.var "x990")), (some (.var "x991"))] .sub64 [(v "x971"), (.lit 18446744073709551615), (u1 "x989")],
+  decl "x992",
+  decl "x993",
+  .tuple [(some (.var "x992")), (some (.var "x993"))] .sub64 [(v "x973"), (.lit 18446744073709551615), (u1 "x991")],
+  decl "x994",
+  decl "x995",
+  .tuple [(some (.var "x994")), (some (.var "x995"))] .sub64 [(v "x975"), (.lit 18446744073709551615), (u1 "x993")],
+  decl "x996",
+  decl "x997",
+  .tuple [(some (.var "x996")), (some (.var "x997"))] .sub64 [(v "x977"), (.lit 18446744073709551615), (u1 "x995")],
+  decl "x998",
+  decl "x999",
+  .tuple [(some (.var "x998")), (some (.var "x999"))] .sub64 [(v "x979"), (.lit 18446744073709551615), (u1 "x997")],
+  decl "x1000",
+  decl "x1001",
+  .tuple [(some (.var "x1000")), (some (.var "x1001"))] .sub64 [(v "x981"), (.lit 18446744073709551615), (u1 "x999")],
+  decl "x1002",
+  decl "x1003",
+  .tuple [(some (.var "x1002")), (some (.var "x1003"))] .sub64 [(v "x983"), (.lit 18446744073709551615), (u1 "x1001")],
+  decl "x1004",
+  decl "x1005",
+  .tuple [(some (.var "x1004")), (some (.var "x1005"))] .sub64 [(v "x985"), (.lit 511), (u1 "x1003")],
+  decl "x1007",
+  .tuple [none, (some (.var "x1007"))] .sub64 [(v "x987"), (c64 0), (u1 "x1005")]
+]
+
+#guard p521MulTailSub == (p521MulFn.body.drop 1454).take 29
+#guard p521MulTailSub.length == 29
+#guard straightLine p521MulTailSub
+
+/-- What the final subtraction reads: the accumulator. -/
+def tailSubReadExprs : List GoExpr :=
+  [v "x969", v "x971", v "x973", v "x975", v "x977", v "x979", v "x981", v "x983", v "x985", v "x987"]
+
+/-- Each read with its value. -/
+def tailSubReads (acc : Acc 9) : List (GoExpr × GoValue) :=
+  [(v "x969", .u64 acc.lo[0]),
+   (v "x971", .u64 acc.lo[1]),
+   (v "x973", .u64 acc.lo[2]),
+   (v "x975", .u64 acc.lo[3]),
+   (v "x977", .u64 acc.lo[4]),
+   (v "x979", .u64 acc.lo[5]),
+   (v "x981", .u64 acc.lo[6]),
+   (v "x983", .u64 acc.lo[7]),
+   (v "x985", .u64 acc.lo[8]),
+   (v "x987", .u64 acc.hi)]
+
+theorem tailSubReads_fst (acc : Acc 9) : (tailSubReads acc).map Prod.fst = tailSubReadExprs := rfl
+
+/-- The names the final subtraction declares. -/
+def tailSubDecls : List String := declNames p521MulTailSub
+
+#guard tailSubDecls.length == 19
+#guard blockOver tailSubReadExprs tailSubDecls p521MulTailSub
+
+/-- The differences and the final borrow. -/
+def tailSubOut (env : List (String × GoValue)) : Option (Vector UInt64 9 × UInt64) := do
+  let d0 ← u64At env "x988"
+  let d1 ← u64At env "x990"
+  let d2 ← u64At env "x992"
+  let d3 ← u64At env "x994"
+  let d4 ← u64At env "x996"
+  let d5 ← u64At env "x998"
+  let d6 ← u64At env "x1000"
+  let d7 ← u64At env "x1002"
+  let d8 ← u64At env "x1004"
+  let b ← u64At env "x1007"
+  some (#v[d0, d1, d2, d3, d4, d5, d6, d7, d8], b)
+
+theorem tailSubOut_spec {env : List (String × GoValue)} {d : Vector UInt64 9} {b : UInt64}
+    (h : tailSubOut env = some (d, b)) :
+    env.lookup "x988" = some (.u64 d[0]) ∧ env.lookup "x990" = some (.u64 d[1]) ∧ env.lookup "x992" = some (.u64 d[2]) ∧
+      env.lookup "x994" = some (.u64 d[3]) ∧ env.lookup "x996" = some (.u64 d[4]) ∧ env.lookup "x998" = some (.u64 d[5]) ∧
+      env.lookup "x1000" = some (.u64 d[6]) ∧ env.lookup "x1002" = some (.u64 d[7]) ∧ env.lookup "x1004" = some (.u64 d[8]) ∧
+      env.lookup "x1007" = some (.u64 b) := by
+  unfold tailSubOut at h
+  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq,
+    Prod.mk.injEq] at h
+  obtain ⟨w0, h0, w1, h1, w2, h2, w3, h3, w4, h4, w5, h5, w6, h6, w7, h7, w8, h8, w9, h9, rfl, rfl⟩ := h
+  exact ⟨u64At_lookup h0, u64At_lookup h1, u64At_lookup h2, u64At_lookup h3, u64At_lookup h4, u64At_lookup h5, u64At_lookup h6, u64At_lookup h7, u64At_lookup h8, u64At_lookup h9⟩
+
+/-- The accumulator words, and nothing else. -/
+def tailSubEnv (acc : Acc 9) : List (String × GoValue) :=
+  [("x969", .u64 acc.lo[0]),
+   ("x971", .u64 acc.lo[1]),
+   ("x973", .u64 acc.lo[2]),
+   ("x975", .u64 acc.lo[3]),
+   ("x977", .u64 acc.lo[4]),
+   ("x979", .u64 acc.lo[5]),
+   ("x981", .u64 acc.lo[6]),
+   ("x983", .u64 acc.lo[7]),
+   ("x985", .u64 acc.lo[8]),
+   ("x987", .u64 acc.hi)]
+
+/-- The names `tailSubEnv` binds. -/
+def tailSubEnvKeys : List String := ["x969", "x971", "x973", "x975", "x977", "x979", "x981", "x983", "x985", "x987"]
+
+/-- A state holding only the accumulator words. -/
+def tailSubState (acc : Acc 9) : State :=
+  { env := tailSubEnv acc, store := { arrays := fun _ => #[] } }
+
+-- The accumulator after the nine rows of `g2 * g3` and of `g3 * g2`, and one
+-- of all ones.
+#guard (runWith tailSubOut (evalStmtList (tailSubState (accAt g2 g3 9)) p521MulTailSub)).map (fun r => (r.1.toList, r.2)) ==
+  some ((tailSubRef (accAt g2 g3 9)).1.toList, (tailSubRef (accAt g2 g3 9)).2)
+#guard (runWith tailSubOut (evalStmtList (tailSubState (accAt g3 g2 9)) p521MulTailSub)).map (fun r => (r.1.toList, r.2)) ==
+  some ((tailSubRef (accAt g3 g2 9)).1.toList, (tailSubRef (accAt g3 g2 9)).2)
+#guard (runWith tailSubOut (evalStmtList (tailSubState (ones)) p521MulTailSub)).map (fun r => (r.1.toList, r.2)) ==
+  some ((tailSubRef (ones)).1.toList, (tailSubRef (ones)).2)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+kernel_rfl tailSub_lit : ∀ l0 l1 l2 l3 l4 l5 l6 l7 l8 h : UInt64,
+    runWith tailSubOut (evalStmtList (tailSubState ⟨#v[l0, l1, l2, l3, l4, l5, l6, l7, l8], h⟩) p521MulTailSub) = some (tailSubRef ⟨#v[l0, l1, l2, l3, l4, l5, l6, l7, l8], h⟩)
+
+#guard blockOver tailSubReadExprs tailSubDecls p521MulTailSub
+
+theorem tailSub_blockOver : blockOver tailSubReadExprs tailSubDecls p521MulTailSub = true := by
+  decide +kernel
+
+#guard tailSubDecls.all (fun x => !tailSubEnvKeys.contains x)
+
+theorem tailSubDecls_fresh_small : ∀ x ∈ tailSubDecls, x ∉ tailSubEnvKeys := by
+  decide +kernel
+
+#guard ["x988", "x990", "x992", "x994", "x996", "x998", "x1000", "x1002", "x1004", "x1007"].all tailSubDecls.contains
+
+theorem tailSubOut_names : ∀ x ∈ ["x988", "x990", "x992", "x994", "x996", "x998", "x1000", "x1002", "x1004", "x1007"], x ∈ tailSubDecls := by
+  decide +kernel
+
+/-- The result read in front of an environment that binds none of the
+    row's names is the result read in the bindings alone. -/
+theorem tailSubOut_append (ext env : List (String × GoValue))
+    (h : ∀ x ∈ tailSubDecls, env.lookup x = none) : tailSubOut (ext ++ env) = tailSubOut ext := by
+  have hn := fun x hx => lookup_append_of_none_right ext env x (h x (tailSubOut_names x hx))
+  simp only [tailSubOut, u64At, hn "x988" (by simp), hn "x990" (by simp), hn "x992" (by simp), hn "x994" (by simp), hn "x996" (by simp), hn "x998" (by simp), hn "x1000" (by simp), hn "x1002" (by simp), hn "x1004" (by simp), hn "x1007" (by simp)]
+
+-- The names the reads go through are not the row's: the `decide +kernel`
+-- steps inside `tailSubState_reads` below check this for each one.
+#guard ["x969", "x971", "x973", "x975", "x977", "x979", "x981", "x983", "x985", "x987"].all (fun x => !tailSubDecls.contains x)
+
+/-- The small state has the row's reads, whatever bindings of its names
+    stand in front. -/
+theorem tailSubState_reads (acc : Acc 9)
+    (ext : List (String × GoValue)) (hext : KeysIn tailSubDecls ext) :
+    ∀ p ∈ tailSubReads acc, evalExpr (extEnv (tailSubState acc) ext) p.1 = some p.2 := by
+  have hn : ∀ x, x ∉ tailSubDecls → ext.lookup x = none := fun x hx => lookup_none_of_keysIn hext hx
+  intro p hp'
+  simp only [tailSubReads, List.mem_cons, List.mem_nil_iff, or_false] at hp'
+  rcases hp' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  all_goals first
+    | (rw [evalExpr_var_extEnv _ _ _ (hn _ (by decide +kernel))]
+       simp [tailSubState, tailSubEnv, evalExpr, List.lookup])
+
+/-- **The tail's final subtraction from any state**: from a state in which
+    the accumulator words hold `acc` and none of the block's names is bound,
+    it puts bindings of its own names in front and changes nothing else; they
+    hold the differences and the borrow, `tailSubRef acc`. -/
+theorem tailSub (st : State) (calls : Calls) (acc : Acc 9)
+    (hfresh : ∀ x ∈ tailSubDecls, st.env.lookup x = none)
+    (hR : ∀ ext, KeysIn tailSubDecls ext → ∀ p ∈ tailSubReads acc,
+      evalExpr (extEnv st ext) p.1 = some p.2) :
+    ∃ ext, KeysIn tailSubDecls ext ∧
+      evalStmtList st p521MulTailSub calls = .ok (extEnv st ext, .fallthrough) ∧
+      tailSubOut ext = some (tailSubRef acc) := by
+  obtain ⟨lo, hi⟩ := acc
+  have hlit := tailSub_lit lo[0] lo[1] lo[2] lo[3] lo[4] lo[5] lo[6] lo[7] lo[8] hi
+  rw [← vec9_eta lo] at hlit
+  have h0 : ∀ x ∈ tailSubDecls, (tailSubState ⟨lo, hi⟩).env.lookup x = none := fun x hx =>
+    lookup_eq_none_of_not_mem (tailSubDecls_fresh_small x hx)
+  have hRR : ∀ ext, KeysIn tailSubDecls ext → ∀ r ∈ tailSubReadExprs,
+      evalExpr (extEnv (tailSubState ⟨lo, hi⟩) ext) r = evalExpr (extEnv st ext) r := by
+    intro ext hk r hr
+    rw [← tailSubReads_fst] at hr
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hr
+    rw [tailSubState_reads _ ext hk p hp, hR ext hk p hp]
+  cases hrun : evalStmtList (tailSubState ⟨lo, hi⟩) p521MulTailSub Calls.none with
+  | error e => rw [hrun] at hlit; simp [runWith] at hlit
+  | ok r =>
+    obtain ⟨σ, fl⟩ := r
+    obtain ⟨ext, hk, hσ, hfl, hst⟩ := straightLine_frame tailSubReadExprs tailSubDecls p521MulTailSub
+      tailSub_blockOver _ st Calls.none calls h0 hfresh hRR hrun
+    subst hσ hfl
+    rw [hrun] at hlit
+    simp only [runWith, extEnv, tailSubOut_append ext _ h0] at hlit
+    exact ⟨ext, hk, hst, hlit.trans rfl⟩
+
+/-- The tail's nine masked moves. -/
+def p521MulTailMoves : List GoStmt := moveStmts [("x1008", "x1007", "x988", "x969"), ("x1009", "x1007", "x990", "x971"), ("x1010", "x1007", "x992", "x973"), ("x1011", "x1007", "x994", "x975"), ("x1012", "x1007", "x996", "x977"), ("x1013", "x1007", "x998", "x979"), ("x1014", "x1007", "x1000", "x981"), ("x1015", "x1007", "x1002", "x983"), ("x1016", "x1007", "x1004", "x985")]
+
+/-- The tail's nine stores through `out1`. -/
+def p521MulTailStores : List GoStmt := storeStmts ["x1008", "x1009", "x1010", "x1011", "x1012", "x1013", "x1014", "x1015", "x1016"] 0
+
+#guard p521MulTail == p521MulTailSub ++ p521MulTailMoves ++ p521MulTailStores
+
+kernel_rfl tail_parts : p521MulTail = p521MulTailSub ++ p521MulTailMoves ++ p521MulTailStores
+
+#guard (declNames p521MulTail).length == 28
+
+#guard declNames p521MulTail == tailSubDecls ++ ["x1008", "x1009", "x1010", "x1011", "x1012", "x1013", "x1014", "x1015", "x1016"]
+
+theorem tail_decls : declNames p521MulTail = tailSubDecls ++ ["x1008", "x1009", "x1010", "x1011", "x1012", "x1013", "x1014", "x1015", "x1016"] := by
+  decide +kernel
+
+set_option maxHeartbeats 2000000 in
+/-- **The tail of `p521Mul` from any state.** From a state `σ` in which the
+    accumulator words hold `acc` (whatever bindings of the subtraction's names
+    stand in front), none of the subtraction's names is bound, and `out1`
+    points at `L`, a location outside the current frame (any lower frame or
+    any heap cell, with any path), the tail runs with any program that maps
+    `p521CmovznzU64` to fiat's function, and with any fuel above zero. It puts
+    bindings of its own names in front of the environment and writes fiat's
+    final subtraction, `p521MulTail p521CmovznzU64Ref acc`, at `L`'s nine
+    indices in order (`writeWords`); nothing else changes. The tail reads
+    nothing through `arg1` or `arg2`, so `L` may be where either points. -/
+theorem tailAny (σ : State) (prog : Program) (n : Nat)
+    (hprog : prog.lookup "p521CmovznzU64" = some p521CmovznzU64Fn) (acc : Acc 9) (L : Loc)
+    (hfresh : ∀ x ∈ tailSubDecls, σ.env.lookup x = none)
+    (hR : ∀ ext, KeysIn tailSubDecls ext → ∀ p ∈ tailSubReads acc,
+      evalExpr (extEnv σ ext) p.1 = some p.2)
+    (hout : σ.env.lookup "out1" = some L.toValue) (hL : notCur σ L) :
+    ∃ ext, KeysIn (declNames p521MulTail) ext ∧
+      evalStmtList σ p521MulTail (callWith prog (n + 1)) =
+        okOr (writeWords (extEnv σ ext) L
+          (Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref acc).toList 0) := by
+  obtain ⟨ext1, hk1, hrun1, hout1⟩ := tailSub σ (callWith prog (n + 1)) acc hfresh hR
+  generalize hs : tailSubRef acc = s at hout1
+  obtain ⟨d, b⟩ := s
+  obtain ⟨hd0, hd1, hd2, hd3, hd4, hd5, hd6, hd7, hd8, hb⟩ := tailSubOut_spec hout1
+  have hE : ∀ x w, ext1.lookup x = some w → (ext1 ++ σ.env).lookup x = some w :=
+    fun x w h => lookup_append_of_some ext1 σ.env x w h
+  have hl0 : (ext1 ++ σ.env).lookup "x969" = some (.u64 acc.lo[0]) := by
+    simpa [evalExpr, extEnv] using hR ext1 hk1 (v "x969", .u64 acc.lo[0]) (by simp [tailSubReads])
+  have hl1 : (ext1 ++ σ.env).lookup "x971" = some (.u64 acc.lo[1]) := by
+    simpa [evalExpr, extEnv] using hR ext1 hk1 (v "x971", .u64 acc.lo[1]) (by simp [tailSubReads])
+  have hl2 : (ext1 ++ σ.env).lookup "x973" = some (.u64 acc.lo[2]) := by
+    simpa [evalExpr, extEnv] using hR ext1 hk1 (v "x973", .u64 acc.lo[2]) (by simp [tailSubReads])
+  have hl3 : (ext1 ++ σ.env).lookup "x975" = some (.u64 acc.lo[3]) := by
+    simpa [evalExpr, extEnv] using hR ext1 hk1 (v "x975", .u64 acc.lo[3]) (by simp [tailSubReads])
+  have hl4 : (ext1 ++ σ.env).lookup "x977" = some (.u64 acc.lo[4]) := by
+    simpa [evalExpr, extEnv] using hR ext1 hk1 (v "x977", .u64 acc.lo[4]) (by simp [tailSubReads])
+  have hl5 : (ext1 ++ σ.env).lookup "x979" = some (.u64 acc.lo[5]) := by
+    simpa [evalExpr, extEnv] using hR ext1 hk1 (v "x979", .u64 acc.lo[5]) (by simp [tailSubReads])
+  have hl6 : (ext1 ++ σ.env).lookup "x981" = some (.u64 acc.lo[6]) := by
+    simpa [evalExpr, extEnv] using hR ext1 hk1 (v "x981", .u64 acc.lo[6]) (by simp [tailSubReads])
+  have hl7 : (ext1 ++ σ.env).lookup "x983" = some (.u64 acc.lo[7]) := by
+    simpa [evalExpr, extEnv] using hR ext1 hk1 (v "x983", .u64 acc.lo[7]) (by simp [tailSubReads])
+  have hl8 : (ext1 ++ σ.env).lookup "x985" = some (.u64 acc.lo[8]) := by
+    simpa [evalExpr, extEnv] using hR ext1 hk1 (v "x985", .u64 acc.lo[8]) (by simp [tailSubReads])
+  have ho : (ext1 ++ σ.env).lookup "out1" = some L.toValue := by
+    rw [lookup_append_of_none_left _ _ _ (lookup_none_of_keysIn hk1 (by decide +kernel))]
+    exact hout
+  refine ⟨[("x1016", .u64 (p521CmovznzU64Ref b d[8] acc.lo[8])), ("x1015", .u64 (p521CmovznzU64Ref b d[7] acc.lo[7])), ("x1014", .u64 (p521CmovznzU64Ref b d[6] acc.lo[6])), ("x1013", .u64 (p521CmovznzU64Ref b d[5] acc.lo[5])), ("x1012", .u64 (p521CmovznzU64Ref b d[4] acc.lo[4])), ("x1011", .u64 (p521CmovznzU64Ref b d[3] acc.lo[3])), ("x1010", .u64 (p521CmovznzU64Ref b d[2] acc.lo[2])), ("x1009", .u64 (p521CmovznzU64Ref b d[1] acc.lo[1])), ("x1008", .u64 (p521CmovznzU64Ref b d[0] acc.lo[0]))] ++ ext1, ?_, ?_⟩
+  · rw [tail_decls]
+    intro p hp
+    simp only [List.cons_append, List.nil_append, List.mem_cons] at hp
+    rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | hp
+    all_goals first
+      | exact List.mem_append_left _ (hk1 p hp)
+      | (simp; done)
+  rw [tail_parts, List.append_assoc]
+  rw [evalStmtList_append σ (extEnv σ ext1) p521MulTailSub _ (callWith prog (n + 1)) hrun1]
+  simp only [p521MulTailMoves, moveStmts, List.cons_append, List.nil_append]
+  rw [cmov_pair _ prog n hprog "x1008" "x1007" "x988" "x969" b d[0] acc.lo[0]]
+  rw [cmov_pair _ prog n hprog "x1009" "x1007" "x990" "x971" b d[1] acc.lo[1]]
+  rw [cmov_pair _ prog n hprog "x1010" "x1007" "x992" "x973" b d[2] acc.lo[2]]
+  rw [cmov_pair _ prog n hprog "x1011" "x1007" "x994" "x975" b d[3] acc.lo[3]]
+  rw [cmov_pair _ prog n hprog "x1012" "x1007" "x996" "x977" b d[4] acc.lo[4]]
+  rw [cmov_pair _ prog n hprog "x1013" "x1007" "x998" "x979" b d[5] acc.lo[5]]
+  rw [cmov_pair _ prog n hprog "x1014" "x1007" "x1000" "x981" b d[6] acc.lo[6]]
+  rw [cmov_pair _ prog n hprog "x1015" "x1007" "x1002" "x983" b d[7] acc.lo[7]]
+  rw [cmov_pair _ prog n hprog "x1016" "x1007" "x1004" "x985" b d[8] acc.lo[8]]
+  rotate_left
+  all_goals first
+    | decide
+    | (simp [extEnv_env, List.cons_append, List.nil_append, List.lookup, hE _ _ hb, hE _ _ hd0,
+        hE _ _ hd1, hE _ _ hd2, hE _ _ hd3, hE _ _ hd4, hE _ _ hd5, hE _ _ hd6, hE _ _ hd7,
+        hE _ _ hd8, hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8]; done)
+    | skip
+  simp only [extEnv_extEnv, List.cons_append, List.nil_append]
+  rw [tailWords_eq hs]
+  have hst := stores_run L (callWith prog (n + 1)) [("x1008", p521CmovznzU64Ref b d[0] acc.lo[0]), ("x1009", p521CmovznzU64Ref b d[1] acc.lo[1]), ("x1010", p521CmovznzU64Ref b d[2] acc.lo[2]), ("x1011", p521CmovznzU64Ref b d[3] acc.lo[3]), ("x1012", p521CmovznzU64Ref b d[4] acc.lo[4]), ("x1013", p521CmovznzU64Ref b d[5] acc.lo[5]), ("x1014", p521CmovznzU64Ref b d[6] acc.lo[6]), ("x1015", p521CmovznzU64Ref b d[7] acc.lo[7]), ("x1016", p521CmovznzU64Ref b d[8] acc.lo[8])] 0
+  simp only [List.map_cons, List.map_nil] at hst
+  exact hst _ (by simp)
+    (by intro p hp
+        simp only [List.mem_cons, List.mem_nil_iff, or_false] at hp
+        rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        all_goals simp [extEnv_env, List.lookup])
+    (by simp [extEnv_env, List.lookup, ho]) (notCur_of_flen rfl hL)
+
 /-! ### Square, row 0 -/
 
 /-- Row 0 of `p521Square`, with the nine loads of `arg1` before it: statements 0 to 141 of its lowered body. -/
@@ -6547,6 +7059,25 @@ theorem squareTail (acc : Acc 9) (o : Vector UInt64 9) (store : Store)
     o[0] o[1] o[2] o[3] o[4] o[5] o[6] o[7] o[8] store gl heap n
   rw [← vec9_eta lo, ← vec9_eta o] at h
   rw [h, p521MulTail_congr _ cmov (fun _ hc x y => p521CmovznzU64Ref_eq_cmov hc x y), tail_eq]
+
+-- `p521Square`'s tail is `p521Mul`'s, statement for statement.
+#guard p521SquareTail == p521MulTail
+
+kernel_rfl squareTail_eq_mul : p521SquareTail = p521MulTail
+
+/-- **The tail of `p521Square` from any state**: `tailAny`. -/
+theorem squareTailAny (σ : State) (prog : Program) (n : Nat)
+    (hprog : prog.lookup "p521CmovznzU64" = some p521CmovznzU64Fn) (acc : Acc 9) (L : Loc)
+    (hfresh : ∀ x ∈ tailSubDecls, σ.env.lookup x = none)
+    (hR : ∀ ext, KeysIn tailSubDecls ext → ∀ p ∈ tailSubReads acc,
+      evalExpr (extEnv σ ext) p.1 = some p.2)
+    (hout : σ.env.lookup "out1" = some L.toValue) (hL : notCur σ L) :
+    ∃ ext, KeysIn (declNames p521SquareTail) ext ∧
+      evalStmtList σ p521SquareTail (callWith prog (n + 1)) =
+        okOr (writeWords (extEnv σ ext) L
+          (Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref acc).toList 0) := by
+  rw [squareTail_eq_mul]
+  exact tailAny σ prog n hprog acc L hfresh hR hout hL
 
 -- END GENERATED
 
