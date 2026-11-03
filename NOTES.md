@@ -846,10 +846,30 @@ well.
 ### Build time
 
 **The budget.** CI's build of every generated source must finish within 15
-minutes on the runner (Phase 1 design, "Time and size"). The `lean-action`
-step, which runs `lake build` and `lake test`, carries
-`timeout-minutes: 15`, so a build over the budget fails CI rather than
-running on.
+minutes on the runner (Phase 1 design, "Time and size"). The CI step that
+builds and tests (`tools/build-heavy.sh`, `lake build`, `lake test`; it
+was once the `lean-action` step) carries `timeout-minutes: 15`, so a
+build over the budget fails CI rather than running on.
+
+**Memory: the heavy modules go first, one at a time.** Some modules peak
+at 5 to 10 GB each on their own (NistecVars 9.4 GB, FiatKAT 7.8 GB,
+NistecKAT 7.7 GB among them; the figures are in the later sections), and
+lake builds independent modules in parallel with no option for the number
+of jobs. When a parallel build reaches two or three of them at once it can
+pass 16 GB, the memory of the CI runner: started from a stale build,
+`lake build GoFips140Lean Tests` reached 16.7 GB and was stopped. So
+`tools/build-heavy.sh` holds the list of every module recorded at about
+4 GB or more and builds each alone, in dependency order, and CI and
+tools/check-axioms.sh run it before their parallel build, which then finds
+those modules built. A module newly measured at that size is added to the
+list there. Measured on the development Mac (resident size of all `lean` and
+`lake` processes, sampled once a second): from an empty `.lake`,
+`tools/build-heavy.sh` took 9 min 11 s at a peak of 9.1 GB, and the
+tools/check-axioms.sh run after it (the parallel build of everything else,
+then the checks) 11 min 5 s at 12.6 GB; with Tests/NistecVars.lean,
+FiatKAT, NistecKAT and PointsKAT edited so that all four rebuild,
+tools/check-axioms.sh took 14 min 23 s at 9.1 GB. Serial building costs
+time: the heavy modules no longer share the cores.
 
 **On the development Mac** (Apple M2 Max, 12 cores): a clean `lake build`
 (`.lake/build` removed, packages kept) took 107 s wall clock, and the

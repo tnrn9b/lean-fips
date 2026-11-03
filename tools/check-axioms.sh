@@ -1497,6 +1497,17 @@ mkdir -p .build
 # thing to edit. They are elaborated against the BUILT modules, so build first:
 # a gate that imported stale .oleans would check a theorem set that no longer
 # exists. (A no-op when everything is current.)
+#
+# The memory-heavy modules are built one at a time first, by
+# tools/build-heavy.sh (see its header for the list and the figures). The
+# parallel `lake build GoFips140Lean Tests` then finds each of them built and
+# runs only the lighter modules side by side. Started from a stale build
+# without this step, that parallel build overlapped several heavy modules and
+# passed 16 GB.
+echo "axiom gate: building the heavy modules one at a time"
+heavy_out="$(tools/build-heavy.sh 2>&1)" || {
+  echo "axiom gate: FAILED to build the heavy modules"; echo "$heavy_out"; exit 1
+}
 echo "axiom gate: building GoFips140Lean and Tests"
 build_out="$(lake build GoFips140Lean Tests 2>&1)" || {
   echo "axiom gate: FAILED to build"; echo "$build_out"; exit 1

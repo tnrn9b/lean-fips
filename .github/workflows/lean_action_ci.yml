@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # The whole job: the 15-minute lean-action build below, plus the
+    # The whole job: the 15-minute build and test step below, plus the
     # inventory re-run, the oracle checks (each builds go-oracle and
     # print-asts and runs the AST comparison, and mutation-asts runs it
     # three more times) and the axiom gate.
@@ -85,30 +85,52 @@ jobs:
       - name: Oracle check - the comparison detects an off-by-one
         run: tools/oracle-check.sh mutation-bodies "$(go env GOROOT)"
 
-      # `test: true` runs `lake test`, which builds the `Tests` lean_lib and so
-      # elaborates every file under `Tests/` — running every `#guard` and
-      # `#guard_msgs` in them.
+      # lean-action only sets up the toolchain here (elan, and `lake` on
+      # PATH, with its cache of `.lake`); the three steps after it build and
+      # test. `build` and `test` take precedence over `auto-config`, and with
+      # `auto-config: false` nothing else it might detect runs either.
+      - uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          test: false
+
+      # Memory. The runner has 16 GB, and lake builds independent modules in
+      # parallel with no option for the number of jobs. Several modules each
+      # peak at 5 to 10 GB (NOTES.md), so a parallel build that reaches two or
+      # three of them at once can pass 16 GB. tools/build-heavy.sh builds
+      # each of them alone first, in dependency order; the `lake build` and
+      # `lake test` below then find them built and run only lighter modules
+      # side by side.
       #
+      # `lake test` builds the `Tests` lean_lib and so elaborates every file
+      # under `Tests/`, running every `#guard` and `#guard_msgs` in them.
       # This is load-bearing, not belt-and-braces. `lake build` does NOT run
-      # them: measured once, a deliberately broken
-      # `Tests/Rejection.lean` left `lake build` at exit 0 while `lake test`
-      # went to exit 1. The rejection corpus is the evidence for spec
-      # criterion 2, so without this line that evidence is never checked.
+      # them (`Tests` is not a default target): measured once, a deliberately
+      # broken `Tests/Rejection.lean` left `lake build` at exit 0 while
+      # `lake test` went to exit 1. The rejection corpus is the evidence for
+      # spec criterion 2, so without the `lake test` step that evidence is
+      # never checked. tools/build-heavy.sh building some test modules does
+      # not replace it: it builds only the heavy ones.
       #
       # The time budget: building every generated source must finish within
-      # 15 minutes on the runner (Phase 1 design, "Time and size"). The step
-      # is stopped and fails at that limit. NOTES.md, "Build time", records
-      # the per-function elaboration table.
-      - uses: leanprover/lean-action@v1
+      # 15 minutes on the runner (Phase 1 design, "Time and size"). The three
+      # commands share one step, so the one limit covers the whole build and
+      # test, as before; the step is stopped and fails at that limit, and the
+      # step's shell stops at the first command that fails. NOTES.md,
+      # "Build time", records the per-function elaboration table.
+      - name: Build (heavy modules one at a time, then the rest) and test
         timeout-minutes: 15
-        with:
-          test: true
+        run: |
+          tools/build-heavy.sh
+          lake build
+          lake test
 
       # The AST oracle, over every manifest function. `lake exe print-asts`
       # prints every parsed `<prefix>Surface` as an s-expression; `go-oracle asts` prints the same s-expressions for
       # the normalized Go text using go/parser; the two are diffed. Go only
       # compares, it never produces a derived definition. It runs after
-      # `lean-action` (which builds the library) and under the go1.24.7
+      # the build step above (which builds the library) and under the go1.24.7
       # setup-go step above; it needs no GOROOT argument. The mutation steps
       # prove the comparison can fail: each changes one literal on the Lean
       # side and requires the run to be caught as a disagreement, once in the
