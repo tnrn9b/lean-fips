@@ -169,7 +169,19 @@ echo "end Go.Phase1.Nistec.Vars"
 } > "$OUT"
 
 if [[ "$MODE" == check ]]; then
-  if diff -u "$ROOT/GoFips140Lean/Phase1/NistecVars.lean" "$OUT" > "$TMP/diff"; then
+  # The two provenance lines naming the toolchain's version and GOARCH are
+  # left out of the comparison: under the sha256 guard above, the files the
+  # vectors come from are the pinned ones whatever the Go patch release or
+  # architecture, so only the vectors and the rest of the text must match.
+  # The header still records both.
+  noprov() { grep -v -e '^    go version   ' -e '^    GOARCH       ' "$1"; }
+  [[ "$(grep -c '^    go version   ' "$ROOT/GoFips140Lean/Phase1/NistecVars.lean")" -eq 1 && "$(grep -c '^    GOARCH       ' "$ROOT/GoFips140Lean/Phase1/NistecVars.lean")" -eq 1 ]] || {
+    echo "gen-nistec-vars: GoFips140Lean/Phase1/NistecVars.lean does not have exactly one go version and one GOARCH line" >&2
+    exit 1
+  }
+  noprov "$ROOT/GoFips140Lean/Phase1/NistecVars.lean" > "$TMP/old.lean"
+  noprov "$OUT" > "$TMP/new.lean"
+  if diff -u "$TMP/old.lean" "$TMP/new.lean" > "$TMP/diff"; then
     echo "gen-nistec-vars: GoFips140Lean/Phase1/NistecVars.lean is up to date"
   else
     cat "$TMP/diff" >&2

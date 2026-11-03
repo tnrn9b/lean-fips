@@ -19,8 +19,8 @@
 # Three further checks stand beside the footprints. ALLOW_AXIOMS makes the check
 # positive: a footprint may contain propext, Classical.choice and Quot.sound and
 # nothing else (bar a listed native axiom), so a hand-declared `axiom` fails by
-# name. TRUSTED_SHA256 pins the two files where the Go-to-Lean correspondence is
-# trusted (Go/Prelude.lean and Go/Semantics.lean), so a change to either is a
+# name. TRUSTED_SHA256 pins the seven files where the Go-to-Lean correspondence is
+# trusted (among them Go/Prelude.lean and Go/Semantics.lean), so a change to any is a
 # recorded, deliberate act and not something that drifts. And the [declared]
 # check counts the definitions marked `GOFIPS: declared` (a body written by hand
 # from documented behaviour, not derived from Go source) against DECLARED_COUNT

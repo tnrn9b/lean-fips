@@ -325,7 +325,7 @@ if [[ "$MODE" == check ]]; then
   noprov() { grep -v -e '^    go version   ' -e '^    GOARCH       ' "$1"; }
   noprov "$ROOT/Tests/NistecKAT.lean" > "$TMP/old.lean"
   noprov "$OUT" > "$TMP/new.lean"
-  [[ "$(wc -l < "$TMP/old.lean")" -eq "$(( $(wc -l < "$ROOT/Tests/NistecKAT.lean") - 2 ))" ]] || {
+  [[ "$(grep -c '^    go version   ' "$ROOT/Tests/NistecKAT.lean")" -eq 1 && "$(grep -c '^    GOARCH       ' "$ROOT/Tests/NistecKAT.lean")" -eq 1 ]] || {
     echo "gen-nistec-kat: Tests/NistecKAT.lean does not have exactly one go version and one GOARCH line" >&2
     exit 1
   }

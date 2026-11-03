@@ -166,8 +166,9 @@ each covered by a test and by review:
   checked unchanged.
 - **Kernel subset**: P-256 `Add`, `Double`, `AddAffine`, `Select`, `Negate`
   and `Projective` at a few vectors each; one `Add` and one `Double` each for
-  P-224, P-384 and P-521 if they fit the heartbeat and memory limits,
-  measured one at a time under the watchdog. `Sqrt` (253 to 519 squarings)
+  P-224, P-384 and P-521 if they fit the heartbeat and memory limits
+  (Amendment 3 records that the P-384 and P-521 Add and Double are `#guard`
+  only), measured one at a time under the watchdog. `Sqrt` (253 to 519 squarings)
   and anything over budget stay `#guard`-only, and NOTES gives the measured
   costs.
 - **Planted bugs**, scripted in the repository and each caught:
