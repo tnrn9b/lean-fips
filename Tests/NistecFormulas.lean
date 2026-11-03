@@ -338,11 +338,9 @@ end Tests.NistecFormulas.P224
   arguments, so the aliased calls (`q.Add(q, q)`, `q.Select(q, b, 0)`,
   `q.AddAffine(q, a, 1)`, …) are read as Go made them.
 
-  P-521's 24 vectors are included. P-521 has no point theorems (its `Mul`
-  and `Square` are refused: Amendment 1 of
-  docs/design/specs/2026-11-03-phase1-nistec-formulas-design.md), but the
-  specification and the decoding need none, so this checks the
-  specification against Go there too.
+  P-521's 24 vectors are included. 20 of them are calls that the point
+  theorems of GoFips140Lean/Gate/P521Points.lean state; Tests/NistecFormulaKAT.lean
+  names the theorem before each P-521 vector, or says that none states it.
 
   The other 47 vectors (`NewPNNNPoint`, `Set`, `Polynomial`, `Sqrt` and
   `p256AffinePoint.Negate`) call functions outside the table and are only
