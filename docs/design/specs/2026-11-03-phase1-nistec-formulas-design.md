@@ -215,3 +215,36 @@ which scalar multiplication makes, are stated as well.
   exists, or an open refusal with measured numbers for P-521.
 - The field gate theorems for P-224, P-384 and P-521.
 - All checks listed under Testing pass, inside the kernel budget.
+
+## Amendment 1 (2026-11-03): P-521's Mul and Square are refused on cost
+
+The P-521 field layer is built in part, and the rest is refused openly, as
+"The field layer for P-224, P-384 and P-521" allows.
+
+**Built.** `Gate/P521Rows.lean` in full: fiat's `p521Mul` and `p521Square`
+references are `montMul` and `montSquare` at `m' = 1`, and Add, Sub and
+Select are the generic functions, for every limb vector. `Gate/P521Eval.lean`
+and `Gate/P521.lean` for `Add`, `Sub` and `Select` (distinct and aliased,
+`_run` and `_correct`). `c521` in `Spec/Curve.lean`, with `b_ok`.
+
+**Refused.** The evaluator checks of P-521 `Mul` and `Square`, and so the
+`Mul` and `Square` gate theorems, the canonical runs, the fragment check and
+`p521ElemStubs_sound`. They were not run: the measured `Mul` check is 2.70 GB
+and 4.3 s at four limbs (P-224) and 5.73 GB and 13.8 s at six (P-384), and
+extrapolating to nine limbs, by the number of locals in fiat's `Mul` (203,
+473, 1016) or by the limb count, gives a peak of 14.1 to 15.5 GB and 40 to
+45 s per check. That is over the 12 GB ceiling set for a committed check and
+near the 16 GB watchdog. NOTES ("The P-521 field layer") has the figures.
+
+**The row-by-row fallback** named above was not attempted. For the evaluator
+check it needs a sequencing lemma for statement lists carried through the
+call harness and the callee's frame, and an explicit evaluator state at each
+row boundary, quantified over the locals' values; none of that exists, and
+it is more than this piece can take on.
+
+**Consequence for the points.** The point theorems for P-521 are dropped
+from this piece: without field stubs for `Mul` and `Square` they cannot be
+checked with each field call as one step. The points step covers P-224 and
+P-384. The exit criterion "the field gate theorems for P-224, P-384 and
+P-521" is met for P-224 and P-384, and for P-521's `Add`, `Sub` and
+`Select`; the rest is this refusal.

@@ -417,4 +417,103 @@ theorem dec_zero : c224.dec zeroLimbs = 0 := by decide
 
 end c224
 
+/-! ## P-521 -/
+
+#guard 0 < 2 ^ 521 - 1
+
+/-- P-521: the prime and m' of GoFips140Lean/Arith/Curves.lean, R⁻¹ mod p
+    for R = 2^576 (fiat holds the 521-bit field in nine 64-bit limbs), and b
+    from FIPS 186-5 (§3.2.1.5). -/
+def c521 : Curve where
+  limbs := 9
+  p := 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+  pv := Curves.p521.p
+  m' := Curves.p521.m'
+  rInv := 0x400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+  b := 0x0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef109e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b503f00
+  pos := by decide
+
+namespace c521
+
+#guard val c521.pv == c521.p
+
+theorem pv_eq : val c521.pv = c521.p := by decide
+
+theorem val_p : val Curves.p521.p = c521.p := pv_eq
+
+#guard c521.p == 2 ^ 521 - 1
+
+theorem p_eq : c521.p = 2 ^ 521 - 1 := by decide
+
+#guard 2 ^ (64 * c521.limbs) * c521.rInv % c521.p == 1
+
+theorem rInv_ok : 2 ^ (64 * c521.limbs) * c521.rInv % c521.p = 1 := by decide
+
+#guard c521.b < c521.p
+
+theorem b_lt : c521.b < c521.p := by decide
+
+/-- Montgomery multiplication decodes to multiplication; the result is below
+    p when the second operand is. -/
+theorem dec_montMul {a b : Vector UInt64 9} (hb : val b < c521.p) :
+    val (montMul Curves.p521.p Curves.p521.m' a b) < c521.p ∧
+      c521.dec (montMul Curves.p521.p Curves.p521.m' a b) = c521.dec a * c521.dec b := by
+  have h := Curves.p521.mul_correct (a := a) (b := b) (by rw [val_p]; exact hb)
+  rw [val_p] at h
+  exact ⟨h.1, c521.dec_of_mont rInv_ok h.2⟩
+
+/-- Squaring is multiplication of an element by itself. -/
+theorem dec_montSquare {a : Vector UInt64 9} (ha : val a < c521.p) :
+    val (montSquare Curves.p521.p Curves.p521.m' a) < c521.p ∧
+      c521.dec (montSquare Curves.p521.p Curves.p521.m' a) = c521.dec a * c521.dec a :=
+  dec_montMul ha
+
+theorem dec_modAdd {a b : Vector UInt64 9} (ha : val a < c521.p) (hb : val b < c521.p) :
+    val (modAdd Curves.p521.p a b) < c521.p ∧
+      c521.dec (modAdd Curves.p521.p a b) = c521.dec a + c521.dec b := by
+  have h := Curves.p521.add_correct (a := a) (b := b) (by rw [val_p]; exact ha) (by rw [val_p]; exact hb)
+  rw [val_p] at h
+  exact ⟨by rw [h]; exact Nat.mod_lt _ c521.pos, c521.dec_of_add h⟩
+
+theorem dec_modSub {a b : Vector UInt64 9} (ha : val a < c521.p) (hb : val b < c521.p) :
+    val (modSub Curves.p521.p a b) < c521.p ∧
+      c521.dec (modSub Curves.p521.p a b) = c521.dec a - c521.dec b := by
+  have h := Curves.p521.sub_correct (a := a) (b := b) (by rw [val_p]; exact ha) (by rw [val_p]; exact hb)
+  rw [val_p] at h
+  exact ⟨by rw [h]; exact Nat.mod_lt _ c521.pos, c521.dec_of_sub hb h⟩
+
+#guard val Go.Phase1.Nistec.Vars.p521BLimbs < c521.p
+
+/-- `_p521B`, as Go's `p521B()` leaves it, is below p. -/
+theorem bLimbs_lt : val Go.Phase1.Nistec.Vars.p521BLimbs < c521.p := by decide
+
+#guard c521.dec Go.Phase1.Nistec.Vars.p521BLimbs == c521.bF
+
+/-- `_p521B` decodes to the FIPS 186-5 b. -/
+theorem b_ok : c521.dec Go.Phase1.Nistec.Vars.p521BLimbs = c521.bF := by decide
+
+/-- R mod p, the Montgomery form of 1: the limbs fiat's `p521SetOne` writes. -/
+def oneLimbs : Vector UInt64 9 := #v[36028797018963968, 0, 0, 0, 0, 0, 0, 0, 0]
+
+#guard val oneLimbs < c521.p
+
+theorem oneLimbs_lt : val oneLimbs < c521.p := by decide
+
+#guard c521.dec oneLimbs == 1
+
+theorem dec_one : c521.dec oneLimbs = 1 := by decide
+
+/-- The limbs of `new(P521Element)`: zero. -/
+def zeroLimbs : Vector UInt64 9 := #v[0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+#guard val zeroLimbs < c521.p
+
+theorem zeroLimbs_lt : val zeroLimbs < c521.p := by decide
+
+#guard c521.dec zeroLimbs == 0
+
+theorem dec_zero : c521.dec zeroLimbs = 0 := by decide
+
+end c521
+
 end Go.Spec

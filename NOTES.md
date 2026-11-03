@@ -878,8 +878,9 @@ well.
 minutes on the runner (Phase 1 design, "Time and size"). The generated
 sources are the library, so CI's "Build the library" step
 (`tools/build-heavy.sh lib`, then `lake build`) carries
-`timeout-minutes: 15`, and a library build over the budget fails CI rather
-than running on. The tests are not generated sources: "Build and run the
+`timeout-minutes: 15` (now 25, for the reason given at the end of this
+section), and a library build over the limit fails CI rather than running
+on. The tests are not generated sources: "Build and run the
 tests" (`tools/build-heavy.sh tests`, then `lake test`) has a limit of its
 own, 25 minutes. Both were once one `lean-action` step under the 15-minute
 limit.
@@ -935,6 +936,30 @@ P-384 (and later) canonical-run and evaluation blocks out of the library
 into a test module with its own time limit, or to split P384Any so that the
 heavy blocks build in parallel with other modules; the limit itself is
 raised only with the reason recorded here.
+
+**The P-224 and P-521 field layers, and the library step's limit raised to
+25 minutes.** Re-measured on the development Mac after the P-224 and P-521
+layers were added, with the outputs of NistecFiatSrc, P384Eval, P384Any and
+every new P-224 and P-521 module removed so that they rebuilt:
+`tools/build-heavy.sh lib` took 324 s (NistecFiatSrc 109 s, P384Eval 65 s,
+P384Any 148 s), and the `lake build` after it 83 s, whose longest chain is the
+new P-224 one (P224Rows 2 s, P224Eval 25 s, P224 2 s, P224Any 50 s). That is
+407 s for the library step with every other module already built. HEAVY_LIB
+is unchanged: no new module reaches 4 GB (P224Any, the largest, peaks at
+3.40 GB). From an empty `.lake` the step also builds everything those
+modules import, which the early clean build put at about 107 s and which has
+grown since, so the step is estimated at 8 to 9 minutes locally, close to
+the 10 minutes at which this work was to act, on a machine whose single
+cores are faster than the runner's. The other remedy, moving the
+evaluation and canonical-run blocks into a test module, does not fit: the
+stubs' soundness theorems are library theorems that the point layers build
+on, and they need those blocks. So "Build the library" now has
+`timeout-minutes: 25`, and the job's limit is 75 minutes (25 for the
+library, 25 for the tests, and the oracle checks and axiom gate) so that the
+two stay consistent. The 15-minute figure of the Phase 1 design was set for
+the generated sources alone, before the library held kernel-checked field
+layers; the first CI run after this change should still be timed step by
+step and recorded here.
 
 **How the per-function table was measured.** For each generated module
 (`GoFips140Lean/Phase1/*Src.lean` and `Fips140/SubtleSrc.lean`), a copy was
@@ -6684,7 +6709,7 @@ Whole files: GoFips140Lean/Gate/P256Points.lean 15.3 s and 1.83 GB, Spec/RCB.lea
 - GoFips140Lean/Gate/P384Any.lean: `p384ElemStubs_sound : StubSound Nistec.p384Prog p384ElemStubs`, so that the P-384 point functions can be checked with each field call as one step.
 - GoFips140Lean/Spec/Curve.lean: `c384`, with `rInv_ok`, `b_ok` (`_p384B` decodes to the FIPS 186-5 b), `dec_montMul`, `dec_montSquare`, `dec_modAdd`, `dec_modSub`, `oneLimbs` and `zeroLimbs`.
 
-**Generated.** tools/shallow-go.py now emits the shallow references of all four curves (P224Ref, P256Ref unchanged, P384Ref, P521Ref), with the row-renaming and Square-is-Mul checks run for each; `--check` covers all four. tools/gen-elem-any.py emits the 22 canonical runs of each curve's Element methods (guard, `kernel_rfl` and vector form) between the GENERATED markers of P256Any.lean and P384Any.lean; for P-256 it reproduces the earlier hand-written block exactly. CI runs both `--check`s. P224Ref and P521Ref are generated, imported and built; the P-224 layer built on P224Ref is described below, and no theorem is stated about P521Ref yet.
+**Generated.** tools/shallow-go.py now emits the shallow references of all four curves (P224Ref, P256Ref unchanged, P384Ref, P521Ref), with the row-renaming and Square-is-Mul checks run for each; `--check` covers all four. tools/gen-elem-any.py emits the 22 canonical runs of each curve's Element methods (guard, `kernel_rfl` and vector form) between the GENERATED markers of P256Any.lean and P384Any.lean; for P-256 it reproduces the earlier hand-written block exactly. CI runs both `--check`s. P224Ref and P521Ref are generated, imported and built; the layers built on them are in "The P-224 field layer" and "The P-521 field layer" below.
 
 **Shared.** GoFips140Lean/Gate/ElemAny.lean holds the part of the any-state argument that does not depend on the curve: the stubs, the canonical state, `sound_of_canon`, the case analysis on how the pointers coincide (`bin_sound`, `un_sound`, through one `canon_sound` where each proof had a local `fin`), `elemStubs_sound` (the five stubs from the canonical runs) and `stubSound_transfer` (from the field program to the point program). P256Any.lean keeps every theorem name and statement it had; its proofs now call ElemAny. The relocation theory of Compose/Reloc.lean is used as it is: P-384's fiat code passes the same fragment check.
 
@@ -6744,3 +6769,36 @@ Measured as for P-384: each check alone under the watchdog in a scratch file imp
 | `canon_select_*_lit` (5) | 0.35–0.4 s | 1.51 GB |
 
 Whole files: GoFips140Lean/Gate/P224Eval.lean 23 s and 2.77 GB; GoFips140Lean/Gate/P224Any.lean 50 s and 3.40 GB; Gate/P224Rows.lean 1.6 s and 0.50 GB; Gate/P224.lean 1.7 s and 1.37 GB. All are below the 4 GB line of tools/build-heavy.sh and are left to the parallel build.
+
+### The P-521 field layer
+
+**What is proved.**
+- GoFips140Lean/Gate/P521Rows.lean: fiat's nine rows and tail are `montRow`/`montMul` at `p = Curves.p521.p`, `m' = Curves.p521.m' = 1` (`mul_eq`), so `p521MulRef` and `p521SquareRef` are `montMul` and `montSquare`; Add, Sub and Select are `modAdd`, `modSub` and `modSelect`; all for every limb vector. fiat leaves out `m := acc₀ * m'` (`m' = 1`, `mul64_one_snd`) and row 0's addition into the zero accumulator. No limb of P-521's prime is zero.
+- GoFips140Lean/Gate/P521Eval.lean: `Add`, `Sub` and `Select` run by the evaluator from `p521Prog` are the generated references, by `kernel_rfl` over nine-limb literals, distinct and aliased. The guard operand `g3` is p + 1 = 2^521.
+- GoFips140Lean/Gate/P521.lean: `add_run`, `sub_run`, `select_run` and their `_alias` and `_correct` forms, with P-384's statements at nine limbs.
+- GoFips140Lean/Spec/Curve.lean: `c521`, with `rInv_ok` (R⁻¹ for R = 2^576), `b_ok` (`_p521B` decodes to the FIPS 186-5 b, 0x0051953e…1fd46b503f00), `dec_montMul`, `dec_montSquare`, `dec_modAdd`, `dec_modSub`, `oneLimbs` (2^55, the limb fiat's `p521SetOne` writes) and `zeroLimbs`.
+
+**What is refused, and why.** The evaluator checks of P-521 `Mul` and `Square` (`eval_mul_lit`, `eval_square_lit` and their aliased forms) are not stated, and with them neither are the `Mul`/`Square` gate theorems, the 22 canonical runs, the fragment check or `p521ElemStubs_sound`: the any-state stubs need all five methods. P-521's point theorems therefore have no field stubs to stand on. This is an open refusal on cost; no statement was weakened.
+
+The decision rests on extrapolation, because the rule for this work is not to start a check predicted above 12 GB. The measured `Mul` evaluator check, net of the import (1.36 GB) for the time and as the whole process's peak:
+
+| curve | limbs | locals in fiat's `Mul` | time | peak |
+|---|---|---|---|---|
+| P-224 | 4 | 203 | 4.3 s | 2.70 GB |
+| P-256 | 4 | 187 | 3.9 s (whole file 18.8 s) | 2.6 GB |
+| P-384 | 6 | 473 | 13.8 s | 5.73 GB |
+| P-521 (estimate) | 9 | 1016 | 40–45 s | 14.1–15.5 GB |
+
+The memory above the import grows from 1.34 GB to 4.37 GB between P-224 and P-384. Fitted to the number of locals, that is an exponent of 1.40, and P-521's 1016 locals give 12.8 GB above the import, a 14.1 GB peak. Fitted to the limb count, it is an exponent of 2.9, giving a 15.5 GB peak. The time fits give 40 s and 45 s. Square is the same body. P-384's canonical `Mul` runs cost what its evaluator checks cost (5.74–5.76 GB against 5.71–5.73 GB), so the seven P-521 canonical `Mul`/`Square` runs would be in the same band. Every estimate is above the 12 GB ceiling for a committed check and close to the 16 GB watchdog; CI runners have less room still. The cheaper checks, measured, grow slowly with the limb count and are far from the line:
+
+| check | P-224 | P-384 | P-521 |
+|---|---|---|---|
+| `eval_select_lit` | 0.35 s, 1.50 GB | 0.5 s, 1.52 GB | 0.49 s, 1.54 GB |
+| `eval_add_lit` | 0.53 s, 1.56 GB | 0.8 s, 1.63 GB | 1.1 s, 1.74 GB |
+| `eval_sub_lit` | 1.0 s, 1.71 GB | 1.3 s, 1.75 GB | 1.4 s, 1.82 GB |
+
+The aliased forms of all three measured the same within 0.1 s and 0.01 GB.
+
+**What a split would take.** The design's fallback is to check each row as its own theorem. For the evaluator check that means a lemma that `evalStmtList` on `s₁ ++ s₂` runs `s₂` from the state `s₁` leaves, carried through `runElementAt`, `runProg`, the method's call into `p521Mul` and the callee's frame, and an explicit state at each row boundary. That state holds every local declared so far (about 110 per row) and, in the canonical runs, an arbitrary store and globals as well; to keep the terms small each row lemma would have to quantify over the values of the live and dead locals. None of that machinery exists yet (the P-384 fragment check could be split only because `fragProg` is a conjunction over names), and building it for one curve's two methods is not reasonable effort at this stage. It is recorded as the route if P-521's point layer is wanted later.
+
+**Costs.** Gate/P521Rows.lean 5.6 s and 0.70 GB; Gate/P521Eval.lean 10.0 s and 1.94 GB; Gate/P521.lean 1.6 s and 1.37 GB; Spec/Curve.lean, with c224 and c521, 1.0 s and 0.46 GB. None is near the 4 GB line of tools/build-heavy.sh.
