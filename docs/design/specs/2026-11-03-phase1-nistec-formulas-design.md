@@ -153,13 +153,13 @@ weakened.
   mod p.
 - `Spec/RCB.lean`: Algorithms 4, 5 and 6 of eprint 2015/1060 §A.2 over
   `Fp p`, parametric in p and b, each with its closed-form equality.
-- Each curve's b is written from FIPS 186-5.
+- Each curve's b is written from SP 800-186 (FIPS 186-5 defers to it for the curves).
 - **Decoding.** `dec x = val(x) · R⁻¹ mod p`, with R = 2^(64·limbs) and each
   curve's R⁻¹ mod p checked by `decide`. Montgomery multiplication then reads
   as `dec (montMul a b) = dec a * dec b`.
 - A theorem per curve: the decoded package constant b (`_p224B`, `_p256B`,
   `_p384B`, `_p521B`, already pinned by the package-variable checks) equals
-  the FIPS 186-5 b.
+  the SP 800-186 b.
 
 ### The point theorems
 
