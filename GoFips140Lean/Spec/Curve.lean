@@ -4,8 +4,9 @@
 
   A `Curve` records the limb count, the prime p as a number and as limbs,
   the Montgomery constant m', R⁻¹ mod p for R = 2^(64·limbs), and the curve's
-  constant b as a number (FIPS 186-5). The fiat code keeps an element x as
-  limbs holding x·R mod p, so the element limbs `v` stand for is
+  constant b as a number (NIST SP 800-186, to which FIPS 186-5 defers for
+  the curves). The fiat code keeps an element x as limbs holding x·R mod p,
+  so the element limbs `v` stand for is
   `dec v = val v · R⁻¹ mod p` (`Curve.dec`). Montgomery multiplication then
   reads as multiplication: `dec (montMul a b) = dec a * dec b`.
 
@@ -14,7 +15,7 @@
   generic word-level arithmetic of GoFips140Lean/Arith/Curves.lean to `Fp p`;
   `b_ok` says that the package constant `_p256B`, as Go's `p256B()` leaves
   it (GoFips140Lean/Phase1/NistecVars.lean, generated from Go), decodes to
-  the FIPS 186-5 b.
+  the SP 800-186 b.
 
   Points as the fiat code holds them are `MPoint n` (three limb vectors) and
   `MAffine n` (two); `Curve.decP` decodes each coordinate, and `Curve.LtP`
@@ -123,7 +124,7 @@ end Curve
 #guard 0 < 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
 
 /-- P-256: the prime and m' of GoFips140Lean/Arith/Curves.lean, R⁻¹ mod p,
-    and b from FIPS 186-5 (§3.2.1.3). -/
+    and b from NIST SP 800-186 (§3.2.1.3). -/
 def c256 : Curve where
   limbs := 4
   p := 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
@@ -189,7 +190,7 @@ theorem bLimbs_lt : val Go.Phase1.Nistec.Vars.p256BLimbs < c256.p := by decide
 
 #guard c256.dec Go.Phase1.Nistec.Vars.p256BLimbs == c256.bF
 
-/-- `_p256B` decodes to the FIPS 186-5 b. -/
+/-- `_p256B` decodes to the SP 800-186 b. -/
 theorem b_ok : c256.dec Go.Phase1.Nistec.Vars.p256BLimbs = c256.bF := by decide
 
 /-- The limbs `One()` writes: R mod p, the Montgomery form of 1. -/
@@ -225,7 +226,7 @@ set_option exponentiation.threshold 1024
 #guard 0 < 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff
 
 /-- P-384: the prime and m' of GoFips140Lean/Arith/Curves.lean, R⁻¹ mod p
-    for R = 2^384, and b from FIPS 186-5 (§3.2.1.4). -/
+    for R = 2^384, and b from NIST SP 800-186 (§3.2.1.4). -/
 def c384 : Curve where
   limbs := 6
   p := 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff
@@ -291,7 +292,7 @@ theorem bLimbs_lt : val Go.Phase1.Nistec.Vars.p384BLimbs < c384.p := by decide
 
 #guard c384.dec Go.Phase1.Nistec.Vars.p384BLimbs == c384.bF
 
-/-- `_p384B` decodes to the FIPS 186-5 b. -/
+/-- `_p384B` decodes to the SP 800-186 b. -/
 theorem b_ok : c384.dec Go.Phase1.Nistec.Vars.p384BLimbs = c384.bF := by decide
 
 /-- R mod p, the Montgomery form of 1: the limbs fiat's `p384SetOne` writes. -/
@@ -324,7 +325,7 @@ end c384
 
 /-- P-224: the prime and m' of GoFips140Lean/Arith/Curves.lean, R⁻¹ mod p
     for R = 2^256 (fiat holds the 224-bit field in four 64-bit limbs), and b
-    from FIPS 186-5 (§3.2.1.2). -/
+    from NIST SP 800-186 (§3.2.1.2). -/
 def c224 : Curve where
   limbs := 4
   p := 0xffffffffffffffffffffffffffffffff000000000000000000000001
@@ -390,7 +391,7 @@ theorem bLimbs_lt : val Go.Phase1.Nistec.Vars.p224BLimbs < c224.p := by decide
 
 #guard c224.dec Go.Phase1.Nistec.Vars.p224BLimbs == c224.bF
 
-/-- `_p224B` decodes to the FIPS 186-5 b. -/
+/-- `_p224B` decodes to the SP 800-186 b. -/
 theorem b_ok : c224.dec Go.Phase1.Nistec.Vars.p224BLimbs = c224.bF := by decide
 
 /-- R mod p, the Montgomery form of 1: the limbs fiat's `p224SetOne` writes. -/
@@ -423,7 +424,7 @@ end c224
 
 /-- P-521: the prime and m' of GoFips140Lean/Arith/Curves.lean, R⁻¹ mod p
     for R = 2^576 (fiat holds the 521-bit field in nine 64-bit limbs), and b
-    from FIPS 186-5 (§3.2.1.5). -/
+    from NIST SP 800-186 (§3.2.1.5). -/
 def c521 : Curve where
   limbs := 9
   p := 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
@@ -489,7 +490,7 @@ theorem bLimbs_lt : val Go.Phase1.Nistec.Vars.p521BLimbs < c521.p := by decide
 
 #guard c521.dec Go.Phase1.Nistec.Vars.p521BLimbs == c521.bF
 
-/-- `_p521B` decodes to the FIPS 186-5 b. -/
+/-- `_p521B` decodes to the SP 800-186 b. -/
 theorem b_ok : c521.dec Go.Phase1.Nistec.Vars.p521BLimbs = c521.bF := by decide
 
 /-- R mod p, the Montgomery form of 1: the limbs fiat's `p521SetOne` writes. -/

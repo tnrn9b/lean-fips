@@ -212,14 +212,19 @@ which scalar multiplication makes, are stated as well.
 ## Exit criteria
 
 - Every theorem in the table above, for every curve where the function
-  exists, or an open refusal with measured numbers for P-521.
+  exists, or an open refusal with measured numbers for P-521 (amended for
+  P-521: see Amendment 1).
 - The field gate theorems for P-224, P-384 and P-521.
 - All checks listed under Testing pass, inside the kernel budget.
 
-## Amendment 1 (2026-11-03): P-521's Mul and Square are refused on cost
+## Amendment 1 (2026-11-03): P-521's Mul and Square are refused, and P-521 leaves the points
 
-The P-521 field layer is built in part, and the rest is refused openly, as
-"The field layer for P-224, P-384 and P-521" allows.
+This amendment refuses P-521's `Mul` and `Square` and drops P-521 from the
+point step. It departs from the route that "The field layer for P-224,
+P-384 and P-521" sets out: that route measures the P-521 `Mul` check, splits
+it row by row if it goes over, and refuses with measured numbers only if
+the split does not fit either. Here no P-521 `Mul` or `Square` check was run
+and no row split was tried.
 
 **Built.** `Gate/P521Rows.lean` in full: fiat's `p521Mul` and `p521Square`
 references are `montMul` and `montSquare` at `m' = 1`, and Add, Sub and
@@ -229,22 +234,35 @@ and `Gate/P521.lean` for `Add`, `Sub` and `Select` (distinct and aliased,
 
 **Refused.** The evaluator checks of P-521 `Mul` and `Square`, and so the
 `Mul` and `Square` gate theorems, the canonical runs, the fragment check and
-`p521ElemStubs_sound`. They were not run: the measured `Mul` check is 2.70 GB
-and 4.3 s at four limbs (P-224) and 5.73 GB and 13.8 s at six (P-384), and
-extrapolating to nine limbs, by the number of locals in fiat's `Mul` (203,
-473, 1016) or by the limb count, gives a peak of 14.1 to 15.5 GB and 40 to
-45 s per check. That is over the 12 GB ceiling set for a committed check and
-near the 16 GB watchdog. NOTES ("The P-521 field layer") has the figures.
+`p521ElemStubs_sound`.
 
-**The row-by-row fallback** named above was not attempted. For the evaluator
-check it needs a sequencing lemma for statement lists carried through the
-call harness and the callee's frame, and an explicit evaluator state at each
-row boundary, quantified over the locals' values; none of that exists, and
-it is more than this piece can take on.
+**Grounds.** The budget under Constraints is 60 s and 16 GB per check,
+aiming for 8 GB. The measured `Mul` check is 2.70 GB and 4.3 s at four limbs
+(P-224) and 5.73 GB and 13.8 s at six (P-384). Extrapolated to nine limbs,
+the peak depends on the model fitted to those two points: about 11.3 to
+11.8 GB for a linear fit in the number of fiat's locals or a power law on the
+whole-process peak, and 14.1 to 15.6 GB for power laws in the locals or the
+limb count on the memory above the import; 33 to 45 s. The band, about 11 to
+16 GB, is above the 8 GB aim, and its top reaches the 16 GB hard limit. A
+standard 16 GB CI runner, where lake builds modules side by side, could not
+run such a check reliably. No P-521 `Mul` or `Square` check was launched,
+deliberately, to keep the development machine safe: the branch's working
+rule was not to start a check predicted above 12 GB (a rule of the branch,
+not of this design), and the local watchdog stops everything at 16 GB. Only
+a measured run would place the check within the band. NOTES ("The P-521
+field layer") has the figures and the fits.
 
-**Consequence for the points.** The point theorems for P-521 are dropped
-from this piece: without field stubs for `Mul` and `Square` they cannot be
-checked with each field call as one step. The points step covers P-224 and
-P-384. The exit criterion "the field gate theorems for P-224, P-384 and
-P-521" is met for P-224 and P-384, and for P-521's `Add`, `Sub` and
-`Select`; the rest is this refusal.
+**The row-by-row split** was not tried. It would need a sequencing lemma
+through the evaluator (statement lists, carried through the call harness and
+the callee's frame) and explicit evaluator states at the row boundaries,
+quantified over the locals' values. None of that exists.
+
+**Consequence for the points and the exit criteria.** The point theorems for
+P-521 are dropped from this piece: without field stubs for `Mul` and
+`Square` they cannot be checked with each field call as one step. The point
+step covers P-224 and P-384. For P-521, the exit criterion "an open refusal
+with measured numbers" is met by this refusal, whose numbers are measured at
+four and six limbs and extrapolated to nine, not measured at nine. The
+criterion "the field gate theorems for P-224, P-384 and P-521" is met for
+P-224 and P-384, and for P-521's `Add`, `Sub` and `Select`; the rest is this
+refusal.

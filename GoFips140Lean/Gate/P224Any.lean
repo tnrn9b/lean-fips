@@ -610,8 +610,8 @@ theorem p224Prog_lookup (f : String) (hf : p224FragNames.contains f = true) :
   have h1 := h f (by simpa using hf)
   rw [Go.Phase1.Nistec.p224Prog, lookup_append_none (by simpa using h1)]
 
-#guard ["P224Element.Mul", "P224Element.Square", "P224Element.Add", "P224Element.Sub",
-  "P224Element.Select"].all p224FragNames.contains
+-- The five-name membership `decide`s below are the ones guarded before
+-- `p224ElemStubs_sound_link` above.
 
 /-- **The P-224 stubs are sound for the point program**, which Element methods
     are called from. -/

@@ -12,9 +12,10 @@ arithmetic of GoFips140Lean/Arith at P-521 (`p = Curves.p521.p`):
   gives `a` and `c = 0` gives `b`), for a condition `c` that is 0 or 1.
 
 This is GoFips140Lean/Gate/P384.lean without `Mul` and `Square`. Their
-evaluator checks at nine limbs are estimated at 14 to 15.5 GB each, over
-the memory ceiling for a committed check, so they are refused openly (NOTES,
-"The P-521 field layer"). fiat's `p521Mul` and `p521Square` references are
+evaluator checks at nine limbs were not run; extrapolated from the measured
+four- and six-limb checks they would peak at about 11 to 16 GB each,
+depending on the fit, above the 8 GB aim and with the top of the band at the
+16 GB limit, so they are refused openly (NOTES, "The P-521 field layer"). fiat's `p521Mul` and `p521Square` references are
 still proved equal to `montMul` and `montSquare` at `m' = 1` for all limb
 vectors (GoFips140Lean/Gate/P521Rows.lean, `mul_eq`, `square_eq`); what is
 missing is the link from the evaluator to those references.

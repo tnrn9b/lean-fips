@@ -19,10 +19,11 @@ Before each `kernel_rfl` a `#guard` runs the same equation on two concrete
 operand sets, one of them with limbs near the top of the word (so that carries
 and the final subtraction are exercised) and one of them above p.
 
-`Mul` and `Square` are not here. Their checks, at nine limbs, are estimated
-from the measured four- and six-limb ones at 14 to 15.5 GB and 40 to 45 s
-each, over the memory ceiling for a committed check; NOTES ("The P-521 field
-layer") has the figures and the reason. -/
+`Mul` and `Square` are not here. Their checks at nine limbs were not run;
+extrapolated from the measured four- and six-limb ones they would peak at
+about 11 to 16 GB each, depending on the fit, above the 8 GB aim and with the
+top of the band at the 16 GB limit. NOTES ("The P-521 field layer") has the
+figures and the reason. -/
 
 namespace Go.Gate.P521Eval
 
