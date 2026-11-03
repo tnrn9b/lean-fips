@@ -1,0 +1,187 @@
+import GoFips140Lean.Gate.P256Any
+
+/-! # Patched calls, the any-state Element methods, and `grind`
+
+  1. `stubbed` agrees with `callWith` on concrete calls: from the state the
+     P-256 gate's harness builds (frame pointers, where the stubs decline),
+     and from a state with frames below the call, unrelated heap cells
+     before the operands, and operands inside point structs (heap pointers,
+     where the stubs answer), with and without aliasing.
+  2. The stubs decline where they must: too little fuel, a frame pointer, a
+     `Select` condition other than 0 or 1, overlapping operands.
+  3. `grind` proves the closed form of the Z coordinate of Algorithm 4 of
+     Renes, Costello and Batina (eprint 2015/1060), the complete addition for
+     a = -3, over `Int` and over `Fin p` for the P-256 prime. -/
+
+namespace Tests.Compose
+
+open Go Go.Compose Go.Arith Go.Phase1.NistecFiat Go.Gate.P256Any
+
+/-! ## `stubbed` and `callWith` on concrete calls -/
+
+/-- What a call's outcome says, in a comparable form: the returned value, the
+    heap, the environment and the frames, or `none` if it did not return. -/
+def outcome (r : Except GoPanic (Option GoValue × State)) :
+    Option (Option GoValue × List GoValue × List (String × GoValue) × List (List (String × GoValue))) :=
+  match r with
+  | .ok (v, st) => some (v, st.heap, st.env, st.frames)
+  | .error _ => none
+
+def tv (k : UInt64) : Vector UInt64 4 := #v[k, k + 1, k + 2, k + 3]
+
+/-- A P-256 point of values with coordinates `tv x`, `tv y`, `tv z`. -/
+def pt (x y z : UInt64) : GoValue :=
+  .strct [("x", elementValue (tv x)), ("y", elementValue (tv y)), ("z", elementValue (tv z))]
+
+/-- A state with two frames below the caller, a caller environment, two
+    unrelated heap cells, a point in cell 2, a lone Element in cell 3 and a
+    point in cell 4. -/
+def bigState : State :=
+  { env := [("w", .u64 1)], store := ⟨fun _ => #[]⟩,
+    frames := [[("z", .u64 7)], [("y", .u8 3)]],
+    heap := [.u8 9, .strct [("junk", .u64 5)], pt 1 5 9, elementValue (tv 13), pt 17 21 25] }
+
+def agree (f : String) (args : List GoValue) (st : State) : Bool :=
+  outcome (stubbed p256LinkProg p256ElemStubs fiatFuel f args st) ==
+    outcome (callWith p256LinkProg fiatFuel f args st)
+
+def fires (f : String) (args : List GoValue) (st : State) : Bool :=
+  ((p256ElemStubs.lookup f).bind fun s => s (fiatFuel - 1) args st).isSome
+
+-- The harness state of the gate: the receiver and operands are frame
+-- variables, the pointers frame pointers. The stubs decline and the call runs
+-- the body, so the two agree trivially.
+def harness : State :=
+  { env := [("v0", elementValue (tv 1)), ("v1", elementValue (tv 5)), ("v2", elementValue (tv 9))],
+    store := ⟨fun _ => #[]⟩ }
+def hargs : List GoValue := [.ptr ⟨0, "v0", []⟩, .ptr ⟨0, "v1", []⟩, .ptr ⟨0, "v2", []⟩]
+#guard !fires "P256Element.Mul" hargs harness
+#guard agree "P256Element.Mul" hargs harness
+#guard (outcome (stubbed p256LinkProg p256ElemStubs fiatFuel "P256Element.Mul" hargs harness)).isSome
+-- The method's own body run with patched calls for the calls it makes.
+#guard outcome (invoke p256LinkProg (stubbed p256LinkProg p256ElemStubs fiatFuel) "P256Element.Mul"
+    hargs harness) ==
+  outcome (invoke p256LinkProg (callWith p256LinkProg fiatFuel) "P256Element.Mul" hargs harness)
+
+-- The big state: `t.Mul(p.x, q.y)` with the receiver the lone Element in
+-- cell 3, `p` the point in cell 2 and `q` the point in cell 4. The stub
+-- answers, and its answer is the run's.
+def mulArgs : List GoValue := [.hptr 3 [], .hptr 2 [.fld "x"], .hptr 4 [.fld "y"]]
+#guard fires "P256Element.Mul" mulArgs bigState
+#guard agree "P256Element.Mul" mulArgs bigState
+#guard outcome (invoke p256LinkProg (stubbed p256LinkProg p256ElemStubs fiatFuel) "P256Element.Mul"
+    mulArgs bigState) ==
+  outcome (invoke p256LinkProg (callWith p256LinkProg fiatFuel) "P256Element.Mul" mulArgs bigState)
+-- The receiver now holds the Montgomery product, and nothing else changed.
+#guard (outcome (stubbed p256LinkProg p256ElemStubs fiatFuel "P256Element.Mul" mulArgs bigState)).map
+    (fun o => o.2.1) ==
+  some [.u8 9, .strct [("junk", .u64 5)], pt 1 5 9,
+    elementValue (montMul Curves.p256.p 1 (tv 1) (tv 21)), pt 17 21 25]
+-- Two fields of one point: `t.Add(p.x, p.y)`.
+#guard fires "P256Element.Add" [.hptr 3 [], .hptr 2 [.fld "x"], .hptr 2 [.fld "y"]] bigState
+#guard agree "P256Element.Add" [.hptr 3 [], .hptr 2 [.fld "x"], .hptr 2 [.fld "y"]] bigState
+-- Aliased: `p.x.Mul(p.x, p.x)`, `p.z.Sub(p.z, q.x)`, `p.y.Square(p.y)`,
+-- `p.x.Select(p.x, q.z, 1)` and `p.x.Select(q.z, p.x, 0)`.
+#guard fires "P256Element.Mul" [.hptr 2 [.fld "x"], .hptr 2 [.fld "x"], .hptr 2 [.fld "x"]] bigState
+#guard agree "P256Element.Mul" [.hptr 2 [.fld "x"], .hptr 2 [.fld "x"], .hptr 2 [.fld "x"]] bigState
+#guard agree "P256Element.Sub" [.hptr 2 [.fld "z"], .hptr 2 [.fld "z"], .hptr 4 [.fld "x"]] bigState
+#guard agree "P256Element.Square" [.hptr 2 [.fld "y"], .hptr 2 [.fld "y"]] bigState
+#guard agree "P256Element.Square" [.hptr 3 [], .hptr 4 [.fld "z"]] bigState
+#guard agree "P256Element.Select" [.hptr 2 [.fld "x"], .hptr 2 [.fld "x"], .hptr 4 [.fld "z"], .i64 1]
+  bigState
+#guard agree "P256Element.Select" [.hptr 2 [.fld "x"], .hptr 4 [.fld "z"], .hptr 2 [.fld "x"], .i64 0]
+  bigState
+#guard fires "P256Element.Select" [.hptr 2 [.fld "x"], .hptr 4 [.fld "z"], .hptr 2 [.fld "x"], .i64 0]
+  bigState
+
+/-! ## Where the stubs decline -/
+
+-- A `Select` condition of 2 is not a choice: the stub declines, and the run
+-- (fiat's mask on 2) is not `modSelect`.
+#guard !fires "P256Element.Select" [.hptr 3 [], .hptr 2 [.fld "x"], .hptr 4 [.fld "z"], .i64 2] bigState
+#guard agree "P256Element.Select" [.hptr 3 [], .hptr 2 [.fld "x"], .hptr 4 [.fld "z"], .i64 2] bigState
+-- Too little fuel: the stub declines at fuel 1, and both calls run out.
+#guard (elemStub Curves.p256.p 1 .mul 1 mulArgs bigState).isNone
+#guard outcome (stubbed p256LinkProg p256ElemStubs 2 "P256Element.Mul" mulArgs bigState) == none
+#guard outcome (callWith p256LinkProg 2 "P256Element.Mul" mulArgs bigState) == none
+-- A receiver that holds a point, and an operand inside an operand: the
+-- pointers overlap without being equal, and the stub declines.
+#guard !fires "P256Element.Mul" [.hptr 2 [], .hptr 2 [.fld "x"], .hptr 3 []] bigState
+-- A frame pointer among the arguments: declined.
+#guard !fires "P256Element.Mul" [.hptr 3 [], .ptr ⟨0, "z", []⟩, .hptr 3 []] bigState
+-- An argument that is not an Element: the stub declines.
+#guard !fires "P256Element.Mul" [.hptr 3 [], .hptr 1 [], .hptr 3 []] bigState
+
+/-! ## `grind` on the closed form of Algorithm 4's Z₃
+
+  Algorithm 4 of eprint 2015/1060 (complete addition, a = -3), as the
+  straight-line program it is, over any commutative ring. `Z3` is its
+  last line. The closed form is the paper's
+  `Z3 = (Y1 Z2 + Y2 Z1)(Y1 Y2 + a (X1 Z2 + X2 Z1) + 3b Z1 Z2) + (X1 Y2 + X2 Y1)(3 X1 X2 + a Z1 Z2)`
+  at a = -3. -/
+
+def alg4Z {R : Type} [Add R] [Sub R] [Mul R] (b X1 Y1 Z1 X2 Y2 Z2 : R) : R :=
+  let t0 := X1 * X2
+  let t1 := Y1 * Y2
+  let t2 := Z1 * Z2
+  let t3 := X1 + Y1
+  let t4 := X2 + Y2
+  let t3 := t3 * t4
+  let t4 := t0 + t1
+  let t3 := t3 - t4
+  let t4 := Y1 + Z1
+  let X3 := Y2 + Z2
+  let t4 := t4 * X3
+  let X3 := t1 + t2
+  let t4 := t4 - X3
+  let X3 := X1 + Z1
+  let Y3 := X2 + Z2
+  let X3 := X3 * Y3
+  let Y3 := t0 + t2
+  let Y3 := X3 - Y3
+  let Z3 := b * t2
+  let X3 := Y3 - Z3
+  let Z3 := X3 + X3
+  let X3 := X3 + Z3
+  let Z3 := t1 - X3
+  let X3 := t1 + X3
+  let Y3 := b * Y3
+  let t1 := t2 + t2
+  let t2 := t1 + t2
+  let Y3 := Y3 - t2
+  let Y3 := Y3 - t0
+  let t1 := Y3 + Y3
+  let Y3 := t1 + Y3
+  let t1 := t0 + t0
+  let t0 := t1 + t0
+  let t0 := t0 - t2
+  let t1 := t4 * Y3
+  let t2 := t0 * Y3
+  let Y3 := X3 * Z3
+  let Y3 := Y3 + t2
+  let X3 := t3 * X3
+  let X3 := X3 - t1
+  let Z3 := t4 * Z3
+  let t1 := t3 * t0
+  let Z3 := Z3 + t1
+  let _ := (Y3, X3, t1, t2)
+  Z3
+
+theorem alg4Z_int (b X1 Y1 Z1 X2 Y2 Z2 : Int) :
+    alg4Z b X1 Y1 Z1 X2 Y2 Z2 =
+      (Y1 * Z2 + Y2 * Z1) * (Y1 * Y2 - 3 * (X1 * Z2 + X2 * Z1) + 3 * b * (Z1 * Z2)) +
+        (X1 * Y2 + X2 * Y1) * (3 * (X1 * X2) - 3 * (Z1 * Z2)) := by
+  unfold alg4Z
+  grind
+
+/-- The P-256 prime. -/
+abbrev P256 : Nat := 115792089210356248762697446949407573530086143415290314195533631308867097853951
+
+theorem alg4Z_fin (b X1 Y1 Z1 X2 Y2 Z2 : Fin P256) :
+    alg4Z b X1 Y1 Z1 X2 Y2 Z2 =
+      (Y1 * Z2 + Y2 * Z1) * (Y1 * Y2 - 3 * (X1 * Z2 + X2 * Z1) + 3 * b * (Z1 * Z2)) +
+        (X1 * Y2 + X2 * Y1) * (3 * (X1 * X2) - 3 * (Z1 * Z2)) := by
+  unfold alg4Z
+  grind
+
+end Tests.Compose

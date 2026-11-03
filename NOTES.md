@@ -6558,3 +6558,42 @@ figures were 3.31 s, 6.37 s, 16.4 s and 44.1 s).
 The "before" column is the last recorded figure (the table under "The
 bound of a taken address", and Tests/NistecVars.lean); this machine ran a
 little faster today. The five new theorems are in the table above.
+
+## The nistec point formulas
+
+### Patched calls, and the field methods from any state
+
+`stubbed prog stubs n` (GoFips140Lean/Compose/Calls.lean) is `callWith prog n`, except that a call whose name has a stub is first offered to it. The stub is a Lean function that either gives the call's whole outcome or declines. `stubbed_eq` proves `stubbed prog stubs n = callWith prog n` for every fuel, whenever every answer a stub gives is the body's outcome at that fuel (`StubSound`).
+
+The P-256 stubs (GoFips140Lean/Gate/P256Any.lean, `p256ElemStubs`) answer `Mul`, `Square`, `Add`, `Sub` and `Select` with `montMul`, `montSquare`, `modAdd`, `modSub` and `modSelect`. A stub answers only when all of these hold:
+- every pointer argument is a heap pointer to an Element;
+- any two of the pointers name the same location or disjoint ones;
+- the fuel leaves two levels below the call;
+- for `Select`, the condition is 0 or 1.
+
+Otherwise it declines. A frame pointer is declined. `p256ElemStubs_sound` proves the stubs sound for the point program `Nistec.p256Prog`, and `p256ElemStubs_sound_link` for the field program.
+
+A `kernel_rfl` over a state of fixed shape works, with variable contents, a fixed number of frames and fixed cell indices (5.75 s, 2.6 GB). With a variable number of frames or a variable heap prefix the kernel gets stuck on the lengths, and the check is refused. So the result for any state is proved in two parts.
+
+GoFips140Lean/Compose/Reloc.lean proves `invoke_top`. A call of fiat code from any state is the call from a canonical state that holds just the operands in cells 0, 1, … under no frames. Each location is moved to where it really is: a canonical cell goes to its root `(c, q)`, and a canonical frame `k` goes to `k + frames.length`.
+- The proof is a forward simulation over the statements and expressions fiat uses (`fragS`, `fragE`, `fragP`).
+- It rests on the path algebra in GoFips140Lean/Compose/Paths.lean: changes at disjoint paths commute, and a change is read back where it was made.
+
+The canonical runs are checked by `kernel_rfl` over limb literals, once for each way the pointers can coincide. `p256_fragProg` checks that the methods and the fiat functions they reach are in the fragment.
+
+`Tests/Compose.lean` compares `stubbed` with `callWith` on concrete calls, where the stub answers and where it declines. It also proves the closed form of the Z coordinate of complete addition (Algorithm 4 of eprint 2015/1060) with `grind`, over `Int` and over `Fin p` for P-256 (0.05 s and 0.16 s above the file's own cost).
+
+### Kernel times and memory for the field methods from any state
+
+Each check was run alone in a scratch file that imports the built module. Each figure is the whole `lean` process minus the import alone (1.78 s, 1.36 GB), followed by the process's peak memory.
+
+| check | time | peak |
+|---|---|---|
+| `p256_fragProg_eq` | 5.65 s | 3.17 GB |
+| `canon_mul_*_lit` (5) | 3.9 s each | 2.59 GB |
+| `canon_square_*_lit` (2) | 3.9 s each | 2.58 GB |
+| `canon_sub_*_lit` (5) | 1.0 s each | 1.72 GB |
+| `canon_add_*_lit` (5) | 0.55 s each | 1.57 GB |
+| `canon_select_*_lit` (5) | 0.4 s each | 1.51 GB |
+
+GoFips140Lean/Gate/P256Any.lean builds in 50.4 s and peaks at 3.24 GB, which is below the 4 GB line of tools/build-heavy.sh.
