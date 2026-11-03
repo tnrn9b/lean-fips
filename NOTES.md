@@ -6815,3 +6815,45 @@ The aliased forms of all three measured the same within 0.1 s and 0.01 GB.
 **Where P521Rows came from.** Like P384Rows it is hand-maintained Lean (its text was produced by a throwaway script, not kept). Every lemma in it is checked by the kernel against GoFips140Lean/Phase1/P521Ref.lean, which `tools/shallow-go.py --check` pins to the Go source, so a slip in its text cannot pass.
 
 **Costs.** Gate/P521Rows.lean 5.6 s and 0.70 GB; Gate/P521Eval.lean 10.0 s and 1.94 GB; Gate/P521.lean 1.6 s and 1.37 GB; Spec/Curve.lean, with c224 and c521, 1.0 s and 0.46 GB. None is near the 4 GB line of tools/build-heavy.sh.
+
+### The P-224 and P-384 points, at the level of formulas
+
+**What is proved.** GoFips140Lean/Gate/P224Points.lean and GoFips140Lean/Gate/P384Points.lean prove the P-224 and P-384 point functions correct against the same complete formulas, with P-256's theorem names in their own namespaces (`Go.Gate.P224Points`, `Go.Gate.P384Points`). Each function is run by the nistec harness (`nCall`) on `Nistec.p224Prog` or `Nistec.p384Prog`. For inputs whose coordinates are below p, the run returns normally, every output coordinate is below p, and the result decoded out of the Montgomery domain (`c224.decP`, `c384.decP`) is:
+
+| theorem | call | decoded result |
+|---|---|---|
+| `add_correct` | `q.Add(p1, p2)`, three distinct operands | `rcbAdd b P1 P2` (Algorithm 4) |
+| `add_alias` | `q.Add(q, q)` | `rcbAdd b P P` |
+| `add_alias_left` | `q.Add(q, p2)` | `rcbAdd b P1 P2` |
+| `double_correct` | `q.Double(p)` | `rcbDouble b P` (Algorithm 6) |
+| `double_alias` | `q.Double(q)` | `rcbDouble b P` |
+| `select_correct` | `q.Select(p1, p2, c)`, c = 0 or 1 | `P1` if c = 1, `P2` if c = 0 |
+
+Here `b` is `c224.bF` or `c384.bF`, the constant of SP 800-186 §3.2.1.2 or §3.2.1.4 (`c224.b_ok`, `c384.b_ok`). Each `*_run` theorem states the run for every limb vector, with no hypothesis below p; the field operations are `montMul` and `montSquare` at the curve's `m'` (`Curves.p224.m'`, `Curves.p384.m'`), `modAdd` and `modSub`. P-224 and P-384 have no `AddAffine`, `Negate` or `Projective` (go1.24.7 p224.go and p384.go). Their `Add` and `Double` make the same field calls, in the same order and with the same operand order, as P-256's; the kernel checks pin that order, since the field operations stay abstract in them. P-521 is not here: its `Mul` and `Square` stubs are refused (Amendment 1 of the design, and "The P-521 field layer" above).
+
+**Points of pointers.** A P-224 or P-384 point holds `x, y, z *fiat.PNNNElement`. The harness lays a point operand out as a cell of three heap pointers, with the coordinate cells after all the operands and `_pNNNB` after them, and reads each operand back through its pointer fields (`viewOf`). GoFips140Lean/Gate/PtrPoints.lean writes that heap out as `lay` (`layoutOps_lay`, for any list of points) and proves `nCallP_of_obs`, the counterpart of `P256Points.nCall_of_obs`: the harness's result follows from what the run leaves in the first cells, provided the run leaves the point cells as they were (`ptrsKept`, by `ptrsKept_of_take`).
+
+**How the runs are checked.** As for P-256: `P256Points.runNistec_eq_S` with `p224ElemStubs_sound` or `p384ElemStubs_sound`; one `kernel_rfl` per function with the field operations abstract (`stubsF`, each operation wrapped in `eta4` or `eta6`), two for `Select`; `p224ElemStubs_eq` and `p384ElemStubs_eq` by `rfl`.
+
+**Stub declines.** None. Every field call's pointer arguments are heap pointers to Elements with an empty path: a point's pointer field (one of the coordinate cells), a `new` Element, or `_pNNNB`'s cell. Any two are equal or disjoint (an aliased call passes the same coordinate cell twice), the fuel is `nistecFuel`, and every `Select` condition is the theorem's 0 or 1. A declined call would leave the fiat body inline in the stubbed run, and the `kernel_rfl` would be refused. `Set` has no stub and runs its body.
+
+**Decoding, shared.** GoFips140Lean/Spec/Decode.lean proves `Curve.addWith_dec`, `Curve.addMixedWith_dec` and `Curve.doubleWith_dec` once for any curve, from `Curve.FieldOk` (each limb operation keeps "below p" and decodes to the operation of `Fp p`) and limbs for b below p that decode to b. `c224.fieldOk`, `c256.fieldOk` and `c384.fieldOk` are each curve's `dec_montMul`, `dec_montSquare`, `dec_modAdd` and `dec_modSub`. P256Points' `addL_dec`, `doubleL_dec` and `addMixedL_dec` keep their statements and are now one line each from these. The `_run` and `_obs` theorems stay per curve and per function: each is three to five lines around its kernel check, and the kernel check itself has to name the curve's program. The three `_map` lemmas of Spec/RCB.lean stay as they are, one per algorithm.
+
+**Guards.** Before each `kernel_rfl`, `#guard`s on concrete limbs check the stubbed run and the real run (every field call running its fiat body) against its right-hand side at the real field operations; `Select` at both conditions. A guard also checks that `layoutOps true` is `lay` on concrete points, and that `nCall` gives `Add`'s result. Tests/NistecFormulas.lean checks, for each curve, the decoded specification against Go's known answers PNNNPoint.Add/6 and Double/1, with the run on the harness's pointer layout giving the vector's output; that a changed b or a changed operand no longer gives Add/6; that `Select` with a condition of 2 returns a receiver that is neither operand; and that a coordinate equal to p is not below p and decodes to 0.
+
+Scratch negative controls, not committed: swapping `Fa` and `Fs` on the right-hand side of P-384's `add_lit`, and replacing `Fq` by `Fm a a` on the right-hand side of P-224's `double_lit`, each make the kernel refuse the declaration.
+
+### Kernel times and memory for the P-224 and P-384 points
+
+Each check was run alone under the watchdog, in a scratch file that imports the built module. Each figure is the whole `lean` process minus the import alone (1.76 s for P-224, 1.68 s for P-384, 1.36 GB each), followed by the process's peak.
+
+| check | P-224 | P-384 |
+|---|---|---|
+| `add_lit` | 1.03 s, 1.75 GB | 1.23 s, 1.76 GB |
+| `add_alias_lit` | 0.99 s, 1.73 GB | 1.13 s, 1.74 GB |
+| `add_alias_left_lit` | 1.01 s, 1.74 GB | 1.22 s, 1.75 GB |
+| `double_lit` | 0.89 s, 1.70 GB | 1.11 s, 1.71 GB |
+| `double_alias_lit` | 0.88 s, 1.69 GB | 1.08 s, 1.71 GB |
+| `select0_lit`, `select1_lit` | 0.42 s, 1.54 GB | 0.52–0.54 s, 1.55 GB |
+
+The field operations stay abstract, so the P-384 checks cost about what P-256's do, not the 5.7 GB of P-384's field checks. Whole files (`lake env lean`): GoFips140Lean/Gate/P224Points.lean 9.0 s and 1.80 GB; GoFips140Lean/Gate/P384Points.lean 10.1 s and 1.81 GB; Gate/PtrPoints.lean 1.9 s and 1.40 GB; Spec/Decode.lean 0.6 s and 0.42 GB; Gate/P256Points.lean, now on Spec/Decode.lean, 13.7 s and 1.84 GB; Tests/NistecFormulas.lean 3.7 s and 1.42 GB. None reaches the 4 GB line of tools/build-heavy.sh, so nothing was added to it, and the serial part of the library build is unchanged.

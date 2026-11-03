@@ -3,6 +3,7 @@ import GoFips140Lean.Gate.P256Any
 import GoFips140Lean.Phase1.NistecHarness
 import GoFips140Lean.Spec.RCB
 import GoFips140Lean.Spec.Curve
+import GoFips140Lean.Spec.Decode
 
 /-! # The P-256 point functions, at the level of formulas
 
@@ -48,11 +49,12 @@ as well.
    which the kernel cannot decide on variable limbs; `nCall_of_obs` and
    `nFresh_of_obs` derive the harness's result, in ordinary proofs, from
    what the run leaves in the operand cells and in `_p256B`'s cell (`obs`).
-4. **Decoding.** `rcbAddWith_map` and its counterparts (Spec/RCB.lean)
-   carry "below p" through every step and move the decoding through each
-   operation (`c256.dec_montMul` and the others, Spec/Curve.lean), so the
-   decoded run is the algorithm over `Fp p`; `_p256B` decodes to the FIPS
-   186-5 b (`c256.b_ok`).
+4. **Decoding.** `Curve.addWith_dec` and its counterparts (Spec/Decode.lean,
+   by `rcbAddWith_map` and its counterparts in Spec/RCB.lean) carry "below
+   p" through every step and move the decoding through each operation
+   (`c256.fieldOk`, from `c256.dec_montMul` and the others in
+   Spec/Curve.lean), so the decoded run is the algorithm over `Fp p`;
+   `_p256B` decodes to the SP 800-186 b (`c256.b_ok`).
 
 Every `kernel_rfl` is preceded by `#guard`s on concrete limbs: the stubbed
 run and the real run (`runNistec`, every field call running its fiat body)
@@ -320,36 +322,17 @@ theorem dec_sub (x y : V) (hx : Lt x) (hy : Lt y) : c256.dec (fsub x y) = c256.d
   (c256.dec_modSub hx hy).2
 
 theorem addL_dec (P1 P2 : MPoint 4) (h1 : c256.LtP P1) (h2 : c256.LtP P2) :
-    c256.LtP (addL P1 P2) ∧ c256.decP (addL P1 P2) = rcbAdd c256.bF (c256.decP P1) (c256.decP P2) := by
-  obtain ⟨⟨hx, hy, hz⟩, he⟩ := rcbAddWith_map Lt c256.dec fmul fadd fsub (· * ·) (· + ·) (· - ·)
-    lt_mul lt_add lt_sub dec_mul dec_add dec_sub c256.bLimbs_lt h1.1 h1.2.1 h1.2.2 h2.1 h2.2.1 h2.2.2
-  rw [c256.b_ok] at he
-  refine ⟨⟨hx, hy, hz⟩, ?_⟩
-  simp only [Curve.decP, addL, addLF, MPoint.ofTriple, rcbAdd]
-  rw [← he]
-  rfl
+    c256.LtP (addL P1 P2) ∧ c256.decP (addL P1 P2) = rcbAdd c256.bF (c256.decP P1) (c256.decP P2) :=
+  Curve.addWith_dec c256.fieldOk c256.bLimbs_lt c256.b_ok P1 P2 h1 h2
 
 theorem doubleL_dec (P : MPoint 4) (h : c256.LtP P) :
-    c256.LtP (doubleL P) ∧ c256.decP (doubleL P) = rcbDouble c256.bF (c256.decP P) := by
-  obtain ⟨⟨hx, hy, hz⟩, he⟩ := rcbDoubleWith_map Lt c256.dec fmul fadd fsub (· * ·) (· + ·) (· - ·)
-    fsq (fun x => x * x) lt_mul lt_add lt_sub lt_sq dec_mul dec_add dec_sub dec_sq c256.bLimbs_lt
-    h.1 h.2.1 h.2.2
-  rw [c256.b_ok] at he
-  refine ⟨⟨hx, hy, hz⟩, ?_⟩
-  simp only [Curve.decP, doubleL, doubleLF, MPoint.ofTriple, rcbDouble]
-  rw [← he]
-  rfl
+    c256.LtP (doubleL P) ∧ c256.decP (doubleL P) = rcbDouble c256.bF (c256.decP P) :=
+  Curve.doubleWith_dec c256.fieldOk c256.bLimbs_lt c256.b_ok P h
 
 theorem addMixedL_dec (P : MPoint 4) (A : MAffine 4) (h1 : c256.LtP P) (h2 : c256.LtA A) :
     c256.LtP (addMixedL P A) ∧
-      c256.decP (addMixedL P A) = rcbAddMixed c256.bF (c256.decP P) (c256.dec A.x) (c256.dec A.y) := by
-  obtain ⟨⟨hx, hy, hz⟩, he⟩ := rcbAddMixedWith_map Lt c256.dec fmul fadd fsub (· * ·) (· + ·) (· - ·)
-    lt_mul lt_add lt_sub dec_mul dec_add dec_sub c256.bLimbs_lt h1.1 h1.2.1 h1.2.2 h2.1 h2.2
-  rw [c256.b_ok] at he
-  refine ⟨⟨hx, hy, hz⟩, ?_⟩
-  simp only [Curve.decP, addMixedL, addMixedLF, MPoint.ofTriple, rcbAddMixed]
-  rw [← he]
-  rfl
+      c256.decP (addMixedL P A) = rcbAddMixed c256.bF (c256.decP P) (c256.dec A.x) (c256.dec A.y) :=
+  Curve.addMixedWith_dec c256.fieldOk c256.bLimbs_lt c256.b_ok P A h1 h2
 
 theorem viewOf_ptPs (hp : List GoValue) (Ps : List (MPoint 4)) :
     (Ps.map ptP).mapM (Phase1.Nistec.viewOf hp) = some (Ps.map ptP) := by
