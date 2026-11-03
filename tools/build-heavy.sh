@@ -29,6 +29,8 @@
 # its own `lean` process, as last measured:
 #
 #   GoFips140Lean.Phase1.NistecFiatSrc  5.5 GB  (Gate semantics, Build cost)
+#   GoFips140Lean.Gate.P384Eval         5.8 GB  (The P-384 field layer)
+#   GoFips140Lean.Gate.P384Any          6.0 GB  (The P-384 field layer)
 #   Tests.FiatKAT                       7.8 GB  (p256_kat_kernel's file)
 #   Tests.PointVars                     6.6 GB  (point_vars_kernel's file)
 #   Tests.PointsKAT                     7.1 GB  (points_kat_kernel's file)
@@ -56,6 +58,8 @@ cd "$(dirname "$0")/.." || exit 1
 
 HEAVY_LIB=(
   GoFips140Lean.Phase1.NistecFiatSrc
+  GoFips140Lean.Gate.P384Eval
+  GoFips140Lean.Gate.P384Any
 )
 HEAVY_TESTS=(
   Tests.FiatKAT

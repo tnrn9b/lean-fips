@@ -216,4 +216,106 @@ theorem dec_zero : c256.dec zeroLimbs = 0 := by decide
 
 end c256
 
+/-! ## P-384 -/
+
+/- `decide` evaluates `2 ^ 384` in the elaborator before the kernel re-checks
+   it; the default exponent threshold of 256 is too low. -/
+set_option exponentiation.threshold 1024
+
+#guard 0 < 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff
+
+/-- P-384: the prime and m' of GoFips140Lean/Arith/Curves.lean, R⁻¹ mod p
+    for R = 2^384, and b from FIPS 186-5 (§3.2.1.4). -/
+def c384 : Curve where
+  limbs := 6
+  p := 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff
+  pv := Curves.p384.p
+  m' := Curves.p384.m'
+  rInv := 0x14000000140000000c00000002fffffffcfffffffafffffffbfffffffdffffffebffffffd8ffffffe100000006
+  b := 0xb3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef
+  pos := by decide
+
+namespace c384
+
+#guard val c384.pv == c384.p
+
+theorem pv_eq : val c384.pv = c384.p := by decide
+
+theorem val_p : val Curves.p384.p = c384.p := pv_eq
+
+#guard c384.p == 2 ^ 384 - 2 ^ 128 - 2 ^ 96 + 2 ^ 32 - 1
+
+theorem p_eq : c384.p = 2 ^ 384 - 2 ^ 128 - 2 ^ 96 + 2 ^ 32 - 1 := by decide
+
+#guard 2 ^ (64 * c384.limbs) * c384.rInv % c384.p == 1
+
+theorem rInv_ok : 2 ^ (64 * c384.limbs) * c384.rInv % c384.p = 1 := by decide
+
+#guard c384.b < c384.p
+
+theorem b_lt : c384.b < c384.p := by decide
+
+/-- Montgomery multiplication decodes to multiplication; the result is below
+    p when the second operand is. -/
+theorem dec_montMul {a b : Vector UInt64 6} (hb : val b < c384.p) :
+    val (montMul Curves.p384.p Curves.p384.m' a b) < c384.p ∧
+      c384.dec (montMul Curves.p384.p Curves.p384.m' a b) = c384.dec a * c384.dec b := by
+  have h := Curves.p384.mul_correct (a := a) (b := b) (by rw [val_p]; exact hb)
+  rw [val_p] at h
+  exact ⟨h.1, c384.dec_of_mont rInv_ok h.2⟩
+
+/-- Squaring is multiplication of an element by itself. -/
+theorem dec_montSquare {a : Vector UInt64 6} (ha : val a < c384.p) :
+    val (montSquare Curves.p384.p Curves.p384.m' a) < c384.p ∧
+      c384.dec (montSquare Curves.p384.p Curves.p384.m' a) = c384.dec a * c384.dec a :=
+  dec_montMul ha
+
+theorem dec_modAdd {a b : Vector UInt64 6} (ha : val a < c384.p) (hb : val b < c384.p) :
+    val (modAdd Curves.p384.p a b) < c384.p ∧
+      c384.dec (modAdd Curves.p384.p a b) = c384.dec a + c384.dec b := by
+  have h := Curves.p384.add_correct (a := a) (b := b) (by rw [val_p]; exact ha) (by rw [val_p]; exact hb)
+  rw [val_p] at h
+  exact ⟨by rw [h]; exact Nat.mod_lt _ c384.pos, c384.dec_of_add h⟩
+
+theorem dec_modSub {a b : Vector UInt64 6} (ha : val a < c384.p) (hb : val b < c384.p) :
+    val (modSub Curves.p384.p a b) < c384.p ∧
+      c384.dec (modSub Curves.p384.p a b) = c384.dec a - c384.dec b := by
+  have h := Curves.p384.sub_correct (a := a) (b := b) (by rw [val_p]; exact ha) (by rw [val_p]; exact hb)
+  rw [val_p] at h
+  exact ⟨by rw [h]; exact Nat.mod_lt _ c384.pos, c384.dec_of_sub hb h⟩
+
+#guard val Go.Phase1.Nistec.Vars.p384BLimbs < c384.p
+
+/-- `_p384B`, as Go's `p384B()` leaves it, is below p. -/
+theorem bLimbs_lt : val Go.Phase1.Nistec.Vars.p384BLimbs < c384.p := by decide
+
+#guard c384.dec Go.Phase1.Nistec.Vars.p384BLimbs == c384.bF
+
+/-- `_p384B` decodes to the FIPS 186-5 b. -/
+theorem b_ok : c384.dec Go.Phase1.Nistec.Vars.p384BLimbs = c384.bF := by decide
+
+/-- R mod p, the Montgomery form of 1: the limbs fiat's `p384SetOne` writes. -/
+def oneLimbs : Vector UInt64 6 := #v[18446744069414584321, 4294967295, 1, 0, 0, 0]
+
+#guard val oneLimbs < c384.p
+
+theorem oneLimbs_lt : val oneLimbs < c384.p := by decide
+
+#guard c384.dec oneLimbs == 1
+
+theorem dec_one : c384.dec oneLimbs = 1 := by decide
+
+/-- The limbs of `new(P384Element)`: zero. -/
+def zeroLimbs : Vector UInt64 6 := #v[0, 0, 0, 0, 0, 0]
+
+#guard val zeroLimbs < c384.p
+
+theorem zeroLimbs_lt : val zeroLimbs < c384.p := by decide
+
+#guard c384.dec zeroLimbs == 0
+
+theorem dec_zero : c384.dec zeroLimbs = 0 := by decide
+
+end c384
+
 end Go.Spec

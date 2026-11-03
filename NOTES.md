@@ -6657,3 +6657,40 @@ Each check was run alone under the watchdog, in a scratch file that imports the 
 | `select0_lit`, `select1_lit`, `negate0_lit`, `negate1_lit` | 0.6 s each | 1.56 GB |
 
 Whole files: GoFips140Lean/Gate/P256Points.lean 15.3 s and 1.83 GB, Spec/RCB.lean (the nine `grind` closed forms included) 0.93 s and 0.45 GB, Spec/Curve.lean 0.59 s, Spec/Fp.lean 0.57 s, Tests/NistecFormulas.lean 2.34 s and 1.39 GB. None reaches the 4 GB line of tools/build-heavy.sh.
+
+### The P-384 field layer
+
+**What is proved.** The P-384 Element methods have the results P-256's have, under the same names in their own namespaces:
+- GoFips140Lean/Gate/P384Rows.lean: fiat's six rows and tail are `montRow`/`montMul` at `p = Curves.p384.p`, `m' = Curves.p384.m'` (`mul_eq`), and Square, Add, Sub and Select are `montSquare`, `modAdd`, `modSub` and `modSelect`, for every limb vector. P-384's `m'` is not 1 and none of its prime's limbs is zero, so the only elision is row 0's addition into the zero accumulator.
+- GoFips140Lean/Gate/P384Eval.lean: each method run by the evaluator from `p384Prog` is the generated reference, by `kernel_rfl` over six-limb literals, distinct and aliased.
+- GoFips140Lean/Gate/P384.lean: the `_run` equalities (no hypothesis below p) and the `_correct` theorems (operands below p).
+- GoFips140Lean/Gate/P384Any.lean: `p384ElemStubs_sound : StubSound Nistec.p384Prog p384ElemStubs`, so that the P-384 point functions can be checked with each field call as one step.
+- GoFips140Lean/Spec/Curve.lean: `c384`, with `rInv_ok`, `b_ok` (`_p384B` decodes to the FIPS 186-5 b), `dec_montMul`, `dec_montSquare`, `dec_modAdd`, `dec_modSub`, `oneLimbs` and `zeroLimbs`.
+
+**Generated.** tools/shallow-go.py now emits the shallow references of all four curves (P224Ref, P256Ref unchanged, P384Ref, P521Ref), with the row-renaming and Square-is-Mul checks run for each; `--check` covers all four. tools/gen-elem-any.py emits the 22 canonical runs of each curve's Element methods (guard, `kernel_rfl` and vector form) between the GENERATED markers of P256Any.lean and P384Any.lean; for P-256 it reproduces the earlier hand-written block exactly. CI runs both `--check`s.
+
+**Shared.** GoFips140Lean/Gate/ElemAny.lean holds the part of the any-state argument that does not depend on the curve: the stubs, the canonical state, `sound_of_canon`, the case analysis on how the pointers coincide (`bin_sound`, `un_sound`, through one `canon_sound` where each proof had a local `fin`), `elemStubs_sound` (the five stubs from the canonical runs) and `stubSound_transfer` (from the field program to the point program). P256Any.lean keeps every theorem name and statement it had; its proofs now call ElemAny. The relocation theory of Compose/Reloc.lean is used as it is: P-384's fiat code passes the same fragment check.
+
+**The fragment check, split.** In one kernel check, `fragProg p384LinkProg p384FragNames` takes 24.7 s and peaks at 7.99 GB, because `p384Mul` and `p384Square` are large. It is checked as three: `p384_frag_mul`, `p384_frag_square` and `p384_frag_rest` (the other nine names), joined by `p384_fragProg_eq`.
+
+**Guards.** Every `kernel_rfl` is preceded by a concrete `#guard`. In P384Eval.lean each equation is guarded on two operand sets, one with limbs near the top of the word and one, `g3`, equal to p + 1; Select is also guarded with c = 2, where the equation still holds. P384Any.lean guards that a Select condition of 2 makes the stub decline and leaves a receiver that is neither operand. Every `decide` in `c384` has its `#guard`.
+
+### Kernel times and memory for the P-384 field layer
+
+Each check was run alone under the watchdog in a scratch file importing the built modules. Each figure is the whole `lean` process minus the import alone (1.75 s, 1.36 GB), followed by the process's peak memory.
+
+| check | time | peak |
+|---|---|---|
+| `eval_mul_lit`, `eval_mul_alias_lit`, `eval_square_lit`, `eval_square_alias_lit` | 15.5 s each | 5.73 GB |
+| `eval_sub_lit`, `eval_sub_alias_lit` | 1.3 s each | 1.75 GB |
+| `eval_add_lit`, `eval_add_alias_lit` | 0.8 s each | 1.63 GB |
+| `eval_select_lit`, `eval_select_alias_lit` | 0.5 s each | 1.52 GB |
+| `p384_frag_mul`, `p384_frag_square` | 14.0 s each | 5.45 GB |
+| `p384_frag_rest` | 1.6 s | 1.87 GB |
+| (one `fragProg` check, not used) | 24.7 s | 7.99 GB |
+| `canon_mul_*_lit` (5), `canon_square_*_lit` (2) | 15.5 s each | 5.76 GB |
+| `canon_sub_*_lit` (5) | 1.3 s each | 1.76 GB |
+| `canon_add_*_lit` (5) | 0.8 s each | 1.64 GB |
+| `canon_select_*_lit` (5) | 0.5 s each | 1.52 GB |
+
+Whole files: GoFips140Lean/Gate/P384Eval.lean 71.0 s and 5.84 GB; GoFips140Lean/Gate/P384Any.lean 159 s and 5.96 GB; Gate/P384Rows.lean 4.4 s and 0.57 GB; Gate/P384.lean 1.8 s and 1.36 GB; Gate/ElemAny.lean 5.6 s and 1.44 GB; Phase1/P521Ref.lean 2.5 s and 0.51 GB (P224Ref and P384Ref less); Spec/Curve.lean 0.8 s and 0.45 GB. P384Eval and P384Any pass the 4 GB line and are in HEAVY_LIB of tools/build-heavy.sh. P256Any.lean, rebuilt on ElemAny, still peaks at 3.25 GB.

@@ -38,6 +38,9 @@ CURVES = {
     "p256": dict(file="GoFips140Lean/Gate/P256Any.lean", C="P256", c="p256", L=4,
                  prog="p256LinkProg", eta="vec4_eta", p="Curves.p256.p", m="1",
                  heartbeats="2000000"),
+    "p384": dict(file="GoFips140Lean/Gate/P384Any.lean", C="P384", c="p384", L=6,
+                 prog="p384LinkProg", eta="vec6_eta", p="Curves.p384.p", m="Curves.p384.m'",
+                 heartbeats="4000000"),
 }
 
 # For each operation: (method, kind, reference, generic function, bridge rewrites).

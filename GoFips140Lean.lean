@@ -70,3 +70,7 @@ import GoFips140Lean.Phase1.P224Ref
 import GoFips140Lean.Phase1.P384Ref
 import GoFips140Lean.Phase1.P521Ref
 import GoFips140Lean.Gate.ElemAny
+import GoFips140Lean.Gate.P384Rows
+import GoFips140Lean.Gate.P384Eval
+import GoFips140Lean.Gate.P384
+import GoFips140Lean.Gate.P384Any
