@@ -342,3 +342,29 @@ distinct coordinate cells, with x and z zero, y one, and a write through
 **Expected re-pins**, replacing the list in Amendment 1: Semantics
 (`bool`), Analysis (arms for the `bool` literal), and Lower (everything
 above, Amendment 1's items included).
+
+## Amendment 3 (2026-11-02): the known answers and the kernel subset as built
+
+Where this section and the text above differ, this section holds.
+Amendments 1 and 2 are left as they were written.
+
+**The kernel subset.** Each candidate vector was measured alone in the
+kernel first. P-521's `Add` and `Double` do not fit: `Double` was stopped
+unfinished at 150 s and 14.9 GB, and `Add` was stopped by the 16 GB
+watchdog after 54 s. They stay `#guard` only, as "Testing" allows. The
+other candidates fit, but no more than two of the dearer ones (12 to 14 s
+each for P-224 and P-256, 36 to 42 s for P-384) fit in one check, so the
+subset is seven theorems, `nistec_kat_p224_kernel`,
+`nistec_kat_p256_add_kernel`, `_double_`, `_add_affine_`, `_small_`,
+`nistec_kat_p384_add_kernel` and `_double_`, and their conjunction
+`nistec_kat_kernel`, nineteen vectors in all. The two P-384 theorems
+(40.6 s at 10.9 GB and 46.1 s at 12.5 GB) are inside the limit of 60 s and
+16 GB but over the aim of 30 s and 8 GB for a new check. NOTES.md gives
+every measured cost.
+
+**What the kernel subset may not run.** The program check excludes, beside
+`Sqrt`, `SqrtCandidate` and `p256Square` (`nistecP256Square`), any
+inversion and any table `FromP3`; no linked program holds either, and a
+guard lists the keys taken out of each.
+
+**The wrong byte in b** (planted bug 6) is planted in `_p256B`.
