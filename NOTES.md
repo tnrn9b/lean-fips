@@ -1034,7 +1034,7 @@ processes sampled once a second:
 |---|---|---|
 | `tools/build-heavy.sh lib` | 393 s | 5.90 GB |
 | `tools/build-heavy.sh tests` | 335 s | 9.25 GB |
-| the other 155 modules, `lake build M` one at a time in import order | 798 s | 3.76 GB |
+| the remaining modules, `lake build M` one at a time in import order | 798 s | 3.76 GB |
 | `lake test` (everything built) | 2 s | — |
 | tools/check-axioms.sh (everything built) | 570 s | 1.45 GB |
 
@@ -1051,7 +1051,7 @@ DSLean (90 and 11 of the 155, 459 s and 22 s here): 14 min 34 s on this
 machine one module at a time, inside its 25 minutes. CI builds the lighter
 modules four at a time on slower cores, which has not been timed.
 
-The other 155 were built one at a time because the parallel
+The remaining modules were built one at a time because the parallel
 `lake build GoFips140Lean Tests`, started after the two heavy steps, was
 stopped by the 16 GB watchdog after 54 s. On twelve cores lake runs about a
 dozen modules side by side. Every module above the nistec programs carries
@@ -3892,7 +3892,7 @@ within the three standard axioms), so nothing was wrong; the point is that
 nothing would have noticed if it had been.
 
 Separately, `Tests/Loop.lean` declares ten named theorems, three with real
-content, whose footprints nothing checked for eleven tasks. Tasks 10 and 11 had
+content, whose footprints nothing checked for a long stretch. Two earlier pieces of work had
 each worked *around* the hole by moving lemmas into the library, which kept the
 library clean and left the hole open.
 

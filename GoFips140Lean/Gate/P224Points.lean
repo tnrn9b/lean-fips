@@ -18,8 +18,9 @@ applied to the decoded inputs (GoFips140Lean/Spec/RCB.lean):
 | `q.Double(p)` | Algorithm 6 (`rcbDouble`) |
 | `q.Select(p1, p2, c)`, c ∈ {0, 1} | `p1` if c = 1, `p2` if c = 0 |
 
-The aliased calls `q.Add(q, q)`, `q.Add(q, p)`, `q.Add(p, q)`, `q.Double(q)`
-and `p.Select(p1, p, c)` (the table lookup's) are stated as well. P-224 has
+The aliased calls Go makes, `q.Add(q, p)`, `q.Double(q)` and
+`p.Select(p1, p, c)` (the table lookup's), are stated as well, plus
+`q.Add(q, q)` and `q.Add(p, q)`, which Go does not make. P-224 has
 no `AddAffine`, `Negate` or `Projective`.
 
 A P-224 point holds its coordinates through three pointers
