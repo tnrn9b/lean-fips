@@ -1,6 +1,6 @@
 # Go → Lean shallow embedding: working notes
 
-Target: `go1.24.7` `crypto/internal/fips140/subtle`. Prover: Lean 4.35.0, **core
+Target: `go1.24.7` `crypto/internal/fips140`, the Phase 1 function set. Prover: Lean 4.35.0, **core
 only** — Mathlib is not a dependency (see "Mathlib" below).
 
 These notes describe the project as it now stands. The sections after the
@@ -11,114 +11,114 @@ derived, what is hand-written, what is declared" are the part to read first.
 
 ## Status
 
-The package `crypto/internal/fips140/subtle` is embedded in Lean by **two
-independent routes** that are proved to agree, and both are tested against the
-real Go implementation. Six functions (`constant_time.go`) are modelled; the
-seventh (`XORBytes`, in `xor.go`) is **declared, not modelled** — see below and
-read it before relying on anything said about `XORBytes`.
+Go's `crypto/internal/fips140` at **go1.24.7** is embedded in Lean: pinned
+source is normalized by checked-in code, parsed, lowered and run by an
+evaluator (`Go/Semantics.lean`). Results are **proved**, **tested against
+Go** (known answers) or **declared**, kept apart below.
 
-`lake build` and `lake test` are green and warning-free, the differential KAT
-passes, `tools/normalize-go.py --check` passes, and the axiom gate passes with
-an **empty `ALLOW_NATIVE`** over **123 library theorems and 10 `Tests/`
-theorems** (Phase 0's 117, plus the six translation equalities of Phase 1).
-At present there is no `sorry`, no `bv_decide` and no
-`native_decide` in `GoFips140Lean/`, so every footprint the gate prints is a
-subset of `{propext, Classical.choice, Quot.sound}`. That is a fact about
-today's tree, not the rule: native tactics are allowed for a theorem listed by
-name in `ALLOW_NATIVE` (Decision 2, below). What the gate enforces is
-`ALLOW_AXIOMS` plus that list, and since the final check that is ENFORCED and
-no longer true merely because no `axiom` declaration happens to exist. It also
-counts the definitions marked `GOFIPS: declared` (see "Declared definitions are
-counted").
+**Coverage.** The manifest holds the inventory's 323 Phase 1 functions,
+`ConstantTimeCopy`, and the callees the translated functions need.
+`tools/refusals.tsv` refuses 107 of the 323, each with its reason (`call`
+31, `addrOf` 30, `exprStmt` 18, `sel` 10, `binop` 7, other 11). Of the 216
+that translate, **193 run in the evaluator**, translated whole or linked
+into programs: every Phase 1 function of `subtle` (5), `nistec/fiat` (80),
+`edwards25519/field` (28) and `edwards25519` (49), and the 31 point
+functions of `nistec`'s 38. **23 are translations of the syntax only** (the
+`translate` lists in tools/manifest.toml, in `aes`, `aes/gcm`, `bigmod`,
+`ecdsa`, `sha256`, `sha512`): no meaning, and no theorem uses them. Nothing
+of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
+`alias` translates.
 
-**Phase 1 (grammar and front end) is implemented.** The manifest
-holds the inventory's 323 Phase 1 functions plus `ConstantTimeCopy`, 324 in
-57 sha-pinned files; every one passes the bodies oracle on go1.24.7, parses
-into the Go-shaped surface tree, and prints the same s-expression as
-go/parser; `lower` translates 42 and refuses 282 with the reason recorded in
-`tools/refusals.tsv`. That is syntax only: no new construct has a meaning
-until the gate semantics. See "Phase 1: build time, breadth and rebuild
-accounting" for the timing table, the breadth check and the spike rebuild
-lists.
+**Proved.** The axiom gate passes over **354 library theorems and 116
+`Tests/` theorems** with an empty `ALLOW_NATIVE`; every footprint is within
+`{propext, Classical.choice, Quot.sound}`. In substance:
 
-The gate enumerates the environment rather than trusting its own list, and
-fails on any named theorem that is in one and not the other, in either
-direction — a list is not a gate unless something proves it complete. Its
-coverage stops at two library roots, `GoFips140Lean/` and `Tests/`. `DSLean`
-is a third lean_lib that the gate never enumerates; that is sound only because
-DSLean declares no named theorem today, so the first one added there would be
-ungated. Extending the gate is part of adding it.
+* **`subtle`**: six functions of `constant_time.go`, derived from source and
+  proved equal to a hand-written model, specified as in the table below.
+* **Arithmetic**: generic Montgomery multiplication and squaring and modular
+  add, subtract and select over `Vector UInt64 n`, at the four NIST primes
+  (GoFips140Lean/Arith; "Arithmetic layer").
+* **P-256 field**: the five `P256Element` methods (`Mul`, `Square`, `Add`,
+  `Sub`, `Select`), run by the evaluator from the translated program, equal
+  that arithmetic for every limb vector, aliased calls included; corollaries
+  give the modular results for operands below p ("The P-256 gate").
+* **`math/bits`**: the evaluator's `Add64`, `Sub64` and `Mul64` equal what
+  the lowered source of `bits.go` computes (Gate/Bits.lean).
+* **`Tests/`**: 84 theorems pin the tree lowering gives chosen functions
+  (`*_lower_eq`, all 38 nistec functions among them), 17 re-check known
+  answers in the kernel, and 15 are loop lemmas and `p256Mul` measurements.
 
-Constraints that bind everything: `Go/Prelude.lean` was frozen and unmodified
-until Phase 0, which changed it once (aliases, A5, corrected citation;
-new sha recorded in the gate). `Go/Semantics.lean` is frozen **as of this branch's completion**, not
-unmodified: it was changed three times behaviourally after it was written (plus
-a docstring-only change at the end), and `349babf` was a
-SOUNDNESS fix, and the most consequential semantic change on the branch.
-`forCount`'s bound guard checked only whether the body REBOUND a name the bound
-reads; it did not see that a body can also move a bound through the store. With
-a bound such as `int(uint32(x[0]))` and a body that writes `x[0] = …`, the model
-accepted the loop and ran three iterations where Go runs one -- a silent
-disagreement on an accepted program. The guard now refuses a loop whose bound
-reads a backing array while its body writes one (`loopBoundSafe`, in
-`Go/Analysis.lean`); a `len` bound is untouched because `len` reads the slice
-header, so `ConstantTimeCopy` still passes. (The other post-creation changes
-were `09e1b6d`, which added statement semantics, and `3a4db0f`, which split
-static analysis out into `Go/Analysis.lean`. The latest change is the
-docstring-only one made at the end.) Both files are now pinned by sha256 in `tools/check-axioms.sh`, so
-changing either is a recorded, deliberate act and not a convention. Also:
-Mathlib-free; the version of record for Go source is
-**go1.24.7**; and the theorems are about **functional correctness only**
-(see "What this does not cover").
+Not proved: P-224, P-384 and P-521, the other fiat functions, edwards25519
+and the nistec points have no evaluator theorem; their evidence is below.
+
+**Tested against Go.** Each expected value comes from running the pinned Go
+package. Vectors are `#guard`s (for `subtle`, `decide` theorems on the
+hand-written model); some are checked again by `decide +kernel`, a theorem
+about those inputs only:
+
+| what | file | vectors | in the kernel |
+|---|---|---|---|
+| `subtle`, six functions | Fips140/SubtleKAT.lean | 712 | all |
+| fiat field, four curves | Tests/FiatKAT.lean | 272 | the 68 of P-256 |
+| edwards25519 field and scalar | Tests/Ed25519KAT.lean | 250 | a subset |
+| slices, errors, calls between packages | Tests/SlicesKAT.lean | 364 | a subset |
+| edwards25519 points | Tests/PointsKAT.lean | 147 | a subset |
+| edwards25519 lookup tables | Tests/TablesKAT.lean | 99 | 10 |
+| nistec points | Tests/NistecKAT.lean | 157 | 17 |
+| `math/bits` | Tests/BitsKAT.lean | 576 | none |
+
+Package variables whose values come from Go's initialisers (edwards25519's
+points, nistec's `_pNNNB`) are checked through translated functions, in
+Tests/PointVars.lean and Tests/NistecVars.lean.
+
+**Declared**: one definition, `XORBytes.result`, and no theorem statement
+names it (below).
 
 | Function | Modelled | Spec theorem (what, and under which hypotheses) | KAT vectors |
 |---|---|---|---|
-| `ConstantTimeByteEq` | derived and hand-written, bridged by `rfl` | `constantTimeByteEq_spec`: equals the equality indicator on all 65536 pairs (`decide`) | 177 vectors, plus an exhaustive check on the Go side (`TestByteEqExhaustive`) |
-| `ConstantTimeEq` | derived and hand-written, bridged by `rfl` | `constantTimeEq_spec`: equals the equality indicator on all `int32` pairs (hand proof, borrow idiom) | 161 |
+| `ConstantTimeByteEq` | derived and hand-written, bridged by `rfl` | `constantTimeByteEq_spec`: equals the equality indicator on all 65536 pairs (`decide`) | 177, plus an exhaustive check on the Go side |
+| `ConstantTimeEq` | derived and hand-written, bridged by `rfl` | `constantTimeEq_spec`: equals the equality indicator on all `int32` pairs | 161 |
 | `ConstantTimeSelect` | derived and hand-written, bridged by `rfl` | `constantTimeSelect_one`, `_zero`. Nothing for other `v`: Go leaves it undefined | 98 |
-| `ConstantTimeLessOrEq` | derived and hand-written, bridged by `rfl` | `constantTimeLessOrEq_spec`: equals `≤`, **only for `0 ≤ x,y ≤ 2^31-1`**. `_outside_domain` proves the hypothesis cannot be dropped | 116 |
-| `ConstantTimeCompare` | derived and hand-written, bridged by induction | `constantTimeCompare_spec`: equals `if x = y then 1 else 0`, **unconditional** (the length guard is inside the function) | 120 |
-| `ConstantTimeCopy` | derived and hand-written, bridged by induction | `constantTimeCopy_spec`: `if v = 1 then y else x`, **only for `v = 0 ∨ v = 1`** (`_undefined_v` proves a counter-example at `v = 7`). Note the polarity: `v = 1` copies `y` | 40 |
-| `XORBytes` | **DECLARED, NOT MODELLED** | **none, on purpose.** Only the aliasing precondition and the length rule; see below | none |
+| `ConstantTimeLessOrEq` | derived and hand-written, bridged by `rfl` | `constantTimeLessOrEq_spec`: equals `≤`, **only for `0 ≤ x,y ≤ 2^31-1`**; `_outside_domain` shows the hypothesis is needed | 116 |
+| `ConstantTimeCompare` | translated whole (calling `ConstantTimeByteEq`) and hand-written | `constantTimeCompare_spec`, and `compare_derived_spec` over the translation: `if x = y then 1 else 0`, **unconditional** | 120 |
+| `ConstantTimeCopy` | derived and hand-written, bridged by induction | `constantTimeCopy_spec`: `if v = 1 then y else x`, **only for `v = 0 ∨ v = 1`** (`_undefined_v`: a counter-example at `v = 7`). `v = 1` copies `y` | 40 |
+| `XORBytes` | **DECLARED, NOT MODELLED** | **none, on purpose.** Only the aliasing precondition and the length rule | none |
 
-712 KAT vectors in all, over the six modelled functions, generated from the
-real stdlib and pinned to `constant_time.go`'s sha256.
+**Checks and trust.** `tools/normalize-go.py --check` and `--check-scope`,
+and `tools/shallow-go.py --check`, pass. The Go-to-Lean correspondence is
+trusted at seven files under GoFips140Lean/Go/ (`Prelude`, `Semantics`,
+`Value`, `Bits`, `Analysis`, `Program`, `Lower`), pinned by sha256 in
+`TRUSTED_SHA256` in tools/check-axioms.sh. None is frozen: each has been
+re-pinned as the evaluator grew, every re-pin recorded by a history line in
+the script. The gate enumerates the environment and fails on a named theorem
+missing from its lists, in either direction. It covers `GoFips140Lean/` and
+`Tests/`; `DSLean` declares no theorem today, so the first one there would
+need the gate extended. The theorems are about **functional correctness
+only**. The sections after the next two record how each step was reached.
 
 ### `XORBytes` is declared, not modelled — do not read it as modelled
 
-`XORBytes`' body is outside the declared fragment **four times over**, each
-measured: it makes function calls (`alias.InexactOverlap`, `xorBytes`), it uses
-slice expressions (`dst[:n]`), it takes addresses (`&dst[0]`), and it uses `||`.
-The grammar has no constructor for any of those, so it refuses the body.
-(`tools/normalize-go.py` itself no longer stops at the `// arch-specific` line
-comment: it strips comments before it separates statements, and the body
-normalizes. The refusal comes later, from the grammar.) Neither of its panic
-messages is parseable either. So **no derived definition exists, and no theorem
-says `XORBytes` does anything.**
-
+`XORBytes` (`xor.go`) is outside the Phase 1 set and has no translation:
+its body calls `alias.InexactOverlap`, which lowering refuses (its `||`,
+tools/refusals.tsv), and the architecture-specific `xorBytes`. So **no
+derived definition exists, and no theorem says `XORBytes` does anything.**
 What exists, all in `Fips140/SubtleDerived.lean`'s `XORBytes` section, whose
-header says in terms that none of it is derived from Go text (`XORBytes.result`
-also carries a `-- GOFIPS` marker):
+header says none of it is derived from Go text:
 
-- `XORBytes.n` — the length rule `min(len x, len y)`;
-- `XORBytes.Pre`, `InexactOverlap`, `ExactOverlap` — the aliasing rule from the
-  doc comment ("dst and x or y may overlap exactly or not at all"), over
+- `XORBytes.n`, the length rule `min(len x, len y)`;
+- `XORBytes.Pre`, `InexactOverlap`, `ExactOverlap`, the aliasing rule from
+  the doc comment ("dst and x or y may overlap exactly or not at all"), over
   `SliceRef`; and `ShortDst`, the `dst`-too-short guard;
-- `XORBytes.result` — an ordinary `def` giving the pointwise XOR the
+- `XORBytes.result`, marked `GOFIPS: declared`: the pointwise XOR the
   arch-specific core is documented to compute. It is **the specification by
-  its own body**, partial outside its domain (an out-of-range read hits
-  `getElem!`'s panic and yields a default), and **no theorem restates it**. An
-  earlier `xorBytes_spec` was deleted for exactly this reason: every conjunct
-  was a restatement of a hypothesis or of `result`'s body, so it constrained
-  nothing and read as if it did.
-- Four small theorems about the precondition and the length rule
+  its own body**, and **no theorem restates it**;
+- four small theorems about the precondition and the length rule
   (`xorBytes_alias_pre`, `_empty`, `_short_dst`, `_pre_stronger_than_body`).
 
-One fidelity gap is known and pinned: `Pre` is **stronger** than the body's
-guard. The body tests `alias.InexactOverlap` on headers truncated to
-`n = min(len x, len y)`; `Pre` tests the full headers. So `Pre` can raise a
-false alarm (it refuses some calls Go accepts) and cannot miss a panic. The
-witness is `xorBytes_pre_stronger_than_body`.
+One fidelity gap is known and pinned: `Pre` tests the full headers where the
+body tests headers truncated to `n`, so it is **stronger** than the body's
+guard: it can refuse calls Go accepts and cannot miss a panic
+(`xorBytes_pre_stronger_than_body`).
 
 ## What this does not cover
 
@@ -137,39 +137,56 @@ discovering them.
 - **`XORBytes` is declared, not modelled** (above). Anything this repository
   appears to say about it is the documented precondition and a hand-written
   statement of the documented result.
-- **The modelled fragment is straight-line code plus counted loops over byte
-  slices.** Concretely: integer expressions over `uint8/32/64`, `int32/64`,
-  `int`; conversions, indexing, `len`, `min`; assignments, `:=`, compound
-  assignment, `x[i] = e`; `return`, a guard `if c { return e }`, a guard
-  `if c { panic("subtle: slices have different lengths") }` (that one message
-  only); and `for i := 0; i < bound; i++ { s1; …; sn }` (one statement or
-  several, `;`-separated, since Phase 1; until then exactly one).
-  Outside it, and
-  *refused rather than approximated*: function calls, slice expressions,
-  address-of, `&&`/`||`, `/` and `%`, a general `if`/`else`, loops with an
-  empty body, floats, strings, goroutines, the heap.
-  "Refused" is enforced: out-of-fragment text fails to parse or evaluates to
-  `none`, and `Tests/Rejection.lean` is the corpus that pins it.
-- **The Go↔Lean correspondence is trusted at `Go/Prelude.lean` (types,
-  conversions, assumptions A1-A5: 64-bit `int`, wrapping signed arithmetic,
-  arithmetic/logical `>>`, conversions, `/` and `%`) AND at
-  `Go/Semantics.lean`'s operator records and shift rules.** It is not one file. Prelude declares no operator, and
+- **The modelled fragment is bounded.** The evaluator has the integer types
+  `uint8`, `uint32`, `uint64`, `int8`, `int32`, `int64` and `int`, `bool`,
+  arrays, structs, pointers into frames and into a heap that is never freed,
+  fixed slices (no `append`), and an `error` value; expressions with Go's
+  `/` and `%`, conversions, indexing, slicing, `len`, `min`, address-of,
+  `new` and composite literals, `==` on comparable values, and `&&` (both
+  operands evaluated: a refusal, never a wrong value, where Go would short
+  circuit); statements for assignment and stores, calls (methods, several
+  results, calls between linked packages), guards `if c { return … }` and
+  `if c { panic("…") }`, counted and `range` loops, and `break`; package
+  variables. Outside it, and *refused rather than approximated*: `||`, a
+  general `if`/`else`, `switch`, `append`, strings other than a panic
+  message, maps, floats, `uint16`, interfaces other than `error`, function
+  values and goroutines, plus the forms behind each row of
+  tools/refusals.tsv. "Refused" is enforced: out-of-fragment text fails to
+  parse, is refused by lowering (a `#guard` pins each recorded refusal), or
+  stops evaluation with no result, as does a run out of call fuel;
+  `Tests/Rejection.lean` is the parse-level corpus. The later sections list
+  the known over-refusals, places where Go gives a meaning and the model
+  gives none.
+- **The Go↔Lean correspondence is trusted at the seven pinned files under
+  `Go/`**: `Prelude.lean` (types, conversions, assumptions A1-A5: 64-bit
+  `int`, wrapping signed arithmetic, arithmetic/logical `>>`, conversions,
+  `/` and `%`), `Semantics.lean` (the evaluator, its operator records and
+  shift rules), `Value.lean` (values, the store, frames and the heap),
+  `Bits.lean` (the `math/bits` built-ins, which Gate/Bits.lean proves equal
+  to the lowered Go source, so they are about Go's source and not its
+  compiled intrinsics), `Analysis.lean`, `Program.lean` and `Lower.lean`.
+  The harness steps outside them, such as nistec's `loadState`, are checked
+  by `#guard`s, and values taken from Go (package variables) are checked
+  through translated functions. Prelude declares no operator, and
   Semantics makes these correspondences with no Prelude assumption behind them:
-  the bitwise operators and the comparison primitives in the five `IntOps`
+  the bitwise operators and the comparison primitives in the six `IntOps`
   records (including that `Int32 <` is the signed order and `UInt32 <` the
-  unsigned one), `andNot` (`&^`), `min2Val`, `convVal`'s five identity
-  conversions (two of which re-encode A1), and the whole shift model
+  unsigned one), `andNot` (`&^`), `min2Val`, `convVal`'s six identity
+  conversions (one of which re-encodes A1), and the whole shift model
   (`shlVal`, `shrVal`), which is where Lean disagrees with Go at or beyond the
   operand width and so the most load-bearing correspondence in the
-  development. The header of `Semantics.lean` lists these. Both files are
-  pinned by sha256 in the gate. They are checked *empirically* against the
-  real stdlib (the KAT, and the probe below) and not proved. The store model in
+  development. The header of `Semantics.lean` lists these. All seven files
+  are pinned by sha256 in the gate. Apart from the `math/bits` built-ins they
+  are checked *empirically* against the real stdlib (the known answers, and
+  the probe below) and not proved. The store model in
   `Go/Value.lean` is what `Derived.copy_alias_*` and `XORBytes` use, and
   Prelude's header now says so.
   - **Prelude's probe citation is resolved (Phase 0).** Prelude's
     header used to say each rule "was checked empirically ... see
-    tools/goprobe", a directory that does not exist. Prelude was edited once,
-    deliberately (new sha recorded in the gate), and now cites
+    tools/goprobe", a directory that does not exist. In Phase 0 Prelude was
+    edited once, deliberately (new sha recorded in the gate; it has been
+    re-pinned since for further conversions, each with a history line in
+    tools/check-axioms.sh), and now cites
     `tools/goprobe-shift`, adds the `uint`, `uint16` and `bool` aliases, and
     adds assumption **(A5)**: for a nonzero divisor Go's `/` and `%` agree with
     Lean's on the corresponding `IntN`/`UIntN` (truncation toward zero, the
@@ -191,15 +208,17 @@ discovering them.
     **go1.24.7 linux/amd64** (x86_64) on 2026-10-29. It was not re-run on
     darwin/arm64 at go1.24.7; the earlier darwin/arm64 run (quoted in
     `Tests/SemanticsExpr.lean`) was go1.27.3, and Prelude's header says so.
-- **Aliasing is modelled only as far as the store model goes**: slice headers
-  `(base, off, len)` over function-valued backing arrays. It says what the
-  *model* does on aliased input (sequential writes into shared memory, which is
-  what Go's `x[i] = …` is). It does not say Go's `ConstantTimeCopy` is correct
-  on aliased input; the Go source makes no such claim. Coverage is partial:
-  `copy_alias_self` is exact overlap at offset 0 only (exact overlap at a
-  non-zero shared offset is not proved in general), and inexact overlap is
-  covered by two computed instances (forward and backward) and not a general
-  theorem.
+- **Aliasing is proved only in two places.** For `subtle`, over the store
+  model (slice headers `(base, off, len)` over function-valued backing
+  arrays): it says what the *model* does on aliased input (sequential writes
+  into shared memory, which is what Go's `x[i] = …` is), not that Go's
+  `ConstantTimeCopy` is correct on aliased input; the Go source makes no such
+  claim. Coverage is partial: `copy_alias_self` is exact overlap at offset 0
+  only (exact overlap at a non-zero shared offset is not proved in general),
+  and inexact overlap is covered by two computed instances (forward and
+  backward) and not a general theorem. For P-256, the aliased calls of the
+  five `P256Element` methods (`e.Mul(e, e)` and the like). Elsewhere aliasing
+  is exercised only by the aliased known-answer vectors.
 - **`< 2^63` size bounds.** The two loop bridges carry `x.size < 2^63` and the
   model genuinely disagrees with the transliteration beyond it (a counter
   past `2^63` wraps negative). Unreachable in fact (8 exabytes); recorded
@@ -211,9 +230,16 @@ discovering them.
 - **One Go version.** Everything is pinned to go1.24.7. `constant_time.go`
   differs in go1.27.3 (sha256 `00dedee2…` against `2ff54c8b…`); nothing here
   says anything about that file.
-- **One package.** Only `subtle` is embedded. The idiom lemmas are written to
-  be reusable (`bigmod`, `nistec`, `mlkem` recur to the same ones) but nothing
-  beyond `subtle` has been attempted.
+- **Part of the module, and few theorems.** Of the Phase 1 set, 107
+  functions are refused and 23 translate as syntax only (see "Status"), and
+  nothing outside the set is attempted beyond the callees the translated
+  functions need. Untranslated, for example: nistec's `SetBytes`, `Bytes`,
+  `ScalarMult` and P-256 generator table, and the edwards25519 point
+  decoders. Functional-correctness
+  theorems about translated Go exist for `subtle`, `math/bits`' `Add64`,
+  `Sub64` and `Mul64`, and the five P-256 field methods only; for
+  everything else that runs, the evidence is known answers on chosen inputs,
+  which can miss a bug that no vector reaches.
 
 ## What is derived, what is hand-written, what is declared
 
