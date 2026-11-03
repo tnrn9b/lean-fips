@@ -29,7 +29,7 @@ functions of `nistec`'s 38. **23 are translations of the syntax only** (the
 of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
 `alias` translates.
 
-**Proved.** The axiom gate passes over **1158 library theorems and 118
+**Proved.** The axiom gate passes over **1137 library theorems and 118
 `Tests/` theorems** with an empty `ALLOW_NATIVE`; every footprint is within
 `{propext, Classical.choice, Quot.sound}`. In substance:
 
@@ -244,10 +244,10 @@ discovering them.
   backward) and not a general theorem. For the field methods of P-224, P-256
   and P-384 (and P-521's `Add`, `Sub` and `Select`), the aliased calls
   (`e.Mul(e, e)` and the like); and for the nistec points, the aliased calls
-  Go makes (`q.Add(q, q)`, `q.Double(q)`, the table lookup's
-  `p.Select(p1, p, c)` and the others in "The nistec point formulas"), on the
-  harness's layout. Elsewhere aliasing is exercised only by the aliased
-  known-answer vectors.
+  Go makes (`p.Add(p, t)`, `p.Double(p)`, the table lookup's
+  `p.Select(p1, p, c)`, P-256's `p.AddAffine(p, t, c)` and the others in
+  "The nistec point formulas"), on the harness's layout. Elsewhere aliasing
+  is exercised only by the aliased known-answer vectors.
 - **`< 2^63` size bounds.** The two loop bridges carry `x.size < 2^63` and the
   model genuinely disagrees with the transliteration beyond it (a counter
   past `2^63` wraps negative). Unreachable in fact (8 exabytes); recorded
@@ -1061,7 +1061,14 @@ P224Eval 2.8 GB, and about 1.8 GB for each point file. None is near the
 problem. CI's runner has four cores, so its parallel steps run about four
 modules at a time, at most about 14 GB by these figures; that has not been
 measured. Locally, from a cold build, build module by module before
-tools/check-axioms.sh, or its parallel build meets the watchdog.
+tools/check-axioms.sh, or its parallel build meets the watchdog:
+`SERIAL_BUILD=1 tools/check-axioms.sh` does that. With `SERIAL_BUILD=1`,
+tools/build-heavy.sh, after the heavy modules, builds every other module of
+the selected libraries and the project modules they import with one
+`lake build M` at a time, in import order read from the `import` lines (by
+python3), so the parallel build that follows has nothing left; the gate
+passes the flag on. Without the flag, which CI does not set, nothing
+changes.
 
 **How the per-function table was measured.** For each generated module
 (`GoFips140Lean/Phase1/*Src.lean` and `Fips140/SubtleSrc.lean`), a copy was
@@ -6725,12 +6732,17 @@ below p. Decoded out of the Montgomery domain, its result is:
 - for `Negate`, the point with y negated or unchanged;
 - for `Projective`, (x, y, 1).
 
-The aliased calls Go makes are stated as well: `q.Add(q, q)`,
-`q.Add(q, p2)`, `q.Add(p1, q)` (P-224 and P-384), `q.Double(q)`, and the
-table lookup's `p.Select(p1, p, c)`. In all, P-256 has ten point
-theorems, and P-224 and P-384 eight each (aliased forms included); the
-tables are in "The P-256 points, at the level of formulas" and "The P-224
-and P-384 points, at the level of formulas". They rest on:
+The aliased calls Go makes are stated as well: scalar multiplication's
+`p.Add(p, t)` (`q.Add(q, p2)`, `add_alias_left`) and `p.Double(p)`
+(`double_alias`), the table lookup's `p.Select(p1, p, c)`
+(`select_alias`), and P-256's `ScalarBaseMult` call
+`p.AddAffine(p, t, c)` (`addAffine_alias`). Two more aliased forms, which
+go1.24.7 does not make, are stated as extras: `q.Add(q, q)` (`add_alias`)
+and, for P-224 and P-384, `q.Add(p1, q)` (`add_alias_right`). In all,
+P-256 has eleven point theorems, and P-224 and P-384 eight each (aliased
+forms included); the tables are in "The P-256 points, at the level of
+formulas" and "The P-224 and P-384 points, at the level of formulas". They
+rest on:
 
 - **the specification**, GoFips140Lean/Spec/RCB.lean: each algorithm once,
   line for line, with its closed form proved by `grind`;
@@ -6854,8 +6866,9 @@ Compose/Paths.lean and Compose/Reloc.lean are general theory about the evaluator
 | `negate_correct` | `p.Negate(c)`, c = 0 or 1 | (x, -y, z) if c = 1, `P` if c = 0 |
 | `projective_correct` | `a.Projective()` | (x, y, 1) |
 | `addAffine_correct` | `q.AddAffine(p1, a, inf)`, inf = 0 or 1 | `P1` if inf = 1, `rcbAddMixed b P1 ax ay` (Algorithm 5) if inf = 0 |
+| `addAffine_alias` | `p.AddAffine(p, a, inf)`, inf = 0 or 1 (`ScalarBaseMult`'s call, p256.go:640) | `P` if inf = 1, `rcbAddMixed b P ax ay` if inf = 0 |
 
-Here `b` is `c256.bF`, the SP 800-186 constant, and `c256.b_ok` shows that `_p256B` decodes to it. The receiver `q` is arbitrary. Each `*_run` theorem states the run for every limb vector, with no hypothesis below p. The run leaves the generic algorithm in the receiver, evaluated at `montMul`, `modAdd` and `modSub`.
+`add_alias_left` is scalar multiplication's `p.Add(p, t)`, `double_alias` its `p.Double(p)`, `select_alias` the table lookup's call and `addAffine_alias` `ScalarBaseMult`'s. `add_alias` (`q.Add(q, q)`) is an extra: go1.24.7 does not make that call. Here `b` is `c256.bF`, the SP 800-186 constant, and `c256.b_ok` shows that `_p256B` decodes to it. The receiver `q` is arbitrary. Each `*_run` theorem states the run for every limb vector, with no hypothesis below p. The run leaves the generic algorithm in the receiver, evaluated at `montMul`, `modAdd` and `modSub`.
 
 **The specification.** GoFips140Lean/Spec/RCB.lean transcribes Algorithms 4, 5 and 6 once each, line for line with the paper's step numbers. They are straight-line programs over any type with the operations given as arguments (`rcbAddWith` and the others). `rcbAdd`, `rcbAddMixed` and `rcbDouble` instantiate them at `Fp p` (Spec/Fp.lean, `Fin p`).
 
@@ -6892,10 +6905,13 @@ Each check was run alone under the watchdog, in a scratch file that imports the 
 | `add_lit`, `add_alias_lit`, `add_alias_left_lit` | 1.25 s each | 1.75 GB |
 | `double_lit`, `double_alias_lit` | 1.1 s each | 1.71 GB |
 | `addAffine0_lit`, `addAffine1_lit` | 1.15 s each | 1.72 GB |
+| `addAffine_alias0_lit`, `addAffine_alias1_lit` | 1.0 s each | 1.72 GB |
 | `projective_lit` | 0.9 s | 1.65 GB |
 | `select0_lit`, `select1_lit`, `negate0_lit`, `negate1_lit` | 0.6 s each | 1.56 GB |
 
-Whole files: GoFips140Lean/Gate/P256Points.lean 15.3 s and 1.83 GB, Spec/RCB.lean (the nine `grind` closed forms included) 0.93 s and 0.45 GB, Spec/Curve.lean 0.59 s, Spec/Fp.lean 0.57 s, Tests/NistecFormulas.lean 2.34 s and 1.39 GB. None reaches the 4 GB line of tools/build-heavy.sh.
+The two `addAffine_alias` checks were measured later, the same way (import alone 1.77 s, 1.36 GB; each check 2.78 s and 1.72 GB in all).
+
+Whole files: GoFips140Lean/Gate/P256Points.lean 15.3 s and 1.83 GB (17.8 s and 1.84 GB with `addAffine_alias`), Spec/RCB.lean (the nine `grind` closed forms included) 0.93 s and 0.45 GB, Spec/Curve.lean 0.59 s, Spec/Fp.lean 0.57 s, Tests/NistecFormulas.lean 2.34 s and 1.39 GB. None reaches the 4 GB line of tools/build-heavy.sh.
 
 ### The P-384 field layer
 
@@ -6908,7 +6924,7 @@ Whole files: GoFips140Lean/Gate/P256Points.lean 15.3 s and 1.83 GB, Spec/RCB.lea
 
 **Generated.** tools/shallow-go.py now emits the shallow references of all four curves (P224Ref, P256Ref unchanged, P384Ref, P521Ref), with the row-renaming and Square-is-Mul checks run for each; `--check` covers all four. tools/gen-elem-any.py emits the 22 canonical runs of each curve's Element methods (guard, `kernel_rfl` and vector form) between the GENERATED markers of P256Any.lean and P384Any.lean; for P-256 it reproduces the earlier hand-written block exactly. CI runs both `--check`s. P224Ref and P521Ref are generated, imported and built; the layers built on them are in "The P-224 field layer" and "The P-521 field layer" below.
 
-**Shared.** GoFips140Lean/Gate/ElemAny.lean holds the part of the any-state argument that does not depend on the curve: the stubs, the canonical state, `sound_of_canon`, the case analysis on how the pointers coincide (`bin_sound`, `un_sound`, through one `canon_sound` where each proof had a local `fin`), `elemStubs_sound` (the five stubs from the canonical runs) and `stubSound_transfer` (from the field program to the point program). P256Any.lean keeps every theorem name and statement it had; its proofs now call ElemAny. The relocation theory of Compose/Reloc.lean is used as it is: P-384's fiat code passes the same fragment check.
+**Shared.** GoFips140Lean/Gate/ElemAny.lean holds the part of the any-state argument that does not depend on the curve: the stubs, the canonical state, `sound_of_canon`, the case analysis on how the pointers coincide (`bin_sound`, `un_sound`, through one `canon_sound` where each proof had a local `fin`), `elemStubs_sound` (the five stubs from the canonical runs) and `stubSound_transfer` (from the field program to the point program). P256Any.lean first kept every theorem name and statement it had, with proofs that call ElemAny; the local copies nothing used (`mapVs_u64` to `readElem_eq`, `sound_of_canon`, `readsAll_read`, `rootsOk2`, `rootsOk3`, `bin_sound`, `un_sound`, `stub2_parts`, `stub3_parts`, `fuel_two`, `stub2_sound`, `stub3_sound`, `stubSelect_sound`, the five `*_stub_sound` and `stubs_lookup`, 25 theorems), and `Compose.stubbed_zero`, were removed afterwards. P256Any keeps the canonical runs, `BinCanon`, `mulK`, `addK`, `subK`, `selectK` and the two stub-soundness theorems; without the removed theorems it builds in 47.2 s at 3.24 GB. The relocation theory of Compose/Reloc.lean is used as it is: P-384's fiat code passes the same fragment check.
 
 **The fragment check, split.** In one kernel check, `fragProg p384LinkProg p384FragNames` takes 24.7 s and peaks at 7.99 GB, because `p384Mul` and `p384Square` are large. It is checked as three: `p384_frag_mul`, `p384_frag_square` and `p384_frag_rest` (the other nine names), joined by `p384_fragProg_eq`.
 
@@ -6983,8 +6999,8 @@ The design's budget for a single check is 60 s and 16 GB, aiming for 8 GB, and i
 |---|---|---|---|---|
 | P-224 | 4 | x203 | 4.3 s | 2.70 GB |
 | P-256 | 4 | x187 | 4.2 s | 2.58 GB |
-| P-384 | 6 | x473 | 13.8 s | 5.73 GB |
-| P-521 (estimate) | 9 | x1016 | 33–45 s | about 11–16 GB |
+| P-384 | 6 | x473 | 15.5–15.8 s | 5.73 GB |
+| P-521 (estimate) | 9 | x1016 | 38–58 s | about 11–16 GB |
 
 The third column is the highest index `N` of fiat's locals `xN` in each `Mul` (the counts of distinct names are 194, 182, 460 and 1006; the fits change by less than the rounding). The P-256 row was measured alone like the others (`eval_mul_lit`, 4.2 s and 2.58 GB), not taken from the whole file.
 
@@ -6994,7 +7010,9 @@ The projection depends on the model fitted to two points, P-224 and P-384:
 - linear in the locals, on the memory above the import: 11.8 GB;
 - a power law in the locals, on the whole-process peak: 11.3 GB.
 
-So the band is about 11 to 16 GB, and the time 33 to 45 s. All of it is above the 8 GB aim, and its top reaches the 16 GB hard limit; only a measured run would say where in the band the check falls. Square is the same body, and P-384's canonical `Mul` runs cost what its evaluator checks cost (5.74–5.76 GB against 5.71–5.73 GB), so the seven P-521 canonical `Mul`/`Square` runs would be in the same band. A standard CI runner has 16 GB in all, and lake builds modules side by side; it could not run such a check reliably. The cheaper checks, measured, grow slowly with the limb count and are far from the line:
+The P-384 time is the range of the P-384 table above ("Kernel times and memory for the P-384 field layer", `eval_mul_lit` and its three companions, 15.5–15.8 s); an earlier version of this table gave 13.8 s for the same check, which none of the P-384 table's runs reproduces, and from it a band of 33 to 45 s. The same three fits on time, from P-224's 4.3 s and P-384's 15.5 or 15.8 s: a power law in the locals 49–51 s, a power law in the limb count 56–58 s, linear in the locals 38–39 s.
+
+So the band is about 11 to 16 GB, and the time 38 to 58 s, its top close to the 60 s budget. All of the memory band is above the 8 GB aim, and its top reaches the 16 GB hard limit; only a measured run would say where in the band the check falls. Square is the same body, and P-384's canonical `Mul` runs cost what its evaluator checks cost (5.74–5.76 GB against 5.71–5.73 GB), so the seven P-521 canonical `Mul`/`Square` runs would be in the same band. A standard CI runner has 16 GB in all, and lake builds modules side by side; it could not run such a check reliably. The cheaper checks, measured, grow slowly with the limb count and are far from the line:
 
 | check | P-224 | P-384 | P-521 |
 |---|---|---|---|
@@ -7025,7 +7043,7 @@ The aliased forms of all three measured the same within 0.1 s and 0.01 GB.
 | `select_correct` | `q.Select(p1, p2, c)`, c = 0 or 1 | `P1` if c = 1, `P2` if c = 0 |
 | `select_alias` | `p.Select(p1, p, c)`, c = 0 or 1 | `P1` if c = 1, `P` if c = 0 |
 
-`select_alias` is the call the table lookup makes (`p.Select(table[i-1], p, cond)`, go1.24.7 p224.go and p384.go:337): each coordinate's `Select` has its receiver and second operand in one cell. P-256's table lookup makes the same call (p256.go:462), and P256Points now has `select_alias` too, with the same shape. Here `b` is `c224.bF` or `c384.bF`, the constant of SP 800-186 §3.2.1.2 or §3.2.1.4 (`c224.b_ok`, `c384.b_ok`). Each `*_run` theorem states the run for every limb vector, with no hypothesis below p; the field operations are `montMul` and `montSquare` at the curve's `m'` (`Curves.p224.m'`, `Curves.p384.m'`), `modAdd` and `modSub`. P-224 and P-384 have no `AddAffine`, `Negate` or `Projective` (go1.24.7 p224.go and p384.go). Their `Add` and `Double` make the same field calls, in the same order and with the same operand order, as P-256's; the kernel checks pin that order, since the field operations stay abstract in them. P-521 is not here: its `Mul` and `Square` evaluator checks are refused, and with them `p521ElemStubs_sound`, so it has no field stubs (Amendment 1 of the design, and "The P-521 field layer" above).
+`select_alias` is the call the table lookup makes (`p.Select(table[i-1], p, cond)`, go1.24.7 p224.go and p384.go:337): each coordinate's `Select` has its receiver and second operand in one cell. P-256's table lookup makes the same call (p256.go:462), and P256Points now has `select_alias` too, with the same shape. `add_alias_left` is scalar multiplication's `p.Add(p, t)` and `double_alias` its `p.Double(p)` (p224.go and p384.go:363-380); `add_alias` and `add_alias_right` are extras, calls go1.24.7 does not make. Here `b` is `c224.bF` or `c384.bF`, the constant of SP 800-186 §3.2.1.2 or §3.2.1.4 (`c224.b_ok`, `c384.b_ok`). Each `*_run` theorem states the run for every limb vector, with no hypothesis below p; the field operations are `montMul` and `montSquare` at the curve's `m'` (`Curves.p224.m'`, `Curves.p384.m'`), `modAdd` and `modSub`. P-224 and P-384 have no `AddAffine`, `Negate` or `Projective` (go1.24.7 p224.go and p384.go). Their `Add` and `Double` make the same field calls, in the same order and with the same operand order, as P-256's; the kernel checks pin that order, since the field operations stay abstract in them. P-521 is not here: its `Mul` and `Square` evaluator checks are refused, and with them `p521ElemStubs_sound`, so it has no field stubs (Amendment 1 of the design, and "The P-521 field layer" above).
 
 **Points of pointers.** A P-224 or P-384 point holds `x, y, z *fiat.PNNNElement`. The harness lays a point operand out as a cell of three heap pointers, with the coordinate cells after all the operands and `_pNNNB` after them, and reads each operand back through its pointer fields (`viewOf`). GoFips140Lean/Gate/PtrPoints.lean writes that heap out as `lay` (`layoutOps_lay`, for any list of points) and proves `nCallP_of_obs`, the counterpart of `P256Points.nCall_of_obs`: the harness's result follows from what the run leaves in the first cells, provided the run leaves the point cells as they were (`ptrsKept`, by `ptrsKept_of_take`). The definitions that do not depend on the curve or on how a point holds its coordinates (`runProgS`, `runNistecS`, `runNistec_eq_S`, `obs`, `ptP`, `selP`) are in GoFips140Lean/Gate/PointRun.lean, which PtrPoints builds on; P256Points keeps its names for them as abbreviations, with its statements unchanged, so PtrPoints does not depend on P256Points.
 

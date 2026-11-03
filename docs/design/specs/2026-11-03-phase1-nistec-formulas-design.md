@@ -1,7 +1,10 @@
 # Phase 1: the nistec point formulas, proved
 
 Date: 2026-11-03
-Status: design approved, not yet implemented.
+Status: implemented, with two amendments: the any-state route (the
+amendment of 2026-11-03 under Decision 4) and Amendment 1 (P-521's `Mul`
+and `Square` refused, and P-521 dropped from the point step). NOTES ("The
+nistec point formulas") records what was proved.
 
 ## Why
 
@@ -178,8 +181,9 @@ outputs are:
 
 Points are read through their paths: by value for P-256, and through the
 pointer fields (slice cells, per Amendment 2 of the nistec points design)
-for the other curves. Aliased calls such as `q.Add(q, q)` and `q.Double(q)`,
-which scalar multiplication makes, are stated as well.
+for the other curves. The aliased calls scalar multiplication makes, such as
+`p.Add(p, t)` and `p.Double(p)`, are stated as well; `q.Add(q, q)`, which Go
+does not make, may be stated as an extra.
 
 ## Testing
 
@@ -238,19 +242,20 @@ and `Gate/P521.lean` for `Add`, `Sub` and `Select` (distinct and aliased,
 
 **Grounds.** The budget under Constraints is 60 s and 16 GB per check,
 aiming for 8 GB. The measured `Mul` check is 2.70 GB and 4.3 s at four limbs
-(P-224) and 5.73 GB and 13.8 s at six (P-384). Extrapolated to nine limbs,
-the peak depends on the model fitted to those two points: about 11.3 to
-11.8 GB for a linear fit in the number of fiat's locals or a power law on the
-whole-process peak, and 14.1 to 15.6 GB for power laws in the locals or the
-limb count on the memory above the import; 33 to 45 s. The band, about 11 to
-16 GB, is above the 8 GB aim, and its top reaches the 16 GB hard limit. A
-standard 16 GB CI runner, where lake builds modules side by side, could not
-run such a check reliably. No P-521 `Mul` or `Square` check was launched,
-deliberately, to keep the development machine safe: the branch's working
-rule was not to start a check predicted above 12 GB (a rule of the branch,
-not of this design), and the local watchdog stops everything at 16 GB. Only
-a measured run would place the check within the band. NOTES ("The P-521
-field layer") has the figures and the fits.
+(P-224) and 5.73 GB and 15.5 to 15.8 s at six (P-384). Extrapolated to nine
+limbs, the peak depends on the model fitted to those two points: about 11.3
+to 11.8 GB for a linear fit in the number of fiat's locals or a power law on
+the whole-process peak, and 14.1 to 15.6 GB for power laws in the locals or
+the limb count on the memory above the import; 38 to 58 s, the top close to
+the 60 s budget. The band, about 11 to 16 GB, is above the 8 GB aim, and its
+top reaches the 16 GB hard limit. A standard 16 GB CI runner, where lake
+builds modules side by side, could not run such a check reliably. No P-521
+`Mul` or `Square` check was launched, deliberately, to keep the development
+machine safe: the branch's working rule was not to start a check predicted
+above 12 GB (a rule of the branch, not of this design), and the local
+watchdog stops everything at 16 GB. Only a measured run would place the
+check within the band. NOTES ("The P-521 field layer") has the figures and
+the fits.
 
 **The row-by-row split** was not tried. It would need a sequencing lemma
 through the evaluator (statement lists, carried through the call harness and
