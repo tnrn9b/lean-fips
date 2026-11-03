@@ -6355,12 +6355,12 @@ the helpers run inside them.
 * **Cost.** All 157 `#guard`s take 55 s in the interpreter, at 1.5 GB.
   One `p521Sqrt` takes 8.3 s there and one `p256Sqrt` 0.6 s, so the four
   P-521 `Sqrt` vectors take about half a minute; the rest is
-  small. With the kernel subset the file takes 218 s, with a peak of
-  12.6 GB for the `lean` process (the P-384 theorems below).
+  small. With the kernel subset, `lake build Tests.NistecKAT` alone takes
+  141 s, with a peak of 7.71 GB for the `lean` process.
 
 ### The kernel subset for the nistec points
 
-Nineteen vectors are checked again by `decide +kernel`, in seven theorems
+Seventeen vectors are checked again by `decide +kernel`, in five theorems
 and their conjunction `nistec_kat_kernel`. Each vector was measured alone
 first (profiler's "type checking" figure, the declaration alone in a file
 importing Tests/NistecKAT.lean, one job at a time, under the 16 GB
@@ -6376,8 +6376,8 @@ watchdog):
 | P-521 `Double` | stopped unfinished at 150 s | 14.9 GB |
 | P-521 `Add` | stopped by the watchdog at 54 s | over 16 GB |
 
-So P-521's `Add` and `Double` stay `#guard` only, and the dearer vectors
-go two to a theorem (one for P-384):
+So P-521's `Add` and `Double` stay `#guard` only, and so do P-384's (see
+below). The dearer P-224 and P-256 vectors go two to a theorem:
 
 | theorem | vectors | kernel time | peak of the process |
 |---|---|---|---|
@@ -6386,27 +6386,33 @@ go two to a theorem (one for P-384):
 | `nistec_kat_p256_double_kernel` | `Double` of G, `q.Double(q)` | 21.9 s | 6.97 GB |
 | `nistec_kat_p256_add_affine_kernel` | `AddAffine` infinity 1, `q.AddAffine(q, a, 0)` | 22.4 s | 6.74 GB |
 | `nistec_kat_p256_small_kernel` | `Select` ×3 (1 aliased), `Negate` ×2, `p256AffinePoint.Negate` ×2, `Projective` ×2 | 3.07 s | 2.14 GB |
-| `nistec_kat_p384_add_kernel` | P-384 `q.Add(q, q)` | 40.6 s | 10.9 GB |
-| `nistec_kat_p384_double_kernel` | P-384 `q.Double(q)` | 46.1 s | 12.5 GB |
 
-The two P-384 theorems are inside the limit of 60 s and 16 GB but over the
-aim of 30 s and 8 GB for a new check, and P-384 `Double` came out at 41.9 s
-alone once and 46.1 s in its theorem another time, so it has the least
-margin of any kernel check. Every theorem runs at the default heartbeat
-limit. The P-224 and P-384 vectors chosen are the aliased ones, on points
-of pointers.
+Every theorem runs at the default heartbeat limit. The P-224 vectors
+chosen are the aliased ones, on points of pointers.
+
+**P-384 is out of the kernel.** P-384's `q.Add(q, q)` and `q.Double(q)`
+were first checked too, each in a theorem of its own: 40.6 s at 10.9 GB
+and 46.1 s at 12.5 GB. Both are inside the limit of 60 s and 16 GB but
+over the aim of 30 s and 8 GB for a new check; `Double` came out at 41.9 s
+alone once and 46.1 s in its theorem another time, the least margin of
+any kernel check; and they made Tests/NistecKAT.lean a 12.6 GB process
+(218 s). CI's `lake test` builds the test modules in parallel on a 16 GB
+runner, beside NistecVars (9.4 GB) and FiatKAT (7.8 GB), so they were
+taken out and P-384's `Add` and `Double` are `#guard` only, like P-521's.
+The module's peak went from 12.6 GB to 7.71 GB.
 
 **Nothing in the kernel runs a square root, an inversion or a `FromP3`.**
 By construction: the functions in the subset call only the Element methods
 `Mul`, `Square`, `Add`, `Sub`, `Select`, `Set` and `One`, and `pNNNB()`.
-And checked: a `#guard` before the theorems runs each of the nineteen on
+And checked: a `#guard` before the theorems runs each of the seventeen on
 the program with every `pNNNSqrt`, `pNNNSqrtCandidate` and
 `nistecP256Square` taken out (`withoutDear`), where a run that reaches one
 stops, and each still holds. Guards in NistecHarness.lean list the keys
 taken out of each program and show that no program holds an `Invert` or a
-`FromP3`. Out of the kernel, besides P-521's `Add` and `Double`: every
-`Sqrt` (253 to 519 squarings), `Polynomial`, `Set`, `NewPNNNPoint`, and the
-other vectors of the functions in the subset, each `#guard` only.
+`FromP3`. Out of the kernel, besides P-384's and P-521's `Add` and
+`Double`: every `Sqrt` (253 to 519 squarings), `Polynomial`, `Set`,
+`NewPNNNPoint`, and the other vectors of the functions in the subset, each
+`#guard` only.
 
 ### The planted bugs for the nistec points
 
@@ -6492,4 +6498,4 @@ figures were 3.31 s, 6.37 s, 16.4 s and 44.1 s).
 
 The "before" column is the last recorded figure (the table under "The
 bound of a taken address", and Tests/NistecVars.lean); this machine ran a
-little faster today. The seven new theorems are in the table above.
+little faster today. The five new theorems are in the table above.

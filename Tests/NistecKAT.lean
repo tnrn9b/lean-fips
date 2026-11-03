@@ -104,7 +104,7 @@
     call made, and `NewPNNNPoint`'s three coordinates in three distinct
     cells.
 
-    19 of them are checked a second time by the kernel, in 7
+    17 of them are checked a second time by the kernel, in 5
     theorems (`decide +kernel`) and their conjunction `nistec_kat_kernel`:
     P224Point.Add/8, P224Point.Double/6, P256Point.Add/6,
     P256Point.Add/8, P256Point.Double/1, P256Point.Double/6,
@@ -112,14 +112,17 @@
     P256Point.Select/2, P256Point.Select/4, P256Point.Negate/1,
     P256Point.Negate/2, p256AffinePoint.Negate/1,
     p256AffinePoint.Negate/2, p256AffinePoint.Projective/1,
-    p256AffinePoint.Projective/2, P384Point.Add/8, P384Point.Double/6.
+    p256AffinePoint.Projective/2.
     None of them runs a square root, an inversion or a `FromP3`: a
     `#guard` before the theorems checks that each holds on the program
     with those functions taken out (`withoutDear`), where a run that
     reaches one stops. The `Sqrt` vectors (253 to 519 squarings) and the
-    rest are `#guard` only. P-521's `Add` and `Double` are among them:
-    alone in the kernel each runs past 60 s and 15 GB. NOTES.md gives the
-    measured costs.
+    rest are `#guard` only. So are P-384's and P-521's `Add` and
+    `Double`. Alone in the kernel, P-384's took 36 to 46 s at 10.9 to
+    12.5 GB, inside the limit but over the aim, and would make this module
+    a 12.6 GB process. P-521's `Double` was stopped unfinished at 150 s
+    and 14.9 GB, and its `Add` by the 16 GB watchdog at 54 s. NOTES.md
+    gives the measured costs.
 -/
 import GoFips140Lean.Phase1.NistecHarness
 
@@ -768,8 +771,6 @@ def p521eZero : GoValue :=
         , decide (nCall (withoutDear p256Prog) c256 "p256AffinePoint.Negate" [p256aG] [0] [.i64 1] = some [(nAffine [[8784043285714375740, 8483257759279461889, 8789745728267363600, 1770019616739251654], [2453807210370345461, 8409706065941633955, 3249199208764148954, 8830996910827872891]])])
         , decide (nFresh (withoutDear p256Prog) c256 "p256AffinePoint.Projective" [p256aG] [0] [] = some (p256G, [p256aG]))
         , decide (nFresh (withoutDear p256Prog) c256 "p256AffinePoint.Projective" [p256aG2] [0] [] = some ((nPoint [[9583737883674400333, 12279877754802111101, 8296198976379850969, 17778859909846088251], [3401986641240187301, 1525831644595056632, 1849003687033449918, 8702493044913179195], [1, 18446744069414584320, 18446744073709551615, 4294967294]]), [p256aG2]))
-        , decide (nCall (withoutDear p384Prog) c384 "P384Point.Add" [p384G3] [0, 0, 0] [] = some [(nPoint [[4253429308450920467, 5085214737117162532, 10421756324248691793, 5472373129056577543, 9752316601817096570, 6692008717507758799], [16681922239079737593, 11098261125333487184, 8856882181896795750, 11642768785908301240, 17795028033173330499, 4021111883158682807], [5945126419156793002, 12779122018790278837, 2772268321002912869, 11500549868838772179, 5734807307142191121, 6053215318609481516]])])
-        , decide (nCall (withoutDear p384Prog) c384 "P384Point.Double" [p384G3] [0, 0] [] = some [(nPoint [[4253429308450920467, 5085214737117162532, 10421756324248691793, 5472373129056577543, 9752316601817096570, 6692008717507758799], [16681922239079737593, 11098261125333487184, 8856882181896795750, 11642768785908301240, 17795028033173330499, 4021111883158682807], [5945126419156793002, 12779122018790278837, 2772268321002912869, 11500549868838772179, 5734807307142191121, 6053215318609481516]])])
         ].all id
 
 /-- 2 of the P-224 vectors above: P224Point.Add/8, P224Point.Double/6. -/
@@ -843,32 +844,10 @@ set_option maxRecDepth 100000 in
 theorem nistec_kat_p256_small_kernel : kernelP256Small = true := by
   decide +kernel
 
-/-- 1 of the P-384 vectors above: P384Point.Add/8. -/
-def kernelP384Add : Bool :=
-  [ decide (nCall p384Prog c384 "P384Point.Add" [p384G3] [0, 0, 0] [] = some [(nPoint [[4253429308450920467, 5085214737117162532, 10421756324248691793, 5472373129056577543, 9752316601817096570, 6692008717507758799], [16681922239079737593, 11098261125333487184, 8856882181896795750, 11642768785908301240, 17795028033173330499, 4021111883158682807], [5945126419156793002, 12779122018790278837, 2772268321002912869, 11500549868838772179, 5734807307142191121, 6053215318609481516]])])
-  ].all id
-
-set_option maxRecDepth 100000 in
-/-- The vectors of `kernelP384Add`, checked again by the kernel: `decide +kernel`
-    reduces each run of the evaluator in the kernel itself. -/
-theorem nistec_kat_p384_add_kernel : kernelP384Add = true := by
-  decide +kernel
-
-/-- 1 of the P-384 vectors above: P384Point.Double/6. -/
-def kernelP384Double : Bool :=
-  [ decide (nCall p384Prog c384 "P384Point.Double" [p384G3] [0, 0] [] = some [(nPoint [[4253429308450920467, 5085214737117162532, 10421756324248691793, 5472373129056577543, 9752316601817096570, 6692008717507758799], [16681922239079737593, 11098261125333487184, 8856882181896795750, 11642768785908301240, 17795028033173330499, 4021111883158682807], [5945126419156793002, 12779122018790278837, 2772268321002912869, 11500549868838772179, 5734807307142191121, 6053215318609481516]])])
-  ].all id
-
-set_option maxRecDepth 100000 in
-/-- The vectors of `kernelP384Double`, checked again by the kernel: `decide +kernel`
-    reduces each run of the evaluator in the kernel itself. -/
-theorem nistec_kat_p384_double_kernel : kernelP384Double = true := by
-  decide +kernel
-
 /-- Every vector of the kernel subset, each checked by the kernel above. -/
 theorem nistec_kat_kernel :
-    (kernelP224 && kernelP256Add && kernelP256Double && kernelP256AddAffine && kernelP256Small && kernelP384Add && kernelP384Double) = true := by
-  rw [nistec_kat_p224_kernel, nistec_kat_p256_add_kernel, nistec_kat_p256_double_kernel, nistec_kat_p256_add_affine_kernel, nistec_kat_p256_small_kernel, nistec_kat_p384_add_kernel, nistec_kat_p384_double_kernel]
+    (kernelP224 && kernelP256Add && kernelP256Double && kernelP256AddAffine && kernelP256Small) = true := by
+  rw [nistec_kat_p224_kernel, nistec_kat_p256_add_kernel, nistec_kat_p256_double_kernel, nistec_kat_p256_add_affine_kernel, nistec_kat_p256_small_kernel]
   rfl
 
 end Tests.NistecKAT

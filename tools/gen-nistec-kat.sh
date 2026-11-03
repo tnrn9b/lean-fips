@@ -131,17 +131,18 @@ NFN="$(wc -l < "$TMP/kat.counts" | tr -d ' ')"
 #
 # Each entry is one kernel theorem: the suffix of its Bool (`kernel<S>`),
 # the infix of its name (`nistec_kat_<I>_kernel`), the curve, and the ids.
-# Every P-256, P-224 or P-384 `Add`, `Double` or `AddAffine` vector costs
-# 12 to 42 s and 5 to 12.4 GB in the kernel alone, so they are split two to
-# a theorem (one for P-384); P-521's `Add` and `Double` do not fit (NOTES.md).
+# Every P-256 or P-224 `Add`, `Double` or `AddAffine` vector costs 12 to
+# 14 s and about 5 GB in the kernel alone, so they go two to a theorem.
+# P-384's `Add` and `Double` (36 to 46 s, 10.9 to 12.5 GB alone) fit the
+# limit but not the aim, and would make this one module a 12.6 GB process
+# beside the others of a parallel `lake test`; P-521's do not fit at all.
+# Both stay `#guard` only (NOTES.md).
 KGROUPS=(
   "P224 p224 224 P224Point.Add/8 P224Point.Double/6"
   "P256Add p256_add 256 P256Point.Add/6 P256Point.Add/8"
   "P256Double p256_double 256 P256Point.Double/1 P256Point.Double/6"
   "P256AddAffine p256_add_affine 256 P256Point.AddAffine/2 P256Point.AddAffine/7"
   "P256Small p256_small 256 P256Point.Select/1 P256Point.Select/2 P256Point.Select/4 P256Point.Negate/1 P256Point.Negate/2 p256AffinePoint.Negate/1 p256AffinePoint.Negate/2 p256AffinePoint.Projective/1 p256AffinePoint.Projective/2"
-  "P384Add p384_add 384 P384Point.Add/8"
-  "P384Double p384_double 384 P384Point.Double/6"
 )
 
 # kernel_lines CURVE IDS... : the props of the ids, one per line.
@@ -249,9 +250,12 @@ $KLIST
     \`#guard\` before the theorems checks that each holds on the program
     with those functions taken out (\`withoutDear\`), where a run that
     reaches one stops. The \`Sqrt\` vectors (253 to 519 squarings) and the
-    rest are \`#guard\` only. P-521's \`Add\` and \`Double\` are among them:
-    alone in the kernel each runs past 60 s and 15 GB. NOTES.md gives the
-    measured costs.
+    rest are \`#guard\` only. So are P-384's and P-521's \`Add\` and
+    \`Double\`. Alone in the kernel, P-384's took 36 to 46 s at 10.9 to
+    12.5 GB, inside the limit but over the aim, and would make this module
+    a 12.6 GB process. P-521's \`Double\` was stopped unfinished at 150 s
+    and 14.9 GB, and its \`Add\` by the 16 GB watchdog at 54 s. NOTES.md
+    gives the measured costs.
 -/
 import GoFips140Lean.Phase1.NistecHarness
 
@@ -313,7 +317,19 @@ echo "end Tests.NistecKAT"
 } > "$OUT"
 
 if [[ "$MODE" == check ]]; then
-  if diff -u "$ROOT/Tests/NistecKAT.lean" "$OUT" > "$TMP/diff"; then
+  # The two provenance lines naming the toolchain's version and GOARCH are
+  # left out of the comparison: under the sha256 guard above, the files the
+  # vectors come from are the pinned ones whatever the Go patch release or
+  # architecture, so only the vectors and the rest of the text must match.
+  # The header still records both.
+  noprov() { grep -v -e '^    go version   ' -e '^    GOARCH       ' "$1"; }
+  noprov "$ROOT/Tests/NistecKAT.lean" > "$TMP/old.lean"
+  noprov "$OUT" > "$TMP/new.lean"
+  [[ "$(wc -l < "$TMP/old.lean")" -eq "$(( $(wc -l < "$ROOT/Tests/NistecKAT.lean") - 2 ))" ]] || {
+    echo "gen-nistec-kat: Tests/NistecKAT.lean does not have exactly one go version and one GOARCH line" >&2
+    exit 1
+  }
+  if diff -u "$TMP/old.lean" "$TMP/new.lean" > "$TMP/diff"; then
     echo "gen-nistec-kat: Tests/NistecKAT.lean is up to date ($TOTAL vectors)"
   else
     cat "$TMP/diff" >&2

@@ -351,16 +351,18 @@ Amendments 1 and 2 are left as they were written.
 **The kernel subset.** Each candidate vector was measured alone in the
 kernel first. P-521's `Add` and `Double` do not fit: `Double` was stopped
 unfinished at 150 s and 14.9 GB, and `Add` was stopped by the 16 GB
-watchdog after 54 s. They stay `#guard` only, as "Testing" allows. The
-other candidates fit, but no more than two of the dearer ones (12 to 14 s
-each for P-224 and P-256, 36 to 42 s for P-384) fit in one check, so the
-subset is seven theorems, `nistec_kat_p224_kernel`,
-`nistec_kat_p256_add_kernel`, `_double_`, `_add_affine_`, `_small_`,
-`nistec_kat_p384_add_kernel` and `_double_`, and their conjunction
-`nistec_kat_kernel`, nineteen vectors in all. The two P-384 theorems
-(40.6 s at 10.9 GB and 46.1 s at 12.5 GB) are inside the limit of 60 s and
-16 GB but over the aim of 30 s and 8 GB for a new check. NOTES.md gives
-every measured cost.
+watchdog after 54 s. P-384's fit the limit but not the aim: alone, `Add`
+took 36.1 s at 10.9 GB and `Double` 41.9 s at 12.4 GB, and in a theorem
+of its own each (40.6 s at 10.9 GB, 46.1 s at 12.5 GB) they made
+Tests/NistecKAT.lean a 12.6 GB process. CI's `lake test` builds the test
+modules in parallel on a 16 GB runner, and P-384 `Double` had the least
+margin of any kernel check, so both stay `#guard` only, with P-521's, as
+"Testing" allows. Of the P-224 and P-256 `Add`, `Double` and `AddAffine`
+vectors (12 to 14 s each alone), two fit in one check. The subset is five
+theorems, `nistec_kat_p224_kernel` (one `Add`, one `Double`),
+`nistec_kat_p256_add_kernel`, `_double_`, `_add_affine_` and `_small_`,
+and their conjunction `nistec_kat_kernel`, seventeen vectors in all, each
+theorem under 23 s and 7.6 GB. NOTES.md gives every measured cost.
 
 **What the kernel subset may not run.** The program check excludes, beside
 `Sqrt`, `SqrtCandidate` and `p256Square` (`nistecP256Square`), any
