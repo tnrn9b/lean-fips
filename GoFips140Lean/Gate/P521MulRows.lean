@@ -325,8 +325,13 @@ kernel_rfl mulRow1_lit : ∀ a1 l0 l1 l2 l3 l4 l5 l6 l7 l8 h b0 b1 b2 b3 b4 b5 b
 theorem row1_blockOver : blockOver row1ReadExprs row1Decls p521MulRow1 = true := by
   decide +kernel
 
+#guard row1Decls.all (fun x => !row1EnvKeys.contains x)
+
 theorem row1Decls_fresh_small : ∀ x ∈ row1Decls, x ∉ row1EnvKeys := by
   decide +kernel
+
+#guard ["x192", "x194", "x196", "x198", "x200", "x202", "x204", "x206", "x208", "x210"].all
+  row1Decls.contains
 
 theorem row1Out_names : ∀ x ∈ ["x192", "x194", "x196", "x198", "x200", "x202", "x204", "x206",
     "x208", "x210"], x ∈ row1Decls := by
@@ -340,6 +345,11 @@ theorem row1Out_append (ext env : List (String × GoValue))
   simp only [row1Out, u64At, hn "x192" (by simp), hn "x194" (by simp), hn "x196" (by simp),
     hn "x198" (by simp), hn "x200" (by simp), hn "x202" (by simp), hn "x204" (by simp),
     hn "x206" (by simp), hn "x208" (by simp), hn "x210" (by simp)]
+
+-- The names the reads go through are not row 1's: the `decide +kernel`
+-- steps inside `row1State_reads` below check this for each one.
+#guard ["x1", "x82", "x84", "x86", "x88", "x90", "x92", "x94", "x96", "x98", "x99", "arg2"].all
+  (fun x => !row1Decls.contains x)
 
 /-- The small state has the reads of `row1Reads`, whatever bindings of row 1's
     names stand in front. -/

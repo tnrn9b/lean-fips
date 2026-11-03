@@ -182,6 +182,7 @@ def rowState : State :=
   | .ok (st, .fallthrough) =>
       st.env.drop (st.env.length - rowState.env.length) == rowState.env &&
       st.heap == rowState.heap && st.frames == rowState.frames && st.globals == rowState.globals &&
+      (List.range 4).all (fun j => st.store.arrays j == rowState.store.arrays j) &&
       (st.env.take (st.env.length - rowState.env.length)).all (fun p => row1Decls.contains p.1)
   | _ => false
 end

@@ -25,6 +25,14 @@
   bindings of names of `W` in front of the starting environment, and the two
   runs put the same ones (`ext` below), whatever the store, the frames, the
   heap and the package variables of either state.
+
+  WHAT IT DOES NOT COVER. The frame lemma covers the Montgomery rows of
+  P-521's `p521Mul` and `p521Square`, and nothing after them. The tail of
+  those bodies (the final subtraction, nine calls to `p521CmovznzU64` and
+  nine stores through `out1`) makes calls and writes through a pointer, so
+  it is not a block over `R` and `W`. It is a piece of its own, proved
+  directly from fresh accumulator words and any store and package variables,
+  not through `straightLine_frame`.
 -/
 import GoFips140Lean.Go.Semantics
 
@@ -42,7 +50,17 @@ def stmtStraight : GoStmt → Bool
   | .ifPanic _ _ | .store _ _ | .tuple _ _ _ | .store2 _ _ _ _ | .copyTo _ _ _
   | .varDeclHeap _ _ => true
 
-/-- No statement is a return, a break or a loop, or makes a call. -/
+/-- No statement is a return, a break or a loop, or makes a call.
+
+    NECESSARY, NOT SUFFICIENT, for the frame lemma. `straightLine_frame`
+    takes `blockOver R W s`, which implies this (`blockOver_straightLine`)
+    and also excludes straight-line statements that write or read outside
+    the block's fresh names: `store`, `store2`, `assignIdx` and `copyTo`
+    (writes through a place or a slice), `assign` and `compound` (updates of
+    an existing name), `varDeclHeap` (a heap allocation), `ifPanic`, and a
+    `define` whose right-hand side is `new(T)`, a package variable, `make`
+    or a slice literal (an allocation or a read of the package variables,
+    whose result depends on the heap or the globals). -/
 def straightLine (s : List GoStmt) : Bool := s.all stmtStraight
 
 /-! ## Running two lists in sequence -/
