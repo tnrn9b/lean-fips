@@ -32,10 +32,12 @@ jobs:
       - name: Check the generated Go source text is current
         run: python3 tools/normalize-go.py --check
 
-      # The shallow P-256 references (GoFips140Lean/Phase1/P256Ref.lean)
-      # are generated from the normalized bodies above by tools/shallow-go.py;
-      # `--check` fails if it is not what the script writes now.
-      - name: Check the generated shallow reference is current
+      # The shallow references of the four curves
+      # (GoFips140Lean/Phase1/P224Ref.lean, P256Ref.lean, P384Ref.lean,
+      # P521Ref.lean) are generated from the normalized bodies above by
+      # tools/shallow-go.py; `--check` fails if one is not what the script
+      # writes now.
+      - name: Check the generated shallow references are current
         run: python3 tools/shallow-go.py --check
 
       # The manifest's functions must be exactly the Phase 1 set the

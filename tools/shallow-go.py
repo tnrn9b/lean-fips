@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
-"""Generate the shallow Lean references for fiat's P-256 field functions from
-their normalized Go bodies.
+"""Generate the shallow Lean references for fiat's P-224, P-256, P-384 and
+P-521 field functions from their normalized Go bodies.
+
+Each curve `c` (fiat prefix `p224`, `p256`, `p384`, `p521`; 4, 4, 6 and 9
+limbs) gets GoFips140Lean/Phase1/<C>Ref.lean in namespace Go.Phase1.<C>Ref.
+The description below is written for P-256; for another curve read its prefix
+for `p256` and its limb count n for four: `<c>Mul` has n rows, rows 1 to n-1
+are checked to be one statement sequence up to renaming, each row leaves
+n + 1 variables live (an `Acc n`), and `<c>Uint1` is the identity conversion.
+`--curve c` restricts any mode to one curve.
 
 THE REFERENCES ARE GENERATED, NEVER HAND-WRITTEN. They are the right-hand
 sides of the symbolic measurements, so a hand-typed copy could hide a
@@ -10,9 +18,9 @@ GoFips140Lean/Phase1/NistecFiatSrc.lean (which `normalize-go.py --check`
 keeps current against the sha256-pinned fiat files) and translates them
 statement by statement, in source order.
 
-    tools/shallow-go.py --emit     # (re)write GoFips140Lean/Phase1/P256Ref.lean
-    tools/shallow-go.py --check    # fail if that file is not what --emit writes
-    tools/shallow-go.py --print    # print the generated module
+    tools/shallow-go.py --emit     # (re)write the four GoFips140Lean/Phase1/<C>Ref.lean
+    tools/shallow-go.py --check    # fail if any of them is not what --emit writes
+    tools/shallow-go.py --print    # print the generated modules
 
 Both `--emit` and `--check` also print the result of the shape and
 read-before-write checks below, one line per function.
@@ -98,8 +106,11 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_MODULE = os.path.join(ROOT, "GoFips140Lean", "Phase1", "NistecFiatSrc.lean")
-OUT = os.path.join(ROOT, "GoFips140Lean", "Phase1", "P256Ref.lean")
-NAMESPACE = "Go.Phase1.P256Ref"
+
+# The curves, with their limb counts. Each gets GoFips140Lean/Phase1/<C>Ref.lean
+# in namespace Go.Phase1.<C>Ref. `configure` sets the globals below for one.
+CURVES = [("p224", 4), ("p256", 4), ("p384", 6), ("p521", 9)]
+NUMWORD = {4: "four", 6: "six", 9: "nine"}
 
 # The functions translated, with how their parameters map to Lean.
 #   ptr_in:  pointer-to-array inputs, read as `name[k]`, renamed in Lean
@@ -107,31 +118,44 @@ NAMESPACE = "Go.Phase1.P256Ref"
 #   out:     the output pointer
 #   row_a, row_b: for a Montgomery multiplication, the array whose limbs
 #            start the rows and the array every row multiplies it by
-CMOV = "p256CmovznzU64"
-MUL = "p256Mul"
-SQUARE = "p256Square"
-ADD = "p256Add"
-SUB = "p256Sub"
-SELECT = "p256Selectznz"
-CHECKED = [CMOV, MUL, SQUARE, ADD, SUB, SELECT]
-FUNCS = {
-    CMOV: {"ptr_in": {}, "scalars": {"arg1": "arg1", "arg2": "arg2", "arg3": "arg3"},
-           "out": "out1"},
-    MUL: {"ptr_in": {"arg1": "a", "arg2": "b"}, "scalars": {}, "out": "out1", "limbs": 4,
-          "row_a": "arg1", "row_b": "arg2"},
-    SQUARE: {"ptr_in": {"arg1": "a"}, "scalars": {}, "out": "out1", "limbs": 4,
-             "row_a": "arg1", "row_b": "arg1"},
-    ADD: {"ptr_in": {"arg1": "a", "arg2": "b"}, "scalars": {}, "out": "out1", "limbs": 4},
-    SUB: {"ptr_in": {"arg1": "a", "arg2": "b"}, "scalars": {}, "out": "out1", "limbs": 4},
-    SELECT: {"ptr_in": {"arg2": "x", "arg3": "y"}, "scalars": {"arg1": "c"},
-             "out": "out1", "limbs": 4},
-}
+CURVE = N = OUT = NAMESPACE = None
+CMOV = MUL = SQUARE = ADD = SUB = SELECT = None
+CHECKED = FUNCS = None
+
+
+def configure(curve, n):
+    """Point the globals at one curve: `curve` is the fiat prefix (`p256`),
+    `n` its limb count."""
+    global CURVE, N, OUT, NAMESPACE, CMOV, MUL, SQUARE, ADD, SUB, SELECT, CHECKED, FUNCS
+    CURVE, N = curve, n
+    OUT = os.path.join(ROOT, "GoFips140Lean", "Phase1", "%sRef.lean" % curve.upper())
+    NAMESPACE = "Go.Phase1.%sRef" % curve.upper()
+    CMOV = curve + "CmovznzU64"
+    MUL = curve + "Mul"
+    SQUARE = curve + "Square"
+    ADD = curve + "Add"
+    SUB = curve + "Sub"
+    SELECT = curve + "Selectznz"
+    CHECKED = [CMOV, MUL, SQUARE, ADD, SUB, SELECT]
+    FUNCS = {
+        CMOV: {"ptr_in": {}, "scalars": {"arg1": "arg1", "arg2": "arg2", "arg3": "arg3"},
+               "out": "out1"},
+        MUL: {"ptr_in": {"arg1": "a", "arg2": "b"}, "scalars": {}, "out": "out1", "limbs": n,
+              "row_a": "arg1", "row_b": "arg2"},
+        SQUARE: {"ptr_in": {"arg1": "a"}, "scalars": {}, "out": "out1", "limbs": n,
+                 "row_a": "arg1", "row_b": "arg1"},
+        ADD: {"ptr_in": {"arg1": "a", "arg2": "b"}, "scalars": {}, "out": "out1", "limbs": n},
+        SUB: {"ptr_in": {"arg1": "a", "arg2": "b"}, "scalars": {}, "out": "out1", "limbs": n},
+        SELECT: {"ptr_in": {"arg2": "x", "arg3": "y"}, "scalars": {"arg1": "c"},
+                 "out": "out1", "limbs": n},
+    }
 
 # `bits.F` and its Lean stand-in.
 BITS = {"Mul64": ("mul64", 2), "Add64": ("add64", 3), "Sub64": ("sub64", 3)}
 
-# Named conversions that are the identity on a uint64 value.
-IDENTITY_CONV = {"uint64", "p256Uint1"}
+# Named conversions that are the identity on a uint64 value. Each curve's
+# `<c>Uint1` is a named type whose underlying type is `uint64`.
+IDENTITY_CONV = {"uint64"} | {c + "Uint1" for c, _ in CURVES}
 
 
 class Refused(Exception):
@@ -589,12 +613,13 @@ def split_rows(fn):
             refuse(fn, body[k], "limb %d read twice" % body[k][2][2])
         limb[body[k][2][2]] = body[k][1]
         k += 1
-    if sorted(limb) != [0, 1, 2, 3]:
-        refuse(fn, fn, "the prefix must read each of the four limbs of %s once" % first_in)
+    n = spec["limbs"]
+    if sorted(limb) != list(range(n)):
+        refuse(fn, fn, "the prefix must read each of the %d limbs of %s once" % (n, first_in))
     prefix_order = [st[2][2] for st in body[:k]]
     # Row starts.
     starts, pos = [], k
-    for i in range(4):
+    for i in range(n):
         j = next((j for j in range(pos, len(body))
                   if body[j][0] == "tuple" and body[j][3] == "Mul64"
                   and body[j][4][0] == ("id", limb[i])), None)
@@ -604,12 +629,12 @@ def split_rows(fn):
         pos = j + 1
     if starts[0] != k:
         refuse(fn, body[k], "row 0 must follow the limb prefix directly")
-    tail_start = next((j for j in range(starts[3], len(body))
+    tail_start = next((j for j in range(starts[n - 1], len(body))
                        if body[j][0] == "tuple" and body[j][3] == "Sub64"), None)
     if tail_start is None:
         refuse(fn, fn, "no bits.Sub64 for the tail")
-    segs = [body[starts[i]:starts[i + 1]] for i in range(3)]
-    segs.append(body[starts[3]:tail_start])
+    segs = [body[starts[i]:starts[i + 1]] for i in range(n - 1)]
+    segs.append(body[starts[n - 1]:tail_start])
     tail = body[tail_start:]
     allsegs = segs + [tail]
     # Single assignment, so a name means one value.
@@ -623,14 +648,14 @@ def split_rows(fn):
     for seg in segs:
         if any(st[0] in ("cmov", "outidx", "outptr") for st in seg):
             refuse(fn, fn, "a row must not move or store")
-    for st in segs[0] + segs[1] + segs[2] + segs[3]:
-        for (n, _) in [x for e in stmt_exprs(st) for x in expr_indexed(e)]:
-            if n != other_in:
-                refuse(fn, st, "a row may read only %s, not %s" % (other_in, n))
+    for st in [st for seg in segs for st in seg]:
+        for (nm, _) in [x for e in stmt_exprs(st) for x in expr_indexed(e)]:
+            if nm != other_in:
+                refuse(fn, st, "a row may read only %s, not %s" % (other_in, nm))
     # Live variables at each boundary, in the order the next segment reads them.
     defs = [set(d for st in seg for d in stmt_defs(st)) for seg in allsegs]
     outs = []
-    for i in range(4):
+    for i in range(n):
         later = [v for seg in allsegs[i + 1:] for st in seg for v in stmt_reads(st)]
         live = defs[i] & set(later)
         nxt = [r for st in allsegs[i + 1] for r in stmt_reads(st)]
@@ -638,14 +663,14 @@ def split_rows(fn):
         for r in nxt:
             if r in defs[i] and r not in ordered:
                 ordered.append(r)
-        if set(ordered) != set(live) or len(ordered) != 5:
-            refuse(fn, fn, "row %d must leave exactly 5 variables live for the next "
+        if set(ordered) != set(live) or len(ordered) != n + 1:
+            refuse(fn, fn, "row %d must leave exactly %d variables live for the next "
                    "segment (found %s; later segments read %s)"
-                   % (i, ordered, sorted(set(live) - set(ordered))))
+                   % (i, n + 1, ordered, sorted(set(live) - set(ordered))))
         outs.append(ordered)
     # Each row reads nothing but its limb variable, `arg2` and the live-in.
     ins = []
-    for i in range(4):
+    for i in range(n):
         local = set()
         free = []
         for st in allsegs[i]:
@@ -665,52 +690,55 @@ def split_rows(fn):
             if r not in local and r not in tfree:
                 tfree.append(r)
         local.update(stmt_defs(st))
-    if tfree != outs[3]:
-        refuse(fn, fn, "the tail reads %s, expected row 3's outputs %s in that order"
-               % (tfree, outs[3]))
-    return {"limb": limb, "prefix_order": prefix_order, "rows": segs[:4], "tail": tail,
+    if tfree != outs[n - 1]:
+        refuse(fn, fn, "the tail reads %s, expected row %d's outputs %s in that order"
+               % (tfree, n - 1, outs[n - 1]))
+    return {"limb": limb, "prefix_order": prefix_order, "rows": segs[:n], "tail": tail,
             "outs": outs, "ins": ins, "bname": other_in}
 
 
 def shape(fn, rows):
     """Canonical forms of the prefix, rows and tail."""
     b = rows["bname"]
+    n = len(rows["rows"])
     out = {"prefix": rows["prefix_order"]}
-    for i in range(4):
+    for i in range(n):
         ai = rows["limb"][i]
         out["row%d" % i] = canonical(rows["rows"][i], rows["ins"][i], ai, rows["outs"][i], b)
-    out["tail"] = canonical(rows["tail"], rows["outs"][3], None, [], b)
+    out["tail"] = canonical(rows["tail"], rows["outs"][n - 1], None, [], b)
     return out
 
 
 def check_rows(fn):
-    """Rows 1, 2 and 3 are one statement sequence up to renaming. Returns the
+    """Rows 1 to n-1 are one statement sequence up to renaming. Returns the
     split and a one-line description for the report."""
     rows = split_rows(fn)
     sh = shape(fn, rows)
-    for i in (2, 3):
+    n = len(rows["rows"])
+    for i in range(2, n):
         if sh["row%d" % i] != sh["row1"]:
             refuse(fn, fn, "row %d is not row 1 up to renaming" % i)
-    starts = ", ".join("row %d: %d statements" % (i, len(rows["rows"][i])) for i in range(4))
-    return rows, sh, ("%s: rows 1-3 are the same statement sequence up to renaming "
-                      "(%s; tail: %d statements)" % (fn, starts, len(rows["tail"])))
+    starts = ", ".join("row %d: %d statements" % (i, len(rows["rows"][i])) for i in range(n))
+    return rows, sh, ("%s: rows 1-%d are the same statement sequence up to renaming "
+                      "(%s; tail: %d statements)" % (fn, n - 1, starts, len(rows["tail"])))
 
 
 def lean_acc_lets(names, src):
-    """`let n := src.lo[j]` for the four limbs, then `let n := src.hi`."""
-    lines = ["  let %s := %s.lo[%d]" % (names[j], src, j) for j in range(4)]
-    lines.append("  let %s := %s.hi" % (names[4], src))
+    """`let n := src.lo[j]` for the limbs, then `let n := src.hi`."""
+    n = len(names) - 1
+    lines = ["  let %s := %s.lo[%d]" % (names[j], src, j) for j in range(n)]
+    lines.append("  let %s := %s.hi" % (names[n], src))
     return lines
 
 
 def lean_acc_result(names):
-    return "  { lo := #v[%s], hi := %s }" % (", ".join(names[:4]), names[4])
+    n = len(names) - 1
+    return "  { lo := #v[%s], hi := %s }" % (", ".join(names[:n]), names[n])
 
 
 def lean_row(fn, rows, i):
     """Row `i` as a `let` chain. Row 0 reads `a[0]` and `b`; later rows read
     the accumulator `acc`, the limb `ai` and `b`."""
-    spec = FUNCS[fn]
     lines, outs, res = lean_lines(fn, rows["rows"][i], "cmovznz")
     pre = []
     if i == 0:
@@ -726,7 +754,7 @@ def lean_tail(fn, rows):
     lines, outs, res = lean_lines(fn, rows["tail"], "cmovznz")
     if sorted(outs) != list(range(spec["limbs"])) or res is not None:
         refuse(fn, spec["out"], "every limb must be written exactly once")
-    pre = lean_acc_lets(rows["outs"][3], "r")
+    pre = lean_acc_lets(rows["outs"][-1], "r")
     return "\n".join(pre + lines + ["  #v[%s]" % ", ".join(outs[k] for k in range(spec["limbs"]))])
 
 
@@ -734,45 +762,33 @@ def src_sha(prefix):
     return hashlib.sha256(read_src(prefix).encode("utf-8")).hexdigest()
 
 
-def render_module():
-    mul_rows, mul_shape, _ = check_rows(MUL)
-    sq_rows, sq_shape, _ = check_rows(SQUARE)
-    if sq_shape != mul_shape:
-        refuse(SQUARE, SQUARE, "p256Square is not p256Mul with arg1 in place of arg2 "
-               "(the prefix, rows and tail must agree up to renaming)")
-    for fn in CHECKED:
-        check_read_before_write(fn)
-    def chain(b):
-        return ("p256MulRow (p256MulRow (p256MulRow (p256MulRow0 a %s) a[1] %s) a[2] %s) a[3] %s"
-                % (b, b, b, b))
-    shas = "".join("    %-18s sha256 %s\n" % (fn + "Src", src_sha(fn)) for fn in CHECKED)
-    return """/-
+TEMPLATE = """/-
   AUTO-GENERATED by tools/shallow-go.py -- do not edit by hand.
 
-  The shallow references for fiat's `p256CmovznzU64`, `p256Mul`, `p256Square`,
-  `p256Add`, `p256Sub` and `p256Selectznz`
-  (crypto/internal/fips140/nistec/fiat/p256_fiat64.go at go1.24.7),
+  The shallow references for fiat's `%(c)sCmovznzU64`, `%(c)sMul`, `%(c)sSquare`,
+  `%(c)sAdd`, `%(c)sSub` and `%(c)sSelectznz`
+  (crypto/internal/fips140/nistec/fiat/%(c)s_fiat64.go at go1.24.7),
   translated one statement at a time, in source order, from the normalized
   bodies in GoFips140Lean/Phase1/NistecFiatSrc.lean. Regenerate with
   `tools/shallow-go.py --emit`; `--check` fails if this file is not what the
   script writes now.
 
-%s
+%(shas)s
   Each `bits.Mul64`, `Add64` and `Sub64` is `Go.Arith.mul64`, `add64` and
   `sub64`, the functions the evaluator's declared stand-ins are bound to. A
   `var x uint64` produces no `let`: the script checks that the next statement
   assigns `x`.
 
-  `p256Mul` is split into four Montgomery rows and a tail. Row 0 is the first
+  `%(c)sMul` is split into %(nw)s Montgomery rows and a tail. Row 0 is the first
   `bits.Mul64` run up to the next limb of `arg1`; row 1 is emitted once as
-  `p256MulRow`, after the script has checked that rows 2 and 3 are the same
-  statements up to renaming of variables. A row returns the `Acc 4` that
-  fiat's live variables form after it: four limbs (the accumulator after the
-  low word is dropped) and a top word. `p256Square` is checked to be
-  `p256Mul` with `arg1` in place of `arg2`, and is the same rows on `(a, a)`.
+  `%(c)sMulRow`, after the script has checked that rows %(later)s are the same
+  statements up to renaming of variables. A row returns the `Acc %(n)d` that
+  fiat's live variables form after it: %(nw)s limbs (the accumulator after the
+  low word is dropped) and a top word. `%(c)sSquare` is checked to be
+  `%(c)sMul` with `arg1` in place of `arg2`, and is the same rows on `(a, a)`.
 
   Every function takes the conditional move as a parameter (`...With`); fiat's
-  `p256CmovznzU64` computes a mask, while the generic arithmetic states its
+  `%(c)sCmovznzU64` computes a mask, while the generic arithmetic states its
   results with `Go.Arith.cmov`, and the two agree for a condition of 0 or 1.
   The functions without `With` use `cmov`.
 
@@ -782,87 +798,110 @@ def render_module():
 -/
 import GoFips140Lean.Arith.Montgomery
 
-namespace %s
+namespace %(ns)s
 
 open Go.Arith
 
-/-- fiat's `p256CmovznzU64`: `arg2` when `arg1` is 0 and `arg3` when it is 1,
+/-- fiat's `%(c)sCmovznzU64`: `arg2` when `arg1` is 0 and `arg3` when it is 1,
     by a mask. -/
-def p256CmovznzU64Ref (arg1 arg2 arg3 : UInt64) : UInt64 :=
-%s
+def %(c)sCmovznzU64Ref (arg1 arg2 arg3 : UInt64) : UInt64 :=
+%(cmov)s
 
-/-- fiat's `p256Mul`, the first row: the first limb of `a` times `b`, reduced.
+/-- fiat's `%(c)sMul`, the first row: the first limb of `a` times `b`, reduced.
     The accumulator is zero. -/
-def p256MulRow0 (a b : Vector UInt64 4) : Acc 4 :=
-%s
+def %(c)sMulRow0 (a b : Vector UInt64 %(n)d) : Acc %(n)d :=
+%(row0)s
 
-/-- fiat's `p256Mul`, one of the rows for limbs 1 to 3 of `a`: the limb `ai`
+/-- fiat's `%(c)sMul`, one of the rows for limbs 1 to %(last)d of `a`: the limb `ai`
     times `b` added into `acc`, reduced, with the low word dropped. -/
-def p256MulRow (acc : Acc 4) (ai : UInt64) (b : Vector UInt64 4) : Acc 4 :=
-%s
+def %(c)sMulRow (acc : Acc %(n)d) (ai : UInt64) (b : Vector UInt64 %(n)d) : Acc %(n)d :=
+%(row)s
 
-/-- fiat's `p256Mul` from the final subtraction on, with the conditional move
-    `cmovznz` in place of `p256CmovznzU64`. -/
-def p256MulTail (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
-    (r : Acc 4) : Vector UInt64 4 :=
-%s
+/-- fiat's `%(c)sMul` from the final subtraction on, with the conditional move
+    `cmovznz` in place of `%(c)sCmovznzU64`. -/
+def %(c)sMulTail (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
+    (r : Acc %(n)d) : Vector UInt64 %(n)d :=
+%(tail)s
 
-/-- fiat's `p256Mul` on the limbs of its two inputs, with the conditional
-    move `cmovznz` in place of `p256CmovznzU64`. -/
-def p256MulRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
-    (a b : Vector UInt64 4) : Vector UInt64 4 :=
-  p256MulTail cmovznz (%s)
+/-- fiat's `%(c)sMul` on the limbs of its two inputs, with the conditional
+    move `cmovznz` in place of `%(c)sCmovznzU64`. -/
+def %(c)sMulRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
+    (a b : Vector UInt64 %(n)d) : Vector UInt64 %(n)d :=
+  %(c)sMulTail cmovznz (%(chainb)s)
 
-/-- fiat's `p256Mul`, with the generic `cmov` as the conditional move. -/
-def p256MulRef (a b : Vector UInt64 4) : Vector UInt64 4 :=
-  p256MulRefWith cmov a b
+/-- fiat's `%(c)sMul`, with the generic `cmov` as the conditional move. -/
+def %(c)sMulRef (a b : Vector UInt64 %(n)d) : Vector UInt64 %(n)d :=
+  %(c)sMulRefWith cmov a b
 
-/-- fiat's `p256Square`, with the conditional move `cmovznz` in place of
-    `p256CmovznzU64`. -/
-def p256SquareRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
-    (a : Vector UInt64 4) : Vector UInt64 4 :=
-  p256MulTail cmovznz (%s)
+/-- fiat's `%(c)sSquare`, with the conditional move `cmovznz` in place of
+    `%(c)sCmovznzU64`. -/
+def %(c)sSquareRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
+    (a : Vector UInt64 %(n)d) : Vector UInt64 %(n)d :=
+  %(c)sMulTail cmovznz (%(chaina)s)
 
-/-- fiat's `p256Square`, with the generic `cmov` as the conditional move. -/
-def p256SquareRef (a : Vector UInt64 4) : Vector UInt64 4 :=
-  p256SquareRefWith cmov a
+/-- fiat's `%(c)sSquare`, with the generic `cmov` as the conditional move. -/
+def %(c)sSquareRef (a : Vector UInt64 %(n)d) : Vector UInt64 %(n)d :=
+  %(c)sSquareRefWith cmov a
 
-/-- fiat's `p256Add`, with the conditional move `cmovznz` in place of
-    `p256CmovznzU64`. -/
-def p256AddRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
-    (a b : Vector UInt64 4) : Vector UInt64 4 :=
-%s
+/-- fiat's `%(c)sAdd`, with the conditional move `cmovznz` in place of
+    `%(c)sCmovznzU64`. -/
+def %(c)sAddRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
+    (a b : Vector UInt64 %(n)d) : Vector UInt64 %(n)d :=
+%(add)s
 
-/-- fiat's `p256Add`, with the generic `cmov` as the conditional move. -/
-def p256AddRef (a b : Vector UInt64 4) : Vector UInt64 4 :=
-  p256AddRefWith cmov a b
+/-- fiat's `%(c)sAdd`, with the generic `cmov` as the conditional move. -/
+def %(c)sAddRef (a b : Vector UInt64 %(n)d) : Vector UInt64 %(n)d :=
+  %(c)sAddRefWith cmov a b
 
-/-- fiat's `p256Sub`, with the conditional move `cmovznz` in place of
-    `p256CmovznzU64`. -/
-def p256SubRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
-    (a b : Vector UInt64 4) : Vector UInt64 4 :=
-%s
+/-- fiat's `%(c)sSub`, with the conditional move `cmovznz` in place of
+    `%(c)sCmovznzU64`. -/
+def %(c)sSubRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
+    (a b : Vector UInt64 %(n)d) : Vector UInt64 %(n)d :=
+%(sub)s
 
-/-- fiat's `p256Sub`, with the generic `cmov` as the conditional move. -/
-def p256SubRef (a b : Vector UInt64 4) : Vector UInt64 4 :=
-  p256SubRefWith cmov a b
+/-- fiat's `%(c)sSub`, with the generic `cmov` as the conditional move. -/
+def %(c)sSubRef (a b : Vector UInt64 %(n)d) : Vector UInt64 %(n)d :=
+  %(c)sSubRefWith cmov a b
 
-/-- fiat's `p256Selectznz`, with the conditional move `cmovznz` in place of
-    `p256CmovznzU64`: `x` when `c` is 0 and `y` when it is 1, limb by limb. -/
-def p256SelectznzRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
-    (c : UInt64) (x y : Vector UInt64 4) : Vector UInt64 4 :=
-%s
+/-- fiat's `%(c)sSelectznz`, with the conditional move `cmovznz` in place of
+    `%(c)sCmovznzU64`: `x` when `c` is 0 and `y` when it is 1, limb by limb. -/
+def %(c)sSelectznzRefWith (cmovznz : UInt64 → UInt64 → UInt64 → UInt64)
+    (c : UInt64) (x y : Vector UInt64 %(n)d) : Vector UInt64 %(n)d :=
+%(select)s
 
-/-- fiat's `p256Selectznz`, with the generic `cmov` as the conditional move. -/
-def p256SelectznzRef (c : UInt64) (x y : Vector UInt64 4) : Vector UInt64 4 :=
-  p256SelectznzRefWith cmov c x y
+/-- fiat's `%(c)sSelectznz`, with the generic `cmov` as the conditional move. -/
+def %(c)sSelectznzRef (c : UInt64) (x y : Vector UInt64 %(n)d) : Vector UInt64 %(n)d :=
+  %(c)sSelectznzRefWith cmov c x y
 
-end %s
-""" % (shas, NAMESPACE, lean_body(CMOV, None),
-       lean_row(MUL, mul_rows, 0), lean_row(MUL, mul_rows, 1), lean_tail(MUL, mul_rows),
-       chain("b"), chain("a"),
-       lean_body(ADD, "cmovznz"), lean_body(SUB, "cmovznz"), lean_body(SELECT, "cmovznz"),
-       NAMESPACE)
+end %(ns)s
+"""
+
+
+def render_module():
+    """The module for the curve `configure` last selected."""
+    n = N
+    mul_rows, mul_shape, _ = check_rows(MUL)
+    sq_rows, sq_shape, _ = check_rows(SQUARE)
+    if sq_shape != mul_shape:
+        refuse(SQUARE, SQUARE, "%s is not %s with arg1 in place of arg2 "
+               "(the prefix, rows and tail must agree up to renaming)" % (SQUARE, MUL))
+    for fn in CHECKED:
+        check_read_before_write(fn)
+
+    def chain(b):
+        e = "%sMulRow0 a %s" % (CURVE, b)
+        for i in range(1, n):
+            e = "%sMulRow (%s) a[%d] %s" % (CURVE, e, i, b)
+        return e
+    later = "2 and 3" if n == 4 else "2 to %d" % (n - 1)
+    shas = "".join("    %-18s sha256 %s\n" % (fn + "Src", src_sha(fn)) for fn in CHECKED)
+    return TEMPLATE % {
+        "c": CURVE, "n": n, "nw": NUMWORD[n], "later": later, "last": n - 1,
+        "ns": NAMESPACE, "shas": shas, "cmov": lean_body(CMOV, None),
+        "row0": lean_row(MUL, mul_rows, 0), "row": lean_row(MUL, mul_rows, 1),
+        "tail": lean_tail(MUL, mul_rows), "chainb": chain("b"), "chaina": chain("a"),
+        "add": lean_body(ADD, "cmovznz"), "sub": lean_body(SUB, "cmovznz"),
+        "select": lean_body(SELECT, "cmovznz")}
 
 
 def report():
@@ -880,32 +919,42 @@ def main():
     g.add_argument("--emit", action="store_true")
     g.add_argument("--check", action="store_true")
     g.add_argument("--print", action="store_true")
+    ap.add_argument("--curve", choices=[c for c, _ in CURVES],
+                    help="only this curve (default: all four)")
     a = ap.parse_args()
-    try:
-        text = render_module()
-        lines = report()
-    except Refused as e:
-        sys.exit(str(e))
-    log = sys.stderr if a.print else sys.stdout
-    for l in lines:
-        print("shallow-go: " + l, file=log)
-    if a.print:
-        sys.stdout.write(text)
-    elif a.emit:
-        with open(OUT, "w", encoding="utf-8") as f:
-            f.write(text)
-        print("shallow-go: wrote %s" % os.path.relpath(OUT, ROOT))
-    else:
+    bad = []
+    for curve, n in CURVES:
+        if a.curve and curve != a.curve:
+            continue
+        configure(curve, n)
         try:
-            with open(OUT, encoding="utf-8") as f:
-                have = f.read()
-        except FileNotFoundError:
-            sys.exit("shallow-go: %s is missing; run tools/shallow-go.py --emit"
-                     % os.path.relpath(OUT, ROOT))
-        if have != text:
-            sys.exit("shallow-go: %s is stale; run tools/shallow-go.py --emit"
-                     % os.path.relpath(OUT, ROOT))
-        print("shallow-go: %s is current" % os.path.relpath(OUT, ROOT))
+            text = render_module()
+            lines = report()
+        except Refused as e:
+            sys.exit(str(e))
+        log = sys.stderr if a.print else sys.stdout
+        for l in lines:
+            print("shallow-go: " + l, file=log)
+        rel = os.path.relpath(OUT, ROOT)
+        if a.print:
+            sys.stdout.write(text)
+        elif a.emit:
+            with open(OUT, "w", encoding="utf-8") as f:
+                f.write(text)
+            print("shallow-go: wrote %s" % rel)
+        else:
+            try:
+                with open(OUT, encoding="utf-8") as f:
+                    have = f.read()
+            except FileNotFoundError:
+                bad.append("shallow-go: %s is missing; run tools/shallow-go.py --emit" % rel)
+                continue
+            if have != text:
+                bad.append("shallow-go: %s is stale; run tools/shallow-go.py --emit" % rel)
+                continue
+            print("shallow-go: %s is current" % rel)
+    if bad:
+        sys.exit("\n".join(bad))
 
 
 if __name__ == "__main__":
