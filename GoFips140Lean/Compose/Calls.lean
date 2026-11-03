@@ -49,9 +49,6 @@ def StubSound (prog : Program) (stubs : List (String × Stub)) : Prop :=
     ∀ (n : Nat) (args : List GoValue) (st : State) r, s n args st = some r →
       r = invoke prog (callWith prog n) f args st
 
-theorem stubbed_zero (prog : Program) (stubs : List (String × Stub)) :
-    stubbed prog stubs 0 = callWith prog 0 := rfl
-
 /-- With sound stubs, the patched calls are the program's calls, at every
     fuel. -/
 theorem stubbed_eq {prog : Program} {stubs : List (String × Stub)} (h : StubSound prog stubs)

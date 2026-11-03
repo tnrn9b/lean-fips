@@ -720,7 +720,6 @@ THEOREMS=(
   "Go.Compose.setNth?_self"
   "Go.Compose.setNth?_setNth?"
   "Go.Compose.stubbed_eq"
-  "Go.Compose.stubbed_zero"
   "Go.Compose.u64Args_sim"
   "Go.Compose.unsnoc?_concat"
   "Go.Compose.updVar_mapFs"
@@ -736,9 +735,6 @@ THEOREMS=(
   "Go.Gate.P256Any.BinCanon.ea"
   "Go.Gate.P256Any.BinCanon.eb"
   "Go.Gate.P256Any.addK"
-  "Go.Gate.P256Any.add_stub_sound"
-  "Go.Gate.P256Any.bin_sound"
-  "Go.Gate.P256Any.bind_some_inv"
   "Go.Gate.P256Any.canon_add_ab"
   "Go.Gate.P256Any.canon_add_ab_lit"
   "Go.Gate.P256Any.canon_add_all"
@@ -783,37 +779,15 @@ THEOREMS=(
   "Go.Gate.P256Any.canon_sub_ea_lit"
   "Go.Gate.P256Any.canon_sub_eb"
   "Go.Gate.P256Any.canon_sub_eb_lit"
-  "Go.Gate.P256Any.fuel_two"
-  "Go.Gate.P256Any.limbsOf?_eq"
-  "Go.Gate.P256Any.mapM_u64"
-  "Go.Gate.P256Any.mapV_elementValue"
-  "Go.Gate.P256Any.mapVs_elementValues"
-  "Go.Gate.P256Any.mapVs_u64"
   "Go.Gate.P256Any.mulK"
-  "Go.Gate.P256Any.mul_stub_sound"
   "Go.Gate.P256Any.p256ElemStubs_sound"
   "Go.Gate.P256Any.p256ElemStubs_sound_link"
   "Go.Gate.P256Any.p256PointFns_lookup_none_eq"
   "Go.Gate.P256Any.p256Prog_lookup"
   "Go.Gate.P256Any.p256_fragProg"
   "Go.Gate.P256Any.p256_fragProg_eq"
-  "Go.Gate.P256Any.readElem_eq"
-  "Go.Gate.P256Any.readsAll_read"
-  "Go.Gate.P256Any.rootsOk2"
-  "Go.Gate.P256Any.rootsOk3"
   "Go.Gate.P256Any.selectK"
-  "Go.Gate.P256Any.select_stub_sound"
-  "Go.Gate.P256Any.sound_of_canon"
-  "Go.Gate.P256Any.square_stub_sound"
-  "Go.Gate.P256Any.stub2_parts"
-  "Go.Gate.P256Any.stub2_sound"
-  "Go.Gate.P256Any.stub3_parts"
-  "Go.Gate.P256Any.stub3_sound"
-  "Go.Gate.P256Any.stubSelect_sound"
-  "Go.Gate.P256Any.stubs_lookup"
   "Go.Gate.P256Any.subK"
-  "Go.Gate.P256Any.sub_stub_sound"
-  "Go.Gate.P256Any.un_sound"
   # The nistec point formulas (Spec/Fp.lean, Spec/RCB.lean, Spec/Curve.lean):
   # Algorithms 4, 5 and 6 of eprint 2015/1060 with their closed forms by
   # grind, the maps that carry an invariant and a decoding through them, and
@@ -822,6 +796,11 @@ THEOREMS=(
   # operations abstract, the harness lemmas, and the decoded theorems.
   "Go.Gate.P256Points.addAffine0_lit"
   "Go.Gate.P256Points.addAffine1_lit"
+  "Go.Gate.P256Points.addAffine_alias"
+  "Go.Gate.P256Points.addAffine_alias0_lit"
+  "Go.Gate.P256Points.addAffine_alias1_lit"
+  "Go.Gate.P256Points.addAffine_alias_obs"
+  "Go.Gate.P256Points.addAffine_alias_run"
   "Go.Gate.P256Points.addAffine_correct"
   "Go.Gate.P256Points.addAffine_obs"
   "Go.Gate.P256Points.addAffine_run"
@@ -2351,7 +2330,10 @@ mkdir -p .build
 # parallel `lake build GoFips140Lean Tests` then finds each of them built and
 # runs only the lighter modules side by side. Started from a stale build
 # without this step, that parallel build overlapped several heavy modules and
-# passed 16 GB.
+# passed 16 GB. With SERIAL_BUILD=1 in the environment, tools/build-heavy.sh
+# also builds every other module one at a time, and the parallel build below
+# finds nothing left to do: the way to run this gate from a cold build on a
+# machine with many cores and 16 GB (see tools/build-heavy.sh).
 echo "axiom gate: building the heavy modules one at a time"
 heavy_out="$(tools/build-heavy.sh 2>&1)" || {
   echo "axiom gate: FAILED to build the heavy modules"; echo "$heavy_out"; exit 1

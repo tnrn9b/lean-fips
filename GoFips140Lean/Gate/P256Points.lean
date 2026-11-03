@@ -24,8 +24,10 @@ eprint 2015/1060 applied to the decoded inputs (GoFips140Lean/Spec/RCB.lean):
 | `a.Projective()` | (x, y, 1) |
 | `q.AddAffine(p1, a, inf)`, inf ∈ {0, 1} | `p1` if inf = 1, Algorithm 5 (`rcbAddMixed`) if inf = 0 |
 
-The aliased calls `q.Add(q, q)`, `q.Add(q, p)`, `q.Double(q)` and
-`p.Select(p1, p, c)` (the table lookup's) are stated as well.
+The aliased calls Go's scalar multiplication makes are stated as well:
+`q.Add(q, p)`, `q.Double(q)`, `p.Select(p1, p, c)` (the table lookup's) and
+`p.AddAffine(p, a, inf)` (`ScalarBaseMult`'s). `q.Add(q, q)`, which Go does
+not make, is stated too.
 
 ## How
 
@@ -906,6 +908,88 @@ theorem addAffine_correct (q P : MPoint 4) (A : MAffine 4) (inf : Int64) (hinf :
       c256.decP R = if inf = 1 then c256.decP P
         else rcbAddMixed c256.bF (c256.decP P) (c256.dec A.x) (c256.dec A.y) := by
   refine ⟨_, addAffine_run q P A inf hinf, ?_⟩
+  by_cases hi : inf = 1
+  · simp only [hi, ite_eq_left]
+    exact ⟨h1, by simp⟩
+  · simp only [hi, ite_eq_right, not_false_eq_true]
+    exact addMixedL_dec P A h1 h2
+
+/-! `p.AddAffine(p, a, inf)`, the receiver aliased with `p1`, as
+  `ScalarBaseMult` calls it (`p.AddAffine(p, t, selIsZero)`). Operand 0 is
+  the receiver and `p1`, operand 1 is `a`. Every coordinate of `p1` is read
+  into a new Element before the three `Select`s write the receiver, and each
+  `Select` reads the coordinate it writes. -/
+
+#guard obs 3 (runNistecS p256ElemStubs Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.AddAffine"
+    ([0, 0, 1].map (GoValue.hptr · []) ++ [.i64 0]) [ptP (tp 13), affA (ta 25)]) ==
+  some (some (.hptr 0 []), [ptP (addMixedL (tp 13) (ta 25)), affA (ta 25), bVal])
+#guard obs 3 (Phase1.Nistec.runNistec Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.AddAffine"
+    ([0, 0, 1].map (GoValue.hptr · []) ++ [.i64 0]) [ptP (tp 13), affA (ta 25)]) ==
+  some (some (.hptr 0 []), [ptP (addMixedL (tp 13) (ta 25)), affA (ta 25), bVal])
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+kernel_rfl addAffine_alias0_lit : ∀ (Fm : V → V → V) (Fq : V → V) (Fa Fs : V → V → V) (P : MPoint 4) (A : MAffine 4),
+    obs 3 (runNistecS (stubsF (eta2 Fm) (eta1 Fq) (eta2 Fa) (eta2 Fs)) Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.AddAffine"
+      ([0, 0, 1].map (GoValue.hptr · []) ++ [.i64 0]) [ptP (etaP P), affA (etaA A)]) =
+    some (some (.hptr 0 []), [ptP (selP 0 (etaP P) (addMixedLF (eta2 Fm) (eta2 Fa) (eta2 Fs) (etaP P) (etaA A))),
+      affA (etaA A), bVal])
+
+#guard obs 3 (runNistecS p256ElemStubs Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.AddAffine"
+    ([0, 0, 1].map (GoValue.hptr · []) ++ [.i64 1]) [ptP (tp 13), affA (ta 25)]) ==
+  some (some (.hptr 0 []), [ptP (tp 13), affA (ta 25), bVal])
+#guard obs 3 (Phase1.Nistec.runNistec Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.AddAffine"
+    ([0, 0, 1].map (GoValue.hptr · []) ++ [.i64 1]) [ptP (tp 13), affA (ta 25)]) ==
+  some (some (.hptr 0 []), [ptP (tp 13), affA (ta 25), bVal])
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+kernel_rfl addAffine_alias1_lit : ∀ (Fm : V → V → V) (Fq : V → V) (Fa Fs : V → V → V) (P : MPoint 4) (A : MAffine 4),
+    obs 3 (runNistecS (stubsF (eta2 Fm) (eta1 Fq) (eta2 Fa) (eta2 Fs)) Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.AddAffine"
+      ([0, 0, 1].map (GoValue.hptr · []) ++ [.i64 1]) [ptP (etaP P), affA (etaA A)]) =
+    some (some (.hptr 0 []), [ptP (selP 1 (etaP P) (addMixedLF (eta2 Fm) (eta2 Fa) (eta2 Fs) (etaP P) (etaA A))),
+      affA (etaA A), bVal])
+
+-- The condition 0 is not 1 (used by `decide` below).
+#guard (0 : Int64) != 1
+
+theorem addAffine_alias_obs (P : MPoint 4) (A : MAffine 4) (inf : Int64) (hinf : inf = 0 ∨ inf = 1) :
+    obs 3 (Phase1.Nistec.runNistec Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.AddAffine"
+      ([0, 0, 1].map (GoValue.hptr · []) ++ [.i64 inf]) [ptP P, affA A]) =
+    some (some (.hptr 0 []), [ptP (if inf = 1 then P else addMixedL P A), affA A, bVal]) := by
+  rw [runNistec_eq_S p256ElemStubs_sound, p256ElemStubs_eq]
+  rcases hinf with rfl | rfl
+  · have h := addAffine_alias0_lit fmul fsq fadd fsub P A
+    simp only [etaP_eq, etaA_eq, eta2_eq, eta1_eq, selP_zero] at h
+    rw [ite_eq_right (by decide)]
+    exact h
+  · have h := addAffine_alias1_lit fmul fsq fadd fsub P A
+    simp only [etaP_eq, etaA_eq, eta2_eq, eta1_eq, selP_one] at h
+    rw [ite_eq_left rfl]
+    exact h
+
+/-- `p.AddAffine(p, a, inf)` on any limbs, inf ∈ {0, 1}. -/
+theorem addAffine_alias_run (P : MPoint 4) (A : MAffine 4) (inf : Int64) (hinf : inf = 0 ∨ inf = 1) :
+    Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 "P256Point.AddAffine"
+      [ptP P, affA A] [0, 0, 1] [.i64 inf] =
+      some [ptP (if inf = 1 then P else addMixedL P A), affA A] := by
+  refine nCall_of_obs (r0 := 0) ?_ ?_ ?_ ?_
+  · exact addAffine_alias_obs P A inf hinf
+  · simp only [List.length_cons, List.length_nil]
+  · rfl
+  · exact fun hp => by simp [List.mapM_cons, affA, viewOf_ptP, viewOf_affV]
+
+/-- `p.AddAffine(p, a, inf)`, inf ∈ {0, 1}, coordinates below p: `p` as it
+    was if inf = 1, Algorithm 5 of the decoded `p` and `a` if inf = 0. -/
+theorem addAffine_alias (P : MPoint 4) (A : MAffine 4) (inf : Int64) (hinf : inf = 0 ∨ inf = 1)
+    (h1 : c256.LtP P) (h2 : c256.LtA A) :
+    ∃ R : MPoint 4,
+      Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 "P256Point.AddAffine"
+        [ptP P, affA A] [0, 0, 1] [.i64 inf] = some [ptP R, affA A] ∧
+      c256.LtP R ∧
+      c256.decP R = if inf = 1 then c256.decP P
+        else rcbAddMixed c256.bF (c256.decP P) (c256.dec A.x) (c256.dec A.y) := by
+  refine ⟨_, addAffine_alias_run P A inf hinf, ?_⟩
   by_cases hi : inf = 1
   · simp only [hi, ite_eq_left]
     exact ⟨h1, by simp⟩

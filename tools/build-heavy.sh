@@ -50,6 +50,19 @@
 # test module, so the library list always goes first. Keep the comment above
 # in step.
 #
+# SERIAL MODE. With SERIAL_BUILD=1 in the environment, after the heavy
+# modules the script also builds every other module of the selected
+# libraries (`lib`: GoFips140Lean and DSLean; `tests`: Tests; none: all
+# three), and every project module they import, one `lake build M` at a time
+# in import order, so that each `lean` process runs alone. The parallel build
+# that follows then has nothing left to do. Use it from a cold build on a
+# machine whose cores outnumber its memory: on the 12-core development Mac
+# the parallel `lake build GoFips140Lean Tests` passes 16 GB with about a
+# dozen modules of 1.4-3.4 GB side by side (NOTES.md, "Build time").
+# `SERIAL_BUILD=1 tools/check-axioms.sh` passes the flag through. The import
+# order is read from the `import` lines by python3. Without the flag (CI
+# sets none) nothing changes.
+#
 # This script does not call any memory watchdog; CI has none. Locally, run it
 # under one, as every other lake invocation.
 
@@ -70,9 +83,9 @@ HEAVY_TESTS=(
 )
 
 case "${1:-}" in
-  lib)   HEAVY=("${HEAVY_LIB[@]}") ;;
-  tests) HEAVY=("${HEAVY_TESTS[@]}") ;;
-  "")    HEAVY=("${HEAVY_LIB[@]}" "${HEAVY_TESTS[@]}") ;;
+  lib)   HEAVY=("${HEAVY_LIB[@]}"); LIBS=(GoFips140Lean DSLean) ;;
+  tests) HEAVY=("${HEAVY_TESTS[@]}"); LIBS=(Tests) ;;
+  "")    HEAVY=("${HEAVY_LIB[@]}" "${HEAVY_TESTS[@]}"); LIBS=(GoFips140Lean DSLean Tests) ;;
   *)     echo "usage: tools/build-heavy.sh [lib|tests]" >&2; exit 2 ;;
 esac
 
@@ -84,3 +97,54 @@ for m in "${HEAVY[@]}"; do
   fi
 done
 echo "build-heavy: ${#HEAVY[@]} heavy modules built one at a time"
+
+[[ "${SERIAL_BUILD:-}" == 1 ]] || exit 0
+
+# Every module of the libraries named as arguments (a library `L` is `L.lean`,
+# if present, and every file under `L/`), with the project modules they
+# import, in import order: each module after everything it imports.
+module_order() {
+  python3 - "$@" <<'EOF'
+import os, re, sys
+def path(m): return m.replace(".", "/") + ".lean"
+def imports(m):
+    out = []
+    for line in open(path(m), encoding="utf-8"):
+        s = re.match(r"\s*import\s+(\S+)", line)
+        if s and os.path.isfile(path(s.group(1))):
+            out.append(s.group(1))
+    return out
+roots = []
+for lib in sys.argv[1:]:
+    if os.path.isfile(lib + ".lean"):
+        roots.append(lib)
+    for d, _, fs in os.walk(lib):
+        for f in fs:
+            if f.endswith(".lean"):
+                roots.append(os.path.join(d, f)[:-5].replace(os.sep, "."))
+done, order = set(), []
+def visit(m):
+    if m in done: return
+    done.add(m)
+    for i in sorted(imports(m)): visit(i)
+    order.append(m)
+for m in sorted(roots): visit(m)
+print("\n".join(order))
+EOF
+}
+
+order="$(module_order "${LIBS[@]}")" || { echo "build-heavy: FAILED to read the import order" >&2; exit 1; }
+n=0
+while read -r m; do
+  [[ -z "$m" ]] && continue
+  skip=0
+  for h in "${HEAVY[@]}"; do [[ "$m" == "$h" ]] && skip=1; done
+  (( skip )) && continue
+  echo "build-heavy: lake build $m"
+  if ! lake build "$m" < /dev/null; then
+    echo "build-heavy: FAILED to build $m" >&2
+    exit 1
+  fi
+  n=$((n + 1))
+done <<< "$order"
+echo "build-heavy: SERIAL_BUILD=1: $n further modules built one at a time"
