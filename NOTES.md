@@ -1038,7 +1038,10 @@ processes sampled once a second:
 | `lake test` (everything built) | 2 s | — |
 | tools/check-axioms.sh (everything built) | 570 s | 1.45 GB |
 
-That is 25 min 26 s of building and 35 min 23 s in all, at 9.25 GB peak.
+That is 25 min 26 s of building, and the five rows sum to 2098 s (34 min
+58 s) at 9.25 GB peak. The whole run took 35 min 23 s: the other 25 s are
+the measuring script's own pauses, 5 s around each step to start and stop
+the memory sampler, with no `lean` or `lake` running.
 The slowest of the 155 were Tests/TablesKAT.lean (82 s), Gate/P224Any.lean
 (51 s), Gate/P256Any.lean (49 s), Fips140/Subtle.lean (43 s) and
 Tests/SlicesKAT.lean (31 s); the new Tests/NistecFormulaKAT.lean and
@@ -6724,10 +6727,10 @@ below p. Decoded out of the Montgomery domain, its result is:
 
 The aliased calls Go makes are stated as well: `q.Add(q, q)`,
 `q.Add(q, p2)`, `q.Add(p1, q)` (P-224 and P-384), `q.Double(q)`, and the
-table lookup's `p.Select(p1, p, c)`. P-256 has ten such theorems and P-224
-and P-384 eight each; the tables are in "The P-256 points, at the level of
-formulas" and "The P-224 and P-384 points, at the level of formulas". They
-rest on:
+table lookup's `p.Select(p1, p, c)`. In all, P-256 has ten point
+theorems, and P-224 and P-384 eight each (aliased forms included); the
+tables are in "The P-256 points, at the level of formulas" and "The P-224
+and P-384 points, at the level of formulas". They rest on:
 
 - **the specification**, GoFips140Lean/Spec/RCB.lean: each algorithm once,
   line for line, with its closed form proved by `grind`;
@@ -7109,8 +7112,12 @@ and requires both to catch it:
 
 1. **The build.** The bug is planted in a copy of the repository, made with
    its build directory (copy-on-write on APFS, 1.3 s), and the module it is
-   in is rebuilt there. The file is then restored, so each bug is planted
-   alone; the repository is never written.
+   in is rebuilt there. The build counts as catching the bug only if it
+   reports an error in the planted file within the declaration the bug is
+   meant to break (the closed form, `c256.b_ok` or the guard before it, or
+   `select_correct`); a failure anywhere else counts as not caught, which a
+   scratch run with the wrong declaration named confirmed. The file is then
+   restored, so each bug is planted alone; the repository is never written.
 2. **The known answers.** The agreement section is copied into a scratch
    file with the same bug and run. For a bug in an algorithm, the scratch
    file carries its own copy of Spec/RCB.lean's algorithms (everything

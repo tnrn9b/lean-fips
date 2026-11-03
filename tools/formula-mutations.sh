@@ -8,7 +8,9 @@
 # 1. The build. The bug is planted in a copy of the repository, made with
 #    its build directory (copy-on-write where the file system allows it), and
 #    the module it is planted in is rebuilt there. It is caught when that
-#    build fails. The file is then restored from the repository, so each bug
+#    build reports an error in the planted file inside the declaration the
+#    bug is expected to break (below); a failure anywhere else counts as not
+#    caught. The file is then restored from the repository, so each bug
 #    is planted alone. The repository itself is never written.
 #
 # 2. The known answers. The check of Tests/NistecFormulas.lean (the section
@@ -37,10 +39,11 @@
 #               (GoFips140Lean/Gate/P256Points.lean) for the build, and in the
 #               check's `Select` clause for the known answers
 #
-# A bug in an algorithm is caught by the build of GoFips140Lean.Spec.RCB (its
-# closed form no longer holds); the changed b by the build of
-# GoFips140Lean.Spec.Curve (`c256.b_ok` and the guard before it); the flipped
-# condition by the build of GoFips140Lean.Gate.P256Points.
+# The declarations expected to break: for a bug in an algorithm its closed
+# form in GoFips140Lean/Spec/RCB.lean (`rcbAdd_closed`, `rcbAddMixed_closed`,
+# `rcbDouble_closed`); for the changed b, `c256.b_ok` or the guard just
+# before it in GoFips140Lean/Spec/Curve.lean; for the flipped condition,
+# `select_correct` in GoFips140Lean/Gate/P256Points.lean.
 #
 # Requires the library built and Tests/NistecFormulaKAT.lean current
 # (tools/gen-formula-kat.py --check); the script builds the modules it uses.
@@ -121,12 +124,34 @@ bugs.append(("select-flip", "GoFips140Lean/Gate/P256Points.lean", "GoFips140Lean
              once(agree, "c.decP R == if k == 1 then c.decP P1 else c.decP P2",
                   "c.decP R == if k == 0 then c.decP P1 else c.decP P2", "select-flip")))
 
+# What each bug must break: the lines from a start marker through the end of
+# the named theorem (up to the next top-level command). The build counts as
+# catching the bug only if it reports an error on one of these lines.
+EXPECT = {
+    "add-op": ("theorem rcbAdd_closed ", "rcbAdd_closed"),
+    "mixed-op": ("theorem rcbAddMixed_closed ", "rcbAddMixed_closed"),
+    "double-op": ("theorem rcbDouble_closed ", "rcbDouble_closed"),
+    "c256-b": ("#guard c256.dec Go.Phase1.Nistec.Vars.p256BLimbs == c256.bF", "b_ok"),
+    "select-flip": ("theorem select_correct ", "select_correct"),
+}
+TOP = re.compile(r"^(theorem|lemma|def|abbrev|instance|example|#guard|#eval|end|namespace|section|"
+                 r"set_option|open|/--|/-!)\b")
+
+def span(text, marker, decl):
+    lines = text.split("\n")
+    lo = next(k for k, ln in enumerate(lines) if ln.startswith(marker))
+    d = next(k for k in range(lo, len(lines)) if re.match(rf"^theorem {re.escape(decl)}\b", lines[k]))
+    hi = next((k for k in range(d + 1, len(lines)) if TOP.match(lines[k])), len(lines)) - 1
+    return lo + 1, hi + 1          # 1-based, inclusive
+
 open(f"{tmp}/baseline.lean", "w").write(PRE + algs + agree)
 with open(f"{tmp}/bugs", "w") as f:
     for name, path, mod, planted, a, extra, ag in bugs:
         open(f"{tmp}/{name}.planted", "w").write(planted)
         open(f"{tmp}/{name}.lean", "w").write(PRE + extra + a + ag)
-        f.write(f"{name} {path} {mod}\n")
+        marker, decl = EXPECT[name]
+        lo, hi = span(planted, marker, decl)
+        f.write(f"{name} {path} {mod} {decl} {lo} {hi}\n")
 PY
 
 scratch() {
@@ -147,13 +172,22 @@ BAD=0
 # select-flip first: a failed build of Spec.Curve or Spec.RCB may leave the
 # copy to rebuild their dependents, P256Points among them.
 for name in select-flip add-op mixed-op double-op c256-b; do
-  read -r _ path mod < <(grep "^$name " "$TMP/bugs")
+  read -r _ path mod decl lo hi < <(grep "^$name " "$TMP/bugs")
   cp "$TMP/$name.planted" "$COPY/$path"
   if (cd "$COPY" && lake build "$mod") > "$TMP/$name.build" 2>&1; then
     BUILD="NOT CAUGHT: $mod builds"; BAD=1
   else
-    ERR="$(grep -m1 -o 'error[^:]*: .*' "$TMP/$name.build" | cut -c1-90 || true)"
-    BUILD="caught by the build of $mod (${ERR:-no error line})"
+    # An error must be reported in the planted file, on a line of `decl`
+    # (or of the guard before it): any other failure is not this bug's.
+    HIT="$(grep -o "error[^:]*: $path:[0-9]*:[0-9]*: .*" "$TMP/$name.build" \
+           | awk -F: -v lo="$lo" -v hi="$hi" '{ for (i = 1; i < NF; i++) if ($i ~ /\.lean$/) {
+               if ($(i + 1) + 0 >= lo && $(i + 1) + 0 <= hi) { print; exit } } }' || true)"
+    if [[ -n "$HIT" ]]; then
+      BUILD="caught by the build of $mod, in $decl (lines $lo-$hi): $(echo "$HIT" | cut -c1-80)"
+    else
+      ERR="$(grep -m1 -o 'error[^:]*: .*' "$TMP/$name.build" | cut -c1-90 || true)"
+      BUILD="NOT CAUGHT: $mod fails, but not in $decl (lines $lo-$hi of $path): ${ERR:-no error line}"; BAD=1
+    fi
   fi
   cp "$ROOT/$path" "$COPY/$path"
   scratch "$name"
