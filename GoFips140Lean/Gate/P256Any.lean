@@ -1,6 +1,7 @@
 import GoFips140Lean.Go.KernelRfl
 import GoFips140Lean.Compose.Calls
 import GoFips140Lean.Compose.Reloc
+import GoFips140Lean.Gate.ElemAny
 import GoFips140Lean.Gate.P256
 import GoFips140Lean.Phase1.NistecProg
 
@@ -41,98 +42,13 @@ namespace Go.Gate.P256Any
 
 open Go Go.Compose Go.Arith Go.Phase1.NistecFiat Go.Phase1.P256Ref Go.Gate.P256Rows
 
-/-! ## The stub -/
+/-! ## The stub
 
-/-- The five Element methods. -/
-inductive ElemOp
-  | mul | square | add | sub | select
+The stubs and the canonical state are the curve-independent ones of
+GoFips140Lean/Gate/ElemAny.lean, under their names here as well. -/
 
-/-- The limbs of the Element at heap location `(c, q)`, if one is there. -/
-def readElem (n : Nat) (st : State) (c : Nat) (q : List Step) : Option (Vector UInt64 n) :=
-  (readPath (.arr st.heap) (.idx c :: q)).bind (limbsOf? n)
-
-/-- `st` with the Element at heap location `(c, q)` replaced by `v`.
-
-    It writes with `modP … (fun _ => some …)`, a put with no same-kind check,
-    not with `writePath`. The two agree here: every stub reads the receiver as
-    an Element (`readElem`) before it writes, so the old value has the new
-    one's kind, and `writePath` is `modP` with that check
-    (`writePath_eq_modP`). The soundness proof does not rely on this
-    informally: `sound_of_canon` shows that the heap `writeElem` gives is
-    the one the body's limb-by-limb `writePath` writes leave. -/
-def writeElem {n : Nat} (st : State) (c : Nat) (q : List Step) (v : Vector UInt64 n) : Option State :=
-  match modP (.arr st.heap) (.idx c :: q) (fun _ => some (elementValue v)) with
-  | some (.arr h) => some { st with heap := h }
-  | _ => none
-
-/-- Any two heap locations of the list are the same or disjoint. -/
-def rootsOk : List (Nat × List Step) → Bool
-  | [] => true
-  | (c, q) :: rs =>
-      rs.all (fun (c', q') => ((c, q) == (c', q')) || disj (.idx c :: q) (.idx c' :: q')) &&
-        rootsOk rs
-
-/-- The stub for a method of two Element operands that writes `F a b` into
-    its receiver (`Mul`, `Add`, `Sub`). -/
-def stub3 (n : Nat) (F : Vector UInt64 n → Vector UInt64 n → Vector UInt64 n) : Stub :=
-  fun fuel args st =>
-    if fuel < 2 then none
-    else
-      match args with
-      | [.hptr ce qe, .hptr ca qa, .hptr cb qb] =>
-        if rootsOk [(ce, qe), (ca, qa), (cb, qb)] then do
-          let _ ← readElem n st ce qe
-          let a ← readElem n st ca qa
-          let b ← readElem n st cb qb
-          let st' ← writeElem st ce qe (F a b)
-          some (.ok (some (.hptr ce qe), st'))
-        else none
-      | _ => none
-
-/-- The stub for a method of one Element operand that writes `F a` into its
-    receiver (`Square`). -/
-def stub2 (n : Nat) (F : Vector UInt64 n → Vector UInt64 n) : Stub :=
-  fun fuel args st =>
-    if fuel < 2 then none
-    else
-      match args with
-      | [.hptr ce qe, .hptr ca qa] =>
-        if rootsOk [(ce, qe), (ca, qa)] then do
-          let _ ← readElem n st ce qe
-          let a ← readElem n st ca qa
-          let st' ← writeElem st ce qe (F a)
-          some (.ok (some (.hptr ce qe), st'))
-        else none
-      | _ => none
-
-/-- The stub for `v.Select(a, b, cond)`, for `cond` 0 or 1: the receiver
-    becomes `modSelect cond b a`, so `a` when `cond = 1` and `b` when
-    `cond = 0`. -/
-def stubSelect (n : Nat) : Stub :=
-  fun fuel args st =>
-    if fuel < 2 then none
-    else
-      match args with
-      | [.hptr cv qv, .hptr ca qa, .hptr cb qb, .i64 c] =>
-        if rootsOk [(cv, qv), (ca, qa), (cb, qb)] && c.toUInt64.toNat ≤ 1 then do
-          let _ ← readElem n st cv qv
-          let a ← readElem n st ca qa
-          let b ← readElem n st cb qb
-          let st' ← writeElem st cv qv (modSelect c.toUInt64 b a)
-          some (.ok (some (.hptr cv qv), st'))
-        else none
-      | _ => none
-
-/-- The stub for the Element method `op` of a curve with modulus `p` and
-    Montgomery constant `m'`. See the header. The receiver is written with
-    `writeElem`, a `modP` put rather than `writePath`; see `writeElem` for
-    why that is the body's write. -/
-def elemStub {n : Nat} (p : Vector UInt64 n) (m' : UInt64) : ElemOp → Stub
-  | .mul => stub3 n (montMul p m')
-  | .square => stub2 n (montSquare p m')
-  | .add => stub3 n (modAdd p)
-  | .sub => stub3 n (modSub p)
-  | .select => stubSelect n
+export Go.Gate.ElemAny (ElemOp readElem writeElem rootsOk stub3 stub2 stubSelect elemStub
+  canon canonIs)
 
 /-- The P-256 stubs: the five Element methods, at `p = Curves.p256.p`, `m' = 1`. -/
 def p256ElemStubs : List (String × Stub) :=
@@ -157,72 +73,35 @@ kernel_rfl p256_fragProg_eq : fragProg p256LinkProg p256FragNames = true
 
 theorem p256_fragProg : FragProg p256LinkProg p256FragNames := FragProg.of_check p256_fragProg_eq
 
-/-! ## The canonical state -/
-
-/-- The canonical state: no frames, an empty environment, the operands in
-    heap cells 0, 1, …, and the real state's store and package variables. -/
-def canon (s : Store) (g : List (String × Nat)) (cells : List GoValue) : State :=
-  { env := [], store := s, frames := [], heap := cells, globals := g }
-
-/-- Whether a run returned `ret` and left exactly the heap `cells`, an empty
-    environment and no frames: the shape every canonical run below has. -/
-def canonIs (r : Except GoPanic (Option GoValue × State)) (ret : GoValue) (cells : List GoValue) : Bool :=
-  match r with
-  | .ok (some v, st) => v == ret && st.heap == cells && st.env == [] && st.frames == []
-  | _ => false
-
 /-! ## Elements are left alone by relocation -/
 
-theorem mapVs_u64 (ρ : Reloc) : ∀ (l : List UInt64), mapVs ρ (l.map .u64) = l.map .u64
-  | [] => rfl
-  | _ :: l => by simp [mapVs, mapV, mapVs_u64 ρ l]
+theorem mapVs_u64 (ρ : Reloc) : ∀ (l : List UInt64), mapVs ρ (l.map .u64) = l.map .u64 :=
+  ElemAny.mapVs_u64 ρ
 
 theorem mapV_elementValue (ρ : Reloc) {n : Nat} (v : Vector UInt64 n) :
-    mapV ρ (elementValue v) = elementValue v := by
-  simp [elementValue, mapV, mapFs, mapVs_u64]
+    mapV ρ (elementValue v) = elementValue v :=
+  ElemAny.mapV_elementValue ρ v
 
 theorem mapVs_elementValues (ρ : Reloc) {n : Nat} : ∀ (vs : List (Vector UInt64 n)),
-    mapVs ρ (vs.map elementValue) = vs.map elementValue
-  | [] => rfl
-  | v :: vs => by simp [mapVs, mapV_elementValue, mapVs_elementValues ρ vs]
+    mapVs ρ (vs.map elementValue) = vs.map elementValue :=
+  ElemAny.mapVs_elementValues ρ
 
 theorem mapM_u64 : ∀ (es : List GoValue) (ws : List UInt64),
-    es.mapM (fun | .u64 w => some w | _ => none) = some ws → es = ws.map .u64
-  | [], ws, h => by simp at h; subst h; rfl
-  | e :: es, ws, h => by
-      rw [List.mapM_cons] at h
-      cases e with
-      | u64 w =>
-        cases hm : es.mapM (fun | .u64 w => some w | _ => none) with
-        | none => simp [hm] at h
-        | some ws' => simp [hm] at h; subst h; simp [mapM_u64 es ws' hm]
-      | _ => simp at h
+    es.mapM (fun | .u64 w => some w | _ => none) = some ws → es = ws.map .u64 :=
+  ElemAny.mapM_u64
 
 theorem bind_some_inv {α β : Type} {o : Option α} {F : α → Option β} {v : β}
-    (h : o.bind F = some v) : ∃ a, o = some a ∧ F a = some v := by
-  cases o <;> simp_all
+    (h : o.bind F = some v) : ∃ a, o = some a ∧ F a = some v :=
+  ElemAny.bind_some_inv h
 
 theorem limbsOf?_eq {n : Nat} {w : GoValue} {v : Vector UInt64 n} (h : limbsOf? n w = some v) :
-    w = elementValue v := by
-  unfold limbsOf? at h
-  split at h
-  · rename_i es
-    simp only [Option.bind_eq_bind] at h
-    obtain ⟨ws, hws, h2⟩ := bind_some_inv h
-    have hes : es = ws.map .u64 := mapM_u64 es ws hws
-    split at h2
-    · simp only [Option.some.injEq] at h2; subst h2; subst hes
-      simp [elementValue]
-    · simp at h2
-  · simp at h
+    w = elementValue v :=
+  ElemAny.limbsOf?_eq h
 
 theorem readElem_eq {n : Nat} {st : State} {c : Nat} {q : List Step} {v : Vector UInt64 n}
     (h : readElem n st c q = some v) :
-    readPath (.arr st.heap) (.idx c :: q) = some (elementValue v) := by
-  unfold readElem at h
-  cases hr : readPath (.arr st.heap) (.idx c :: q) with
-  | none => simp [hr] at h
-  | some w => simp only [hr, Option.bind_some] at h; rw [limbsOf?_eq h]
+    readPath (.arr st.heap) (.idx c :: q) = some (elementValue v) :=
+  ElemAny.readElem_eq h
 
 /-! ## From a canonical run to the real one -/
 
@@ -242,50 +121,9 @@ theorem sound_of_canon (n : Nat) (st : State) (f : String) (hf : p256FragNames.c
         .ok (some (.hptr 0 []), canon st.store st.globals cells')) :
     ∃ h, writeElem st c0 q0 newv = some { st with heap := h } ∧
       invoke p256LinkProg (callWith p256LinkProg n) f (cargs.map (mapV ⟨st.frames.length, R⟩)) st =
-        .ok (some (.hptr c0 q0), { st with heap := h }) := by
-  let ρ : Reloc := ⟨st.frames.length, R⟩
-  obtain ⟨fn, hfn, hb⟩ := p256_fragProg f hf
-  have hpaths : ρ.paths = R.map fun r => .idx r.1 :: r.2 := rfl
-  have hlen' : (vs.map elementValue).length = R.length := by simp [hlen]
-  have hput : putAll (.arr st.heap) ρ.paths (vs.map elementValue) = some (.arr st.heap) := by
-    refine putAll_self _ _ _ (by simp [hpaths, hlen]) ?_
-    intro i Q c hQ hc
-    rw [hpaths, nth?_map] at hQ
-    rw [nth?_map] at hc
-    cases hri : nth? R i with
-    | none => simp [hri] at hQ
-    | some rc =>
-      cases hvi : nth? vs i with
-      | none => simp [hvi] at hc
-      | some v =>
-        simp only [hri, hvi, Option.map_some, Option.some.injEq] at hQ hc
-        subst hQ; subst hc
-        exact hread i rc v hri hvi
-  obtain ⟨H', hinv, hput'⟩ := invoke_top p256_fragProg n f fn hfn hb st R (vs.map elementValue) cargs
-    (by rw [← hpaths] at hd; exact hd) hlen' (by rw [mapVs_elementValues]; exact hput) hk
-  have hcells' : mapVs ρ cells' = cells' := by
-    have h1 := setNth?_mapVs ρ (vs.map elementValue) 0 (elementValue newv)
-    rw [mapVs_elementValues, mapV_elementValue, hset] at h1
-    simp only [Option.map_some, Option.some.injEq] at h1
-    exact h1.symm
-  have hput'' : putAll (.arr st.heap) ρ.paths cells' = some (.arr H') := by
-    have := hput'; simp only [canon] at this; rwa [hcells'] at this
-  obtain ⟨c, hc0⟩ : ∃ c, nth? (vs.map elementValue) 0 = some c := by
-    cases vs with
-    | nil => simp [setNth?] at hset
-    | cons v _ => exact ⟨_, rfl⟩
-  obtain ⟨v'', cs', hm, hcs, hpa⟩ :=
-    putAll_mod ρ.paths (vs.map elementValue) (.arr st.heap) (.arr st.heap) 0 (.idx c0 :: q0) c
-      (elementValue newv) (fun _ => some (elementValue newv)) (by rw [hpaths]; exact hd) hput
-      (by rw [hpaths, nth?_map, hR0]; rfl) hc0 rfl
-  rw [hset] at hcs; cases hcs
-  rw [hput''] at hpa; cases hpa
-  refine ⟨H', by simp [writeElem, hm], ?_⟩
-  rw [hinv]
-  simp only [canon, Option.map_some]
-  have : mapV ρ (.hptr 0 []) = .hptr c0 q0 := by
-    simp only [mapV, Reloc.cell]; rw [show ρ.roots = R from rfl, hR0]; simp
-  rw [this]
+        .ok (some (.hptr c0 q0), { st with heap := h }) :=
+  ElemAny.sound_of_canon p256_fragProg n st f hf R vs cargs newv c0 q0 hR0 hd hlen hread
+    cells' hset hk
 
 private def tv (k : UInt64) : Vector UInt64 4 := #v[k, k + 1, k + 2, k + 3]
 
@@ -296,6 +134,7 @@ private def tv (k : UInt64) : Vector UInt64 4 := #v[k, k + 1, k + 2, k + 3]
   (.hptr 0 []) [elementValue (montMul Curves.p256.p 1 (tv 5) (tv 9)), elementValue (tv 5),
     elementValue (tv 9)]
 
+-- BEGIN GENERATED by tools/gen-elem-any.py (canonical runs); do not edit by hand
 /-! ## The canonical runs
 
   Each is first run on concrete limbs (`#guard`), then checked by the
@@ -767,26 +606,18 @@ theorem canon_square_ea (m : Nat) (s : Store) (g : List (String × Nat)) (a : Ve
     = .ok (some (.hptr 0 []), canon s g [elementValue (montSquare Curves.p256.p 1 a)]) := by
   have h := canon_square_ea_lit m s g a[0] a[1] a[2] a[3]
   rwa [← vec4_eta a, square_refWith_cmov, square_eq] at h
-
+-- END GENERATED
 
 /-! ## Soundness of the stubs -/
 
 /-- Every listed root holds the matching Element of `vs`. -/
-def readsAll (st : State) : List (Nat × List Step) → List (Vector UInt64 4) → Prop
-  | [], [] => True
-  | rc :: R, v :: vs => readElem 4 st rc.1 rc.2 = some v ∧ readsAll st R vs
-  | _, _ => False
+abbrev readsAll (st : State) : List (Nat × List Step) → List (Vector UInt64 4) → Prop :=
+  ElemAny.readsAll 4 st
 
 theorem readsAll_read (st : State) : ∀ (R : List (Nat × List Step)) (vs : List (Vector UInt64 4)),
     readsAll st R vs → ∀ i rc v, nth? R i = some rc → nth? vs i = some v →
-      readPath (.arr st.heap) (.idx rc.1 :: rc.2) = some (elementValue v)
-  | [], [], _, _, _, _, hi, _ => by simp [nth?] at hi
-  | [], _ :: _, h, _, _, _, _, _ => h.elim
-  | _ :: _, [], h, _, _, _, _, _ => h.elim
-  | rc :: R, w :: vs, h, 0, rc', v, hi, hv => by
-      simp only [nth?, Option.some.injEq] at hi hv; subst hi; subst hv
-      exact readElem_eq h.1
-  | _ :: R, _ :: vs, h, i + 1, rc', v, hi, hv => readsAll_read st R vs h.2 i rc' v hi hv
+      readPath (.arr st.heap) (.idx rc.1 :: rc.2) = some (elementValue v) :=
+  ElemAny.readsAll_read st
 
 /-- The five canonical runs of a method of two operands, one for each way its
     three pointers can coincide. -/
@@ -821,18 +652,12 @@ structure BinCanon (f : String) (F : Vector UInt64 4 → Vector UInt64 4 → Vec
 theorem rootsOk3 {P0 P1 P2 : Nat × List Step} (h : rootsOk [P0, P1, P2] = true) :
     (P0 = P1 ∨ disj (.idx P0.1 :: P0.2) (.idx P1.1 :: P1.2) = true) ∧
     (P0 = P2 ∨ disj (.idx P0.1 :: P0.2) (.idx P2.1 :: P2.2) = true) ∧
-    (P1 = P2 ∨ disj (.idx P1.1 :: P1.2) (.idx P2.1 :: P2.2) = true) := by
-  obtain ⟨c0, q0⟩ := P0; obtain ⟨c1, q1⟩ := P1; obtain ⟨c2, q2⟩ := P2
-  simp only [rootsOk, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
-    Bool.or_eq_true, beq_iff_eq] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+    (P1 = P2 ∨ disj (.idx P1.1 :: P1.2) (.idx P2.1 :: P2.2) = true) :=
+  ElemAny.rootsOk3 h
 
 theorem rootsOk2 {P0 P1 : Nat × List Step} (h : rootsOk [P0, P1] = true) :
-    P0 = P1 ∨ disj (.idx P0.1 :: P0.2) (.idx P1.1 :: P1.2) = true := by
-  obtain ⟨c0, q0⟩ := P0; obtain ⟨c1, q1⟩ := P1
-  simp only [rootsOk, List.all_cons, List.all_nil, Bool.and_true, Bool.or_eq_true,
-    beq_iff_eq] at h
-  exact h
+    P0 = P1 ∨ disj (.idx P0.1 :: P0.2) (.idx P1.1 :: P1.2) = true :=
+  ElemAny.rootsOk2 h
 
 /-- A method of two operands, answered by its stub, is its run. -/
 theorem bin_sound {f : String} {F : Vector UInt64 4 → Vector UInt64 4 → Vector UInt64 4}
@@ -844,64 +669,9 @@ theorem bin_sound {f : String} {F : Vector UInt64 4 → Vector UInt64 4 → Vect
     (hb : readElem 4 st cb qb = some b) (hw : writeElem st ce qe (F a b) = some st') :
     Except.ok (some (.hptr ce qe), st') =
       invoke p256LinkProg (callWith p256LinkProg (m + 2)) f
-        ([.hptr ce qe, .hptr ca qa, .hptr cb qb] ++ extra) st := by
-  have fin : ∀ (R : List (Nat × List Step)) (vs : List (Vector UInt64 4)) (cargs : List GoValue)
-      (cells' : List GoValue), nth? R 0 = some (ce, qe) →
-      pwDisj (R.map fun r => .idx r.1 :: r.2) = true → vs.length = R.length → readsAll st R vs →
-      setNth? (vs.map elementValue) 0 (elementValue (F a b)) = some cells' →
-      invoke p256LinkProg (callWith p256LinkProg (m + 2)) f cargs
-        (canon st.store st.globals (vs.map elementValue)) =
-          .ok (some (.hptr 0 []), canon st.store st.globals cells') →
-      cargs.map (mapV ⟨st.frames.length, R⟩) = [.hptr ce qe, .hptr ca qa, .hptr cb qb] ++ extra →
-      Except.ok (some (.hptr ce qe), st') =
-        invoke p256LinkProg (callWith p256LinkProg (m + 2)) f
-          ([.hptr ce qe, .hptr ca qa, .hptr cb qb] ++ extra) st := by
-    intro R vs cargs cells' hR0 hd hlen hr hset hk hargs
-    obtain ⟨h, hw', hinv⟩ := sound_of_canon (m + 2) st f hf R vs cargs (F a b) ce qe hR0 hd hlen
-      (readsAll_read st R vs hr) cells' hset hk
-    rw [hw] at hw'; cases hw'
-    rw [← hargs, hinv]
-  obtain ⟨h01, h02, h12⟩ := rootsOk3 hok
-  by_cases e01 : (ce, qe) = (ca, qa) <;> by_cases e02 : (ce, qe) = (cb, qb) <;>
-    by_cases e12 : (ca, qa) = (cb, qb)
-  · -- all three the same
-    simp only [Prod.mk.injEq] at e01 e02; obtain ⟨rfl, rfl⟩ := e01; obtain ⟨rfl, rfl⟩ := e02
-    rw [he] at ha hb; cases ha; cases hb
-    exact fin [(ce, qe)] [e] ([.hptr 0 [], .hptr 0 [], .hptr 0 []] ++ extra) _ rfl
-      (by simp [pwDisj]) rfl ⟨he, trivial⟩ rfl (K.all (m) st.store st.globals e)
-      (by simp [hx, mapV, Reloc.cell, nth?])
-  · exact absurd (e01.symm.trans e02) e12
-  · exact absurd (e01.trans e12) e02
-  · -- the receiver is the first operand
-    have d02 := h02.resolve_left e02
-    simp only [Prod.mk.injEq] at e01; obtain ⟨rfl, rfl⟩ := e01
-    rw [he] at ha; cases ha
-    exact fin [(ce, qe), (cb, qb)] [e, b] ([.hptr 0 [], .hptr 0 [], .hptr 1 []] ++ extra) _ rfl
-      (by simp [pwDisj, d02]) rfl ⟨he, hb, trivial⟩ rfl (K.ea m st.store st.globals e b)
-      (by simp [hx, mapV, Reloc.cell, nth?])
-  · exact absurd (e02.trans e12.symm) e01
-  · -- the receiver is the second operand
-    have d01 := h01.resolve_left e01
-    simp only [Prod.mk.injEq] at e02; obtain ⟨rfl, rfl⟩ := e02
-    rw [he] at hb; cases hb
-    exact fin [(ce, qe), (ca, qa)] [e, a] ([.hptr 0 [], .hptr 1 [], .hptr 0 []] ++ extra) _ rfl
-      (by simp [pwDisj, d01]) rfl ⟨he, ha, trivial⟩ rfl (K.eb m st.store st.globals a e)
-      (by simp [hx, mapV, Reloc.cell, nth?])
-  · -- the two operands are the same
-    have d01 := h01.resolve_left e01
-    simp only [Prod.mk.injEq] at e12; obtain ⟨rfl, rfl⟩ := e12
-    rw [ha] at hb; cases hb
-    exact fin [(ce, qe), (ca, qa)] [e, a] ([.hptr 0 [], .hptr 1 [], .hptr 1 []] ++ extra) _ rfl
-      (by simp [pwDisj, d01]) rfl ⟨he, ha, trivial⟩ rfl (K.ab m st.store st.globals e a)
-      (by simp [hx, mapV, Reloc.cell, nth?])
-  · -- all distinct
-    have d01 := h01.resolve_left e01
-    have d02 := h02.resolve_left e02
-    have d12 := h12.resolve_left e12
-    exact fin [(ce, qe), (ca, qa), (cb, qb)] [e, a, b]
-      ([.hptr 0 [], .hptr 1 [], .hptr 2 []] ++ extra) _ rfl
-      (by simp [pwDisj, d01, d02, d12]) rfl ⟨he, ha, hb, trivial⟩ rfl
-      (K.distinct m st.store st.globals e a b) (by simp [hx, mapV, Reloc.cell, nth?])
+        ([.hptr ce qe, .hptr ca qa, .hptr cb qb] ++ extra) st :=
+  ElemAny.bin_sound p256_fragProg hf ⟨K.1, K.2, K.3, K.4, K.5⟩ hx m st ce ca cb qe qa qb e a b
+    st' hok he ha hb hw
 
 /-- A method of one operand (`Square`), answered by its stub, is its run. -/
 theorem un_sound {f : String} {F : Vector UInt64 4 → Vector UInt64 4}
@@ -919,31 +689,8 @@ theorem un_sound {f : String} {F : Vector UInt64 4 → Vector UInt64 4}
     (he : readElem 4 st ce qe = some e) (ha : readElem 4 st ca qa = some a)
     (hw : writeElem st ce qe (F a) = some st') :
     Except.ok (some (.hptr ce qe), st') =
-      invoke p256LinkProg (callWith p256LinkProg (m + 2)) f [.hptr ce qe, .hptr ca qa] st := by
-  have fin : ∀ (R : List (Nat × List Step)) (vs : List (Vector UInt64 4)) (cargs : List GoValue)
-      (cells' : List GoValue), nth? R 0 = some (ce, qe) →
-      pwDisj (R.map fun r => .idx r.1 :: r.2) = true → vs.length = R.length → readsAll st R vs →
-      setNth? (vs.map elementValue) 0 (elementValue (F a)) = some cells' →
-      invoke p256LinkProg (callWith p256LinkProg (m + 2)) f cargs
-        (canon st.store st.globals (vs.map elementValue)) =
-          .ok (some (.hptr 0 []), canon st.store st.globals cells') →
-      cargs.map (mapV ⟨st.frames.length, R⟩) = [.hptr ce qe, .hptr ca qa] →
-      Except.ok (some (.hptr ce qe), st') =
-        invoke p256LinkProg (callWith p256LinkProg (m + 2)) f [.hptr ce qe, .hptr ca qa] st := by
-    intro R vs cargs cells' hR0 hd hlen hr hset hk hargs
-    obtain ⟨h, hw', hinv⟩ := sound_of_canon (m + 2) st f hf R vs cargs (F a) ce qe hR0 hd hlen
-      (readsAll_read st R vs hr) cells' hset hk
-    rw [hw] at hw'; cases hw'
-    rw [← hargs, hinv]
-  by_cases e01 : (ce, qe) = (ca, qa)
-  · simp only [Prod.mk.injEq] at e01; obtain ⟨rfl, rfl⟩ := e01
-    rw [he] at ha; cases ha
-    exact fin [(ce, qe)] [e] ([.hptr 0 [], .hptr 0 []] ++ []) _ rfl (by simp [pwDisj]) rfl
-      ⟨he, trivial⟩ rfl (Ka m st.store st.globals e) (by simp [mapV, Reloc.cell, nth?])
-  · have d01 := (rootsOk2 hok).resolve_left e01
-    exact fin [(ce, qe), (ca, qa)] [e, a] ([.hptr 0 [], .hptr 1 []] ++ []) _ rfl
-      (by simp [pwDisj, d01]) rfl ⟨he, ha, trivial⟩ rfl (Kd m st.store st.globals e a)
-      (by simp [mapV, Reloc.cell, nth?])
+      invoke p256LinkProg (callWith p256LinkProg (m + 2)) f [.hptr ce qe, .hptr ca qa] st :=
+  ElemAny.un_sound p256_fragProg hf ⟨Kd, Ka⟩ m st ce ca qe qa e a st' hok he ha hw
 
 theorem mulK : BinCanon "P256Element.Mul" (montMul Curves.p256.p 1) [] :=
   ⟨canon_mul_distinct, canon_mul_ea, fun m s g a b => canon_mul_eb m s g b a, canon_mul_ab,
@@ -976,14 +723,8 @@ theorem stub3_parts {r : Except GoPanic (Option GoValue × State)}
         let st' ← writeElem st ce qe (F a b)
         some (Except.ok (some (GoValue.hptr ce qe), st'))) = some r) :
     ∃ e a b st', readElem 4 st ce qe = some e ∧ ga = some a ∧ gb = some b ∧
-      writeElem st ce qe (F a b) = some st' ∧ r = .ok (some (.hptr ce qe), st') := by
-  simp only [Option.bind_eq_bind] at h
-  obtain ⟨e, he, h⟩ := bind_some_inv h
-  obtain ⟨a, ha, h⟩ := bind_some_inv h
-  obtain ⟨b, hb, h⟩ := bind_some_inv h
-  obtain ⟨st', hw, h⟩ := bind_some_inv h
-  simp only [Option.some.injEq] at h
-  exact ⟨e, a, b, st', he, ha, hb, hw, h.symm⟩
+      writeElem st ce qe (F a b) = some st' ∧ r = .ok (some (.hptr ce qe), st') :=
+  ElemAny.stub3_parts h
 
 theorem stub2_parts {r : Except GoPanic (Option GoValue × State)}
     {ce : Nat} {qe : List Step} {st : State} {ga : Option (Vector UInt64 4)}
@@ -994,32 +735,16 @@ theorem stub2_parts {r : Except GoPanic (Option GoValue × State)}
         let st' ← writeElem st ce qe (F a)
         some (Except.ok (some (GoValue.hptr ce qe), st'))) = some r) :
     ∃ e a st', readElem 4 st ce qe = some e ∧ ga = some a ∧
-      writeElem st ce qe (F a) = some st' ∧ r = .ok (some (.hptr ce qe), st') := by
-  simp only [Option.bind_eq_bind] at h
-  obtain ⟨e, he, h⟩ := bind_some_inv h
-  obtain ⟨a, ha, h⟩ := bind_some_inv h
-  obtain ⟨st', hw, h⟩ := bind_some_inv h
-  simp only [Option.some.injEq] at h
-  exact ⟨e, a, st', he, ha, hw, h.symm⟩
+      writeElem st ce qe (F a) = some st' ∧ r = .ok (some (.hptr ce qe), st') :=
+  ElemAny.stub2_parts h
 
-theorem fuel_two {n : Nat} (h : ¬ n < 2) : ∃ m, n = m + 2 := ⟨n - 2, by omega⟩
+theorem fuel_two {n : Nat} (h : ¬ n < 2) : ∃ m, n = m + 2 := ElemAny.fuel_two h
 
 theorem stub3_sound {f : String} {F : Vector UInt64 4 → Vector UInt64 4 → Vector UInt64 4}
     (hf : p256FragNames.contains f = true) (K : BinCanon f F []) (n : Nat) (args : List GoValue)
     (st : State) r (h : stub3 4 F n args st = some r) :
-    r = invoke p256LinkProg (callWith p256LinkProg n) f args st := by
-  unfold stub3 at h
-  split at h
-  · cases h
-  · obtain ⟨m, rfl⟩ := fuel_two (by assumption)
-    split at h
-    next ce qe ca qa cb qb =>
-      split at h
-      next hok =>
-        obtain ⟨e, a, b, st', he, ha, hb, hw, rfl⟩ := stub3_parts h
-        simpa using bin_sound hf K (fun _ => rfl) m st ce ca cb qe qa qb e a b st' hok he ha hb hw
-      next => cases h
-    next => cases h
+    r = invoke p256LinkProg (callWith p256LinkProg n) f args st :=
+  ElemAny.stub3_sound p256_fragProg hf ⟨K.1, K.2, K.3, K.4, K.5⟩ n args st r h
 
 theorem stub2_sound {f : String} {F : Vector UInt64 4 → Vector UInt64 4}
     (hf : p256FragNames.contains f = true)
@@ -1032,38 +757,14 @@ theorem stub2_sound {f : String} {F : Vector UInt64 4 → Vector UInt64 4}
         (canon s g [elementValue a])
       = .ok (some (.hptr 0 []), canon s g [elementValue (F a)]))
     (n : Nat) (args : List GoValue) (st : State) r (h : stub2 4 F n args st = some r) :
-    r = invoke p256LinkProg (callWith p256LinkProg n) f args st := by
-  unfold stub2 at h
-  split at h
-  · cases h
-  · obtain ⟨m, rfl⟩ := fuel_two (by assumption)
-    split at h
-    next ce qe ca qa =>
-      split at h
-      next hok =>
-        obtain ⟨e, a, st', he, ha, hw, rfl⟩ := stub2_parts h
-        exact un_sound hf Kd Ka m st ce ca qe qa e a st' hok he ha hw
-      next => cases h
-    next => cases h
+    r = invoke p256LinkProg (callWith p256LinkProg n) f args st :=
+  ElemAny.stub2_sound p256_fragProg hf ⟨Kd, Ka⟩ n args st r h
 
 theorem stubSelect_sound (n : Nat) (args : List GoValue) (st : State) r
     (h : stubSelect 4 n args st = some r) :
-    r = invoke p256LinkProg (callWith p256LinkProg n) "P256Element.Select" args st := by
-  unfold stubSelect at h
-  split at h
-  · cases h
-  · obtain ⟨m, rfl⟩ := fuel_two (by assumption)
-    split at h
-    next cv qv ca qa cb qb c =>
-      split at h
-      next hcond =>
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
-        obtain ⟨e, a, b, st', he, ha, hb, hw, rfl⟩ :=
-          stub3_parts (F := fun a b => modSelect c.toUInt64 b a) h
-        exact bin_sound (by decide) (selectK c hcond.2) (fun _ => rfl) m st cv ca cb qv qa qb
-          e a b st' hcond.1 he ha hb hw
-      next => cases h
-    next => cases h
+    r = invoke p256LinkProg (callWith p256LinkProg n) "P256Element.Select" args st :=
+  ElemAny.stubSelect_sound p256_fragProg (by decide)
+    (fun c hc => let K := selectK c hc; ⟨K.1, K.2, K.3, K.4, K.5⟩) n args st r h
 
 theorem mul_stub_sound (n : Nat) (args : List GoValue) (st : State) r
     (h : elemStub Curves.p256.p 1 .mul n args st = some r) :
