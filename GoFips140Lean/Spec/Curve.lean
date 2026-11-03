@@ -120,6 +120,8 @@ end Curve
 
 /-! ## P-256 -/
 
+#guard 0 < 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
+
 /-- P-256: the prime and m' of GoFips140Lean/Arith/Curves.lean, R⁻¹ mod p,
     and b from FIPS 186-5 (§3.2.1.3). -/
 def c256 : Curve where
@@ -133,13 +135,21 @@ def c256 : Curve where
 
 namespace c256
 
+#guard val c256.pv == c256.p
+
 theorem pv_eq : val c256.pv = c256.p := by decide
 
 theorem val_p : val Curves.p256.p = c256.p := pv_eq
 
+#guard c256.p == 2 ^ 256 - 2 ^ 224 + 2 ^ 192 + 2 ^ 96 - 1
+
 theorem p_eq : c256.p = 2 ^ 256 - 2 ^ 224 + 2 ^ 192 + 2 ^ 96 - 1 := by decide
 
+#guard 2 ^ (64 * c256.limbs) * c256.rInv % c256.p == 1
+
 theorem rInv_ok : 2 ^ (64 * c256.limbs) * c256.rInv % c256.p = 1 := by decide
+
+#guard c256.b < c256.p
 
 theorem b_lt : c256.b < c256.p := by decide
 
@@ -172,8 +182,12 @@ theorem dec_modSub {a b : Vector UInt64 4} (ha : val a < c256.p) (hb : val b < c
   rw [val_p] at h
   exact ⟨by rw [h]; exact Nat.mod_lt _ c256.pos, c256.dec_of_sub hb h⟩
 
+#guard val Go.Phase1.Nistec.Vars.p256BLimbs < c256.p
+
 /-- `_p256B`, as Go's `p256B()` leaves it, is below p. -/
 theorem bLimbs_lt : val Go.Phase1.Nistec.Vars.p256BLimbs < c256.p := by decide
+
+#guard c256.dec Go.Phase1.Nistec.Vars.p256BLimbs == c256.bF
 
 /-- `_p256B` decodes to the FIPS 186-5 b. -/
 theorem b_ok : c256.dec Go.Phase1.Nistec.Vars.p256BLimbs = c256.bF := by decide
@@ -181,14 +195,22 @@ theorem b_ok : c256.dec Go.Phase1.Nistec.Vars.p256BLimbs = c256.bF := by decide
 /-- The limbs `One()` writes: R mod p, the Montgomery form of 1. -/
 def oneLimbs : Vector UInt64 4 := #v[1, 18446744069414584320, 18446744073709551615, 4294967294]
 
+#guard val oneLimbs < c256.p
+
 theorem oneLimbs_lt : val oneLimbs < c256.p := by decide
+
+#guard c256.dec oneLimbs == 1
 
 theorem dec_one : c256.dec oneLimbs = 1 := by decide
 
 /-- The limbs of `new(P256Element)`: zero. -/
 def zeroLimbs : Vector UInt64 4 := #v[0, 0, 0, 0]
 
+#guard val zeroLimbs < c256.p
+
 theorem zeroLimbs_lt : val zeroLimbs < c256.p := by decide
+
+#guard c256.dec zeroLimbs == 0
 
 theorem dec_zero : c256.dec zeroLimbs = 0 := by decide
 

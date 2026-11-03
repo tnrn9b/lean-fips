@@ -17,7 +17,9 @@
   `Fp p` (`rcbAdd`, `rcbAddMixed`, `rcbDouble`).
 
   The closed forms. Each coordinate of each algorithm over `Fp p` equals the
-  paper's polynomial for it (§3, the formulas the algorithms evaluate),
+  paper's polynomial for it (§3, the formulas the algorithms evaluate): for
+  mixed addition that is the addition polynomial with Z2 = 1, and for
+  doubling the doubling polynomials, whose Z3 is 8Y³Z,
   proved by `grind`'s ring solver (`rcbAdd_closed` and the others). A slip in
   transcribing a step would have to be matched by the same slip in the
   polynomial to go unnoticed.

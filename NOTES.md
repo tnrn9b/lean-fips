@@ -6620,7 +6620,7 @@ Here `b` is `c256.bF`, the FIPS 186-5 constant, and `c256.b_ok` shows that `_p25
 
 **The specification.** GoFips140Lean/Spec/RCB.lean transcribes Algorithms 4, 5 and 6 once each, line for line with the paper's step numbers. They are straight-line programs over any type with the operations given as arguments (`rcbAddWith` and the others). `rcbAdd`, `rcbAddMixed` and `rcbDouble` instantiate them at `Fp p` (Spec/Fp.lean, `Fin p`).
 
-`rcbAdd_closed`, `rcbAddMixed_closed` and `rcbDouble_closed` prove each coordinate equal to the paper's polynomial at a = -3, for every p > 0, by `grind`. Doubling's Z₃ is 8Y³Z. A planted change of a coefficient makes `grind` fail.
+`rcbAdd_closed`, `rcbAddMixed_closed` and `rcbDouble_closed` prove each coordinate equal to the paper's polynomial at a = -3, for every p > 0, by `grind`. For mixed addition the polynomial is the addition polynomial with Z₂ = 1; doubling's Z₃ is 8Y³Z.
 
 Spec/Curve.lean defines `Curve`, `dec` (val · R⁻¹ mod p) and the P-256 instance `c256`. Its constants are checked by `decide`. It also has `dec_montMul`, `dec_modAdd` and `dec_modSub`, and `MPoint`/`MAffine` for points as limbs.
 
@@ -6639,7 +6639,7 @@ Spec/Curve.lean defines `Curve`, `dec` (val · R⁻¹ mod p) and the P-256 insta
 **Guards.** Before each `kernel_rfl`, `#guard`s on concrete limbs check that two runs give its right-hand side at the real field operations: the stubbed run, and the real run in which every field call runs its fiat body. Both conditions are guarded for `Select`, `Negate` and `AddAffine`.
 
 Tests/NistecFormulas.lean checks the decoded specification against Go's known answers P256Point.Add/6, Double/1, AddAffine/1 and Negate/2. It also checks two counterexamples:
-- `Select` with condition 2 leaves neither operand.
+- `Select`, `Negate` and `AddAffine` with a flag of 2 leave neither outcome.
 - A coordinate equal to p is not below p, and decodes to 0.
 
 **Out of scope here.** The group law, scalar multiplication, the other three curves, and everything that runs Invert or Sqrt.

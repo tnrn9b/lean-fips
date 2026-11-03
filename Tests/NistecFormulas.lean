@@ -10,9 +10,9 @@ import GoFips140Lean.Gate.P256Points
      (2·G + affine G, infinity 0), with P256Point.Negate/2 for `Negate`.
      Each point is checked to be the value the harness builds from the
      vector's limbs (`nPoint`), and the run to give the vector's output.
-  2. A `Select` condition outside {0, 1} is not a choice: with c = 2 the
-     receiver ends up neither operand, which is why the theorems assume
-     c = 0 or c = 1.
+  2. A `Select` condition, `Negate` condition or `AddAffine` infinity flag
+     outside {0, 1} is not a choice: with 2 the result is neither of the
+     two outcomes, which is why the theorems assume 0 or 1.
   3. An input coordinate equal to p is not below p, so it does not satisfy
      the decoded theorems' hypothesis; it decodes to the same element as 0. -/
 
@@ -86,9 +86,12 @@ def aG : MAffine 4 := ⟨G.x, G.y⟩
   [ptP G] [0] [.i64 1] == some [ptP NegG]
 #guard c256.decP NegG == ⟨(c256.decP G).x, -(c256.decP G).y, (c256.decP G).z⟩
 
--- The specification is not trivially satisfied: 2·G is not G + G's
--- decoding with the operands of Add/6.
-#guard rcbAdd c256.bF (c256.decP G3) (c256.decP G) != c256.decP G2
+-- The guards above are not satisfied by any formula: with a different b,
+-- or with one operand changed (2·G for G), the specification no longer gives
+-- Go's output for Add/6.
+#guard rcbAdd (c256.bF + 1) (c256.decP G3) (c256.decP G) != c256.decP G3pG
+#guard rcbAdd c256.bF (c256.decP G3) (c256.decP G2) != c256.decP G3pG
+#guard rcbDouble (c256.bF + 1) (c256.decP G) != c256.decP G2
 
 /-! ## A `Select` condition of 2 is not a choice -/
 
@@ -103,6 +106,35 @@ def selectRecv (c : Int64) : Option GoValue :=
 #guard (selectRecv 2).isSome
 #guard selectRecv 2 != some (ptP G)
 #guard selectRecv 2 != some (ptP G2)
+
+/-! ## `Negate` and `AddAffine` with a flag of 2
+
+  Like `Select`, both use fiat's `Select` with the flag as its condition.
+  With 2 the run returns but chooses nothing: fiat's mask on 2 mixes the
+  operands' low bits. -/
+
+/-- `p.Negate(2)` on G. -/
+def negate2 : Option (List GoValue) :=
+  Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 "P256Point.Negate" [ptP G] [0] [.i64 2]
+
+#guard negate2.isSome
+#guard negate2 != some [ptP G]
+#guard negate2 != some [ptP NegG]
+-- What the run leaves: x and z unchanged, and y with -y's limbs except
+-- that each limb's low bit is y's.
+#guard negate2 == some [ptP ⟨G.x,
+  #v[2453807210370345460, 8409706065941633954, 3249199208764148955, 8830996910827872891], G.z⟩]
+
+/-- `q.AddAffine(2·G, aG, 2)`. -/
+def addAffine2 : Option (List GoValue) :=
+  Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 "P256Point.AddAffine"
+    [ptP Z, ptP G2, affA aG] [0, 1, 2] [.i64 2]
+
+-- The run returns, and the receiver is neither `p1` (flag 1) nor
+-- Algorithm 5's result (flag 0).
+#guard addAffine2.isSome
+#guard addAffine2 != some [ptP G2, ptP G2, affA aG]
+#guard addAffine2 != some [ptP G3, ptP G2, affA aG]
 
 /-! ## An input equal to p -/
 

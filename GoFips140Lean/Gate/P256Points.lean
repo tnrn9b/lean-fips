@@ -220,9 +220,6 @@ theorem nFresh_of_obs {f : String} {ops : List GoValue} {refs : List Nat} {extra
 /-- A P-256 point of values with coordinates the Elements `x`, `y`, `z`. -/
 def ptV (x y z : V) : GoValue := .strct [("x", elementValue x), ("y", elementValue y), ("z", elementValue z)]
 
-/-- A P-256 point of values from a triple of coordinates. -/
-def ptT (t : V × V × V) : GoValue := ptV t.1 t.2.1 t.2.2
-
 /-- The point `P` as the value Go holds. -/
 def ptP (P : MPoint 4) : GoValue := ptV P.x P.y P.z
 
@@ -231,11 +228,6 @@ def affV (x y : V) : GoValue := .strct [("x", elementValue x), ("y", elementValu
 
 /-- The affine point `A` as the value Go holds. -/
 def affA (A : MAffine 4) : GoValue := affV A.x A.y
-
-/-- The point whose coordinates are `modSelect c` of `t`'s and of `x`, `y`,
-    `z`: what three `Select`s leave. -/
-def selT (c : UInt64) (t : V × V × V) (x y z : V) : GoValue :=
-  ptV (modSelect c t.1 x) (modSelect c t.2.1 y) (modSelect c t.2.2 z)
 
 theorem viewOf_ptV (hp : List GoValue) (x y z : V) :
     Phase1.Nistec.viewOf hp (ptV x y z) = some (ptV x y z) := by
@@ -399,13 +391,12 @@ theorem add_obs (q P1 P2 : MPoint 4) :
     the field operations, in `q`. -/
 theorem add_run (q P1 P2 : MPoint 4) :
     Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 "P256Point.Add"
-      [ptP q, ptP P1, ptP P2] [0, 1, 2] [] = some [ptP (addL P1 P2), ptP P1, ptP P2] :=
-  by
-    refine nCall_of_obs (r0 := 0) ?_ ?_ ?_ ?_
-    · exact add_obs q P1 P2
-    · simp only [List.length_cons, List.length_nil]
-    · rfl
-    · exact fun hp => viewOf_ptPs hp [addL P1 P2, P1, P2]
+      [ptP q, ptP P1, ptP P2] [0, 1, 2] [] = some [ptP (addL P1 P2), ptP P1, ptP P2] := by
+  refine nCall_of_obs (r0 := 0) ?_ ?_ ?_ ?_
+  · exact add_obs q P1 P2
+  · simp only [List.length_cons, List.length_nil]
+  · rfl
+  · exact fun hp => viewOf_ptPs hp [addL P1 P2, P1, P2]
 
 /-- `q.Add(p1, p2)`, coordinates below p: the run returns, the result is
     below p and decodes to Algorithm 4 of the decoded inputs. -/
@@ -442,13 +433,12 @@ theorem add_alias_obs (P : MPoint 4) :
 /-- `q.Add(q, q)` on any limbs. -/
 theorem add_alias_run (P : MPoint 4) :
     Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 "P256Point.Add"
-      [ptP P] [0, 0, 0] [] = some [ptP (addL P P)] :=
-  by
-    refine nCall_of_obs (r0 := 0) ?_ ?_ ?_ ?_
-    · exact add_alias_obs P
-    · simp only [List.length_cons, List.length_nil]
-    · rfl
-    · exact fun hp => viewOf_ptPs hp [addL P P]
+      [ptP P] [0, 0, 0] [] = some [ptP (addL P P)] := by
+  refine nCall_of_obs (r0 := 0) ?_ ?_ ?_ ?_
+  · exact add_alias_obs P
+  · simp only [List.length_cons, List.length_nil]
+  · rfl
+  · exact fun hp => viewOf_ptPs hp [addL P P]
 
 /-- `q.Add(q, q)`, coordinates below p: Algorithm 4 of the decoded point with
     itself. Every operand of every field call is read before its receiver is
@@ -488,13 +478,12 @@ theorem add_alias_left_obs (P1 P2 : MPoint 4) :
 /-- `q.Add(q, p2)` on any limbs. -/
 theorem add_alias_left_run (P1 P2 : MPoint 4) :
     Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 "P256Point.Add"
-      [ptP P1, ptP P2] [0, 0, 1] [] = some [ptP (addL P1 P2), ptP P2] :=
-  by
-    refine nCall_of_obs (r0 := 0) ?_ ?_ ?_ ?_
-    · exact add_alias_left_obs P1 P2
-    · simp only [List.length_cons, List.length_nil]
-    · rfl
-    · exact fun hp => viewOf_ptPs hp [addL P1 P2, P2]
+      [ptP P1, ptP P2] [0, 0, 1] [] = some [ptP (addL P1 P2), ptP P2] := by
+  refine nCall_of_obs (r0 := 0) ?_ ?_ ?_ ?_
+  · exact add_alias_left_obs P1 P2
+  · simp only [List.length_cons, List.length_nil]
+  · rfl
+  · exact fun hp => viewOf_ptPs hp [addL P1 P2, P2]
 
 /-- `q.Add(q, p2)`, coordinates below p: Algorithm 4 of the decoded `q` and
     `p2`. -/
@@ -537,13 +526,12 @@ theorem double_obs (q P : MPoint 4) :
 /-- `q.Double(p)` on any limbs: Algorithm 6 at the field operations. -/
 theorem double_run (q P : MPoint 4) :
     Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 "P256Point.Double"
-      [ptP q, ptP P] [0, 1] [] = some [ptP (doubleL P), ptP P] :=
-  by
-    refine nCall_of_obs (r0 := 0) ?_ ?_ ?_ ?_
-    · exact double_obs q P
-    · simp only [List.length_cons, List.length_nil]
-    · rfl
-    · exact fun hp => viewOf_ptPs hp [doubleL P, P]
+      [ptP q, ptP P] [0, 1] [] = some [ptP (doubleL P), ptP P] := by
+  refine nCall_of_obs (r0 := 0) ?_ ?_ ?_ ?_
+  · exact double_obs q P
+  · simp only [List.length_cons, List.length_nil]
+  · rfl
+  · exact fun hp => viewOf_ptPs hp [doubleL P, P]
 
 /-- `q.Double(p)`, coordinates below p: Algorithm 6 of the decoded input. -/
 theorem double_correct (q P : MPoint 4) (h : c256.LtP P) :
@@ -579,13 +567,12 @@ theorem double_alias_obs (P : MPoint 4) :
 /-- `q.Double(q)` on any limbs. -/
 theorem double_alias_run (P : MPoint 4) :
     Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 "P256Point.Double"
-      [ptP P] [0, 0] [] = some [ptP (doubleL P)] :=
-  by
-    refine nCall_of_obs (r0 := 0) ?_ ?_ ?_ ?_
-    · exact double_alias_obs P
-    · simp only [List.length_cons, List.length_nil]
-    · rfl
-    · exact fun hp => viewOf_ptPs hp [doubleL P]
+      [ptP P] [0, 0] [] = some [ptP (doubleL P)] := by
+  refine nCall_of_obs (r0 := 0) ?_ ?_ ?_ ?_
+  · exact double_alias_obs P
+  · simp only [List.length_cons, List.length_nil]
+  · rfl
+  · exact fun hp => viewOf_ptPs hp [doubleL P]
 
 /-- `q.Double(q)`, coordinates below p: Algorithm 6 of the decoded point. -/
 theorem double_alias (P : MPoint 4) (h : c256.LtP P) :
@@ -627,6 +614,9 @@ kernel_rfl select1_lit : ∀ (q P1 P2 : MPoint 4),
     obs 4 (runNistecS p256ElemStubs Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.Select"
       ([0, 1, 2].map (GoValue.hptr · []) ++ [.i64 1]) [ptP (etaP q), ptP (etaP P1), ptP (etaP P2)]) =
     some (some (.hptr 0 []), [ptP (selP 1 (etaP P1) (etaP P2)), ptP (etaP P1), ptP (etaP P2), bVal])
+
+-- The condition 0 is not 1 (used by `decide` below).
+#guard (0 : Int64) != 1
 
 theorem select_obs (q P1 P2 : MPoint 4) (c : Int64) (hc : c = 0 ∨ c = 1) :
     obs 4 (Phase1.Nistec.runNistec Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.Select"
@@ -707,6 +697,9 @@ kernel_rfl negate1_lit : ∀ (Fm : V → V → V) (Fq : V → V) (Fa Fs : V → 
     obs 2 (runNistecS (stubsF (eta2 Fm) (eta1 Fq) (eta2 Fa) (eta2 Fs)) Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.Negate"
       ([0].map (GoValue.hptr · []) ++ [.i64 1]) [ptP (etaP P)]) =
     some (some (.hptr 0 []), [ptP (negPF 1 (eta2 Fs) (etaP P)), bVal])
+
+-- The condition 0 is not 1 (used by `decide` below).
+#guard (0 : Int64) != 1
 
 theorem negate_obs (P : MPoint 4) (c : Int64) (hc : c = 0 ∨ c = 1) :
     obs 2 (Phase1.Nistec.runNistec Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.Negate"
@@ -828,6 +821,9 @@ kernel_rfl addAffine1_lit : ∀ (Fm : V → V → V) (Fq : V → V) (Fa Fs : V �
       ([0, 1, 2].map (GoValue.hptr · []) ++ [.i64 1]) [ptP (etaP q), ptP (etaP P), affA (etaA A)]) =
     some (some (.hptr 0 []), [ptP (selP 1 (etaP P) (addMixedLF (eta2 Fm) (eta2 Fa) (eta2 Fs) (etaP P) (etaA A))),
       ptP (etaP P), affA (etaA A), bVal])
+
+-- The condition 0 is not 1 (used by `decide` below).
+#guard (0 : Int64) != 1
 
 theorem addAffine_obs (q P : MPoint 4) (A : MAffine 4) (inf : Int64) (hinf : inf = 0 ∨ inf = 1) :
     obs 4 (Phase1.Nistec.runNistec Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.AddAffine"
