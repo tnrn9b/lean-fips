@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Build the memory-heavy modules one at a time.
 #
+# Usage: tools/build-heavy.sh [lib|tests]
+#   lib    the heavy library modules (HEAVY_LIB) only
+#   tests  the heavy test modules (HEAVY_TESTS) only
+#   (none) both, the library's first; tools/check-axioms.sh uses this
+#
 # WHY. `lake build` and `lake test` build independent modules in parallel, and
 # this version of lake has no option for the number of jobs. A few modules
 # each peak at several GB on their own (the figures are in NOTES.md), so when
@@ -14,9 +19,11 @@
 # dependencies are still built in parallel by each `lake build` here, but each
 # heavy module starts only once they are done and runs by itself.
 #
-# Run it before `lake build`, `lake test` or tools/check-axioms.sh (which calls
-# it). It exits non-zero on the first module that fails to build. When
-# everything is current every step is a no-op.
+# Run `lib` before `lake build`, `tests` before `lake test` (CI runs them as
+# two steps, with separate time limits), or both before
+# tools/check-axioms.sh, which calls it with no argument. It exits non-zero
+# on the first module that fails to build. When everything is current every
+# step is a no-op.
 #
 # THE LIST. Every module that NOTES.md records at about 4 GB peak or more for
 # its own `lean` process, as last measured:
@@ -33,10 +40,13 @@
 # points", Cost.) The next largest recorded, Tests.SlicesKAT (3.6 GB) and
 # Tests.Ed25519KAT (3.4 GB), are left to the parallel build.
 #
-# TO ADD A MODULE. When a module (library or test) is measured at about 4 GB
-# or more, record the figure in NOTES.md and add the module's name to HEAVY,
-# after every listed module it imports, directly or not, and before every
-# listed module that imports it. Keep the comment above in step.
+# TO ADD A MODULE. When a module is measured at about 4 GB or more, record the
+# figure in NOTES.md and add its name to HEAVY_LIB (a module under
+# GoFips140Lean/) or HEAVY_TESTS (under Tests/), after every listed module it
+# imports, directly or not, and before every listed module that imports it.
+# A test module may import library modules but no library module imports a
+# test module, so the library list always goes first. Keep the comment above
+# in step.
 #
 # This script does not call any memory watchdog; CI has none. Locally, run it
 # under one, as every other lake invocation.
@@ -44,14 +54,23 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-HEAVY=(
+HEAVY_LIB=(
   GoFips140Lean.Phase1.NistecFiatSrc
+)
+HEAVY_TESTS=(
   Tests.FiatKAT
   Tests.PointVars
   Tests.PointsKAT
   Tests.NistecVars
   Tests.NistecKAT
 )
+
+case "${1:-}" in
+  lib)   HEAVY=("${HEAVY_LIB[@]}") ;;
+  tests) HEAVY=("${HEAVY_TESTS[@]}") ;;
+  "")    HEAVY=("${HEAVY_LIB[@]}" "${HEAVY_TESTS[@]}") ;;
+  *)     echo "usage: tools/build-heavy.sh [lib|tests]" >&2; exit 2 ;;
+esac
 
 for m in "${HEAVY[@]}"; do
   echo "build-heavy: lake build $m"

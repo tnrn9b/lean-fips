@@ -8,11 +8,11 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # The whole job: the 15-minute build and test step below, plus the
-    # inventory re-run, the oracle checks (each builds go-oracle and
-    # print-asts and runs the AST comparison, and mutation-asts runs it
-    # three more times) and the axiom gate.
-    timeout-minutes: 45
+    # The whole job: the 15-minute library build and the 25-minute test
+    # step below, plus the inventory re-run, the oracle checks (each builds
+    # go-oracle and print-asts and runs the AST comparison, and
+    # mutation-asts runs it three more times) and the axiom gate.
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v7
@@ -85,52 +85,87 @@ jobs:
       - name: Oracle check - the comparison detects an off-by-one
         run: tools/oracle-check.sh mutation-bodies "$(go env GOROOT)"
 
-      # lean-action only sets up the toolchain here (elan, and `lake` on
-      # PATH, with its cache of `.lake`); the three steps after it build and
-      # test. `build` and `test` take precedence over `auto-config`, and with
-      # `auto-config: false` nothing else it might detect runs either.
+      # lean-action only sets up the toolchain here: elan, and `lake` on
+      # PATH. `build` and `test` take precedence over `auto-config`, and
+      # `auto-config: false` turns off its other detected steps (its Mathlib
+      # detection still runs, and finds none). Its own cache of `.lake` is
+      # off: lean-action saves that cache inside the action, before the build
+      # steps below run, so it would only ever save what it restored. The
+      # cache steps around the build below do it instead.
       - uses: leanprover/lean-action@v1
         with:
           auto-config: false
           build: false
           test: false
+          use-github-cache: false
+
+      # The `.lake` cache, keyed as lean-action keys it: the toolchain, the
+      # manifest and the commit. A new commit misses the exact key and
+      # restores the newest cache with the same toolchain and manifest, so
+      # only what changed since is rebuilt. It is saved after the build steps
+      # whether or not they passed (a step stopped at its time limit still
+      # keeps the modules it finished), unless the exact key was restored.
+      - name: Restore the .lake cache
+        id: lake-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .lake
+          key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
 
       # Memory. The runner has 16 GB, and lake builds independent modules in
       # parallel with no option for the number of jobs. Several modules each
       # peak at 5 to 10 GB (NOTES.md), so a parallel build that reaches two or
       # three of them at once can pass 16 GB. tools/build-heavy.sh builds
-      # each of them alone first, in dependency order; the `lake build` and
-      # `lake test` below then find them built and run only lighter modules
-      # side by side.
+      # each of them alone first, in dependency order (`lib` the library's,
+      # `tests` the test modules'); the `lake build` and `lake test` after
+      # each then find them built and run only lighter modules side by side.
       #
+      # The time budget: building every generated source, which is the
+      # library, must finish within 15 minutes on the runner (Phase 1 design,
+      # "Time and size"). This step carries that limit; it is stopped and
+      # fails there, and its shell stops at the first command that fails.
+      # NOTES.md, "Build time", records the per-function elaboration table
+      # and the measured build times.
+      - name: Build the library
+        timeout-minutes: 15
+        run: |
+          tools/build-heavy.sh lib
+          lake build
+
       # `lake test` builds the `Tests` lean_lib and so elaborates every file
       # under `Tests/`, running every `#guard` and `#guard_msgs` in them.
       # This is load-bearing, not belt-and-braces. `lake build` does NOT run
       # them (`Tests` is not a default target): measured once, a deliberately
       # broken `Tests/Rejection.lean` left `lake build` at exit 0 while
       # `lake test` went to exit 1. The rejection corpus is the evidence for
-      # spec criterion 2, so without the `lake test` step that evidence is
-      # never checked. tools/build-heavy.sh building some test modules does
-      # not replace it: it builds only the heavy ones.
+      # spec criterion 2, so without the `lake test` command that evidence is
+      # never checked. `tools/build-heavy.sh tests` does not replace it: it
+      # builds only the heavy test modules.
       #
-      # The time budget: building every generated source must finish within
-      # 15 minutes on the runner (Phase 1 design, "Time and size"). The three
-      # commands share one step, so the one limit covers the whole build and
-      # test, as before; the step is stopped and fails at that limit, and the
-      # step's shell stops at the first command that fails. NOTES.md,
-      # "Build time", records the per-function elaboration table.
-      - name: Build (heavy modules one at a time, then the rest) and test
-        timeout-minutes: 15
+      # The tests are not generated sources, so the 15-minute budget does not
+      # cover them; this step has a limit of its own, set with room because
+      # the heavy test modules are built one at a time and the runner's time
+      # for them has not been measured yet (NOTES.md, "Build time").
+      - name: Build and run the tests
+        timeout-minutes: 25
         run: |
-          tools/build-heavy.sh
-          lake build
+          tools/build-heavy.sh tests
           lake test
+
+      - name: Save the .lake cache
+        if: always() && steps.lake-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .lake
+          key: ${{ steps.lake-cache.outputs.cache-primary-key }}
 
       # The AST oracle, over every manifest function. `lake exe print-asts`
       # prints every parsed `<prefix>Surface` as an s-expression; `go-oracle asts` prints the same s-expressions for
       # the normalized Go text using go/parser; the two are diffed. Go only
       # compares, it never produces a derived definition. It runs after
-      # the build step above (which builds the library) and under the go1.24.7
+      # the library build step above and under the go1.24.7
       # setup-go step above; it needs no GOROOT argument. The mutation steps
       # prove the comparison can fail: each changes one literal on the Lean
       # side and requires the run to be caught as a disagreement, once in the

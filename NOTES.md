@@ -45,11 +45,14 @@ of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
 * **`math/bits`**: the evaluator's `Add64`, `Sub64` and `Mul64` equal what
   the lowered source of `bits.go` computes (Gate/Bits.lean).
 * **`Tests/`**: 84 theorems pin the tree lowering gives chosen functions
-  (`*_lower_eq`, all 38 nistec functions among them), 17 re-check known
-  answers in the kernel, and 15 are loop lemmas and `p256Mul` measurements.
+  (`*_lower_eq`; 38 of them pin the 31 translated nistec functions and
+  seven of their callees), 17 re-check known answers and package-variable
+  values in the kernel, and 15 are loop lemmas, `p256Mul` measurements and
+  one `kernel_rfl` check.
 
 Not proved: P-224, P-384 and P-521, the other fiat functions, edwards25519
-and the nistec points have no evaluator theorem; their evidence is below.
+and the nistec points have no theorem over all inputs; their evidence is
+below.
 
 **Tested against Go.** Each expected value comes from running the pinned Go
 package. Vectors are `#guard`s (for `subtle`, `decide` theorems on the
@@ -872,10 +875,14 @@ well.
 ### Build time
 
 **The budget.** CI's build of every generated source must finish within 15
-minutes on the runner (Phase 1 design, "Time and size"). The CI step that
-builds and tests (`tools/build-heavy.sh`, `lake build`, `lake test`; it
-was once the `lean-action` step) carries `timeout-minutes: 15`, so a
-build over the budget fails CI rather than running on.
+minutes on the runner (Phase 1 design, "Time and size"). The generated
+sources are the library, so CI's "Build the library" step
+(`tools/build-heavy.sh lib`, then `lake build`) carries
+`timeout-minutes: 15`, and a library build over the budget fails CI rather
+than running on. The tests are not generated sources: "Build and run the
+tests" (`tools/build-heavy.sh tests`, then `lake test`) has a limit of its
+own, 25 minutes. Both were once one `lean-action` step under the 15-minute
+limit.
 
 **Memory: the heavy modules go first, one at a time.** Some modules peak
 at 5 to 10 GB each on their own (NistecVars 9.4 GB, FiatKAT 7.8 GB,
@@ -885,9 +892,10 @@ of jobs. When a parallel build reaches two or three of them at once it can
 pass 16 GB, the memory of the CI runner: started from a stale build,
 `lake build GoFips140Lean Tests` reached 16.7 GB and was stopped. So
 `tools/build-heavy.sh` holds the list of every module recorded at about
-4 GB or more and builds each alone, in dependency order, and CI and
-tools/check-axioms.sh run it before their parallel build, which then finds
-those modules built. A module newly measured at that size is added to the
+4 GB or more and builds each alone, in dependency order, and CI (its
+`lib` half before `lake build`, its `tests` half before `lake test`) and
+tools/check-axioms.sh (both) run it before their parallel build, which then
+finds those modules built. A module newly measured at that size is added to the
 list there. Measured on the development Mac (resident size of all `lean` and
 `lake` processes, sampled once a second): from an empty `.lake`,
 `tools/build-heavy.sh` took 9 min 11 s at a peak of 9.1 GB, and the
@@ -899,9 +907,14 @@ time: the heavy modules no longer share the cores.
 
 **On the development Mac** (Apple M2 Max, 12 cores): a clean `lake build`
 (`.lake/build` removed, packages kept) took 107 s wall clock, and the
-`lake test` after it 14 s. The runner (`ubuntu-latest`, fewer and slower
-cores) has not been timed from here; at even five times the Mac's time the
-step would finish in about 10 minutes, and the limit catches it if not. The incremental build after an edit to
+`lake test` after it 14 s. Those figures are from early in Phase 1, before
+the later clusters and before the heavy modules were built one at a time;
+the current ones are in the memory paragraph above (9 min 11 s for the
+heavy modules alone from an empty `.lake`). **The runner (`ubuntu-latest`,
+fewer and slower cores) has not been timed.** The first CI run after this change must be timed, step by step,
+and the figures recorded here; until then nothing says the library step
+fits its 15 minutes on a cold cache, only that the limit stops it if not.
+The incremental build after an edit to
 `Go/Grammar.lean`, which every generated module imports, took 47 s; in it
 the slowest module was `GoFips140Lean/Phase1/NistecFiatSrc.lean` at 21 s,
 and every other generated module took 10 s or less.
