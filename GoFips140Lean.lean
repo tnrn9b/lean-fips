@@ -62,6 +62,7 @@ import GoFips140Lean.Compose.Paths
 import GoFips140Lean.Compose.Calls
 import GoFips140Lean.Compose.Reloc
 import GoFips140Lean.Compose.Seq
+import GoFips140Lean.Compose.LowerSplit
 import GoFips140Lean.Gate.P256Any
 import GoFips140Lean.Spec.Fp
 import GoFips140Lean.Spec.RCB
@@ -81,6 +82,7 @@ import GoFips140Lean.Gate.P224
 import GoFips140Lean.Gate.P224Any
 import GoFips140Lean.Gate.P521Rows
 import GoFips140Lean.Gate.P521MulRows
+import GoFips140Lean.Gate.P521BodySplit
 import GoFips140Lean.Gate.P521Eval
 import GoFips140Lean.Gate.P521
 import GoFips140Lean.Spec.Decode
