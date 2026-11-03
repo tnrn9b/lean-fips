@@ -96,10 +96,21 @@ def mulArgs : List GoValue := [.hptr 3 [], .hptr 2 [.fld "x"], .hptr 4 [.fld "y"
 
 /-! ## Where the stubs decline -/
 
--- A `Select` condition of 2 is not a choice: the stub declines, and the run
--- (fiat's mask on 2) is not `modSelect`.
-#guard !fires "P256Element.Select" [.hptr 3 [], .hptr 2 [.fld "x"], .hptr 4 [.fld "z"], .i64 2] bigState
-#guard agree "P256Element.Select" [.hptr 3 [], .hptr 2 [.fld "x"], .hptr 4 [.fld "z"], .i64 2] bigState
+-- A `Select` condition of 2 is not a choice. The stub declines and both
+-- calls agree. The run (fiat's mask on 2) leaves in the receiver neither
+-- operand and not `modSelect 2 b a`: here `a` is `p.x`, and `b` is an
+-- Element in a cell of its own whose limbs differ from `a`'s in the low bit,
+-- where the mask on 2 mixes.
+def sel2 : List GoValue := [.hptr 3 [], .hptr 2 [.fld "x"], .hptr 5 [], .i64 2]
+def sel2State : State := { bigState with heap := bigState.heap ++ [elementValue (tv 2)] }
+#guard !fires "P256Element.Select" sel2 sel2State
+#guard agree "P256Element.Select" sel2 sel2State
+def sel2Recv : Option (Option GoValue) :=
+  (outcome (callWith p256LinkProg fiatFuel "P256Element.Select" sel2 sel2State)).map fun o => o.2.1[3]?
+#guard sel2Recv != some (some (elementValue (tv 1)))
+#guard sel2Recv != some (some (elementValue (tv 2)))
+#guard sel2Recv != some (some (elementValue (modSelect (2 : Int64).toUInt64 (tv 2) (tv 1))))
+#guard sel2Recv.isSome
 -- Too little fuel: the stub declines at fuel 1, and both calls run out.
 #guard (elemStub Curves.p256.p 1 .mul 1 mulArgs bigState).isNone
 #guard outcome (stubbed p256LinkProg p256ElemStubs 2 "P256Element.Mul" mulArgs bigState) == none
@@ -115,12 +126,12 @@ def mulArgs : List GoValue := [.hptr 3 [], .hptr 2 [.fld "x"], .hptr 4 [.fld "y"
 /-! ## `grind` on the closed form of Algorithm 4's Z₃
 
   Algorithm 4 of eprint 2015/1060 (complete addition, a = -3), as the
-  straight-line program it is, over any commutative ring. `Z3` is its
-  last line. The closed form is the paper's
+  straight-line program it is, over any commutative ring; it returns
+  `(X3, Y3, Z3)`, and the identity below is about `Z3`. The closed form is the paper's
   `Z3 = (Y1 Z2 + Y2 Z1)(Y1 Y2 + a (X1 Z2 + X2 Z1) + 3b Z1 Z2) + (X1 Y2 + X2 Y1)(3 X1 X2 + a Z1 Z2)`
   at a = -3. -/
 
-def alg4Z {R : Type} [Add R] [Sub R] [Mul R] (b X1 Y1 Z1 X2 Y2 Z2 : R) : R :=
+def alg4Z {R : Type} [Add R] [Sub R] [Mul R] (b X1 Y1 Z1 X2 Y2 Z2 : R) : R × R × R :=
   let t0 := X1 * X2
   let t1 := Y1 * Y2
   let t2 := Z1 * Z2
@@ -164,11 +175,10 @@ def alg4Z {R : Type} [Add R] [Sub R] [Mul R] (b X1 Y1 Z1 X2 Y2 Z2 : R) : R :=
   let Z3 := t4 * Z3
   let t1 := t3 * t0
   let Z3 := Z3 + t1
-  let _ := (Y3, X3, t1, t2)
-  Z3
+  (X3, Y3, Z3)
 
 theorem alg4Z_int (b X1 Y1 Z1 X2 Y2 Z2 : Int) :
-    alg4Z b X1 Y1 Z1 X2 Y2 Z2 =
+    (alg4Z b X1 Y1 Z1 X2 Y2 Z2).2.2 =
       (Y1 * Z2 + Y2 * Z1) * (Y1 * Y2 - 3 * (X1 * Z2 + X2 * Z1) + 3 * b * (Z1 * Z2)) +
         (X1 * Y2 + X2 * Y1) * (3 * (X1 * X2) - 3 * (Z1 * Z2)) := by
   unfold alg4Z
@@ -178,7 +188,7 @@ theorem alg4Z_int (b X1 Y1 Z1 X2 Y2 Z2 : Int) :
 abbrev P256 : Nat := 115792089210356248762697446949407573530086143415290314195533631308867097853951
 
 theorem alg4Z_fin (b X1 Y1 Z1 X2 Y2 Z2 : Fin P256) :
-    alg4Z b X1 Y1 Z1 X2 Y2 Z2 =
+    (alg4Z b X1 Y1 Z1 X2 Y2 Z2).2.2 =
       (Y1 * Z2 + Y2 * Z1) * (Y1 * Y2 - 3 * (X1 * Z2 + X2 * Z1) + 3 * b * (Z1 * Z2)) +
         (X1 * Y2 + X2 * Y1) * (3 * (X1 * X2) - 3 * (Z1 * Z2)) := by
   unfold alg4Z

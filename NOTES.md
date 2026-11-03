@@ -6596,4 +6596,6 @@ Each check was run alone in a scratch file that imports the built module. Each f
 | `canon_add_*_lit` (5) | 0.55 s each | 1.57 GB |
 | `canon_select_*_lit` (5) | 0.4 s each | 1.51 GB |
 
-GoFips140Lean/Gate/P256Any.lean builds in 50.4 s and peaks at 3.24 GB, which is below the 4 GB line of tools/build-heavy.sh.
+GoFips140Lean/Gate/P256Any.lean builds in 53.9 s and peaks at 3.25 GB. Each canonical check there is first run on concrete limbs by a `#guard`. Tests/Compose.lean runs in 2.52 s and peaks at 1.41 GB. Both are below the 4 GB line of tools/build-heavy.sh.
+
+Compose/Paths.lean and Compose/Reloc.lean are general theory about the evaluator, restricted to the fiat fragment. That departs from the design's "no general theory about the evaluator". The departure is recorded in the amendment dated 2026-11-03 under Decision 4 of docs/design/specs/2026-11-03-phase1-nistec-formulas-design.md.

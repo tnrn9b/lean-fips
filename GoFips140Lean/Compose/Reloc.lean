@@ -893,15 +893,6 @@ def CallsSim (ρ : Reloc) (B : List (List (String × GoValue))) (H0 : List GoVal
     ∃ sr', cr f (args.map (mapV ρ)) sr = .ok (r.map (mapV ρ), sr') ∧ Rel ρ B H0 sc' sr' ∧
       sc'.frames.length = sc.frames.length
 
-theorem exc_bind_ok {ε α β : Type} {e : Except ε α} {f : α → Except ε β} {r : β}
-    (h : (e >>= f) = .ok r) : ∃ y, e = .ok y ∧ f y = .ok r := by
-  cases e with
-  | error x => simp [bind, Except.bind] at h
-  | ok y => exact ⟨y, rfl, by simpa [bind, Except.bind] using h⟩
-
-theorem reqVal_ok {α : Type} {o : Option α} {a : α} (h : reqVal o = .ok a) : o = some a := by
-  cases o <;> simp [reqVal] at h ⊢; exact h
-
 theorem writeLoc_flen {st st' : State} {l : Loc} {v : GoValue} (h : writeLoc st l v = some st') :
     st'.frames.length = st.frames.length := by
   cases l with

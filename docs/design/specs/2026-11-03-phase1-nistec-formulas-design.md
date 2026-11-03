@@ -66,6 +66,27 @@ four primes. Only the link from Go to it is missing for the other three.
    - If neither works, the piece stops after Task 1. The fallback is to
      evaluate each P-256 point function whole and to redesign the
      multi-curve part in an amendment approved before work continues.
+   - **Amendment, 2026-11-03.** The direct route fails for a truly
+     arbitrary state. The lemma route works, but it needed general theory
+     about the evaluator, against Decision 3's "no general theory".
+     - GoFips140Lean/Compose/Paths.lean holds a path algebra.
+     - GoFips140Lean/Compose/Reloc.lean holds a forward simulation. A fiat
+       call from any state is the call from a small canonical state that
+       holds only its operands, with every location moved into place.
+     - The simulation covers only the statements and expressions the fiat
+       code uses (`fragS`, `fragE`, `fragP`). A `kernel_rfl` checks that
+       each curve's field functions stay within them.
+     - Both files are outside the trusted base; no trusted file changes.
+
+     A stub answers only under these conditions:
+     - every pointer argument is a heap pointer to an Element;
+     - any two of the pointers name the same location or disjoint ones;
+     - the fuel leaves two levels below the call;
+     - for `Select`, the condition is 0 or 1.
+
+     In any other case it declines, and the call runs the method's body
+     (correct, but not one step). A frame pointer among the arguments is
+     declined.
 5. **The specification is transcribed from the paper, not from Go.** The
    algorithms are straight-line programs over a small integers-mod-p type,
    parametric in p and b. Each is also proved equal to the paper's

@@ -51,7 +51,15 @@ inductive ElemOp
 def readElem (n : Nat) (st : State) (c : Nat) (q : List Step) : Option (Vector UInt64 n) :=
   (readPath (.arr st.heap) (.idx c :: q)).bind (limbsOf? n)
 
-/-- `st` with the Element at heap location `(c, q)` replaced by `v`. -/
+/-- `st` with the Element at heap location `(c, q)` replaced by `v`.
+
+    It writes with `modP … (fun _ => some …)`, a put with no same-kind check,
+    not with `writePath`. The two agree here: every stub reads the receiver as
+    an Element (`readElem`) before it writes, so the old value has the new
+    one's kind, and `writePath` is `modP` with that check
+    (`writePath_eq_modP`). The soundness proof does not rely on this
+    informally: `sound_of_canon` shows that the heap `writeElem` gives is
+    the one the body's limb-by-limb `writePath` writes leave. -/
 def writeElem {n : Nat} (st : State) (c : Nat) (q : List Step) (v : Vector UInt64 n) : Option State :=
   match modP (.arr st.heap) (.idx c :: q) (fun _ => some (elementValue v)) with
   | some (.arr h) => some { st with heap := h }
@@ -116,7 +124,9 @@ def stubSelect (n : Nat) : Stub :=
       | _ => none
 
 /-- The stub for the Element method `op` of a curve with modulus `p` and
-    Montgomery constant `m'`. See the header. -/
+    Montgomery constant `m'`. See the header. The receiver is written with
+    `writeElem`, a `modP` put rather than `writePath`; see `writeElem` for
+    why that is the body's write. -/
 def elemStub {n : Nat} (p : Vector UInt64 n) (m' : UInt64) : ElemOp → Stub
   | .mul => stub3 n (montMul p m')
   | .square => stub2 n (montSquare p m')
@@ -146,10 +156,6 @@ set_option maxRecDepth 100000 in
 kernel_rfl p256_fragProg_eq : fragProg p256LinkProg p256FragNames = true
 
 theorem p256_fragProg : FragProg p256LinkProg p256FragNames := FragProg.of_check p256_fragProg_eq
-
-theorem p256_lookup (f : String) (hf : p256FragNames.contains f = true) :
-    ∃ fn, p256LinkProg.lookup f = some fn ∧ fn.body.all (fragS p256FragNames) = true :=
-  p256_fragProg f hf
 
 /-! ## The canonical state -/
 
@@ -238,7 +244,7 @@ theorem sound_of_canon (n : Nat) (st : State) (f : String) (hf : p256FragNames.c
       invoke p256LinkProg (callWith p256LinkProg n) f (cargs.map (mapV ⟨st.frames.length, R⟩)) st =
         .ok (some (.hptr c0 q0), { st with heap := h }) := by
   let ρ : Reloc := ⟨st.frames.length, R⟩
-  obtain ⟨fn, hfn, hb⟩ := p256_lookup f hf
+  obtain ⟨fn, hfn, hb⟩ := p256_fragProg f hf
   have hpaths : ρ.paths = R.map fun r => .idx r.1 :: r.2 := rfl
   have hlen' : (vs.map elementValue).length = R.length := by simp [hlen]
   have hput : putAll (.arr st.heap) ρ.paths (vs.map elementValue) = some (.arr st.heap) := by
@@ -281,51 +287,8 @@ theorem sound_of_canon (n : Nat) (st : State) (f : String) (hf : p256FragNames.c
     simp only [mapV, Reloc.cell]; rw [show ρ.roots = R from rfl, hR0]; simp
   rw [this]
 
-/-- The pointer arguments `ix` of a canonical call, read through `R`. -/
-theorem map_hptrs (st : State) (R : List (Nat × List Step)) (extra : List GoValue)
-    (hx : extra.map (mapV ⟨st.frames.length, R⟩) = extra) (ix : List Nat) :
-    ((ix.map fun i => GoValue.hptr i []) ++ extra).map (mapV ⟨st.frames.length, R⟩) =
-      (ix.map fun i => (Reloc.cell ⟨st.frames.length, R⟩ i [])) ++ extra := by
-  simp [hx, mapV]
-
-theorem extra_i64 (ρ : Reloc) (c : Int64) : [GoValue.i64 c].map (mapV ρ) = [.i64 c] := rfl
-
 private def tv (k : UInt64) : Vector UInt64 4 := #v[k, k + 1, k + 2, k + 3]
 
-#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Mul"
-    [.hptr 0 [], .hptr 1 [], .hptr 2 []]
-    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5), elementValue (tv 9)]))
-  (.hptr 0 []) [elementValue (montMul Curves.p256.p 1 (tv 5) (tv 9)), elementValue (tv 5),
-    elementValue (tv 9)]
-
--- Each canonical run on concrete limbs, before the kernel checks below.
-#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Mul"
-    [.hptr 0 [], .hptr 0 [], .hptr 1 []]
-    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5), elementValue (tv 9)]))
-  (.hptr 0 []) [elementValue (montMul Curves.p256.p 1 (tv 5) (tv 9)), elementValue (tv 9)]
-#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Mul"
-    [.hptr 0 [], .hptr 0 [], .hptr 0 []] (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5)]))
-  (.hptr 0 []) [elementValue (montMul Curves.p256.p 1 (tv 5) (tv 5))]
-#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Add"
-    [.hptr 0 [], .hptr 1 [], .hptr 2 []]
-    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5), elementValue (tv 9)]))
-  (.hptr 0 []) [elementValue (modAdd Curves.p256.p (tv 5) (tv 9)), elementValue (tv 5),
-    elementValue (tv 9)]
-#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Sub"
-    [.hptr 0 [], .hptr 1 [], .hptr 0 []]
-    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 9), elementValue (tv 5)]))
-  (.hptr 0 []) [elementValue (modSub Curves.p256.p (tv 5) (tv 9)), elementValue (tv 5)]
-#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Square"
-    [.hptr 0 [], .hptr 1 []] (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5)]))
-  (.hptr 0 []) [elementValue (montSquare Curves.p256.p 1 (tv 5)), elementValue (tv 5)]
-#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Select"
-    [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 1]
-    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5), elementValue (tv 9)]))
-  (.hptr 0 []) [elementValue (tv 5), elementValue (tv 5), elementValue (tv 9)]
-#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Select"
-    [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 0]
-    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5), elementValue (tv 9)]))
-  (.hptr 0 []) [elementValue (tv 9), elementValue (tv 5), elementValue (tv 9)]
 -- With too little fuel the canonical run does not return.
 #guard !canonIs (invoke p256LinkProg (callWith p256LinkProg 1) "P256Element.Mul"
     [.hptr 0 [], .hptr 1 [], .hptr 2 []]
@@ -333,7 +296,17 @@ private def tv (k : UInt64) : Vector UInt64 4 := #v[k, k + 1, k + 2, k + 3]
   (.hptr 0 []) [elementValue (montMul Curves.p256.p 1 (tv 5) (tv 9)), elementValue (tv 5),
     elementValue (tv 9)]
 
+/-! ## The canonical runs
+
+  Each is first run on concrete limbs (`#guard`), then checked by the
+  kernel over limb literals. -/
+
 /-! ### `P256Element.Mul` -/
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Mul"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 2 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5), elementValue (tv 9)]))
+  (.hptr 0 []) [elementValue (montMul Curves.p256.p 1 (tv 5) (tv 9)), elementValue (tv 5), elementValue (tv 9)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_mul_distinct_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (e0 e1 e2 e3 a0 a1 a2 a3 b0 b1 b2 b3 : UInt64),
@@ -349,6 +322,11 @@ theorem canon_mul_distinct (m : Nat) (s : Store) (g : List (String × Nat)) (e a
     = .ok (some (.hptr 0 []), canon s g [elementValue (montMul Curves.p256.p 1 a b), elementValue a, elementValue b]) := by
   have h := canon_mul_distinct_lit m s g e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3]
   rwa [← vec4_eta e, ← vec4_eta a, ← vec4_eta b, p256MulRefWith_cmov, mul_eq] at h
+
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Mul"
+    ([GoValue.hptr 0 [], .hptr 0 [], .hptr 1 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5), elementValue (tv 9)]))
+  (.hptr 0 []) [elementValue (montMul Curves.p256.p 1 (tv 5) (tv 9)), elementValue (tv 9)]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -366,6 +344,11 @@ theorem canon_mul_ea (m : Nat) (s : Store) (g : List (String × Nat)) (a b : Vec
   have h := canon_mul_ea_lit m s g a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3]
   rwa [← vec4_eta a, ← vec4_eta b, p256MulRefWith_cmov, mul_eq] at h
 
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Mul"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 0 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 9), elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (montMul Curves.p256.p 1 (tv 5) (tv 9)), elementValue (tv 5)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_mul_eb_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (b0 b1 b2 b3 a0 a1 a2 a3 : UInt64),
@@ -382,6 +365,11 @@ theorem canon_mul_eb (m : Nat) (s : Store) (g : List (String × Nat)) (b a : Vec
   have h := canon_mul_eb_lit m s g b[0] b[1] b[2] b[3] a[0] a[1] a[2] a[3]
   rwa [← vec4_eta b, ← vec4_eta a, p256MulRefWith_cmov, mul_eq] at h
 
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Mul"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 1 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (montMul Curves.p256.p 1 (tv 5) (tv 5)), elementValue (tv 5)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_mul_ab_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (e0 e1 e2 e3 a0 a1 a2 a3 : UInt64),
@@ -397,6 +385,11 @@ theorem canon_mul_ab (m : Nat) (s : Store) (g : List (String × Nat)) (e a : Vec
     = .ok (some (.hptr 0 []), canon s g [elementValue (montMul Curves.p256.p 1 a a), elementValue a]) := by
   have h := canon_mul_ab_lit m s g e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3]
   rwa [← vec4_eta e, ← vec4_eta a, p256MulRefWith_cmov, mul_eq] at h
+
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Mul"
+    ([GoValue.hptr 0 [], .hptr 0 [], .hptr 0 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (montMul Curves.p256.p 1 (tv 5) (tv 5))]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -415,6 +408,11 @@ theorem canon_mul_all (m : Nat) (s : Store) (g : List (String × Nat)) (a : Vect
   rwa [← vec4_eta a, p256MulRefWith_cmov, mul_eq] at h
 
 /-! ### `P256Element.Add` -/
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Add"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 2 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5), elementValue (tv 9)]))
+  (.hptr 0 []) [elementValue (modAdd Curves.p256.p (tv 5) (tv 9)), elementValue (tv 5), elementValue (tv 9)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_add_distinct_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (e0 e1 e2 e3 a0 a1 a2 a3 b0 b1 b2 b3 : UInt64),
@@ -430,6 +428,11 @@ theorem canon_add_distinct (m : Nat) (s : Store) (g : List (String × Nat)) (e a
     = .ok (some (.hptr 0 []), canon s g [elementValue (modAdd Curves.p256.p a b), elementValue a, elementValue b]) := by
   have h := canon_add_distinct_lit m s g e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3]
   rwa [← vec4_eta e, ← vec4_eta a, ← vec4_eta b, add_refWith_cmov, add_eq] at h
+
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Add"
+    ([GoValue.hptr 0 [], .hptr 0 [], .hptr 1 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5), elementValue (tv 9)]))
+  (.hptr 0 []) [elementValue (modAdd Curves.p256.p (tv 5) (tv 9)), elementValue (tv 9)]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -447,6 +450,11 @@ theorem canon_add_ea (m : Nat) (s : Store) (g : List (String × Nat)) (a b : Vec
   have h := canon_add_ea_lit m s g a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3]
   rwa [← vec4_eta a, ← vec4_eta b, add_refWith_cmov, add_eq] at h
 
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Add"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 0 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 9), elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (modAdd Curves.p256.p (tv 5) (tv 9)), elementValue (tv 5)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_add_eb_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (b0 b1 b2 b3 a0 a1 a2 a3 : UInt64),
@@ -463,6 +471,11 @@ theorem canon_add_eb (m : Nat) (s : Store) (g : List (String × Nat)) (b a : Vec
   have h := canon_add_eb_lit m s g b[0] b[1] b[2] b[3] a[0] a[1] a[2] a[3]
   rwa [← vec4_eta b, ← vec4_eta a, add_refWith_cmov, add_eq] at h
 
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Add"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 1 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (modAdd Curves.p256.p (tv 5) (tv 5)), elementValue (tv 5)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_add_ab_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (e0 e1 e2 e3 a0 a1 a2 a3 : UInt64),
@@ -478,6 +491,11 @@ theorem canon_add_ab (m : Nat) (s : Store) (g : List (String × Nat)) (e a : Vec
     = .ok (some (.hptr 0 []), canon s g [elementValue (modAdd Curves.p256.p a a), elementValue a]) := by
   have h := canon_add_ab_lit m s g e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3]
   rwa [← vec4_eta e, ← vec4_eta a, add_refWith_cmov, add_eq] at h
+
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Add"
+    ([GoValue.hptr 0 [], .hptr 0 [], .hptr 0 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (modAdd Curves.p256.p (tv 5) (tv 5))]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -496,6 +514,11 @@ theorem canon_add_all (m : Nat) (s : Store) (g : List (String × Nat)) (a : Vect
   rwa [← vec4_eta a, add_refWith_cmov, add_eq] at h
 
 /-! ### `P256Element.Sub` -/
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Sub"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 2 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5), elementValue (tv 9)]))
+  (.hptr 0 []) [elementValue (modSub Curves.p256.p (tv 5) (tv 9)), elementValue (tv 5), elementValue (tv 9)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_sub_distinct_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (e0 e1 e2 e3 a0 a1 a2 a3 b0 b1 b2 b3 : UInt64),
@@ -511,6 +534,11 @@ theorem canon_sub_distinct (m : Nat) (s : Store) (g : List (String × Nat)) (e a
     = .ok (some (.hptr 0 []), canon s g [elementValue (modSub Curves.p256.p a b), elementValue a, elementValue b]) := by
   have h := canon_sub_distinct_lit m s g e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3]
   rwa [← vec4_eta e, ← vec4_eta a, ← vec4_eta b, sub_refWith_cmov, sub_eq] at h
+
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Sub"
+    ([GoValue.hptr 0 [], .hptr 0 [], .hptr 1 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5), elementValue (tv 9)]))
+  (.hptr 0 []) [elementValue (modSub Curves.p256.p (tv 5) (tv 9)), elementValue (tv 9)]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -528,6 +556,11 @@ theorem canon_sub_ea (m : Nat) (s : Store) (g : List (String × Nat)) (a b : Vec
   have h := canon_sub_ea_lit m s g a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3]
   rwa [← vec4_eta a, ← vec4_eta b, sub_refWith_cmov, sub_eq] at h
 
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Sub"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 0 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 9), elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (modSub Curves.p256.p (tv 5) (tv 9)), elementValue (tv 5)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_sub_eb_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (b0 b1 b2 b3 a0 a1 a2 a3 : UInt64),
@@ -544,6 +577,11 @@ theorem canon_sub_eb (m : Nat) (s : Store) (g : List (String × Nat)) (b a : Vec
   have h := canon_sub_eb_lit m s g b[0] b[1] b[2] b[3] a[0] a[1] a[2] a[3]
   rwa [← vec4_eta b, ← vec4_eta a, sub_refWith_cmov, sub_eq] at h
 
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Sub"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 1 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (modSub Curves.p256.p (tv 5) (tv 5)), elementValue (tv 5)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_sub_ab_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (e0 e1 e2 e3 a0 a1 a2 a3 : UInt64),
@@ -559,6 +597,11 @@ theorem canon_sub_ab (m : Nat) (s : Store) (g : List (String × Nat)) (e a : Vec
     = .ok (some (.hptr 0 []), canon s g [elementValue (modSub Curves.p256.p a a), elementValue a]) := by
   have h := canon_sub_ab_lit m s g e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3]
   rwa [← vec4_eta e, ← vec4_eta a, sub_refWith_cmov, sub_eq] at h
+
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Sub"
+    ([GoValue.hptr 0 [], .hptr 0 [], .hptr 0 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (modSub Curves.p256.p (tv 5) (tv 5))]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -577,6 +620,11 @@ theorem canon_sub_all (m : Nat) (s : Store) (g : List (String × Nat)) (a : Vect
   rwa [← vec4_eta a, sub_refWith_cmov, sub_eq] at h
 
 /-! ### `P256Element.Select` -/
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Select"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 2 []] ++ [.i64 1])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5), elementValue (tv 9)]))
+  (.hptr 0 []) [elementValue (modSelect (1 : Int64).toUInt64 (tv 9) (tv 5)), elementValue (tv 5), elementValue (tv 9)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_select_distinct_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (c : Int64) (e0 e1 e2 e3 a0 a1 a2 a3 b0 b1 b2 b3 : UInt64),
@@ -592,6 +640,11 @@ theorem canon_select_distinct (m : Nat) (s : Store) (g : List (String × Nat)) (
     = .ok (some (.hptr 0 []), canon s g [elementValue (modSelect c.toUInt64 b a), elementValue a, elementValue b]) := by
   have h := canon_select_distinct_lit m s g c e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3]
   rwa [← vec4_eta e, ← vec4_eta a, ← vec4_eta b, selectznz_refWith_cmov hc, selectznz_eq] at h
+
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Select"
+    ([GoValue.hptr 0 [], .hptr 0 [], .hptr 1 []] ++ [.i64 1])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5), elementValue (tv 9)]))
+  (.hptr 0 []) [elementValue (modSelect (1 : Int64).toUInt64 (tv 9) (tv 5)), elementValue (tv 9)]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -609,6 +662,11 @@ theorem canon_select_ea (m : Nat) (s : Store) (g : List (String × Nat)) (c : In
   have h := canon_select_ea_lit m s g c a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3]
   rwa [← vec4_eta a, ← vec4_eta b, selectznz_refWith_cmov hc, selectznz_eq] at h
 
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Select"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 0 []] ++ [.i64 1])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 9), elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (modSelect (1 : Int64).toUInt64 (tv 9) (tv 5)), elementValue (tv 5)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_select_eb_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (c : Int64) (b0 b1 b2 b3 a0 a1 a2 a3 : UInt64),
@@ -625,6 +683,11 @@ theorem canon_select_eb (m : Nat) (s : Store) (g : List (String × Nat)) (c : In
   have h := canon_select_eb_lit m s g c b[0] b[1] b[2] b[3] a[0] a[1] a[2] a[3]
   rwa [← vec4_eta b, ← vec4_eta a, selectznz_refWith_cmov hc, selectznz_eq] at h
 
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Select"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 1 []] ++ [.i64 1])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (modSelect (1 : Int64).toUInt64 (tv 5) (tv 5)), elementValue (tv 5)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_select_ab_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (c : Int64) (e0 e1 e2 e3 a0 a1 a2 a3 : UInt64),
@@ -640,6 +703,11 @@ theorem canon_select_ab (m : Nat) (s : Store) (g : List (String × Nat)) (c : In
     = .ok (some (.hptr 0 []), canon s g [elementValue (modSelect c.toUInt64 a a), elementValue a]) := by
   have h := canon_select_ab_lit m s g c e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3]
   rwa [← vec4_eta e, ← vec4_eta a, selectznz_refWith_cmov hc, selectznz_eq] at h
+
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Select"
+    ([GoValue.hptr 0 [], .hptr 0 [], .hptr 0 []] ++ [.i64 1])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (modSelect (1 : Int64).toUInt64 (tv 5) (tv 5))]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -658,6 +726,11 @@ theorem canon_select_all (m : Nat) (s : Store) (g : List (String × Nat)) (c : I
   rwa [← vec4_eta a, selectznz_refWith_cmov hc, selectznz_eq] at h
 
 /-! ### `P256Element.Square` -/
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Square"
+    ([GoValue.hptr 0 [], .hptr 1 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (montSquare Curves.p256.p 1 (tv 5)), elementValue (tv 5)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl canon_square_distinct_lit : ∀ (m : Nat) (s : Store) (g : List (String × Nat)) (e0 e1 e2 e3 a0 a1 a2 a3 : UInt64),
@@ -673,6 +746,11 @@ theorem canon_square_distinct (m : Nat) (s : Store) (g : List (String × Nat)) (
     = .ok (some (.hptr 0 []), canon s g [elementValue (montSquare Curves.p256.p 1 a), elementValue a]) := by
   have h := canon_square_distinct_lit m s g e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3]
   rwa [← vec4_eta e, ← vec4_eta a, square_refWith_cmov, square_eq] at h
+
+#guard canonIs (invoke p256LinkProg (callWith p256LinkProg 2) "P256Element.Square"
+    ([GoValue.hptr 0 [], .hptr 0 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (montSquare Curves.p256.p 1 (tv 5))]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -1048,6 +1126,8 @@ theorem p256ElemStubs_sound_link : StubSound p256LinkProg p256ElemStubs := by
   · exact add_stub_sound n args st r h
   · exact sub_stub_sound n args st r h
   · exact select_stub_sound n args st r h
+
+#guard p256FragNames.all (fun f => (Go.Phase1.Nistec.p256PointFns.lookup f).isNone)
 
 /-- No point function has the name of a function an Element method reaches. -/
 theorem p256PointFns_lookup_none_eq :
