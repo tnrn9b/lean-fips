@@ -6599,3 +6599,61 @@ Each check was run alone in a scratch file that imports the built module. Each f
 GoFips140Lean/Gate/P256Any.lean builds in 53.9 s and peaks at 3.25 GB. Each canonical check there is first run on concrete limbs by a `#guard`. Tests/Compose.lean runs in 2.52 s and peaks at 1.41 GB. Both are below the 4 GB line of tools/build-heavy.sh.
 
 Compose/Paths.lean and Compose/Reloc.lean are general theory about the evaluator, restricted to the fiat fragment. That departs from the design's "no general theory about the evaluator". The departure is recorded in the amendment dated 2026-11-03 under Decision 4 of docs/design/specs/2026-11-03-phase1-nistec-formulas-design.md.
+
+### The P-256 points, at the level of formulas
+
+**What is proved.** GoFips140Lean/Gate/P256Points.lean proves each P-256 point function correct against the complete formulas of Renes, Costello and Batina (eprint 2015/1060, §A.2, a = -3). Each function is run by the nistec harness (`nCall`, or `nFresh` for `Projective`) on `Nistec.p256Prog`. For inputs whose coordinates are below p, the run returns normally and every output coordinate is below p. The result, decoded out of the Montgomery domain (`c256.decP`), is the following:
+
+| theorem | call | decoded result |
+|---|---|---|
+| `add_correct` | `q.Add(p1, p2)`, three distinct operands | `rcbAdd b P1 P2` (Algorithm 4) |
+| `add_alias` | `q.Add(q, q)` | `rcbAdd b P P` |
+| `add_alias_left` | `q.Add(q, p2)` | `rcbAdd b P1 P2` |
+| `double_correct` | `q.Double(p)` | `rcbDouble b P` (Algorithm 6) |
+| `double_alias` | `q.Double(q)` | `rcbDouble b P` |
+| `select_correct` | `q.Select(p1, p2, c)`, c = 0 or 1 | `P1` if c = 1, `P2` if c = 0 |
+| `negate_correct` | `p.Negate(c)`, c = 0 or 1 | (x, -y, z) if c = 1, `P` if c = 0 |
+| `projective_correct` | `a.Projective()` | (x, y, 1) |
+| `addAffine_correct` | `q.AddAffine(p1, a, inf)`, inf = 0 or 1 | `P1` if inf = 1, `rcbAddMixed b P1 ax ay` (Algorithm 5) if inf = 0 |
+
+Here `b` is `c256.bF`, the FIPS 186-5 constant, and `c256.b_ok` shows that `_p256B` decodes to it. The receiver `q` is arbitrary. Each `*_run` theorem states the run for every limb vector, with no hypothesis below p. The run leaves the generic algorithm in the receiver, evaluated at `montMul`, `modAdd` and `modSub`.
+
+**The specification.** GoFips140Lean/Spec/RCB.lean transcribes Algorithms 4, 5 and 6 once each, line for line with the paper's step numbers. They are straight-line programs over any type with the operations given as arguments (`rcbAddWith` and the others). `rcbAdd`, `rcbAddMixed` and `rcbDouble` instantiate them at `Fp p` (Spec/Fp.lean, `Fin p`).
+
+`rcbAdd_closed`, `rcbAddMixed_closed` and `rcbDouble_closed` prove each coordinate equal to the paper's polynomial at a = -3, for every p > 0, by `grind`. Doubling's Z₃ is 8Y³Z. A planted change of a coefficient makes `grind` fail.
+
+Spec/Curve.lean defines `Curve`, `dec` (val · R⁻¹ mod p) and the P-256 instance `c256`. Its constants are checked by `decide`. It also has `dec_montMul`, `dec_modAdd` and `dec_modSub`, and `MPoint`/`MAffine` for points as limbs.
+
+**How the runs are checked.**
+1. `runNistec_eq_S` uses `stubbed_eq` and `p256ElemStubs_sound` to rewrite the run into the run with every Element method answered by its stub.
+2. The stubs `stubsF Fm Fq Fa Fs` take the field operations as arguments, and `p256ElemStubs` is `stubsF (montMul p 1) (montSquare p 1) (modAdd p) (modSub p)` by `rfl`. One `kernel_rfl` per function (`*_lit`) states the stubbed run for all four functions and all input points.
+   - The kernel never unfolds a field operation, so it evaluates only the point function's own statements.
+   - Each operation is wrapped in `eta4` (`v ↦ #v[v[0], v[1], v[2], v[3]]`), so that the next stub can read back the limbs a stub wrote.
+   - `Select`'s stub computes `modSelect c` itself, so `Select`, `Negate` and `AddAffine` have one check for c = 0 and one for c = 1.
+   - `Projective` calls no stubbed method, and is checked on the real run.
+3. The harness compares operand values with `==`, which the kernel cannot decide on variable limbs. So `nCall_of_obs` and `nFresh_of_obs` derive the harness's result in ordinary proofs, from what the run leaves in the operand cells and in `_p256B`'s cell.
+4. `rcbAddWith_map` and its counterparts carry "below p" through every step, and move `dec` through each operation. Every field operation needs an operand below p.
+
+**Stub declines.** None. Every field call these functions make has heap-pointer arguments to Elements: a point operand's field, a `new` Element or `_p256B`'s cell. Any two are equal or disjoint, the fuel is `nistecFuel`, and every `Select` condition is the theorem's 0 or 1. A declined call would leave the fiat body inline in the stubbed run, and the `kernel_rfl` would be refused. `Set` and `One` have no stub and run their bodies.
+
+**Guards.** Before each `kernel_rfl`, `#guard`s on concrete limbs check that two runs give its right-hand side at the real field operations: the stubbed run, and the real run in which every field call runs its fiat body. Both conditions are guarded for `Select`, `Negate` and `AddAffine`.
+
+Tests/NistecFormulas.lean checks the decoded specification against Go's known answers P256Point.Add/6, Double/1, AddAffine/1 and Negate/2. It also checks two counterexamples:
+- `Select` with condition 2 leaves neither operand.
+- A coordinate equal to p is not below p, and decodes to 0.
+
+**Out of scope here.** The group law, scalar multiplication, the other three curves, and everything that runs Invert or Sqrt.
+
+### Kernel times and memory for the P-256 points
+
+Each check was run alone under the watchdog, in a scratch file that imports the built module. Each figure is the whole `lean` process minus the import alone (1.74 s, 1.36 GB), followed by the process's peak memory.
+
+| check | time | peak |
+|---|---|---|
+| `add_lit`, `add_alias_lit`, `add_alias_left_lit` | 1.25 s each | 1.75 GB |
+| `double_lit`, `double_alias_lit` | 1.1 s each | 1.71 GB |
+| `addAffine0_lit`, `addAffine1_lit` | 1.15 s each | 1.72 GB |
+| `projective_lit` | 0.9 s | 1.65 GB |
+| `select0_lit`, `select1_lit`, `negate0_lit`, `negate1_lit` | 0.6 s each | 1.56 GB |
+
+Whole files: GoFips140Lean/Gate/P256Points.lean 15.3 s and 1.83 GB, Spec/RCB.lean (the nine `grind` closed forms included) 0.93 s and 0.45 GB, Spec/Curve.lean 0.59 s, Spec/Fp.lean 0.57 s, Tests/NistecFormulas.lean 2.34 s and 1.39 GB. None reaches the 4 GB line of tools/build-heavy.sh.

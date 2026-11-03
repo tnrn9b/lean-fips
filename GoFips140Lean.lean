@@ -62,3 +62,7 @@ import GoFips140Lean.Compose.Paths
 import GoFips140Lean.Compose.Calls
 import GoFips140Lean.Compose.Reloc
 import GoFips140Lean.Gate.P256Any
+import GoFips140Lean.Spec.Fp
+import GoFips140Lean.Spec.RCB
+import GoFips140Lean.Spec.Curve
+import GoFips140Lean.Gate.P256Points
