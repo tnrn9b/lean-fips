@@ -929,6 +929,21 @@ def tail_any_block(fn):
              % ", ".join('"%s"' % x for x in moves))
     L.append("  decide +kernel")
     L.append("")
+    L.append("#guard !tailSubDecls.contains \"out1\"")
+    L.append("")
+    L.append("theorem out1_not_tailSubDecls : \"out1\" ∉ tailSubDecls := by")
+    L.append("  decide +kernel")
+    L.append("")
+    L.append("-- Each move's operands are not the name it declares.")
+    for i in range(9):
+        cl = "(\"%s\" == \"%s\") = false ∧ (\"%s\" == \"%s\") = false ∧ (\"%s\" == \"%s\") = false" % (
+            bn, moves[i], dn[i], moves[i], acc[i], moves[i])
+        L.append("#guard (\"%s\" == \"%s\") == false && (\"%s\" == \"%s\") == false && (\"%s\" == \"%s\") == false" % (
+            bn, moves[i], dn[i], moves[i], acc[i], moves[i]))
+        L.append("")
+        L.append("theorem tail_move_ne%d : %s := by" % (i, cl))
+        L.append("  decide")
+        L.append("")
     m = lambda i: "p521CmovznzU64Ref b d[%d] acc.lo[%d]" % (i, i)
     L.append("set_option maxHeartbeats 2000000 in")
     L.append("/-- **The tail of `p521Mul` from any state.** From a state `σ` in which the")
@@ -961,7 +976,7 @@ def tail_any_block(fn):
         L.append('  have hl%d : (ext1 ++ σ.env).lookup "%s" = some (.u64 acc.lo[%d]) := by' % (i, x, i))
         L.append('    simpa [evalExpr, extEnv] using hR ext1 hk1 (v "%s", .u64 acc.lo[%d]) (by simp [%sReads])' % (x, i, H))
     L.append('  have ho : (ext1 ++ σ.env).lookup "out1" = some L.toValue := by')
-    L.append('    rw [lookup_append_of_none_left _ _ _ (lookup_none_of_keysIn hk1 (by decide +kernel))]')
+    L.append('    rw [lookup_append_of_none_left _ _ _ (lookup_none_of_keysIn hk1 out1_not_tailSubDecls)]')
     L.append("    exact hout")
     exts = ", ".join('("%s", .u64 (%s))' % (moves[8 - i], m(8 - i)) for i in range(9))
     L.append("  refine ⟨[%s] ++ ext1, ?_, ?_⟩" % exts)
@@ -976,11 +991,11 @@ def tail_any_block(fn):
     L.append("  rw [evalStmtList_append σ (extEnv σ ext1) p521MulTailSub _ (callWith prog (n + 1)) hrun1]")
     L.append("  simp only [p521MulTailMoves, moveStmts, List.cons_append, List.nil_append]")
     for i in range(9):
-        L.append('  rw [cmov_pair _ prog n hprog "%s" "%s" "%s" "%s" b d[%d] acc.lo[%d]]' % (
+        L.append('  rw [cmov_pair _ prog n hprog "%s" "%s" "%s" "%s" b d[%d] acc.lo[%d] _ _ _' % (
             moves[i], bn, dn[i], acc[i], i, i))
+        L.append("    tail_move_ne%d.1 tail_move_ne%d.2.1 tail_move_ne%d.2.2]" % (i, i, i))
     L.append("  rotate_left")
     L.append("  all_goals first")
-    L.append("    | decide")
     L.append("    | (simp [extEnv_env, List.cons_append, List.nil_append, List.lookup, hE _ _ hb, hE _ _ hd0,")
     L.append("        hE _ _ hd1, hE _ _ hd2, hE _ _ hd3, hE _ _ hd4, hE _ _ hd5, hE _ _ hd6, hE _ _ hd7,")
     L.append("        hE _ _ hd8, hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8]; done)")

@@ -121,6 +121,10 @@ def cmovFnLit : GoFunc :=
 
 kernel_rfl cmovFn_eq : p521CmovznzU64Fn = cmovFnLit
 
+-- The callee takes the address of no local it declares twice: the `decide`
+-- inside `cmov_pair` checks this.
+#guard addrShadowFree ["out1", "arg1", "arg2", "arg3"] cmovFnLit.body
+
 /-- **A masked move from any state.** `var x uint64` then
     `p521CmovznzU64(&x, c, y, z)`, run by any program that maps
     `p521CmovznzU64` to fiat's function, with any fuel above zero, from any
@@ -3783,6 +3787,57 @@ kernel_rfl tail_parts : p521MulTail = p521MulTailSub ++ p521MulTailMoves ++ p521
 theorem tail_decls : declNames p521MulTail = tailSubDecls ++ ["x1008", "x1009", "x1010", "x1011", "x1012", "x1013", "x1014", "x1015", "x1016"] := by
   decide +kernel
 
+#guard !tailSubDecls.contains "out1"
+
+theorem out1_not_tailSubDecls : "out1" ∉ tailSubDecls := by
+  decide +kernel
+
+-- Each move's operands are not the name it declares.
+#guard ("x1007" == "x1008") == false && ("x988" == "x1008") == false && ("x969" == "x1008") == false
+
+theorem tail_move_ne0 : ("x1007" == "x1008") = false ∧ ("x988" == "x1008") = false ∧ ("x969" == "x1008") = false := by
+  decide
+
+#guard ("x1007" == "x1009") == false && ("x990" == "x1009") == false && ("x971" == "x1009") == false
+
+theorem tail_move_ne1 : ("x1007" == "x1009") = false ∧ ("x990" == "x1009") = false ∧ ("x971" == "x1009") = false := by
+  decide
+
+#guard ("x1007" == "x1010") == false && ("x992" == "x1010") == false && ("x973" == "x1010") == false
+
+theorem tail_move_ne2 : ("x1007" == "x1010") = false ∧ ("x992" == "x1010") = false ∧ ("x973" == "x1010") = false := by
+  decide
+
+#guard ("x1007" == "x1011") == false && ("x994" == "x1011") == false && ("x975" == "x1011") == false
+
+theorem tail_move_ne3 : ("x1007" == "x1011") = false ∧ ("x994" == "x1011") = false ∧ ("x975" == "x1011") = false := by
+  decide
+
+#guard ("x1007" == "x1012") == false && ("x996" == "x1012") == false && ("x977" == "x1012") == false
+
+theorem tail_move_ne4 : ("x1007" == "x1012") = false ∧ ("x996" == "x1012") = false ∧ ("x977" == "x1012") = false := by
+  decide
+
+#guard ("x1007" == "x1013") == false && ("x998" == "x1013") == false && ("x979" == "x1013") == false
+
+theorem tail_move_ne5 : ("x1007" == "x1013") = false ∧ ("x998" == "x1013") = false ∧ ("x979" == "x1013") = false := by
+  decide
+
+#guard ("x1007" == "x1014") == false && ("x1000" == "x1014") == false && ("x981" == "x1014") == false
+
+theorem tail_move_ne6 : ("x1007" == "x1014") = false ∧ ("x1000" == "x1014") = false ∧ ("x981" == "x1014") = false := by
+  decide
+
+#guard ("x1007" == "x1015") == false && ("x1002" == "x1015") == false && ("x983" == "x1015") == false
+
+theorem tail_move_ne7 : ("x1007" == "x1015") = false ∧ ("x1002" == "x1015") = false ∧ ("x983" == "x1015") = false := by
+  decide
+
+#guard ("x1007" == "x1016") == false && ("x1004" == "x1016") == false && ("x985" == "x1016") == false
+
+theorem tail_move_ne8 : ("x1007" == "x1016") = false ∧ ("x1004" == "x1016") = false ∧ ("x985" == "x1016") = false := by
+  decide
+
 set_option maxHeartbeats 2000000 in
 /-- **The tail of `p521Mul` from any state.** From a state `σ` in which the
     accumulator words hold `acc` (whatever bindings of the subtraction's names
@@ -3829,7 +3884,7 @@ theorem tailAny (σ : State) (prog : Program) (n : Nat)
   have hl8 : (ext1 ++ σ.env).lookup "x985" = some (.u64 acc.lo[8]) := by
     simpa [evalExpr, extEnv] using hR ext1 hk1 (v "x985", .u64 acc.lo[8]) (by simp [tailSubReads])
   have ho : (ext1 ++ σ.env).lookup "out1" = some L.toValue := by
-    rw [lookup_append_of_none_left _ _ _ (lookup_none_of_keysIn hk1 (by decide +kernel))]
+    rw [lookup_append_of_none_left _ _ _ (lookup_none_of_keysIn hk1 out1_not_tailSubDecls)]
     exact hout
   refine ⟨[("x1016", .u64 (p521CmovznzU64Ref b d[8] acc.lo[8])), ("x1015", .u64 (p521CmovznzU64Ref b d[7] acc.lo[7])), ("x1014", .u64 (p521CmovznzU64Ref b d[6] acc.lo[6])), ("x1013", .u64 (p521CmovznzU64Ref b d[5] acc.lo[5])), ("x1012", .u64 (p521CmovznzU64Ref b d[4] acc.lo[4])), ("x1011", .u64 (p521CmovznzU64Ref b d[3] acc.lo[3])), ("x1010", .u64 (p521CmovznzU64Ref b d[2] acc.lo[2])), ("x1009", .u64 (p521CmovznzU64Ref b d[1] acc.lo[1])), ("x1008", .u64 (p521CmovznzU64Ref b d[0] acc.lo[0]))] ++ ext1, ?_, ?_⟩
   · rw [tail_decls]
@@ -3842,18 +3897,26 @@ theorem tailAny (σ : State) (prog : Program) (n : Nat)
   rw [tail_parts, List.append_assoc]
   rw [evalStmtList_append σ (extEnv σ ext1) p521MulTailSub _ (callWith prog (n + 1)) hrun1]
   simp only [p521MulTailMoves, moveStmts, List.cons_append, List.nil_append]
-  rw [cmov_pair _ prog n hprog "x1008" "x1007" "x988" "x969" b d[0] acc.lo[0]]
-  rw [cmov_pair _ prog n hprog "x1009" "x1007" "x990" "x971" b d[1] acc.lo[1]]
-  rw [cmov_pair _ prog n hprog "x1010" "x1007" "x992" "x973" b d[2] acc.lo[2]]
-  rw [cmov_pair _ prog n hprog "x1011" "x1007" "x994" "x975" b d[3] acc.lo[3]]
-  rw [cmov_pair _ prog n hprog "x1012" "x1007" "x996" "x977" b d[4] acc.lo[4]]
-  rw [cmov_pair _ prog n hprog "x1013" "x1007" "x998" "x979" b d[5] acc.lo[5]]
-  rw [cmov_pair _ prog n hprog "x1014" "x1007" "x1000" "x981" b d[6] acc.lo[6]]
-  rw [cmov_pair _ prog n hprog "x1015" "x1007" "x1002" "x983" b d[7] acc.lo[7]]
-  rw [cmov_pair _ prog n hprog "x1016" "x1007" "x1004" "x985" b d[8] acc.lo[8]]
+  rw [cmov_pair _ prog n hprog "x1008" "x1007" "x988" "x969" b d[0] acc.lo[0] _ _ _
+    tail_move_ne0.1 tail_move_ne0.2.1 tail_move_ne0.2.2]
+  rw [cmov_pair _ prog n hprog "x1009" "x1007" "x990" "x971" b d[1] acc.lo[1] _ _ _
+    tail_move_ne1.1 tail_move_ne1.2.1 tail_move_ne1.2.2]
+  rw [cmov_pair _ prog n hprog "x1010" "x1007" "x992" "x973" b d[2] acc.lo[2] _ _ _
+    tail_move_ne2.1 tail_move_ne2.2.1 tail_move_ne2.2.2]
+  rw [cmov_pair _ prog n hprog "x1011" "x1007" "x994" "x975" b d[3] acc.lo[3] _ _ _
+    tail_move_ne3.1 tail_move_ne3.2.1 tail_move_ne3.2.2]
+  rw [cmov_pair _ prog n hprog "x1012" "x1007" "x996" "x977" b d[4] acc.lo[4] _ _ _
+    tail_move_ne4.1 tail_move_ne4.2.1 tail_move_ne4.2.2]
+  rw [cmov_pair _ prog n hprog "x1013" "x1007" "x998" "x979" b d[5] acc.lo[5] _ _ _
+    tail_move_ne5.1 tail_move_ne5.2.1 tail_move_ne5.2.2]
+  rw [cmov_pair _ prog n hprog "x1014" "x1007" "x1000" "x981" b d[6] acc.lo[6] _ _ _
+    tail_move_ne6.1 tail_move_ne6.2.1 tail_move_ne6.2.2]
+  rw [cmov_pair _ prog n hprog "x1015" "x1007" "x1002" "x983" b d[7] acc.lo[7] _ _ _
+    tail_move_ne7.1 tail_move_ne7.2.1 tail_move_ne7.2.2]
+  rw [cmov_pair _ prog n hprog "x1016" "x1007" "x1004" "x985" b d[8] acc.lo[8] _ _ _
+    tail_move_ne8.1 tail_move_ne8.2.1 tail_move_ne8.2.2]
   rotate_left
   all_goals first
-    | decide
     | (simp [extEnv_env, List.cons_append, List.nil_append, List.lookup, hE _ _ hb, hE _ _ hd0,
         hE _ _ hd1, hE _ _ hd2, hE _ _ hd3, hE _ _ hd4, hE _ _ hd5, hE _ _ hd6, hE _ _ hd7,
         hE _ _ hd8, hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8]; done)
