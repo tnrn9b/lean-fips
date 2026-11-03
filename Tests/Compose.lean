@@ -1,4 +1,5 @@
 import GoFips140Lean.Gate.P256Any
+import GoFips140Lean.Gate.P521MulRows
 
 /-! # Patched calls, the any-state Element methods, and `grind`
 
@@ -9,7 +10,11 @@ import GoFips140Lean.Gate.P256Any
      where the stubs answer), with and without aliasing.
   2. The stubs decline where they must: too little fuel, a frame pointer, a
      `Select` condition other than 0 or 1, overlapping operands.
-  3. `grind` proves the closed form of the Z coordinate of Algorithm 4 of
+  3. Straight-line blocks: a list run as two halves is the list run whole,
+     and row 1 of P-521's `p521Mul` run from a state with unrelated
+     bindings, frames, heap cells, package variables and store, its `arg2`
+     a heap pointer, leaves `montRow` of the operands.
+  4. `grind` proves the closed form of the Z coordinate of Algorithm 4 of
      Renes, Costello and Batina (eprint 2015/1060), the complete addition for
      a = -3, over `Int` and over `Fin p` for the P-256 prime. -/
 
@@ -122,6 +127,64 @@ def sel2Recv : Option (Option GoValue) :=
 #guard !fires "P256Element.Mul" [.hptr 3 [], .ptr ⟨0, "z", []⟩, .hptr 3 []] bigState
 -- An argument that is not an Element: the stub declines.
 #guard !fires "P256Element.Mul" [.hptr 3 [], .hptr 1 [], .hptr 3 []] bigState
+
+/-! ## Straight-line blocks -/
+
+/-- A statement list's outcome, in a comparable form. -/
+def listOutcome (r : Except GoPanic (State × Flow)) :
+    Option (List (String × GoValue) × List GoValue × List (List (String × GoValue)) × Flow) :=
+  match r with
+  | .ok (st, fl) => some (st.env, st.heap, st.frames, fl)
+  | .error _ => none
+
+-- `evalStmtList` on `s₁ ++ s₂` is `s₁` and then `s₂`, on three statements.
+def seq1 : List GoStmt := [.varDecl "a" .uint64, .define "b" (.bin .add (.var "a") (.lit 1))]
+def seq2 : List GoStmt := [.define "c" (.bin .xor (.var "b") (.var "z"))]
+def seqState : State := { env := [("z", .u64 7)], store := ⟨fun _ => #[]⟩ }
+#guard listOutcome (evalStmtList seqState (seq1 ++ seq2)) ==
+  match evalStmtList seqState seq1 with
+  | .ok (st₁, .fallthrough) => listOutcome (evalStmtList st₁ seq2)
+  | _ => none
+#guard (listOutcome (evalStmtList seqState (seq1 ++ seq2))).isSome
+#guard straightLine (seq1 ++ seq2)
+#guard !straightLine [.retVoid]
+
+section
+open Go.Gate.P521MulRows (p521MulRow1 runOut row1Decls row1ReadExprs)
+
+#guard straightLine p521MulRow1 == true
+#guard blockOver row1ReadExprs row1Decls p521MulRow1
+
+/-- P-521 operands: `r2` with limbs near the top of the word, `r3 = 2^521`. -/
+def r2 : Vector UInt64 9 := #v[0xfffffffffffffff0, 0xffffffff00000001, 0x123456789abcdef0, 0xffffffffffffffff, 0x8000000000000000, 0xfedcba9876543210, 0xffffffffffffffff, 0x0123456789abcdef, 0x1fe]
+def r3 : Vector UInt64 9 := #v[0, 0, 0, 0, 0, 0, 0, 0, 0x200]
+def accR : Acc 9 := Go.Phase1.P521Ref.p521MulRow0 r2 r3
+
+/-- Row 1's reads in a state unlike the one `mulRow1_lit` uses: an unrelated
+    binding first and last, two caller frames, `arg2` a heap pointer into a
+    struct field, heap cells before it, a package variable and a non-empty
+    store. -/
+def rowState : State :=
+  { env := [("junk", .u8 5), ("x1", .u64 r2[1]),
+      ("x82", .u64 accR.lo[0]), ("x84", .u64 accR.lo[1]), ("x86", .u64 accR.lo[2]),
+      ("x88", .u64 accR.lo[3]), ("x90", .u64 accR.lo[4]), ("x92", .u64 accR.lo[5]),
+      ("x94", .u64 accR.lo[6]), ("x96", .u64 accR.lo[7]), ("x98", .u64 accR.lo[8]),
+      ("x99", .u64 accR.hi), ("arg2", .hptr 2 [.fld "x"]), ("w", .u64 1)],
+    store := ⟨fun _ => #[1, 2, 3]⟩,
+    frames := [[("z", .u64 7)], [("y", .u8 3)]],
+    heap := [.u8 9, .strct [("junk", .u64 5)], elementValue r3],
+    globals := [("g", 1)] }
+
+-- Row 1 leaves `montRow` of the operands, and only puts bindings in front.
+#guard (runOut (evalStmtList rowState p521MulRow1)).map (fun a => a.lo.toList ++ [a.hi]) ==
+  some ((fun a => a.lo.toList ++ [a.hi]) (montRow Curves.p521.p Curves.p521.m' accR r2[1] r3))
+#guard match evalStmtList rowState p521MulRow1 with
+  | .ok (st, .fallthrough) =>
+      st.env.drop (st.env.length - rowState.env.length) == rowState.env &&
+      st.heap == rowState.heap && st.frames == rowState.frames && st.globals == rowState.globals &&
+      (st.env.take (st.env.length - rowState.env.length)).all (fun p => row1Decls.contains p.1)
+  | _ => false
+end
 
 /-! ## `grind` on the closed form of Algorithm 4's Z₃
 
