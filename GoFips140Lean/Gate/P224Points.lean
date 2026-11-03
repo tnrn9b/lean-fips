@@ -18,8 +18,9 @@ applied to the decoded inputs (GoFips140Lean/Spec/RCB.lean):
 | `q.Double(p)` | Algorithm 6 (`rcbDouble`) |
 | `q.Select(p1, p2, c)`, c ∈ {0, 1} | `p1` if c = 1, `p2` if c = 0 |
 
-The aliased calls `q.Add(q, q)`, `q.Add(q, p)` and `q.Double(q)` are stated
-as well. P-224 has no `AddAffine`, `Negate` or `Projective`.
+The aliased calls `q.Add(q, q)`, `q.Add(q, p)`, `q.Add(p, q)`, `q.Double(q)`
+and `p.Select(p1, p, c)` (the table lookup's) are stated as well. P-224 has
+no `AddAffine`, `Negate` or `Projective`.
 
 A P-224 point holds its coordinates through three pointers
 (`x, y, z *fiat.P224Element`). The harness lays each point operand out as a
@@ -34,7 +35,7 @@ As GoFips140Lean/Gate/P256Points.lean:
 1. **Patched calls.** By `stubbed_eq` and `p224ElemStubs_sound`
    (GoFips140Lean/Gate/P224Any.lean), `runNistec` equals the run in which
    every call of an Element method is answered by its stub
-   (`P256Points.runNistec_eq_S`).
+   (`PointRun.runNistec_eq_S`).
 2. **One kernel check per function, with the field operations left
    abstract.** `stubsF Fm Fq Fa Fs` answers `Mul`, `Square`, `Add` and `Sub`
    with arbitrary functions, and `p224ElemStubs` is `stubsF` at `montMul`
@@ -46,7 +47,7 @@ As GoFips140Lean/Gate/P256Points.lean:
    read back by the next stub without knowing the function.
 3. **The harness.** `nCallP_of_obs` (PtrPoints.lean) derives `nCall`'s
    result from what the run leaves in the operand, coordinate and `_p224B`
-   cells (`P256Points.obs`).
+   cells (`PointRun.obs`).
 4. **Decoding.** `Curve.addWith_dec` and `Curve.doubleWith_dec`
    (GoFips140Lean/Spec/Decode.lean), at `c224.fieldOk`, `c224.bLimbs_lt`
    and `c224.b_ok`.
@@ -54,7 +55,7 @@ As GoFips140Lean/Gate/P256Points.lean:
 Every `kernel_rfl` is preceded by `#guard`s on concrete limbs: the stubbed
 run and the real run (`runNistec`, every field call running its fiat body)
 both give the right-hand side at the real field operations. `Select` is
-guarded at both conditions.
+guarded at both conditions, in both its distinct and its aliased form.
 
 ## Where a stub declines
 
@@ -73,7 +74,7 @@ namespace Go.Gate.P224Points
 open Go Go.Compose Go.Arith Go.Gate.ElemAny Go.Gate.P224Any Go.Gate.PtrPoints Go.Spec
 open Go.Phase1.NistecFiat (elementValue)
 open Go.Phase1.Nistec (p224Prog p224Vars runNistec nCall)
-open Go.Gate.P256Points (obs runNistecS runNistec_eq_S)
+open Go.Gate.PointRun
 
 /-! ## Abstract field operations -/
 
@@ -89,7 +90,8 @@ def eta2 (F : V → V → V) (a b : V) : V := eta4 (F a b)
 /-- A one-operand field operation whose result is rebuilt from its limbs. -/
 def eta1 (F : V → V) (a : V) : V := eta4 (F a)
 
-theorem eta4_eq (v : V) : eta4 v = v := (P256Rows.vec4_eta v).symm
+/-- `vec4_eta` is a fact about `Vector UInt64 4` alone, re-exported by P224Rows. -/
+theorem eta4_eq (v : V) : eta4 v = v := (P224Rows.vec4_eta v).symm
 
 theorem eta2_eq (F : V → V → V) : eta2 F = F := by
   funext a b; exact eta4_eq _
@@ -290,6 +292,50 @@ theorem add_alias_left (P1 P2 : MPoint 4) (h1 : c224.LtP P1) (h2 : c224.LtP P2) 
       c224.LtP R ∧ c224.decP R = rcbAdd c224.bF (c224.decP P1) (c224.decP P2) :=
   ⟨addL P1 P2, add_alias_left_run P1 P2, addL_dec P1 P2 h1 h2⟩
 
+/-! `q.Add(p1, q)`, the receiver aliased with the second operand. Operand 0
+  is the receiver and `p2`, operand 1 is `p1`. -/
+
+#guard obs 9 (runNistecS p224ElemStubs p224Prog p224Vars "P224Point.Add"
+    ([0, 1, 0].map (GoValue.hptr · []) ++ []) (lay [tp 25, tp 13])) ==
+  some (some (.hptr 0 []), lay [addL (tp 13) (tp 25), tp 13] ++ [bVal])
+#guard obs 9 (runNistec p224Prog p224Vars "P224Point.Add"
+    ([0, 1, 0].map (GoValue.hptr · []) ++ []) (lay [tp 25, tp 13])) ==
+  some (some (.hptr 0 []), lay [addL (tp 13) (tp 25), tp 13] ++ [bVal])
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+kernel_rfl add_alias_right_lit : ∀ (Fm : V → V → V) (Fq : V → V) (Fa Fs : V → V → V)
+    (P1 P2 : MPoint 4),
+    obs 9 (runNistecS (stubsF (eta2 Fm) (eta1 Fq) (eta2 Fa) (eta2 Fs)) p224Prog p224Vars
+      "P224Point.Add" ([0, 1, 0].map (GoValue.hptr · []) ++ []) (lay [etaP P2, etaP P1])) =
+    some (some (.hptr 0 []), lay [addLF (eta2 Fm) (eta2 Fa) (eta2 Fs) (etaP P1) (etaP P2),
+      etaP P1] ++ [bVal])
+
+theorem add_alias_right_obs (P1 P2 : MPoint 4) :
+    obs 9 (runNistec p224Prog p224Vars "P224Point.Add" ([0, 1, 0].map (GoValue.hptr · []) ++ [])
+      (lay [P2, P1])) =
+    some (some (.hptr 0 []), lay [addL P1 P2, P1] ++ [bVal]) := by
+  rw [runNistec_eq_S p224ElemStubs_sound, p224ElemStubs_eq]
+  have h := add_alias_right_lit fmul fsq fadd fsub P1 P2
+  simp only [etaP_eq, eta2_eq, eta1_eq] at h
+  exact h
+
+/-- `q.Add(p1, q)` on any limbs. -/
+theorem add_alias_right_run (P1 P2 : MPoint 4) :
+    nCall p224Prog Phase1.Nistec.c224 "P224Point.Add" [ptP P2, ptP P1] [0, 1, 0] [] =
+      some [ptP (addL P1 P2), ptP P1] := by
+  refine nCallP_of_obs p224Vars_vals (layoutOps_lay [P2, P1]) ?_ (add_alias_right_obs P1 P2) ?_
+    ?_ ?_ rfl ?_ <;> lay_simp
+
+/-- `q.Add(p1, q)`, coordinates below p: Algorithm 4 of the decoded `p1` and
+    `q`. -/
+theorem add_alias_right (P1 P2 : MPoint 4) (h1 : c224.LtP P1) (h2 : c224.LtP P2) :
+    ∃ R : MPoint 4,
+      nCall p224Prog Phase1.Nistec.c224 "P224Point.Add" [ptP P2, ptP P1] [0, 1, 0] [] =
+        some [ptP R, ptP P1] ∧
+      c224.LtP R ∧ c224.decP R = rcbAdd c224.bF (c224.decP P1) (c224.decP P2) :=
+  ⟨addL P1 P2, add_alias_right_run P1 P2, addL_dec P1 P2 h1 h2⟩
+
 /-! ## `Double`
 
   `q.Double(p)` with two distinct operands, and `q.Double(q)`. -/
@@ -438,5 +484,73 @@ theorem select_correct (q P1 P2 : MPoint 4) (c : Int64) (hc : c = 0 ∨ c = 1)
         [.i64 c] = some [ptP R, ptP P1, ptP P2] ∧
       c224.LtP R ∧ c224.decP R = if c = 1 then c224.decP P1 else c224.decP P2 :=
   ⟨if c = 1 then P1 else P2, select_run q P1 P2 c hc, by by_cases h : c = 1 <;> simp [h, h1, h2]⟩
+
+/-! `p.Select(p1, p, c)`, the receiver aliased with the second operand, as the
+  table lookup `p224Table.Select` calls it (`p.Select(table[i-1], p, cond)`):
+  each coordinate's `Select` has its receiver and second operand in the same
+  cell. Operand 0 is the receiver and `p2`, operand 1 is `p1`. -/
+
+#guard obs 9 (runNistecS p224ElemStubs p224Prog p224Vars "P224Point.Select"
+    ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 0]) (lay [tp 25, tp 13])) ==
+  some (some (.hptr 0 []), lay [tp 25, tp 13] ++ [bVal])
+#guard obs 9 (runNistec p224Prog p224Vars "P224Point.Select"
+    ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 0]) (lay [tp 25, tp 13])) ==
+  some (some (.hptr 0 []), lay [tp 25, tp 13] ++ [bVal])
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+kernel_rfl select_alias0_lit : ∀ (P1 P2 : MPoint 4),
+    obs 9 (runNistecS p224ElemStubs p224Prog p224Vars "P224Point.Select"
+      ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 0]) (lay [etaP P2, etaP P1])) =
+    some (some (.hptr 0 []), lay [selP 0 (etaP P1) (etaP P2), etaP P1] ++ [bVal])
+
+#guard obs 9 (runNistecS p224ElemStubs p224Prog p224Vars "P224Point.Select"
+    ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 1]) (lay [tp 25, tp 13])) ==
+  some (some (.hptr 0 []), lay [tp 13, tp 13] ++ [bVal])
+#guard obs 9 (runNistec p224Prog p224Vars "P224Point.Select"
+    ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 1]) (lay [tp 25, tp 13])) ==
+  some (some (.hptr 0 []), lay [tp 13, tp 13] ++ [bVal])
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+kernel_rfl select_alias1_lit : ∀ (P1 P2 : MPoint 4),
+    obs 9 (runNistecS p224ElemStubs p224Prog p224Vars "P224Point.Select"
+      ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 1]) (lay [etaP P2, etaP P1])) =
+    some (some (.hptr 0 []), lay [selP 1 (etaP P1) (etaP P2), etaP P1] ++ [bVal])
+
+-- The condition 0 is not 1 (used by `decide` below).
+#guard (0 : Int64) != 1
+
+theorem select_alias_obs (P1 P2 : MPoint 4) (c : Int64) (hc : c = 0 ∨ c = 1) :
+    obs 9 (runNistec p224Prog p224Vars "P224Point.Select"
+      ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 c]) (lay [P2, P1])) =
+    some (some (.hptr 0 []), lay [if c = 1 then P1 else P2, P1] ++ [bVal]) := by
+  rw [runNistec_eq_S p224ElemStubs_sound]
+  rcases hc with rfl | rfl
+  · have h := select_alias0_lit P1 P2
+    simp only [etaP_eq, selP_zero] at h
+    rw [ite_eq_right (by decide)]
+    exact h
+  · have h := select_alias1_lit P1 P2
+    simp only [etaP_eq, selP_one] at h
+    rw [ite_eq_left rfl]
+    exact h
+
+/-- `p.Select(p1, p, c)` on any limbs, c ∈ {0, 1}. -/
+theorem select_alias_run (P1 P2 : MPoint 4) (c : Int64) (hc : c = 0 ∨ c = 1) :
+    nCall p224Prog Phase1.Nistec.c224 "P224Point.Select" [ptP P2, ptP P1] [0, 1, 0] [.i64 c] =
+      some [ptP (if c = 1 then P1 else P2), ptP P1] := by
+  refine nCallP_of_obs p224Vars_vals (layoutOps_lay [P2, P1]) ?_ (select_alias_obs P1 P2 c hc) ?_
+    ?_ ?_ rfl ?_ <;> lay_simp
+
+/-- `p.Select(p1, p, c)`, c ∈ {0, 1}, coordinates below p: `p1` if c = 1,
+    `p` as it was if c = 0. -/
+theorem select_alias (P1 P2 : MPoint 4) (c : Int64) (hc : c = 0 ∨ c = 1)
+    (h1 : c224.LtP P1) (h2 : c224.LtP P2) :
+    ∃ R : MPoint 4,
+      nCall p224Prog Phase1.Nistec.c224 "P224Point.Select" [ptP P2, ptP P1] [0, 1, 0] [.i64 c] =
+        some [ptP R, ptP P1] ∧
+      c224.LtP R ∧ c224.decP R = if c = 1 then c224.decP P1 else c224.decP P2 :=
+  ⟨if c = 1 then P1 else P2, select_alias_run P1 P2 c hc, by by_cases h : c = 1 <;> simp [h, h1, h2]⟩
 
 end Go.Gate.P224Points

@@ -1,4 +1,4 @@
-import GoFips140Lean.Gate.P256Points
+import GoFips140Lean.Gate.PointRun
 
 /-! # Points of pointers: the harness's layout, read back
 
@@ -10,28 +10,26 @@ and the coordinate cells follow all the operands, three per point, in order;
 the package variable `_pNNNB` comes after them. This file holds what the
 point theorems of those curves share:
 
-* `ptP P`, the point `P` as the harness's operand value, and `lay Ps`, the
-  heap `layoutOps true` makes of the points `Ps` (`layoutOps_lay`), written
-  out so that a kernel check can state it;
+* `lay Ps`, the heap `layoutOps true` makes of the points `Ps`
+  (`layoutOps_lay`, with `PointRun.ptP` the operand value of a point),
+  written out so that a kernel check can state it;
 * `nCallP_of_obs`: the harness's `nCall` result from what the run leaves in
-  the first cells (`P256Points.obs`), the pointer-curve counterpart of
+  the first cells (`PointRun.obs`), the pointer-curve counterpart of
   `P256Points.nCall_of_obs`. The pointer cells must be left as they were
   (`ptrsKept`), and each operand is read back through its pointer fields
   (`viewOf`). The tactic `lay_simp` closes the side conditions it leaves
-  for points laid out by `lay`;
-* `selP`, the point a coordinate-wise `modSelect` leaves.
+  for points laid out by `lay`.
+
+The curve-independent definitions it builds on (`PointRun.obs`,
+`PointRun.ptP`, `PointRun.selP`, the patched runs) are in
+GoFips140Lean/Gate/PointRun.lean.
 -/
 
 namespace Go.Gate.PtrPoints
 
-open Go Go.Compose Go.Arith Go.Phase1.NistecFiat Go.Spec
+open Go Go.Compose Go.Arith Go.Phase1.NistecFiat Go.Spec Go.Gate.PointRun
 
 /-! ## Points and the heap of their coordinates -/
-
-/-- The point `P` as the harness's operand value (`nPoint`): a struct of three
-    Elements. -/
-def ptP {n : Nat} (P : MPoint n) : GoValue :=
-  .strct [("x", elementValue P.x), ("y", elementValue P.y), ("z", elementValue P.z)]
 
 /-- A point of pointers whose coordinates are the cells `c`, `c + 1`,
     `c + 2`. -/
@@ -92,14 +90,14 @@ theorem nCallP_of_obs {prog : Program} {vars : List (String × GoValue)} {bv : G
     (hvars : vars.map Prod.snd = [bv]) {f : String} {ops : List GoValue} {refs : List Nat}
     {extra : List GoValue} {r0 N : Nat} {H H' outs : List GoValue}
     (hH : Phase1.Nistec.layoutOps true ops = H) (hN : H.length + 1 = N)
-    (h : P256Points.obs N (Phase1.Nistec.runNistec prog vars f
+    (h : PointRun.obs N (Phase1.Nistec.runNistec prog vars f
       (refs.map (GoValue.hptr · []) ++ extra) H) = some (some (.hptr r0 []), H' ++ [bv]))
     (hlen : H'.length = H.length) (hk : ops.length ≤ H.length)
     (hkeep : H'.take ops.length = H.take ops.length) (hr : refs.head? = some r0)
     (hv : ∀ rest, (H.take ops.length).mapM (Phase1.Nistec.viewOf (H' ++ bv :: rest)) = some outs) :
     Phase1.Nistec.nCall prog ⟨vars, true⟩ f ops refs extra = some outs := by
   subst hN
-  simp only [P256Points.obs, Option.map_eq_some_iff] at h
+  simp only [PointRun.obs, Option.map_eq_some_iff] at h
   obtain ⟨⟨r, st⟩, hrun, hEq⟩ := h
   simp only [Prod.mk.injEq] at hEq
   obtain ⟨rfl, htake⟩ := hEq
@@ -124,20 +122,7 @@ theorem nCallP_of_obs {prog : Program} {vars : List (String × GoValue)} {bv : G
     through their pointer fields. -/
 macro "lay_simp" : tactic =>
   `(tactic| simp [Go.Gate.PtrPoints.lay, Go.Gate.PtrPoints.layAt, Go.Gate.PtrPoints.coords,
-    Go.Gate.PtrPoints.pcell, Go.Gate.PtrPoints.ptP, Go.Phase1.Nistec.viewOf,
+    Go.Gate.PtrPoints.pcell, Go.Gate.PointRun.ptP, Go.Phase1.Nistec.viewOf,
     Go.Phase1.Nistec.derefField, Go.readPath, List.mapM_cons])
-
-/-! ## Select -/
-
-/-- The point a coordinate-wise `Select(p1, p2, c)` leaves, written as the
-    stub computes it: `modSelect c` of `p2`'s and `p1`'s coordinates. -/
-def selP {n : Nat} (c : UInt64) (P1 P2 : MPoint n) : MPoint n :=
-  ⟨modSelect c P2.x P1.x, modSelect c P2.y P1.y, modSelect c P2.z P1.z⟩
-
-theorem selP_zero {n : Nat} (P1 P2 : MPoint n) : selP 0 P1 P2 = P2 := by
-  simp only [selP, (modSelect_correct _ _).1]
-
-theorem selP_one {n : Nat} (P1 P2 : MPoint n) : selP 1 P1 P2 = P1 := by
-  simp only [selP, (modSelect_correct _ _).2]
 
 end Go.Gate.PtrPoints

@@ -4,6 +4,7 @@ import GoFips140Lean.Phase1.NistecHarness
 import GoFips140Lean.Spec.RCB
 import GoFips140Lean.Spec.Curve
 import GoFips140Lean.Spec.Decode
+import GoFips140Lean.Gate.PointRun
 
 /-! # The P-256 point functions, at the level of formulas
 
@@ -23,8 +24,8 @@ eprint 2015/1060 applied to the decoded inputs (GoFips140Lean/Spec/RCB.lean):
 | `a.Projective()` | (x, y, 1) |
 | `q.AddAffine(p1, a, inf)`, inf ∈ {0, 1} | `p1` if inf = 1, Algorithm 5 (`rcbAddMixed`) if inf = 0 |
 
-The aliased calls `q.Add(q, q)`, `q.Add(q, p)` and `q.Double(q)` are stated
-as well.
+The aliased calls `q.Add(q, q)`, `q.Add(q, p)`, `q.Double(q)` and
+`p.Select(p1, p, c)` (the table lookup's) are stated as well.
 
 ## How
 
@@ -110,40 +111,36 @@ theorem p256ElemStubs_eq :
     p256ElemStubs = stubsF (montMul Curves.p256.p 1) (montSquare Curves.p256.p 1)
       (modAdd Curves.p256.p) (modSub Curves.p256.p) := rfl
 
-/-! ## The harness with patched calls -/
+/-! ## The harness with patched calls
+
+  The curve-independent definitions are in GoFips140Lean/Gate/PointRun.lean;
+  the names here are abbreviations of them. -/
 
 /-- `runProg` with every call answered by `stubbed prog stubs`. -/
-def runProgS (prog : Program) (stubs : List (String × Stub)) (fuel : Nat) (f : String)
+abbrev runProgS (prog : Program) (stubs : List (String × Stub)) (fuel : Nat) (f : String)
     (args : List GoValue) (st : State) : Except GoPanic (Option GoValue × State) :=
-  match fuel with
-  | 0 => .error .outOfFuel
-  | n + 1 => invoke prog (stubbed prog stubs n) f args st
+  PointRun.runProgS prog stubs fuel f args st
 
 /-- `runNistec` with every call answered by `stubbed prog stubs`. -/
-def runNistecS (stubs : List (String × Stub)) (prog : Program) (vars : List (String × GoValue))
+abbrev runNistecS (stubs : List (String × Stub)) (prog : Program) (vars : List (String × GoValue))
     (fn : String) (args : List GoValue) (ops : List GoValue := [])
-    (fuel : Nat := Phase1.Nistec.nistecFuel) : Option (Option GoValue × State) := do
-  match runProgS prog stubs fuel fn args (← Phase1.Nistec.loadState vars ops) with
-  | .ok r => some r
-  | .error _ => none
+    (fuel : Nat := Phase1.Nistec.nistecFuel) : Option (Option GoValue × State) :=
+  PointRun.runNistecS stubs prog vars fn args ops fuel
 
 theorem runProg_eq_S {prog : Program} {stubs : List (String × Stub)} (h : StubSound prog stubs)
     (fuel : Nat) (f : String) (args : List GoValue) (st : State) :
-    runProg prog fuel f args st = runProgS prog stubs fuel f args st := by
-  cases fuel <;> simp only [runProg, runProgS, stubbed_eq h]
+    runProg prog fuel f args st = runProgS prog stubs fuel f args st :=
+  PointRun.runProg_eq_S h fuel f args st
 
 theorem runNistec_eq_S {prog : Program} {stubs : List (String × Stub)} (h : StubSound prog stubs)
     (vars : List (String × GoValue)) (fn : String) (args ops : List GoValue) (fuel : Nat) :
-    Phase1.Nistec.runNistec prog vars fn args ops fuel = runNistecS stubs prog vars fn args ops fuel := by
-  simp only [Phase1.Nistec.runNistec, runNistecS, runProg_eq_S h]
-  cases Phase1.Nistec.loadState vars ops with
-  | none => rfl
-  | some st => cases runProgS prog stubs fuel fn args st <;> rfl
+    Phase1.Nistec.runNistec prog vars fn args ops fuel = runNistecS stubs prog vars fn args ops fuel :=
+  PointRun.runNistec_eq_S h vars fn args ops fuel
 
 /-- What a run leaves that the harness reads: the returned value and the
     first `k` heap cells. -/
-def obs (k : Nat) (o : Option (Option GoValue × State)) : Option (Option GoValue × List GoValue) :=
-  o.map fun r => (r.1, r.2.heap.take k)
+abbrev obs (k : Nat) (o : Option (Option GoValue × State)) : Option (Option GoValue × List GoValue) :=
+  PointRun.obs k o
 
 /-- The value of `_p256B`'s cell. -/
 abbrev bVal : GoValue := elementValue Phase1.Nistec.Vars.p256BLimbs
@@ -177,7 +174,7 @@ theorem nCall_of_obs {f : String} {ops : List GoValue} {refs : List Nat} {extra 
     (hlen : outs.length = ops.length) (hr : refs.head? = some r0)
     (hv : ∀ hp, outs.mapM (Phase1.Nistec.viewOf hp) = some outs) :
     Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 f ops refs extra = some outs := by
-  simp only [obs, Option.map_eq_some_iff] at h
+  simp only [obs, PointRun.obs, Option.map_eq_some_iff] at h
   obtain ⟨⟨r, st⟩, hrun, hEq⟩ := h
   simp only [Prod.mk.injEq] at hEq
   obtain ⟨rfl, htake⟩ := hEq
@@ -198,7 +195,7 @@ theorem nFresh_of_obs {f : String} {ops : List GoValue} {refs : List Nat} {extra
     (hv : ∀ hp, outs.mapM (Phase1.Nistec.viewOf hp) = some outs)
     (hvv : ∀ hp, Phase1.Nistec.viewOf hp v = some v) :
     Phase1.Nistec.nFresh Phase1.Nistec.p256Prog Phase1.Nistec.c256 f ops refs extra = some (v, outs) := by
-  simp only [obs, Option.map_eq_some_iff] at h
+  simp only [obs, PointRun.obs, Option.map_eq_some_iff] at h
   obtain ⟨⟨r, st⟩, hrun, hEq⟩ := h
   simp only [Prod.mk.injEq] at hEq
   obtain ⟨rfl, htake⟩ := hEq
@@ -222,8 +219,9 @@ theorem nFresh_of_obs {f : String} {ops : List GoValue} {refs : List Nat} {extra
 /-- A P-256 point of values with coordinates the Elements `x`, `y`, `z`. -/
 def ptV (x y z : V) : GoValue := .strct [("x", elementValue x), ("y", elementValue y), ("z", elementValue z)]
 
-/-- The point `P` as the value Go holds. -/
-def ptP (P : MPoint 4) : GoValue := ptV P.x P.y P.z
+/-- The point `P` as the value Go holds (`PointRun.ptP`, which is
+    `ptV P.x P.y P.z`). -/
+abbrev ptP (P : MPoint 4) : GoValue := PointRun.ptP P
 
 /-- A `p256AffinePoint` with coordinates `x`, `y`. -/
 def affV (x y : V) : GoValue := .strct [("x", elementValue x), ("y", elementValue y)]
@@ -234,6 +232,10 @@ def affA (A : MAffine 4) : GoValue := affV A.x A.y
 theorem viewOf_ptV (hp : List GoValue) (x y z : V) :
     Phase1.Nistec.viewOf hp (ptV x y z) = some (ptV x y z) := by
   simp [Phase1.Nistec.viewOf, Phase1.Nistec.derefField, ptV, elementValue, List.mapM_cons]
+
+theorem viewOf_ptP (hp : List GoValue) (P : MPoint 4) :
+    Phase1.Nistec.viewOf hp (ptP P) = some (ptP P) :=
+  viewOf_ptV hp P.x P.y P.z
 
 theorem viewOf_affV (hp : List GoValue) (x y : V) :
     Phase1.Nistec.viewOf hp (affV x y) = some (affV x y) := by
@@ -284,15 +286,13 @@ theorem etaA_eq (A : MAffine 4) : etaA A = A := by
   simp only [etaA, eta4_eq]
 
 /-- The point `Select(p1, p2, c)` leaves for the condition `c`, written as the
-    stub computes it: `modSelect c` of `p2`'s and `p1`'s coordinates. -/
-def selP (c : UInt64) (P1 P2 : MPoint 4) : MPoint 4 :=
-  ⟨modSelect c P2.x P1.x, modSelect c P2.y P1.y, modSelect c P2.z P1.z⟩
+    stub computes it: `modSelect c` of `p2`'s and `p1`'s coordinates
+    (`PointRun.selP`). -/
+abbrev selP (c : UInt64) (P1 P2 : MPoint 4) : MPoint 4 := PointRun.selP c P1 P2
 
-theorem selP_zero (P1 P2 : MPoint 4) : selP 0 P1 P2 = P2 := by
-  simp only [selP, (modSelect_correct _ _).1]
+theorem selP_zero (P1 P2 : MPoint 4) : selP 0 P1 P2 = P2 := PointRun.selP_zero P1 P2
 
-theorem selP_one (P1 P2 : MPoint 4) : selP 1 P1 P2 = P1 := by
-  simp only [selP, (modSelect_correct _ _).2]
+theorem selP_one (P1 P2 : MPoint 4) : selP 1 P1 P2 = P1 := PointRun.selP_one P1 P2
 
 /-- Concrete limbs for the guards. -/
 private def tv (k : UInt64) : V := #v[k, k + 1, k + 2, k + 3]
@@ -308,16 +308,7 @@ private def ta (k : UInt64) : MAffine 4 := ⟨tv k, tv (k + 4)⟩
 /-- Below p. -/
 abbrev Lt (v : V) : Prop := val v < c256.p
 
-theorem lt_mul (x y : V) (_ : Lt x) (hy : Lt y) : Lt (fmul x y) := (c256.dec_montMul hy).1
-theorem lt_sq (x : V) (hx : Lt x) : Lt (fsq x) := (c256.dec_montSquare hx).1
-theorem lt_add (x y : V) (hx : Lt x) (hy : Lt y) : Lt (fadd x y) := (c256.dec_modAdd hx hy).1
 theorem lt_sub (x y : V) (hx : Lt x) (hy : Lt y) : Lt (fsub x y) := (c256.dec_modSub hx hy).1
-theorem dec_mul (x y : V) (_ : Lt x) (hy : Lt y) : c256.dec (fmul x y) = c256.dec x * c256.dec y :=
-  (c256.dec_montMul hy).2
-theorem dec_sq (x : V) (hx : Lt x) : c256.dec (fsq x) = c256.dec x * c256.dec x :=
-  (c256.dec_montSquare hx).2
-theorem dec_add (x y : V) (hx : Lt x) (hy : Lt y) : c256.dec (fadd x y) = c256.dec x + c256.dec y :=
-  (c256.dec_modAdd hx hy).2
 theorem dec_sub (x y : V) (hx : Lt x) (hy : Lt y) : c256.dec (fsub x y) = c256.dec x - c256.dec y :=
   (c256.dec_modSub hx hy).2
 
@@ -338,7 +329,7 @@ theorem viewOf_ptPs (hp : List GoValue) (Ps : List (MPoint 4)) :
     (Ps.map ptP).mapM (Phase1.Nistec.viewOf hp) = some (Ps.map ptP) := by
   induction Ps with
   | nil => rfl
-  | cons P Ps ih => simp [List.mapM_cons, ptP, viewOf_ptV, ih]
+  | cons P Ps ih => simp [List.mapM_cons, viewOf_ptP, ih]
 
 /-! ## `Add`
 
@@ -636,6 +627,76 @@ theorem select_correct (q P1 P2 : MPoint 4) (c : Int64) (hc : c = 0 ∨ c = 1)
       c256.LtP R ∧ c256.decP R = if c = 1 then c256.decP P1 else c256.decP P2 :=
   ⟨if c = 1 then P1 else P2, select_run q P1 P2 c hc, by by_cases h : c = 1 <;> simp [h, h1, h2]⟩
 
+/-! `p.Select(p1, p, c)`, the receiver aliased with the second operand, as the
+  table lookup `p256Table.Select` calls it (`p.Select(&table[i-1], p, cond)`).
+  Operand 0 is the receiver and `p2`, operand 1 is `p1`. -/
+
+#guard obs 3 (runNistecS p256ElemStubs Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.Select"
+    ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 0]) [ptP (tp 25), ptP (tp 13)]) ==
+  some (some (.hptr 0 []), [ptP (tp 25), ptP (tp 13), bVal])
+#guard obs 3 (Phase1.Nistec.runNistec Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.Select"
+    ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 0]) [ptP (tp 25), ptP (tp 13)]) ==
+  some (some (.hptr 0 []), [ptP (tp 25), ptP (tp 13), bVal])
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+kernel_rfl select_alias0_lit : ∀ (P1 P2 : MPoint 4),
+    obs 3 (runNistecS p256ElemStubs Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.Select"
+      ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 0]) [ptP (etaP P2), ptP (etaP P1)]) =
+    some (some (.hptr 0 []), [ptP (selP 0 (etaP P1) (etaP P2)), ptP (etaP P1), bVal])
+
+#guard obs 3 (runNistecS p256ElemStubs Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.Select"
+    ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 1]) [ptP (tp 25), ptP (tp 13)]) ==
+  some (some (.hptr 0 []), [ptP (tp 13), ptP (tp 13), bVal])
+#guard obs 3 (Phase1.Nistec.runNistec Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.Select"
+    ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 1]) [ptP (tp 25), ptP (tp 13)]) ==
+  some (some (.hptr 0 []), [ptP (tp 13), ptP (tp 13), bVal])
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+kernel_rfl select_alias1_lit : ∀ (P1 P2 : MPoint 4),
+    obs 3 (runNistecS p256ElemStubs Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.Select"
+      ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 1]) [ptP (etaP P2), ptP (etaP P1)]) =
+    some (some (.hptr 0 []), [ptP (selP 1 (etaP P1) (etaP P2)), ptP (etaP P1), bVal])
+
+-- The condition 0 is not 1 (used by `decide` below).
+#guard (0 : Int64) != 1
+
+theorem select_alias_obs (P1 P2 : MPoint 4) (c : Int64) (hc : c = 0 ∨ c = 1) :
+    obs 3 (Phase1.Nistec.runNistec Phase1.Nistec.p256Prog Phase1.Nistec.p256Vars "P256Point.Select"
+      ([0, 1, 0].map (GoValue.hptr · []) ++ [.i64 c]) [ptP P2, ptP P1]) =
+    some (some (.hptr 0 []), [ptP (if c = 1 then P1 else P2), ptP P1, bVal]) := by
+  rw [runNistec_eq_S p256ElemStubs_sound]
+  rcases hc with rfl | rfl
+  · have h := select_alias0_lit P1 P2
+    simp only [etaP_eq, selP_zero] at h
+    rw [ite_eq_right (by decide)]
+    exact h
+  · have h := select_alias1_lit P1 P2
+    simp only [etaP_eq, selP_one] at h
+    rw [ite_eq_left rfl]
+    exact h
+
+/-- `p.Select(p1, p, c)` on any limbs, c ∈ {0, 1}. -/
+theorem select_alias_run (P1 P2 : MPoint 4) (c : Int64) (hc : c = 0 ∨ c = 1) :
+    Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 "P256Point.Select"
+      [ptP P2, ptP P1] [0, 1, 0] [.i64 c] = some [ptP (if c = 1 then P1 else P2), ptP P1] := by
+  refine nCall_of_obs (r0 := 0) ?_ ?_ ?_ ?_
+  · exact select_alias_obs P1 P2 c hc
+  · simp only [List.length_cons, List.length_nil]
+  · rfl
+  · exact fun hp => viewOf_ptPs hp [if c = 1 then P1 else P2, P1]
+
+/-- `p.Select(p1, p, c)`, c ∈ {0, 1}, coordinates below p: `p1` if c = 1,
+    `p` as it was if c = 0. -/
+theorem select_alias (P1 P2 : MPoint 4) (c : Int64) (hc : c = 0 ∨ c = 1)
+    (h1 : c256.LtP P1) (h2 : c256.LtP P2) :
+    ∃ R : MPoint 4,
+      Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 "P256Point.Select"
+        [ptP P2, ptP P1] [0, 1, 0] [.i64 c] = some [ptP R, ptP P1] ∧
+      c256.LtP R ∧ c256.decP R = if c = 1 then c256.decP P1 else c256.decP P2 :=
+  ⟨if c = 1 then P1 else P2, select_alias_run P1 P2 c hc, by by_cases h : c = 1 <;> simp [h, h1, h2]⟩
+
 /-! ## `Negate`
 
   `p.Negate(c)`: y replaced by `0 - y` if c = 1, unchanged if c = 0. The
@@ -758,7 +819,7 @@ theorem projective_run (A : MAffine 4) :
   · exact projective_obs A
   · simp only [List.length_cons, List.length_nil]
   · exact fun hp => by simp [List.mapM_cons, affA, viewOf_affV]
-  · exact fun hp => viewOf_ptV hp _ _ _
+  · exact fun hp => viewOf_ptP hp _
 
 /-- `a.Projective()`, coordinates below p: (x, y, 1). -/
 theorem projective_correct (A : MAffine 4) (h : c256.LtA A) :
@@ -832,7 +893,7 @@ theorem addAffine_run (q P : MPoint 4) (A : MAffine 4) (inf : Int64) (hinf : inf
   · exact addAffine_obs q P A inf hinf
   · simp only [List.length_cons, List.length_nil]
   · rfl
-  · exact fun hp => by simp [List.mapM_cons, ptP, affA, viewOf_ptV, viewOf_affV]
+  · exact fun hp => by simp [List.mapM_cons, affA, viewOf_ptP, viewOf_affV]
 
 /-- `q.AddAffine(p1, a, inf)`, inf ∈ {0, 1}, coordinates below p: `p1` if
     inf = 1, Algorithm 5 of the decoded `p1` and `a` if inf = 0. -/

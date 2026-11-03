@@ -839,9 +839,6 @@ THEOREMS=(
   "Go.Gate.P256Points.add_lit"
   "Go.Gate.P256Points.add_obs"
   "Go.Gate.P256Points.add_run"
-  "Go.Gate.P256Points.dec_add"
-  "Go.Gate.P256Points.dec_mul"
-  "Go.Gate.P256Points.dec_sq"
   "Go.Gate.P256Points.dec_sub"
   "Go.Gate.P256Points.doubleL_dec"
   "Go.Gate.P256Points.double_alias"
@@ -857,9 +854,6 @@ THEOREMS=(
   "Go.Gate.P256Points.eta4_eq"
   "Go.Gate.P256Points.etaA_eq"
   "Go.Gate.P256Points.etaP_eq"
-  "Go.Gate.P256Points.lt_add"
-  "Go.Gate.P256Points.lt_mul"
-  "Go.Gate.P256Points.lt_sq"
   "Go.Gate.P256Points.lt_sub"
   "Go.Gate.P256Points.nCall_of_obs"
   "Go.Gate.P256Points.nFresh_of_obs"
@@ -1346,7 +1340,8 @@ THEOREMS=(
   # The P-224 and P-384 point functions (Gate/P224Points.lean,
   # Gate/P384Points.lean): one kernel_rfl per function with the field
   # operations abstract, run on points of pointers; the harness lemmas for
-  # points of pointers (Gate/PtrPoints.lean); and decoding of the algorithms
+  # points of pointers (Gate/PtrPoints.lean) and the curve-independent runs
+  # (Gate/PointRun.lean); P-256's aliased Select; and decoding of the algorithms
   # on limbs for any curve, with each curve's field operations (Spec/Decode.lean).
   "Go.Gate.P224Points.addL_dec"
   "Go.Gate.P224Points.add_alias"
@@ -1418,8 +1413,6 @@ THEOREMS=(
   "Go.Gate.PtrPoints.nCallP_of_obs"
   "Go.Gate.PtrPoints.ptrLayout_map"
   "Go.Gate.PtrPoints.ptrsKept_of_take"
-  "Go.Gate.PtrPoints.selP_one"
-  "Go.Gate.PtrPoints.selP_zero"
   "Go.Spec.Curve.FieldOk.add"
   "Go.Spec.Curve.FieldOk.mul"
   "Go.Spec.Curve.FieldOk.sq"
@@ -1430,6 +1423,34 @@ THEOREMS=(
   "Go.Spec.c224.fieldOk"
   "Go.Spec.c256.fieldOk"
   "Go.Spec.c384.fieldOk"
+  "Go.Gate.P224Points.add_alias_right"
+  "Go.Gate.P224Points.add_alias_right_lit"
+  "Go.Gate.P224Points.add_alias_right_obs"
+  "Go.Gate.P224Points.add_alias_right_run"
+  "Go.Gate.P224Points.select_alias"
+  "Go.Gate.P224Points.select_alias0_lit"
+  "Go.Gate.P224Points.select_alias1_lit"
+  "Go.Gate.P224Points.select_alias_obs"
+  "Go.Gate.P224Points.select_alias_run"
+  "Go.Gate.P256Points.select_alias"
+  "Go.Gate.P256Points.select_alias0_lit"
+  "Go.Gate.P256Points.select_alias1_lit"
+  "Go.Gate.P256Points.select_alias_obs"
+  "Go.Gate.P256Points.select_alias_run"
+  "Go.Gate.P256Points.viewOf_ptP"
+  "Go.Gate.P384Points.add_alias_right"
+  "Go.Gate.P384Points.add_alias_right_lit"
+  "Go.Gate.P384Points.add_alias_right_obs"
+  "Go.Gate.P384Points.add_alias_right_run"
+  "Go.Gate.P384Points.select_alias"
+  "Go.Gate.P384Points.select_alias0_lit"
+  "Go.Gate.P384Points.select_alias1_lit"
+  "Go.Gate.P384Points.select_alias_obs"
+  "Go.Gate.P384Points.select_alias_run"
+  "Go.Gate.PointRun.runNistec_eq_S"
+  "Go.Gate.PointRun.runProg_eq_S"
+  "Go.Gate.PointRun.selP_one"
+  "Go.Gate.PointRun.selP_zero"
 )
 
 # ---------------------------------------------------------------------------

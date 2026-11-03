@@ -164,7 +164,7 @@ namespace Tests.NistecFormulas.P384
 open Go Go.Arith Go.Spec
 
 /-- A P-384 point as the harness's operand value. -/
-abbrev pt (P : MPoint 6) : GoValue := Go.Gate.PtrPoints.ptP P
+abbrev pt (P : MPoint 6) : GoValue := Go.Gate.PointRun.ptP P
 
 /-- The generator, z one. -/
 def G : MPoint 6 :=
@@ -210,7 +210,8 @@ def Z : MPoint 6 := ⟨#v[0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0
   [pt Z, pt G] [0, 1] [] == some [pt G2, pt G]
 #guard rcbDouble c384.bF (c384.decP G) == c384.decP G2
 
--- Not satisfied by any formula: a different b, or one operand changed.
+-- The specification is not met trivially: a different b, or one operand
+-- changed, no longer gives Go's output.
 #guard rcbAdd (c384.bF + 1) (c384.decP G3) (c384.decP G) != c384.decP G3pG
 #guard rcbAdd c384.bF (c384.decP G3) (c384.decP G2) != c384.decP G3pG
 #guard rcbDouble (c384.bF + 1) (c384.decP G) != c384.decP G2
@@ -241,7 +242,7 @@ namespace Tests.NistecFormulas.P224
 open Go Go.Arith Go.Spec
 
 /-- A P-224 point as the harness's operand value. -/
-abbrev pt (P : MPoint 4) : GoValue := Go.Gate.PtrPoints.ptP P
+abbrev pt (P : MPoint 4) : GoValue := Go.Gate.PointRun.ptP P
 
 /-- The generator, z one. -/
 def G : MPoint 4 :=
@@ -287,7 +288,8 @@ def Z : MPoint 4 := ⟨#v[0, 0, 0, 0], #v[0, 0, 0, 0], #v[0, 0, 0, 0]⟩
   [pt Z, pt G] [0, 1] [] == some [pt G2, pt G]
 #guard rcbDouble c224.bF (c224.decP G) == c224.decP G2
 
--- Not satisfied by any formula: a different b, or one operand changed.
+-- The specification is not met trivially: a different b, or one operand
+-- changed, no longer gives Go's output.
 #guard rcbAdd (c224.bF + 1) (c224.decP G3) (c224.decP G) != c224.decP G3pG
 #guard rcbAdd c224.bF (c224.decP G3) (c224.decP G2) != c224.decP G3pG
 #guard rcbDouble (c224.bF + 1) (c224.decP G) != c224.decP G2
