@@ -54,9 +54,11 @@ def p384FragNames : List String :=
     "P384Element.Select", "p384Mul", "p384Square", "p384Add", "p384Sub", "p384Selectznz",
     "p384CmovznzU64" ]
 
-/-- The names other than `p384Mul` and `p384Square`, whose bodies are large
-    enough that each is checked on its own: in one kernel check the three
-    peak at 8.0 GB, apart at 5.5 GB at most. -/
+/-- The names other than `p384Mul` and `p384Square`. Those two bodies are
+    large, so each is checked on its own; one check of all eleven names
+    peaks at 7.99 GB, and the three separate checks (`p384_frag_mul`,
+    `p384_frag_square`, and this list in `p384_frag_rest`) peak at 5.45 GB
+    at most. -/
 def p384FragRest : List String :=
   [ "P384Element.Mul", "P384Element.Square", "P384Element.Add", "P384Element.Sub",
     "P384Element.Select", "p384Add", "p384Sub", "p384Selectznz", "p384CmovznzU64" ]
@@ -613,6 +615,9 @@ theorem selectK (c : Int64) (hc : c.toUInt64.toNat ≤ 1) :
     fun m s g e a => canon_select_ab m s g c hc e a,
     fun m s g a => canon_select_all m s g c hc a⟩
 
+#guard ["P384Element.Mul", "P384Element.Square", "P384Element.Add", "P384Element.Sub",
+  "P384Element.Select"].all p384FragNames.contains
+
 /-- The P-384 stubs are sound for the linked field program. -/
 theorem p384ElemStubs_sound_link : StubSound p384LinkProg p384ElemStubs :=
   elemStubs_sound p384_fragProg (by decide) (by decide) (by decide) (by decide) (by decide)
@@ -633,6 +638,9 @@ theorem p384Prog_lookup (f : String) (hf : p384FragNames.contains f = true) :
   simp only [List.all_eq_true] at h
   have h1 := h f (by simpa using hf)
   rw [Go.Phase1.Nistec.p384Prog, lookup_append_none (by simpa using h1)]
+
+#guard ["P384Element.Mul", "P384Element.Square", "P384Element.Add", "P384Element.Sub",
+  "P384Element.Select"].all p384FragNames.contains
 
 /-- **The P-384 stubs are sound for the point program**, which Element methods
     are called from. -/

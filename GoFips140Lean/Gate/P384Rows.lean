@@ -105,12 +105,9 @@ theorem row_eq (acc : Acc 6) (ai : UInt64) (b : Vector UInt64 6) :
 
 /-! ## fiat's masked move -/
 
-/-- fiat's P-384 masked move is the same function as its P-256 one. -/
-theorem p384CmovznzU64Ref_eq_p256 :
-    p384CmovznzU64Ref = Go.Phase1.P256Ref.p256CmovznzU64Ref := rfl
-
 /-- fiat's masked conditional move is the generic `cmov` for a condition of 0
-    or 1. -/
+    or 1. The P-384 move is the same function as the P-256 one, so the P-256
+    lemma applies by definitional equality. -/
 theorem p384CmovznzU64Ref_eq_cmov {c : UInt64} (hc : c.toNat ≤ 1) (x y : UInt64) :
     p384CmovznzU64Ref c x y = cmov c x y :=
   p256CmovznzU64Ref_eq_cmov hc x y

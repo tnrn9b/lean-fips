@@ -760,26 +760,36 @@ theorem stub2_sound {f : String} {F : Vector UInt64 4 → Vector UInt64 4}
     r = invoke p256LinkProg (callWith p256LinkProg n) f args st :=
   ElemAny.stub2_sound p256_fragProg hf ⟨Kd, Ka⟩ n args st r h
 
+#guard p256FragNames.contains "P256Element.Select"
+
 theorem stubSelect_sound (n : Nat) (args : List GoValue) (st : State) r
     (h : stubSelect 4 n args st = some r) :
     r = invoke p256LinkProg (callWith p256LinkProg n) "P256Element.Select" args st :=
   ElemAny.stubSelect_sound p256_fragProg (by decide)
     (fun c hc => let K := selectK c hc; ⟨K.1, K.2, K.3, K.4, K.5⟩) n args st r h
 
+#guard p256FragNames.contains "P256Element.Mul"
+
 theorem mul_stub_sound (n : Nat) (args : List GoValue) (st : State) r
     (h : elemStub Curves.p256.p 1 .mul n args st = some r) :
     r = invoke p256LinkProg (callWith p256LinkProg n) "P256Element.Mul" args st :=
   stub3_sound (by decide) mulK n args st r h
+
+#guard p256FragNames.contains "P256Element.Add"
 
 theorem add_stub_sound (n : Nat) (args : List GoValue) (st : State) r
     (h : elemStub Curves.p256.p 1 .add n args st = some r) :
     r = invoke p256LinkProg (callWith p256LinkProg n) "P256Element.Add" args st :=
   stub3_sound (by decide) addK n args st r h
 
+#guard p256FragNames.contains "P256Element.Sub"
+
 theorem sub_stub_sound (n : Nat) (args : List GoValue) (st : State) r
     (h : elemStub Curves.p256.p 1 .sub n args st = some r) :
     r = invoke p256LinkProg (callWith p256LinkProg n) "P256Element.Sub" args st :=
   stub3_sound (by decide) subK n args st r h
+
+#guard p256FragNames.contains "P256Element.Square"
 
 theorem square_stub_sound (n : Nat) (args : List GoValue) (st : State) r
     (h : elemStub Curves.p256.p 1 .square n args st = some r) :
@@ -818,15 +828,17 @@ theorem stubs_lookup {f : String} {s : Stub} (hs : p256ElemStubs.lookup f = some
   have b5 : (f == "P256Element.Select") = false := by simp [h5]
   simp [p256ElemStubs, List.lookup, b1, b2, b3, b4, b5] at hs
 
-/-- The P-256 stubs are sound for the linked field program. -/
-theorem p256ElemStubs_sound_link : StubSound p256LinkProg p256ElemStubs := by
-  intro f s hs n args st r h
-  rcases stubs_lookup hs with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · exact mul_stub_sound n args st r h
-  · exact square_stub_sound n args st r h
-  · exact add_stub_sound n args st r h
-  · exact sub_stub_sound n args st r h
-  · exact select_stub_sound n args st r h
+#guard ["P256Element.Mul", "P256Element.Square", "P256Element.Add", "P256Element.Sub",
+  "P256Element.Select"].all p256FragNames.contains
+
+/-- The P-256 stubs are sound for the linked field program: the generic
+    assembly `ElemAny.elemStubs_sound` applied to the canonical runs. -/
+theorem p256ElemStubs_sound_link : StubSound p256LinkProg p256ElemStubs :=
+  ElemAny.elemStubs_sound p256_fragProg (by decide) (by decide) (by decide) (by decide)
+    (by decide) ⟨mulK.1, mulK.2, mulK.3, mulK.4, mulK.5⟩
+    ⟨canon_square_distinct, canon_square_ea⟩ ⟨addK.1, addK.2, addK.3, addK.4, addK.5⟩
+    ⟨subK.1, subK.2, subK.3, subK.4, subK.5⟩
+    (fun c hc => let K := selectK c hc; ⟨K.1, K.2, K.3, K.4, K.5⟩)
 
 #guard p256FragNames.all (fun f => (Go.Phase1.Nistec.p256PointFns.lookup f).isNone)
 
@@ -844,14 +856,14 @@ theorem p256Prog_lookup (f : String) (hf : p256FragNames.contains f = true) :
   have h1 := h f (by simpa using hf)
   rw [Go.Phase1.Nistec.p256Prog, lookup_append_none (by simpa using h1)]
 
+#guard ["P256Element.Mul", "P256Element.Square", "P256Element.Add", "P256Element.Sub",
+  "P256Element.Select"].all p256FragNames.contains
+
 /-- The P-256 stubs are sound for the point program, which Element methods
-    are called from. -/
-theorem p256ElemStubs_sound : StubSound Go.Phase1.Nistec.p256Prog p256ElemStubs := by
-  intro f s hs n args st r h
-  have hf : p256FragNames.contains f = true := by
-    rcases stubs_lookup hs with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide
-  rw [p256ElemStubs_sound_link f s hs n args st r h]
-  have := callWith_congr p256_fragProg p256Prog_lookup (n + 1) f hf
-  exact congrFun (congrFun this args) st
+    are called from: `ElemAny.stubSound_transfer` from the field program. -/
+theorem p256ElemStubs_sound : StubSound Go.Phase1.Nistec.p256Prog p256ElemStubs :=
+  ElemAny.stubSound_transfer p256_fragProg p256ElemStubs_sound_link
+    (ElemAny.elemStubs_keys (by decide) (by decide) (by decide) (by decide) (by decide))
+    p256Prog_lookup
 
 end Go.Gate.P256Any

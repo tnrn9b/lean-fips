@@ -1072,7 +1072,6 @@ THEOREMS=(
   "Go.Gate.P384Rows.p384AddRefWith_congr"
   "Go.Gate.P384Rows.p384AddRefWith_eq_tail"
   "Go.Gate.P384Rows.p384CmovznzU64Ref_eq_cmov"
-  "Go.Gate.P384Rows.p384CmovznzU64Ref_eq_p256"
   "Go.Gate.P384Rows.p384MulRefWith_cmov"
   "Go.Gate.P384Rows.p384MulRefWith_congr"
   "Go.Gate.P384Rows.p384MulTail_congr"
