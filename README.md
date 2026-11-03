@@ -1,21 +1,33 @@
 # go-fips140-lean
 
-A Lean 4 embedding of Go's FIPS 140 `crypto/internal/fips140/subtle` package,
-with machine-checked functional-correctness theorems about it.
+A Lean 4 embedding of Go's FIPS 140 module, `crypto/internal/fips140`, with
+machine-checked functional-correctness theorems about parts of it.
 
-Six functions are modelled from the Go source text (`ConstantTimeByteEq`, `Eq`,
-`Select`, `LessOrEq`, `Compare`, `Copy`) and agree, by proof, with an
-independent hand-written model; both are checked against the real standard
-library by a differential known-answer test. `XORBytes` is **declared, not
-modelled**: only its contract is stated. The theorems are about functional
-correctness only; constant-time behaviour is out of scope.
+Pinned go1.24.7 source is normalized by checked-in code, parsed into a
+Go-shaped syntax tree that matches `go/parser`'s, lowered, and run by an
+evaluator written in Lean. Of the 323 functions of the coverage roadmap's
+Phase 1, 193 run in the evaluator: `subtle`, the `nistec/fiat` field
+arithmetic, `edwards25519` and its field, and 31 point functions of
+`nistec`. Each is checked against known answers computed by the real
+standard library. Proved for all inputs:
 
-The front end also reads the 323 functions of the coverage
-roadmap's Phase 1 (fiat field arithmetic, `nistec`, `edwards25519`, `bigmod`,
-the hashes and more) from pinned go1.24.7 source: every body parses into a
-Go-shaped syntax tree that matches `go/parser`'s. That is syntax only: apart
-from the `subtle` functions above, none of them has a meaning or a theorem
-yet.
+- the six `subtle` functions `ConstantTimeByteEq`, `Eq`, `Select`,
+  `LessOrEq`, `Compare` and `Copy`, against an independent hand-written
+  model (`XORBytes` is **declared, not modelled**: only its contract is
+  stated);
+- the fiat field methods (`Mul`, `Square`, `Add`, `Sub`, `Select`) of P-224,
+  P-256 and P-384, and P-521's `Add`, `Sub` and `Select`, equal to generic
+  Montgomery and modular arithmetic;
+- the `nistec` point functions `Add`, `Double` and `Select` of P-224, P-256
+  and P-384, and P-256's `Negate`, `Projective` and `AddAffine`: decoded out
+  of the Montgomery domain, each result is what the complete formulas of
+  Renes, Costello and Batina (eprint 2015/1060) give, for points laid out as the
+  known-answer harness lays them out. The group law is not yet proved, and
+  P-521's points are not covered.
+
+The theorems are about functional correctness only; constant-time behaviour
+is out of scope. The other functions of the Phase 1 set are refused or
+translated as syntax only.
 
 The Go version of record is **go1.24.7**. The pinned source this project models
 is in `reference/go1.24.7/`, and the derivation reads only that. Two things
@@ -54,8 +66,9 @@ on `sorry`. The one exception is a native-code axiom (`bv_decide`,
 `native_decide`) on a theorem listed by name in `ALLOW_NATIVE`; such a theorem
 rests on Lean's compiler as well as its kernel. `ALLOW_NATIVE` is empty today.
 The gate also fails if a named theorem exists that is not on its list, so the
-list cannot silently go stale, and it checks the sha256 of the two trusted files
-(`Go/Prelude.lean` and `Go/Semantics.lean`). Finally it counts the definitions
+list cannot silently go stale, and it checks the sha256 of the seven trusted
+files under `Go/` (`Prelude`, `Semantics`, `Program`, `Bits`, `Value`,
+`Analysis`, `Lower`). Finally it counts the definitions
 marked `GOFIPS: declared` (hand-written from documented behaviour, not derived
 from Go; today only `XORBytes.result`) against `DECLARED_COUNT`, and fails if
 any theorem's statement names one.
@@ -107,7 +120,7 @@ the inventory computes (`tools/fips-inventory/run.sh`), plus the Phase 0
 derivation `ConstantTimeCopy`; `python3 tools/normalize-go.py --check-scope
 tools/phase1-set.tsv` checks that, and CI re-runs the inventory on go1.24.7
 and compares its set with the committed `tools/phase1-set.tsv`. Every
-manifest function parses; the 36 Phase 1 functions that also translate are
+manifest function parses; 23 of the Phase 1 functions that translate are
 translations of the syntax only (see `NOTES.md`).
 
 ### The s-expression format

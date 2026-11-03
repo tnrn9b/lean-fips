@@ -48,6 +48,14 @@ jobs:
       - name: Check the generated canonical runs are current
         run: python3 tools/gen-elem-any.py --check
 
+      # The known-answer vectors of the nistec points as data
+      # (Tests/NistecFormulaKAT.lean), which Tests/NistecFormulas.lean checks
+      # the decoded specification against, are copied out of
+      # Tests/NistecKAT.lean by tools/gen-formula-kat.py; `--check` fails if
+      # the copy is not what the script writes now.
+      - name: Check the known answers held as data are current
+        run: python3 tools/gen-formula-kat.py --check
+
       # The manifest's functions must be exactly the Phase 1 set the
       # inventory computes on go1.24.7 (tools/phase1-set.tsv, the committed
       # copy of tools/fips-inventory/out/phase1-set.tsv). A function outside

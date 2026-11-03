@@ -1,6 +1,7 @@
 import GoFips140Lean.Gate.P256Points
 import GoFips140Lean.Gate.P384Points
 import GoFips140Lean.Gate.P224Points
+import Tests.NistecFormulaKAT
 
 /-! # The nistec point formulas on concrete points
 
@@ -16,7 +17,10 @@ import GoFips140Lean.Gate.P224Points
      outside {0, 1} is not a choice: with 2 the result is neither of the
      two outcomes, which is why the theorems assume 0 or 1.
   3. An input coordinate equal to p is not below p, so it does not satisfy
-     the decoded theorems' hypothesis; it decodes to the same element as 0. -/
+     the decoded theorems' hypothesis; it decodes to the same element as 0.
+  4. At the end of the file, every known answer: the decoded specification
+     gives Go's output for all 110 of the 157 vectors whose function is in
+     the design's table, P-521's included. -/
 
 namespace Tests.NistecFormulas
 
@@ -314,3 +318,147 @@ def Gp : MPoint 4 := ⟨Go.Arith.Curves.p224.p, G.y, G.z⟩
 #guard c224.dec Gp.x == c224.dec c224.zeroLimbs
 
 end Tests.NistecFormulas.P224
+
+/-! # Every known answer: the decoded specification gives Go's output
+
+  The 157 vectors of Tests/NistecKAT.lean, as Tests/NistecFormulaKAT.lean
+  holds them (generated from that file by tools/gen-formula-kat.py). For
+  each vector whose function is in the design's table (`Add`, `Double` and
+  `Select` of the four curves, and P-256's `Negate`, `Projective` and
+  `AddAffine`: 110 vectors), the check reads the operands and Go's answer as
+  points, decodes them out of the Montgomery domain, and requires what the
+  point theorems state of that call:
+  - the inputs are below p and the condition or flag is 0 or 1 (the
+    theorems' hypotheses), so the vector is one the theorems speak of;
+  - the receiver Go left is below p, and decodes to the specification on the
+    decoded inputs (Algorithm 4, 6 or 5, the chosen operand, y negated, or
+    z one);
+  - every other operand is left as it was.
+  The receiver and the operands are found through the vector's pointer
+  arguments, so the aliased calls (`q.Add(q, q)`, `q.Select(q, b, 0)`,
+  `q.AddAffine(q, a, 1)`, …) are read as Go made them.
+
+  P-521's 24 vectors are included. P-521 has no point theorems (its `Mul`
+  and `Square` are refused: Amendment 1 of
+  docs/design/specs/2026-11-03-phase1-nistec-formulas-design.md), but the
+  specification and the decoding need none, so this checks the
+  specification against Go there too.
+
+  The other 47 vectors (`NewPNNNPoint`, `Set`, `Polynomial`, `Sqrt` and
+  `p256AffinePoint.Negate`) call functions outside the table and are only
+  counted. tools/formula-mutations.sh runs this section, copied into a
+  scratch file, against planted bugs in the specification, in `c256`'s b
+  and in the `Select` clause. -/
+
+namespace Tests.NistecFormulas.Agree
+
+open Go Go.Arith Go.Spec Go.Phase1.NistecFiat Tests.NistecFormulaKAT
+
+/-- The point an operand value holds, at `n` limbs. -/
+def point? (n : Nat) : GoValue → Option (MPoint n)
+  | .strct [("x", x), ("y", y), ("z", z)] => do
+      return ⟨← limbsOf? n x, ← limbsOf? n y, ← limbsOf? n z⟩
+  | _ => none
+
+/-- The affine point an operand value holds, at `n` limbs. -/
+def affine? (n : Nat) : GoValue → Option (MAffine n)
+  | .strct [("x", x), ("y", y)] => do return ⟨← limbsOf? n x, ← limbsOf? n y⟩
+  | _ => none
+
+/-- The curve of a function of the linked programs, from its name. -/
+def curveOf (f : String) : Option Curve :=
+  if f.startsWith "P224Point." then some c224
+  else if f.startsWith "P256Point." || f.startsWith "p256AffinePoint." then some c256
+  else if f.startsWith "P384Point." then some c384
+  else if f.startsWith "P521Point." then some c521
+  else none
+
+/-- The functions of the design's table. -/
+def table : List String :=
+  ["P224Point.Add", "P224Point.Double", "P224Point.Select",
+   "P256Point.Add", "P256Point.Double", "P256Point.Select",
+   "P256Point.Negate", "P256Point.AddAffine", "p256AffinePoint.Projective",
+   "P384Point.Add", "P384Point.Double", "P384Point.Select",
+   "P521Point.Add", "P521Point.Double", "P521Point.Select"]
+
+/-- Every coordinate below p, as a `Bool`. -/
+def ltP (c : Curve) (P : MPoint c.limbs) : Bool := val P.x < c.p && val P.y < c.p && val P.z < c.p
+
+/-- Both coordinates below p, as a `Bool`. -/
+def ltA (c : Curve) (A : MAffine c.limbs) : Bool := val A.x < c.p && val A.y < c.p
+
+/-- Every operand but the receiver `r` is left as it was. -/
+def kept (ops outs : List GoValue) (r : Nat) : Bool :=
+  ops.length == outs.length && (List.range ops.length).all fun i => i == r || ops[i]? == outs[i]?
+
+/-- A vector of `nCall`: the check above, or `none` if a value is not of the
+    expected shape (which counts as a failure). -/
+def agreeCall (f : String) (ops : List GoValue) (refs : List Nat) (extra outs : List GoValue) :
+    Option Bool := do
+  let c ← curveOf f
+  let pt (i : Nat) : Option (MPoint c.limbs) := do point? c.limbs (← ops[i]?)
+  let res (i : Nat) : Option (MPoint c.limbs) := do point? c.limbs (← outs[i]?)
+  match (f.splitOn ".").getLastD "", refs, extra with
+  | "Add", [r, a, b], [] =>
+    let P1 ← pt a; let P2 ← pt b; let R ← res r
+    return kept ops outs r && ltP c P1 && ltP c P2 && ltP c R &&
+      c.decP R == rcbAdd c.bF (c.decP P1) (c.decP P2)
+  | "Double", [r, a], [] =>
+    let P ← pt a; let R ← res r
+    return kept ops outs r && ltP c P && ltP c R && c.decP R == rcbDouble c.bF (c.decP P)
+  | "Select", [r, a, b], [.i64 k] =>
+    let P1 ← pt a; let P2 ← pt b; let R ← res r
+    return kept ops outs r && (k == 0 || k == 1) && ltP c P1 && ltP c P2 && ltP c R &&
+      c.decP R == if k == 1 then c.decP P1 else c.decP P2
+  | "Negate", [r], [.i64 k] =>
+    let P ← pt r; let R ← res r
+    return kept ops outs r && (k == 0 || k == 1) && ltP c P && ltP c R &&
+      c.decP R == if k == 1 then ⟨(c.decP P).x, -(c.decP P).y, (c.decP P).z⟩ else c.decP P
+  | "AddAffine", [r, a, b], [.i64 k] =>
+    let P1 ← pt a; let A ← affine? c.limbs (← ops[b]?); let R ← res r
+    return kept ops outs r && (k == 0 || k == 1) && ltP c P1 && ltA c A && ltP c R &&
+      c.decP R == if k == 1 then c.decP P1
+        else rcbAddMixed c.bF (c.decP P1) (c.dec A.x) (c.dec A.y)
+  | _, _, _ => none
+
+/-- A vector of `nFresh` (`Projective`): the new point is (x, y, 1), and the
+    operand is left as it was. -/
+def agreeFresh (f : String) (ops : List GoValue) (refs : List Nat) (extra : List GoValue)
+    (v : GoValue) (outs : List GoValue) : Option Bool := do
+  let c ← curveOf f
+  match (f.splitOn ".").getLastD "", ops, refs, extra with
+  | "Projective", [a], [0], [] =>
+    let A ← affine? c.limbs a; let R ← point? c.limbs v
+    return outs == ops && ltA c A && ltP c R &&
+      c.decP R == (⟨c.dec A.x, c.dec A.y, 1⟩ : Proj c.p)
+  | _, _, _, _ => none
+
+/-- Whether the decoded specification gives Go's output for a vector. -/
+def agrees : Vec → Bool
+  | .call _ f ops refs extra outs => (agreeCall f ops refs extra outs).getD false
+  | .fresh _ f ops refs extra v outs => (agreeFresh f ops refs extra v outs).getD false
+  | _ => false
+
+/-- The vectors whose function is in the table. -/
+def inTable : List Vec := vectors.filter (table.contains ·.fn)
+
+/-- The ids of the vectors in the table for which the decoded specification
+    is not Go's output. -/
+def disagreements : List String := (inTable.filter (!agrees ·)).map Vec.id
+
+-- All 157 vectors, 110 of them in the table, 24 of those P-521's.
+#guard vectors.length == 157
+#guard inTable.length == 110
+#guard (inTable.filter (·.fn.startsWith "P521")).length == 24
+-- Every function of the table has vectors, and the rest are these five kinds.
+#guard table.all fun f => inTable.any (·.fn == f)
+#guard ((vectors.filter (!table.contains ·.fn)).map Vec.fn).eraseDups ==
+  ["NewP224Point", "P224Point.Set", "p224Polynomial",
+   "NewP256Point", "P256Point.Set", "p256Polynomial", "p256AffinePoint.Negate", "p256Sqrt",
+   "NewP384Point", "P384Point.Set", "p384Polynomial", "p384Sqrt",
+   "NewP521Point", "P521Point.Set", "p521Polynomial", "p521Sqrt"]
+
+-- The decoded specification gives Go's output for every one of the 110.
+#guard disagreements == []
+
+end Tests.NistecFormulas.Agree

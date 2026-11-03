@@ -29,7 +29,7 @@ functions of `nistec`'s 38. **23 are translations of the syntax only** (the
 of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
 `alias` translates.
 
-**Proved.** The axiom gate passes over **354 library theorems and 116
+**Proved.** The axiom gate passes over **1158 library theorems and 118
 `Tests/` theorems** with an empty `ALLOW_NATIVE`; every footprint is within
 `{propext, Classical.choice, Quot.sound}`. In substance:
 
@@ -42,17 +42,37 @@ of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
   `Sub`, `Select`), run by the evaluator from the translated program, equal
   that arithmetic for every limb vector, aliased calls included; corollaries
   give the modular results for operands below p ("The P-256 gate").
+* **P-224 and P-384 fields, and P-521's in part**: the same for the five
+  Element methods of P-224 and P-384, and for P-521's `Add`, `Sub` and
+  `Select`. P-521's `Mul` and `Square` are refused on cost ("The P-521
+  field layer").
+* **Field calls from any state**: for P-224, P-256 and P-384, a field method
+  called from any state, with its pointers anywhere in the heap, gives the
+  generic result (`pNNNElemStubs_sound`, through the relocation of
+  GoFips140Lean/Compose/Reloc.lean), so a point function can be checked with
+  each field call as one step.
+* **nistec points, at the level of formulas**: `Add`, `Double` and `Select`
+  of P-224, P-256 and P-384, and P-256's `Negate`, `Projective` and
+  `AddAffine`, aliased calls included. For inputs below p, the result,
+  decoded out of the Montgomery domain, is what the complete formulas of
+  eprint 2015/1060 give (GoFips140Lean/Spec/RCB.lean, each algorithm with
+  its closed form), or the chosen, negated or projective point. These are
+  stated on the known-answer harness's layout, and there is no group law
+  yet ("The nistec point formulas"; limits under "What this does not
+  cover").
 * **`math/bits`**: the evaluator's `Add64`, `Sub64` and `Mul64` equal what
   the lowered source of `bits.go` computes (Gate/Bits.lean).
 * **`Tests/`**: 84 theorems pin the tree lowering gives chosen functions
   (`*_lower_eq`; 38 of them pin the 31 translated nistec functions and
   seven of their callees), 17 re-check known answers and package-variable
-  values in the kernel, and 15 are loop lemmas, `p256Mul` measurements and
-  one `kernel_rfl` check.
+  values in the kernel, 15 are loop lemmas, `p256Mul` measurements and
+  one `kernel_rfl` check, and 2 prove the closed form of complete
+  addition's Z by `grind` (Tests/Compose.lean).
 
-Not proved: P-224, P-384 and P-521, the other fiat functions, edwards25519
-and the nistec points have no theorem over all inputs; their evidence is
-below.
+Not proved: P-521's `Mul` and `Square` and P-521's points, the other fiat
+functions, edwards25519, the group law, scalar multiplication and every
+nistec function that runs `Invert` or `Sqrt` have no theorem over all
+inputs; their evidence is below.
 
 **Tested against Go.** Each expected value comes from running the pinned Go
 package. Vectors are `#guard`s (for `subtle`, `decide` theorems on the
@@ -68,6 +88,7 @@ about those inputs only:
 | edwards25519 points | Tests/PointsKAT.lean | 147 | a subset |
 | edwards25519 lookup tables | Tests/TablesKAT.lean | 99 | 10 |
 | nistec points | Tests/NistecKAT.lean | 157 | 17 |
+| the decoded point formulas, on those answers | Tests/NistecFormulas.lean | 110 of the 157 | none |
 | `math/bits` | Tests/BitsKAT.lean | 576 | none |
 
 Package variables whose values come from Go's initialisers (edwards25519's
@@ -88,7 +109,8 @@ names it (below).
 | `XORBytes` | **DECLARED, NOT MODELLED** | **none, on purpose.** Only the aliasing precondition and the length rule | none |
 
 **Checks and trust.** `tools/normalize-go.py --check` and `--check-scope`,
-`tools/shallow-go.py --check` and `tools/gen-elem-any.py --check` pass. The Go-to-Lean correspondence is
+`tools/shallow-go.py --check`, `tools/gen-elem-any.py --check` and
+`tools/gen-formula-kat.py --check` pass. The Go-to-Lean correspondence is
 trusted at seven files under GoFips140Lean/Go/ (`Prelude`, `Semantics`,
 `Value`, `Bits`, `Analysis`, `Program`, `Lower`), pinned by sha256 in
 `TRUSTED_SHA256` in tools/check-axioms.sh. None is frozen: each has been
@@ -211,7 +233,7 @@ discovering them.
     **go1.24.7 linux/amd64** (x86_64) on 2026-10-29. It was not re-run on
     darwin/arm64 at go1.24.7; the earlier darwin/arm64 run (quoted in
     `Tests/SemanticsExpr.lean`) was go1.27.3, and Prelude's header says so.
-- **Aliasing is proved only in two places.** For `subtle`, over the store
+- **Aliasing is proved only in a few places.** For `subtle`, over the store
   model (slice headers `(base, off, len)` over function-valued backing
   arrays): it says what the *model* does on aliased input (sequential writes
   into shared memory, which is what Go's `x[i] = …` is), not that Go's
@@ -219,9 +241,13 @@ discovering them.
   claim. Coverage is partial: `copy_alias_self` is exact overlap at offset 0
   only (exact overlap at a non-zero shared offset is not proved in general),
   and inexact overlap is covered by two computed instances (forward and
-  backward) and not a general theorem. For P-256, the aliased calls of the
-  five `P256Element` methods (`e.Mul(e, e)` and the like). Elsewhere aliasing
-  is exercised only by the aliased known-answer vectors.
+  backward) and not a general theorem. For the field methods of P-224, P-256
+  and P-384 (and P-521's `Add`, `Sub` and `Select`), the aliased calls
+  (`e.Mul(e, e)` and the like); and for the nistec points, the aliased calls
+  Go makes (`q.Add(q, q)`, `q.Double(q)`, the table lookup's
+  `p.Select(p1, p, c)` and the others in "The nistec point formulas"), on the
+  harness's layout. Elsewhere aliasing is exercised only by the aliased
+  known-answer vectors.
 - **`< 2^63` size bounds.** The two loop bridges carry `x.size < 2^63` and the
   model genuinely disagrees with the transliteration beyond it (a counter
   past `2^63` wraps negative). Unreachable in fact (8 exabytes); recorded
@@ -240,9 +266,42 @@ discovering them.
   `ScalarMult` and P-256 generator table, and the edwards25519 point
   decoders. Functional-correctness
   theorems about translated Go exist for `subtle`, `math/bits`' `Add64`,
-  `Sub64` and `Mul64`, and the five P-256 field methods only; for
-  everything else that runs, the evidence is known answers on chosen inputs,
-  which can miss a bug that no vector reaches.
+  `Sub64` and `Mul64`, the field methods of P-224, P-256 and P-384 and
+  P-521's `Add`, `Sub` and `Select`, and the nistec point functions listed
+  in the next item only; for everything else that runs, the evidence is
+  known answers on chosen inputs, which can miss a bug that no vector
+  reaches.
+- **The nistec point theorems are at the level of formulas, on the
+  harness's layout.** They say what `Add`, `Double`, `Select` (P-224, P-256,
+  P-384) and P-256's `Negate`, `Projective` and `AddAffine` compute, and
+  stop there ("The nistec point formulas"):
+  - **No group law yet.** The decoded result is what the complete formulas
+    of eprint 2015/1060 (Algorithms 4, 5 and 6) give on the decoded inputs.
+    That those formulas add points on the curve is not proved here; it is
+    the next piece, which starts from the closed forms in Spec/RCB.lean.
+    Scalar multiplication and everything that runs `Invert` or `Sqrt` have
+    no theorem.
+  - **The theorems are stated over the known-answer harness's heap
+    layout.** Each is about a call made by `nCall` (or `nFresh`) on the heap
+    the harness builds: the operand cells, then for P-224 and P-384 the
+    coordinate cells, then `_pNNNB`, with fuel `nistecFuel`. Nothing yet
+    says what a point function does when called from another state, such as
+    from inside scalar multiplication with other frames and cells around it.
+  - **P-521's points are refused.** P-521's `Mul` and `Square` evaluator
+    checks are refused on cost, so P-521 has no field stubs and no point
+    theorems: Amendment 1 of
+    docs/design/specs/2026-11-03-phase1-nistec-formulas-design.md, and "The
+    P-521 field layer". Its `Add`, `Double` and `Select` are checked only
+    against Go's known answers, and the decoded specification only against
+    those answers.
+  - **The stub precondition.** The field stubs answer a call only when
+    every pointer argument is a heap pointer to an Element, any two
+    pointers are equal or disjoint, two levels of fuel are left and a
+    `Select` condition is 0 or 1; otherwise the call runs its body. Every
+    field call in the point functions above meets this (the kernel checks
+    would be refused otherwise), so it is not a hypothesis of their
+    theorems. But a function whose field calls take a frame pointer, or
+    pointers that partly overlap, could not be checked this way.
 
 ## What is derived, what is hand-written, what is declared
 
@@ -912,9 +971,10 @@ time: the heavy modules no longer share the cores.
 the later clusters and before the heavy modules were built one at a time;
 the current ones are in the memory paragraph above (9 min 11 s for the
 heavy modules alone from an empty `.lake`). **The runner (`ubuntu-latest`,
-fewer and slower cores) has not been timed.** The first CI run after this change must be timed, step by step,
-and the figures recorded here; until then nothing says the library step
-fits its 15 minutes on a cold cache, only that the limit stops it if not.
+fewer and slower cores) has not been timed.** The first CI run after this
+change must be timed, step by step, and the figures recorded here; until
+then nothing says the library step fits its 25 minutes (or the job its 75)
+on a cold cache, only that the limit stops it if not.
 The incremental build after an edit to
 `Go/Grammar.lean`, which every generated module imports, took 47 s; in it
 the slowest module was `GoFips140Lean/Phase1/NistecFiatSrc.lean` at 21 s,
@@ -963,6 +1023,42 @@ two stay consistent. The 15-minute figure of the Phase 1 design was set for
 the generated sources alone, before the library held kernel-checked field
 layers; the first CI run after this change should still be timed step by
 step and recorded here.
+
+**The point formulas: a serial build from empty, and the parallel build
+past 16 GB on twelve cores.** Measured on the development Mac at the end of
+the point-formulas work, from an empty `.lake/build` (packages kept), each
+step under the watchdog, with the resident size of all `lean` and `lake`
+processes sampled once a second:
+
+| step | time | peak |
+|---|---|---|
+| `tools/build-heavy.sh lib` | 393 s | 5.90 GB |
+| `tools/build-heavy.sh tests` | 335 s | 9.25 GB |
+| the other 155 modules, `lake build M` one at a time in import order | 798 s | 3.76 GB |
+| `lake test` (everything built) | 2 s | — |
+| tools/check-axioms.sh (everything built) | 570 s | 1.45 GB |
+
+That is 25 min 26 s of building and 35 min 23 s in all, at 9.25 GB peak.
+The slowest of the 155 were Tests/TablesKAT.lean (82 s), Gate/P224Any.lean
+(51 s), Gate/P256Any.lean (49 s), Fips140/Subtle.lean (43 s) and
+Tests/SlicesKAT.lean (31 s); the new Tests/NistecFormulaKAT.lean and
+Tests/NistecFormulas.lean took 4 s each, lake's own start included. CI's
+library step builds the heavy library modules and then the library and
+DSLean (90 and 11 of the 155, 459 s and 22 s here): 14 min 34 s on this
+machine one module at a time, inside its 25 minutes. CI builds the lighter
+modules four at a time on slower cores, which has not been timed.
+
+The other 155 were built one at a time because the parallel
+`lake build GoFips140Lean Tests`, started after the two heavy steps, was
+stopped by the 16 GB watchdog after 54 s. On twelve cores lake runs about a
+dozen modules side by side. Every module above the nistec programs carries
+their 1.36 GB import before its own work: P224Any 3.4 GB, P256Any 3.25 GB,
+P224Eval 2.8 GB, and about 1.8 GB for each point file. None is near the
+4 GB line of tools/build-heavy.sh, so the list is unchanged; the sum is the
+problem. CI's runner has four cores, so its parallel steps run about four
+modules at a time, at most about 14 GB by these figures; that has not been
+measured. Locally, from a cold build, build module by module before
+tools/check-axioms.sh, or its parallel build meets the watchdog.
 
 **How the per-function table was measured.** For each generated module
 (`GoFips140Lean/Phase1/*Src.lean` and `Fips140/SubtleSrc.lean`), a copy was
@@ -6606,6 +6702,100 @@ little faster today. The five new theorems are in the table above.
 
 ## The nistec point formulas
 
+The design is docs/design/specs/2026-11-03-phase1-nistec-formulas-design.md,
+with its two amendments: the any-state route under Decision 4, and
+Amendment 1, which refuses P-521's `Mul` and `Square` and drops P-521 from
+the point step. This first subsection says what the piece establishes; the
+later ones record how, and what each check cost.
+
+### What is proved, under which hypotheses, and what is not
+
+**What is proved.** For P-224, P-256 and P-384, `Add`, `Double` and
+`Select`, and for P-256 also `Negate`, `Projective` and `AddAffine`. Each
+call, run by the evaluator on the curve's linked program through the
+known-answer harness, returns normally and leaves every output coordinate
+below p. Decoded out of the Montgomery domain, its result is:
+
+- for `Add`, `Double` and `AddAffine`, Algorithm 4, 6 or 5 of eprint
+  2015/1060 §A.2 (a = -3) on the decoded inputs;
+- for `Select`, the chosen operand;
+- for `Negate`, the point with y negated or unchanged;
+- for `Projective`, (x, y, 1).
+
+The aliased calls Go makes are stated as well: `q.Add(q, q)`,
+`q.Add(q, p2)`, `q.Add(p1, q)` (P-224 and P-384), `q.Double(q)`, and the
+table lookup's `p.Select(p1, p, c)`. P-256 has ten such theorems and P-224
+and P-384 eight each; the tables are in "The P-256 points, at the level of
+formulas" and "The P-224 and P-384 points, at the level of formulas". They
+rest on:
+
+- **the specification**, GoFips140Lean/Spec/RCB.lean: each algorithm once,
+  line for line, with its closed form proved by `grind`;
+- **the curves**, Spec/Curve.lean: `c224`, `c256`, `c384` and `c521`, with b
+  from SP 800-186 (§3.2.1.2, §3.2.1.3, §3.2.1.4 and §3.2.1.5), and the
+  check that each package constant `_pNNNB` decodes to it (`b_ok`);
+- **the field layers**: the five Element methods of P-224 and P-384, as
+  P-256's, equal the generic arithmetic for every limb vector, aliased calls
+  included, and P-521's `Add`, `Sub` and `Select` do too;
+- **the stubs**: `stubbed_eq`, and `p224ElemStubs_sound`,
+  `p256ElemStubs_sound` and `p384ElemStubs_sound`, which let each field call
+  in a point function be checked as one step.
+
+**Hypotheses.**
+
+- Every input coordinate is below p (`LtP`, `LtA`). The `_run` theorems
+  under the `_correct` ones need nothing: they hold for every limb vector.
+- A `Select` or `Negate` condition, or an `AddAffine` infinity flag, is 0 or
+  1. With 2 the run returns but chooses neither outcome
+  (Tests/NistecFormulas.lean).
+- The call is the harness's: `nCall` (or `nFresh` for `Projective`) on the
+  heap it builds, with fuel `nistecFuel`. That heap holds the operand cells,
+  then for P-224 and P-384 the coordinate cells, then `_pNNNB`. The
+  receiver's contents are arbitrary.
+
+**The stub precondition is not a hypothesis of the point theorems.** A stub
+answers only when every pointer argument is a heap pointer to an Element,
+any two pointers are equal or disjoint, the fuel leaves two levels below the
+call, and a `Select` condition is 0 or 1; otherwise it declines and the
+call runs its body. The stubs are sound with no condition (`StubSound`).
+Every field call in these point functions meets the precondition, and the
+kernel checks show it: a declined call would leave the fiat body inline,
+and the check would be refused. The precondition limits where the route can
+be used next, not what these theorems say.
+
+**The any-state route taken.** The design asked for each field method to be
+proved from any state with no general theory about the evaluator. The
+direct route fails for a truly arbitrary state: the kernel gets stuck on
+the number of frames and the length of the heap. The route taken is the
+relocation of the amendment under Decision 4. A call of fiat code from any
+state is the call from a canonical state holding only its operands, with
+every location moved into place (Compose/Reloc.lean, `invoke_top`, on the
+path algebra of Compose/Paths.lean). The canonical runs are `kernel_rfl`
+checks over limb literals, one for each way the pointers can coincide, and
+a fragment check confirms that each curve's field code stays within the
+statements the simulation covers. Both Compose files are general theory,
+outside the trusted base.
+
+**Agreement with Go.** The decoded specification gives Go's output for
+every one of the 110 known-answer vectors (of 157) whose function is in the
+design's table, P-521's 24 included ("Agreement with Go on every known
+answer", below).
+
+**What is not proved** is listed under "What this does not cover": the
+group law, the theorems' fixed layout, P-521's points, and the stub
+precondition as a limit. Scalar multiplication, `Bytes`, `SetBytes`,
+and everything that runs `Invert` or `Sqrt` are out of scope.
+
+**Kernel figures.** Every point check takes at most 1.25 s and 1.76 GB
+(the point checks keep the field operations abstract). The largest checks
+of the piece are P-384's evaluator and canonical `Mul` and `Square` runs,
+15.4 to 15.8 s and up to 5.76 GB each, and P-384's fragment check, split
+in three because one check took 7.99 GB. The tables are in the "Kernel
+times and memory" subsections below; P384Eval and P384Any are in
+HEAVY_LIB of tools/build-heavy.sh. The full build from empty at the end of
+the piece, and why its lighter modules were built one at a time, are under
+"Build time" ("The point formulas: a serial build from empty").
+
 ### Patched calls, and the field methods from any state
 
 `stubbed prog stubs n` (GoFips140Lean/Compose/Calls.lean) is `callWith prog n`, except that a call whose name has a stub is first offered to it. The stub is a Lean function that either gives the call's whole outcome or declines. `stubbed_eq` proves `stubbed prog stubs n = callWith prog n` for every fuel, whenever every answer a stub gives is the body's outcome at that fuel (`StubSound`).
@@ -6688,7 +6878,7 @@ Tests/NistecFormulas.lean checks the decoded specification against Go's known an
 - `Select`, `Negate` and `AddAffine` with a flag of 2 leave neither outcome.
 - A coordinate equal to p is not below p, and decodes to 0.
 
-**Out of scope here.** The group law, scalar multiplication, the other three curves, and everything that runs Invert or Sqrt.
+**Out of scope here.** The group law, scalar multiplication, and everything that runs Invert or Sqrt. P-224 and P-384 are in "The P-224 and P-384 points, at the level of formulas"; P-521's points are refused (Amendment 1).
 
 ### Kernel times and memory for the P-256 points
 
@@ -6864,3 +7054,86 @@ Each check was run alone under the watchdog, in a scratch file that imports the 
 P-256's `select_alias0_lit` and `select_alias1_lit`: 0.53–0.54 s and 1.56 GB each, net of its import (1.66 s).
 
 The field operations stay abstract, so the P-384 checks cost about what P-256's do, not the 5.7 GB of P-384's field checks. Whole files (`lake env lean`): GoFips140Lean/Gate/P224Points.lean 11.3 s and 1.80 GB; GoFips140Lean/Gate/P384Points.lean 12.7 s and 1.84 GB; Gate/PtrPoints.lean 1.8 s and 1.39 GB; Gate/PointRun.lean 1.8 s and 1.37 GB; Spec/Decode.lean 0.6 s and 0.42 GB; Gate/P256Points.lean, now on Spec/Decode.lean and PointRun.lean, 14.8 s and 1.83 GB; Tests/NistecFormulas.lean 3.6 s and 1.42 GB. None reaches the 4 GB line of tools/build-heavy.sh, so nothing was added to it, and the serial part of the library build is unchanged.
+
+### Agreement with Go on every known answer
+
+The last section of Tests/NistecFormulas.lean (`Tests.NistecFormulas.Agree`)
+checks the decoded specification against every vector of
+Tests/NistecKAT.lean. It is the check of the design's "Testing" item that
+catches a specification consistent with the code but wrong.
+
+**The vectors as data.** Tests/NistecKAT.lean holds each vector as a
+`#guard` that runs one call, so its values cannot be taken apart from
+another module. tools/gen-formula-kat.py copies them, with no other source,
+into Tests/NistecFormulaKAT.lean: the 50 operand definitions verbatim and
+each of the 157 `#guard`s as one `Vec` (the function, operands, pointer
+arguments, extra arguments and every operand's value after the call), in
+order and with its id. The script fails unless it finds exactly 157 vectors,
+each with an id and each naming its own curve's program. `--check` runs in
+CI with the other generator checks.
+
+**What is checked.** For each of the 110 vectors whose function is in the
+design's table (`Add` 44, `Double` 24, `Select` 28 over the four curves;
+P-256's `AddAffine` 8, `Negate` 4 and `Projective` 2), the operands and
+Go's answer are read as points through the vector's pointer arguments, so
+an aliased call is read as Go made it. Then the check requires what the
+point theorems state of that call:
+
+- every input coordinate below p, and a condition or flag of 0 or 1: the
+  theorems' hypotheses hold, so the vector is one they speak of;
+- the receiver Go left below p, decoding to the specification on the
+  decoded inputs (Algorithm 4, 6 or 5, the chosen operand, y negated, or
+  z one);
+- every other operand left as it was.
+
+All 110 agree. Guards also pin the counts: 157 vectors, 110 in the table,
+24 of them P-521's, every function of the table with vectors, and the 47
+others (`NewPNNNPoint`, `Set`, `Polynomial`, `Sqrt`, `p256AffinePoint.Negate`)
+counted by function.
+
+**P-521.** P-521 has no point theorems (Amendment 1), but the check needs
+none: it decodes with `c521` and evaluates Spec/RCB.lean. So the
+specification agrees with Go's P-521 `Add`, `Double` and `Select` on all 24
+of its vectors, which is the only evidence about P-521's points beyond the
+known answers themselves.
+
+**Cost.** Tests/NistecFormulaKAT.lean builds in 13 s at 1.44 GB;
+Tests/NistecFormulas.lean, with this section, runs in 3.7 s at 1.43 GB
+(`lake env lean`, under the watchdog). Neither is near the 4 GB line of
+tools/build-heavy.sh.
+
+### The planted bugs for the point formulas
+
+tools/formula-mutations.sh plants five bugs. It checks each in two ways,
+and requires both to catch it:
+
+1. **The build.** The bug is planted in a copy of the repository, made with
+   its build directory (copy-on-write on APFS, 1.3 s), and the module it is
+   in is rebuilt there. The file is then restored, so each bug is planted
+   alone; the repository is never written.
+2. **The known answers.** The agreement section is copied into a scratch
+   file with the same bug and run. For a bug in an algorithm, the scratch
+   file carries its own copy of Spec/RCB.lean's algorithms (everything
+   before the closed forms), so the check does not depend on the proofs the
+   bug breaks.
+
+The unchanged copy must build and every vector must agree first. Run under
+the watchdog: 46 s, 1.84 GB peak.
+
+| bug | the build | the known answers |
+|---|---|---|
+| `add-op`: Algorithm 4 step 8, `t3 ← t3 − t4` an addition | Spec.RCB fails: `grind` cannot prove `rcbAdd_closed` | 44 of 110 disagree: every `Add` vector of the four curves |
+| `mixed-op`: Algorithm 5 step 13, `X3 ← Y3 − Z3` an addition | Spec.RCB fails: `rcbAddMixed_closed` | 5 of the 6 `AddAffine` vectors with infinity 0 |
+| `double-op`: Algorithm 6 step 9, `Y3 ← Y3 − Z3` an addition | Spec.RCB fails: `rcbDouble_closed` | 20: every `Double` vector but the doubling of infinity, per curve |
+| `c256-b`: the last hex digit of `c256`'s b, 0x…604b to 0x…604c | Spec.Curve fails: the guard before `c256.b_ok` | 18: P-256's `Add` (8), `AddAffine` (5) and `Double` (5) |
+| `select-flip`: `if c = 1` read as `if c = 0` | Gate.P256Points fails: `select_correct`'s proof | 24: every `Select` vector but `q.Select(q, q, 1)`, 6 per curve |
+
+For `select-flip` the build plants the bug in the statement of P-256's
+`select_correct`, and the known answers in the check's own `Select` clause,
+which shows that clause is pinned by Go's answers. The vectors a bug leaves
+agreeing are ones whose answer it does not change: for `mixed-op`, the two
+`AddAffine` vectors with infinity 1 and infinity plus the affine generator;
+for `double-op`, the doubling of infinity; for `select-flip`,
+`q.Select(q, q, 1)`; for `c256-b`, the three sums and the doubling that
+involve infinity, and the three `AddAffine` vectors just named. `add-op`
+changes every `Add` vector, infinity plus infinity included.
