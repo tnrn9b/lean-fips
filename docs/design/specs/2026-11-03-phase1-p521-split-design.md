@@ -186,8 +186,9 @@ given there.
    earlier name took 7.36 GB.
 8. **The budget is per check.** The 60 s of the design applies to each
    check, not to each module. Every check is under 4 GB and 60 s on its
-   own (no row, tail, lowering or wrapper check exceeds 3.4 s and 2.33 GB),
-   but a module holds many checks: Gate/P521MulRows.lean takes about 99 s
+   own (no row, tail, lowering or wrapper check exceeds 3.4 s of kernel
+   time and 2.33 GB), but a module holds many checks:
+   Gate/P521MulRows.lean takes about 99 s
    (103 s in the serial build from empty) and about 3.1 GB as a module, and
    Gate/P521BodySplit.lean 76 to 96 s and 2.6 GB. Both stay below the
    4 GB line, so neither joins `HEAVY_LIB`.
@@ -198,7 +199,9 @@ given there.
    known answer reads the generated pieces, so the second check is the
    generator: `--check` refuses the block with the moved cut, and the
    generator with its cut moved refuses the source. For P-521's b, the point
-   vectors, as for P-256's. The P-521 bugs' builds run on the module's file
-   cut off after the expected declaration, under a 6 GB memory cap, since
+   vectors, as for P-256's. The builds for all three P-521 bugs (and for
+   P-256's changed b) run `lake env lean -M 6000`, a 6 GB memory cap, on
+   the module's file cut off after the expected declaration, or before it
+   when it is a `kernel_rfl` or a `by decide` behind its guard, since
    Lean goes on elaborating after a failing `#guard` and would otherwise
-   hand later `kernel_rfl`s false equations.
+   hand a later `kernel_rfl` or `decide` a false claim.

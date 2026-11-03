@@ -146,6 +146,32 @@ def pair(s):
     raise AssertionError("no top-level comma in " + s[:40])
 
 
+def strip_comments(text):
+    """Lean text with its `/- … -/` block comments (nested ones included)
+    and `--` line comments removed. Strings are not looked into; the text
+    this reads holds no `/-` or `--` inside a string."""
+    out, i, depth, n = [], 0, 0, len(text)
+    while i < n:
+        if text.startswith("/-", i):
+            depth += 1
+            i += 2
+        elif depth and text.startswith("-/", i):
+            depth -= 1
+            i += 2
+        elif depth:
+            if text[i] == "\n":
+                out.append("\n")
+            i += 1
+        elif text.startswith("--", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        else:
+            out.append(text[i])
+            i += 1
+    assert depth == 0, "an unclosed block comment"
+    return "".join(out)
+
+
 def p521_note(fn, refs, extra):
     """The comment before a P-521 vector of the table: the theorem stating its
     call, or that none does."""
@@ -203,6 +229,9 @@ def render():
     assert len(stated) == P521_STATED, "%d P-521 vectors with a theorem, not %d" % (len(stated), P521_STATED)
     named = {n[len("-- Go.Gate.P521Points."):] for n in stated}
     checks = open(os.path.join(ROOT, CHECKS), encoding="utf-8").read()
+    # Only commands Lean runs count: drop block comments (which nest) and
+    # line comments first.
+    checks = strip_comments(checks)
     checked = re.findall(r"^#check @Go\.Gate\.P521Points\.(\w+)$", checks, re.M)
     assert len(checked) == len(set(checked)), "a P-521 theorem is checked twice in " + CHECKS
     assert set(checked) == named, "the P-521 theorems named (%s) are not the ones %s checks (%s)" % (

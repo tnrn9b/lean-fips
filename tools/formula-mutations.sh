@@ -14,17 +14,19 @@
 #    bug is planted alone. The repository itself is never written.
 #
 #    Two ways of running the module:
-#    - `lake build M`, for the bugs in the specification, in `c256`'s and
-#      `c521`'s b and in P-256's `select_correct`;
-#    - for the P-521 bugs, `lake env lean -M 6000` on the module's file cut
-#      off after the expected declaration (any module the bug is planted in
-#      rebuilt first with `lake build`). Lean goes on elaborating after a
-#      failing `#guard`, so a later `kernel_rfl` would be handed a false
-#      equation, and one such check has been measured past 7 GB. Cutting the
+#    - `lake build M`, for the bugs in the specification's algorithms and in
+#      P-256's `select_correct`, whose proofs (`grind`, tactics) are not
+#      decisions;
+#    - for the P-521 bugs and the changed b of `c256` and `c521`,
+#      `lake env lean -M 6000` on the module's file cut off after the
+#      expected declaration (any module the bug is planted in rebuilt first
+#      with `lake build`). Lean goes on elaborating after a failing
+#      `#guard`, so a later `kernel_rfl` or `decide` would be handed a false
+#      claim, and one such check has been measured past 7 GB. Cutting the
 #      file keeps every later declaration out of the run; where the
-#      declaration is a `kernel_rfl` behind its guards, the cut is before the
-#      `kernel_rfl`, so the false check is never run. `-M 6000` caps Lean's
-#      memory at 6 GB in any case.
+#      declaration is a `kernel_rfl` or a `by decide` behind its guard, the
+#      cut is before it, so the false check is never run. `-M 6000` caps
+#      Lean's memory at 6 GB in any case.
 #
 # 2. A second, independent check:
 #    - the known answers of the point functions (the bugs in the
@@ -94,7 +96,8 @@ set -eu
 cd "$(dirname "$0")/.." || exit 1
 ROOT="$(pwd)"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT INT TERM
+trap 'rm -rf "$TMP"' EXIT
+trap 'exit 130' INT TERM
 
 TIMEL=()
 if /usr/bin/time -l true > /dev/null 2>&1; then TIMEL=(/usr/bin/time -l); fi
@@ -219,11 +222,11 @@ for name, old, new in [
         ("double-op", "let Y3 := sub Y3 Z3   -- 9.", "let Y3 := add Y3 Z3   -- 9.")]:
     bugs.append((name, "build", "GoFips140Lean/Spec/RCB.lean", "GoFips140Lean.Spec.RCB", "GoFips140Lean/Spec/RCB.lean",
                  once(rcb, old, new, name), "agree", PRE + once(algs, old, new, name) + agree))
-bugs.append(("c256-b", "build", "GoFips140Lean/Spec/Curve.lean", "GoFips140Lean.Spec.Curve", "GoFips140Lean/Spec/Curve.lean",
+bugs.append(("c256-b", "lean", "GoFips140Lean/Spec/Curve.lean", "-", "GoFips140Lean/Spec/Curve.lean",
              once(curve, f"  b := {B}\n", f"  b := {B2}\n", "c256-b"), "agree",
              PRE + f"/-- c256 with the changed b. -/\ndef mutC256 : Go.Spec.Curve := {{ Go.Spec.c256 with b := {B2} }}\n"
              + algs + once(agree, "some c256", "some mutC256", "c256-b")))
-bugs.append(("c521-b", "build", "GoFips140Lean/Spec/Curve.lean", "GoFips140Lean.Spec.Curve", "GoFips140Lean/Spec/Curve.lean",
+bugs.append(("c521-b", "lean", "GoFips140Lean/Spec/Curve.lean", "-", "GoFips140Lean/Spec/Curve.lean",
              once(curve, f"  b := {B521}\n", f"  b := {B521b}\n", "c521-b"), "agree",
              PRE + f"/-- c521 with the changed b. -/\ndef mutC521 : Go.Spec.Curve := {{ Go.Spec.c521 with b := {B521b} }}\n"
              + algs + once(agree, "some c521", "some mutC521", "c521-b")))
@@ -256,17 +259,25 @@ TOP = re.compile(r"^((theorem|lemma|def|abbrev|instance|example|kernel_rfl|#guar
 
 def span(text, marker, decl):
     """1-based first and last line of the expected declaration, and the line
-    to cut the file after: the declaration's last line or, for a kernel_rfl,
-    the line before it and its `set_option … in` prefix."""
+    to cut the file after: the declaration's last line or, for a kernel_rfl
+    or a theorem proved `by decide` (a decision the guard before it has
+    already shown false under the bug), the line before it, its docstring
+    and its `set_option … in` prefix."""
     lines = text.split("\n")
     lo = next(k for k, ln in enumerate(lines) if ln.startswith(marker))
     d = next(k for k in range(lo, len(lines)) if re.match(rf"^(theorem|kernel_rfl) {re.escape(decl)}\b", lines[k]))
     hi = next((k for k in range(d + 1, len(lines)) if TOP.match(lines[k])), len(lines)) - 1
     stop = hi
-    if lines[d].startswith("kernel_rfl "):
+    body = "\n".join(lines[d:hi + 1])
+    if lines[d].startswith("kernel_rfl ") or re.search(r":=\s*by\s+decide\b", body):
         stop = d - 1
         while lines[stop].startswith("set_option ") and lines[stop].endswith(" in"):
             stop -= 1
+        if lines[stop].rstrip().endswith("-/"):
+            while not lines[stop].startswith("/--"):
+                stop -= 1
+            stop -= 1
+        assert stop >= lo, "the cut falls before the expected declaration's guard"
     return lo + 1, hi + 1, stop + 1
 
 open(f"{tmp}/baseline.lean", "w").write(PRE + algs + agree)
@@ -324,10 +335,11 @@ gencheck "$TMP/genbase.out"
 echo "formula-mutations: unchanged: the modules build in the copy, all 110 point vectors and all 16 P-521 field vectors agree, and gen-p521-rows.py --check passes"
 
 BAD=0
-# The P-521 bugs first: none leaves a failed build behind. Then select-flip:
-# a failed build of Spec.Curve or Spec.RCB may leave the copy to rebuild
-# their dependents, P256Points among them.
-for name in p521-cut p521-row-op select-flip add-op mixed-op double-op c256-b c521-b; do
+# The bugs run without `lake build` first: none leaves a failed build
+# behind. Then select-flip, before the bugs in Spec.RCB: a failed build of
+# Spec.RCB may leave the copy to rebuild its dependents, P256Points among
+# them.
+for name in p521-cut p521-row-op c256-b c521-b select-flip add-op mixed-op double-op; do
   read -r _ run path mod epath decl lo hi kind < <(grep "^$name " "$TMP/bugs")
   cp "$TMP/$name.planted" "$COPY/$path"
   HIT="" WHAT="$mod"
@@ -343,7 +355,7 @@ for name in p521-cut p521-row-op select-flip add-op mixed-op double-op c256-b c5
       [[ $RC == 0 ]] || { cat "$TMP/$name.dep" >&2; echo "formula-mutations: $name: $mod does not build with the bug" >&2; exit 1; }
     fi
     cp "$TMP/$name.cut" "$COPY/$epath"
-    WHAT="$epath (cut off after $decl)"
+    WHAT="$epath (cut off at $decl)"
     incopy "$TMP/$name.build" lake env lean -M 6000 "$epath"
     # lean reports `FILE:LINE:COL: error: …`.
     HIT="$(grep -E "^$epath:[0-9]+:[0-9]+: error" "$TMP/$name.build" \

@@ -308,7 +308,7 @@ check reduces a whole body.
 
 **Measured.** Every check is under the design's budget and the 4 GB line of
 tools/build-heavy.sh: no row, tail, lowering or wrapper check exceeds
-3.4 s or 2.33 GB on its own. The direct checks Amendment 1 extrapolated
+3.4 s of kernel time or 2.33 GB on its own. The direct checks Amendment 1 extrapolated
 were not needed; two whole-body steps that were tried on the way are
 recorded as over budget (reducing the whole body's translation passed 8 GB,
 and comparing every row's names with all earlier names took 7.36 GB), and

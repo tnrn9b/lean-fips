@@ -1090,9 +1090,11 @@ No module came near 16 GB, and the longest single build was 154 s
 P384Any (154 s), Tests/NistecKAT.lean (152 s), NistecFiatSrc (118 s),
 P521MulRows (103 s), P521BodySplit (89 s), Tests/TablesKAT.lean (82 s) and
 P384Eval (71 s). Against the point formulas' serial build (25 min 26 s of
-building), the P-521 split adds about 278 s of serial build (its modules
-are listed in "The P-521 field multiply, split by rows"), none of it above
-3.10 GB. CI's library step builds the library and DSLean, 1145 s here one
+building), the P-521 split's eight modules (Compose/Seq and LowerSplit,
+and Gate/P521MulRows to P521Points, listed in "The P-521 field multiply,
+split by rows") take about 278 s, none above 3.10 GB. Two of them existed
+before the split, P521Eval (10.0 s) and P521 (1.6 s), so the split adds
+about 266 s. CI's library step builds the library and DSLean, 1145 s here one
 module at a time, inside its 25 minutes; on the runner it builds four at a
 time on slower cores, which has not been timed.
 
@@ -6836,7 +6838,8 @@ P-521 figures are the highest). The largest checks of the piece are
 P-384's evaluator and canonical `Mul` and `Square` runs, 15.4 to 15.8 s and
 up to 5.76 GB each, and P-384's fragment check, split in three because one
 check took 7.99 GB. P-521's `Mul` and `Square`, split by rows, have no
-check above 3.4 s and 2.33 GB. The tables are in the "Kernel
+check above 3.4 s of kernel time (8.7 s for a whole process, `tailAny`'s
+elaboration included) and 2.33 GB. The tables are in the "Kernel
 times and memory" subsections below; P384Eval and P384Any are in
 HEAVY_LIB of tools/build-heavy.sh. The full build from empty at the end of
 the piece, and why its lighter modules were built one at a time, are under
@@ -7167,7 +7170,7 @@ The budget is per check, not per module (the design's amendment 8): P521MulRows 
 | `double_lit`, `double_alias_lit` | 1.20–1.21 s | 8.30–9.10 s | 1.77–1.78 GB |
 | `select0_lit`, `select1_lit`, `select_alias0_lit`, `select_alias1_lit` | 0.59–0.71 s | 8.92–10.01 s | 1.62–1.63 GB |
 
-The field operations stay abstract, so these cost about what P-384's point checks cost. GoFips140Lean/Gate/P521Points.lean builds in 20.5 s at 1.87 GB.
+The field operations stay abstract, so these cost about what P-384's point checks cost. GoFips140Lean/Gate/P521Points.lean builds in 20.4 s at 1.86 GB (the serial build from empty).
 
 ### The P-224 and P-384 points, at the level of formulas
 
@@ -7268,9 +7271,10 @@ Neither is near the 4 GB line of tools/build-heavy.sh.
 
 ### The planted bugs for the point formulas
 
-tools/formula-mutations.sh plants eight bugs: five in the formulas and
-the curves' b, and three for P-521's field multiply. It checks each in two
-ways, and requires both to catch it:
+tools/formula-mutations.sh plants eight bugs: three in the formulas'
+algorithms, one in P-256's `select_correct`, one in each of `c256`'s and
+`c521`'s b, and two in P-521's field multiply. It checks each in two ways,
+and requires both to catch it:
 
 1. **The build.** The bug is planted in a copy of the repository, made with
    its build directory (copy-on-write on APFS, 1.3 s), and the module it
@@ -7280,12 +7284,15 @@ ways, and requires both to catch it:
    `select_correct`, `row0_eq`, or the guards of `mulRow0_lit`); a failure
    anywhere else counts as not caught, which a scratch run with the wrong
    declaration named confirmed. The files are then restored, so each bug is
-   planted alone; the repository is never written. The P-521 bugs are not
-   run by `lake build`: Lean goes on elaborating after a failing `#guard`,
-   so a later `kernel_rfl` would be handed a false equation, and one such
-   run reached 7.2 GB. Their module's file is cut off after the expected
-   declaration, or before a `kernel_rfl` behind its guards, so the false
-   check never runs, and elaborated with `lake env lean -M 6000`.
+   planted alone; the repository is never written. The two P-521 field
+   bugs and the two changed b are not run by `lake build`: Lean goes on
+   elaborating after a failing `#guard`, so a later `kernel_rfl` or
+   `decide` would be handed a false claim, and one such run reached
+   7.2 GB. Their module's file is cut off after the expected declaration,
+   or before a `kernel_rfl` or `by decide` behind its guard (so `b_ok`'s
+   `decide` on a false equation never runs), and elaborated with
+   `lake env lean -M 6000`. The four bugs still run by `lake build` break
+   `grind` proofs and a tactic proof, not decisions.
 2. **A second check.** For the formulas and the curves' b, the known
    answers: the agreement section is copied into a scratch file with the
    same bug and run. For a bug in an algorithm, the scratch file carries its
@@ -7300,24 +7307,23 @@ ways, and requires both to catch it:
 
 The unchanged copy must build, the cut-off files must elaborate, every
 vector must agree and the generator must pass first. The whole run, under a
-copy of the watchdog with its limit lowered to 6 GB: 79 s, exit 0, peak
-1.84 GB (the build of P256Points with `select-flip`).
+copy of the watchdog with its limit lowered to 6 GB: 80 s, exit 0, peak
+1.83 GB (the build of P256Points with `select-flip`).
 
 | bug | the build (exit, peak) | the second check |
 |---|---|---|
 | `add-op`: Algorithm 4 step 8, `t3 ← t3 − t4` an addition | Spec.RCB fails: `grind` cannot prove `rcbAdd_closed` | 44 of 110 disagree: every `Add` vector of the four curves |
 | `mixed-op`: Algorithm 5 step 13, `X3 ← Y3 − Z3` an addition | Spec.RCB fails: `rcbAddMixed_closed` | 5 of the 6 `AddAffine` vectors with infinity 0 |
 | `double-op`: Algorithm 6 step 9, `Y3 ← Y3 − Z3` an addition | Spec.RCB fails: `rcbDouble_closed` | 20: every `Double` vector but the doubling of infinity, per curve |
-| `c256-b`: the last hex digit of `c256`'s b, 0x…604b to 0x…604c | Spec.Curve fails: the guard before `c256.b_ok` | 18: P-256's `Add` (8), `AddAffine` (5) and `Double` (5) |
+| `c256-b`: the last hex digit of `c256`'s b, 0x…604b to 0x…604c | Spec/Curve.lean, cut off before `c256.b_ok`'s `decide`, fails: the guard before it (1, 0.44 GB) | 18: P-256's `Add` (8), `AddAffine` (5) and `Double` (5) |
 | `select-flip`: `if c = 1` read as `if c = 0` | Gate.P256Points fails: `select_correct`'s proof | 24: every `Select` vector but `q.Select(q, q, 1)`, 6 per curve |
-| `c521-b`: the last hex digit of `c521`'s b, 0x…3f00 to 0x…3f01 | Spec.Curve fails: the guard before `c521.b_ok` (1, 0.46 GB) | 13: P-521's `Add` (8) and `Double` (5) |
+| `c521-b`: the last hex digit of `c521`'s b, 0x…3f00 to 0x…3f01 | Spec/Curve.lean, cut off before `c521.b_ok`'s `decide`, fails: the guard before it (1, 0.45 GB) | 13: P-521's `Add` (8) and `Double` (5) |
 | `p521-row-op`: in row 0 of the P-521 shallow reference, `(x30, x31) := add64 x25 x22 x29` a subtraction | Gate/P521Rows.lean, cut off after `row0_eq`, fails: its closing `rfl` (1, 0.44 GB) | 10 of the 16 P-521 field vectors: `Mul` 5, `Square` 5 |
-| `p521-cut`: the row cut moved by one statement, row 0's last addition opening row 1 | Gate/P521MulRows.lean, cut off before `mulRow0_lit`, fails: both of its run guards (1, 1.50 GB) | the generator: `--check` refuses the moved block (exit 1); with its row-0 length 141 and tail 57 it refuses the source, "row 1 does not start at statement 141" (exit 1) |
+| `p521-cut`: the row cut moved by one statement, row 0's last addition opening row 1 | Gate/P521MulRows.lean, cut off before `mulRow0_lit`, fails: both of its run guards (1, 1.51 GB) | the generator: `--check` refuses the moved block (exit 1); with its row-0 length 141 and tail 57 it refuses the source, "row 1 does not start at statement 141" (exit 1) |
 
-The exits and peaks of the earlier five, in this run: `add-op`,
-`mixed-op` and `double-op` exit 1 at 0.49–0.51 GB, `c256-b` exit 1 at
-0.46 GB, `select-flip` exit 1 at 1.84 GB; each known-answer scratch run
-1.38 GB, the P-521 field scratch run 0.51 GB.
+The exits and peaks of the rest, in this run: `add-op`, `mixed-op` and
+`double-op` exit 1 at 0.49–0.51 GB, `select-flip` exit 1 at 1.83 GB; each
+known-answer scratch run 1.38 GB, the P-521 field scratch run 0.51 GB.
 
 For `select-flip` the build plants the bug in the statement of P-256's
 `select_correct`, and the known answers in the check's own `Select` clause,
