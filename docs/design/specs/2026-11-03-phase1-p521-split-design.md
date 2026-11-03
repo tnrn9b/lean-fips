@@ -165,7 +165,7 @@ given there.
    `bodyOf` is a plain definition, which the kernel unfolds first; the body
    is related to the pieces only by rewriting with `p521MulFn_eq`.
 5. **What `gen-p521-rows.py --check` compares against.** The generator reads
-   the parsed source of the two functions (`p521MulSrc`, `p521SquareSrc` in
+   the normalized source text of the two functions (`p521MulSrc`, `p521SquareSrc` in
    GoFips140Lean/Phase1/NistecFiatSrc.lean), cuts it at the row boundaries,
    checks the cut against the shape fiat generates, and `--check` fails if
    the emitted blocks differ from what it writes from that source. The tie

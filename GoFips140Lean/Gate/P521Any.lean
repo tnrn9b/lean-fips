@@ -45,8 +45,8 @@ namespace Go.Gate.P521Any
 
 open Go Go.Compose Go.Arith Go.Phase1.NistecFiat Go.Phase1.NistecFiat.Src Go.Phase1.P521Ref
   Go.Gate.P521Rows Go.Gate.ElemAny Go.Gate.P521BodySplit
-open Go.Gate.P521Eval (fieldStubs mulStub squareStub vec9 vec9_eq mulStub_sound squareStub_sound
-  p521Prog_mul p521Prog_square p521Prog_cmov)
+open Go.Gate.P521Eval (fieldStubs fieldStubs_sound_of mulStub squareStub vec9 vec9_eq mulStub_sound
+  squareStub_sound p521Prog_mul p521Prog_square p521Prog_cmov)
 
 /-! ## The stubs -/
 
@@ -64,17 +64,6 @@ def p521ElemStubs : List (String × Stub) :=
   The lookups are taken through the field table `p521Prog`, a prefix of
   `p521LinkProg`, so that no check compares the functions themselves. -/
 
-theorem lookup_append_some {α : Type} {A B : List (String × α)} {f : String} {v : α}
-    (h : A.lookup f = some v) : (A ++ B).lookup f = some v := by
-  induction A with
-  | nil => simp at h
-  | cons x A ih =>
-    obtain ⟨k, w⟩ := x
-    simp only [List.cons_append, List.lookup] at h ⊢
-    split at h
-    · simp_all
-    · simp_all
-
 theorem p521LinkProg_mul : p521LinkProg.lookup "p521Mul" = some p521MulFn := by
   unfold p521LinkProg
   exact lookup_append_some (lookup_append_some p521Prog_mul)
@@ -89,21 +78,8 @@ theorem p521LinkProg_cmov : p521LinkProg.lookup "p521CmovznzU64" = some p521Cmov
 
 /-- The stubs of GoFips140Lean/Gate/P521Eval.lean for `p521Mul` and
     `p521Square` answer as the linked program runs the bodies. -/
-theorem fieldStubs_sound_link : StubSound p521LinkProg fieldStubs := by
-  intro f s hs n args st r hr
-  by_cases hm : f = "p521Mul"
-  · subst hm
-    simp only [fieldStubs, List.lookup, beq_self_eq_true, Option.some.injEq] at hs
-    subst hs
-    exact mulStub_sound p521LinkProg p521LinkProg_mul p521LinkProg_cmov n args st r hr
-  · by_cases hq : f = "p521Square"
-    · subst hq
-      simp [fieldStubs, List.lookup] at hs
-      subst hs
-      exact squareStub_sound p521LinkProg p521LinkProg_square p521LinkProg_cmov n args st r hr
-    · have e1 : (f == "p521Mul") = false := beq_eq_false_iff_ne.mpr hm
-      have e2 : (f == "p521Square") = false := beq_eq_false_iff_ne.mpr hq
-      simp [fieldStubs, List.lookup, e1, e2] at hs
+theorem fieldStubs_sound_link : StubSound p521LinkProg fieldStubs :=
+  fieldStubs_sound_of p521LinkProg p521LinkProg_mul p521LinkProg_square p521LinkProg_cmov
 
 /-! ## The fiat code is in the covered fragment -/
 
@@ -225,6 +201,14 @@ private def tv (k : UInt64) : Vector UInt64 9 :=
     (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5), elementValue (tv 9)]))
   (.hptr 0 []) [elementValue (vec9 (p521MulRefWith p521CmovznzU64Ref (tv 5) (tv 9))), elementValue (tv 5), elementValue (tv 9)]
 
+-- With an `F` other than the reference, the result is that `F`'s,
+-- so the stub answered.
+#guard canonIs (invoke p521LinkProg (stubbed p521LinkProg
+        [("p521Mul", mulStub (fun x _ => x)), ("p521Square", squareStub (p521SquareRefWith p521CmovznzU64Ref))] 2) "P521Element.Mul"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 2 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5), elementValue (tv 9)]))
+  (.hptr 0 []) [elementValue (vec9 (tv 5)), elementValue (tv 5), elementValue (tv 9)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 kernel_rfl canon_mul_distinct_wrap : ∀ (F : Vector UInt64 9 → Vector UInt64 9 → Vector UInt64 9) (m : Nat) (s : Store) (g : List (String × Nat)) (e0 e1 e2 e3 e4 e5 e6 e7 e8 a0 a1 a2 a3 a4 a5 a6 a7 a8 b0 b1 b2 b3 b4 b5 b6 b7 b8 : UInt64),
@@ -262,6 +246,14 @@ theorem canon_mul_distinct (m : Nat) (s : Store) (g : List (String × Nat)) (e a
     ([GoValue.hptr 0 [], .hptr 0 [], .hptr 1 []] ++ [])
     (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5), elementValue (tv 9)]))
   (.hptr 0 []) [elementValue (vec9 (p521MulRefWith p521CmovznzU64Ref (tv 5) (tv 9))), elementValue (tv 9)]
+
+-- With an `F` other than the reference, the result is that `F`'s,
+-- so the stub answered.
+#guard canonIs (invoke p521LinkProg (stubbed p521LinkProg
+        [("p521Mul", mulStub (fun x _ => x)), ("p521Square", squareStub (p521SquareRefWith p521CmovznzU64Ref))] 2) "P521Element.Mul"
+    ([GoValue.hptr 0 [], .hptr 0 [], .hptr 1 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5), elementValue (tv 9)]))
+  (.hptr 0 []) [elementValue (vec9 (tv 5)), elementValue (tv 9)]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -301,6 +293,14 @@ theorem canon_mul_ea (m : Nat) (s : Store) (g : List (String × Nat)) (a b : Vec
     (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 9), elementValue (tv 5)]))
   (.hptr 0 []) [elementValue (vec9 (p521MulRefWith p521CmovznzU64Ref (tv 5) (tv 9))), elementValue (tv 5)]
 
+-- With an `F` other than the reference, the result is that `F`'s,
+-- so the stub answered.
+#guard canonIs (invoke p521LinkProg (stubbed p521LinkProg
+        [("p521Mul", mulStub (fun x _ => x)), ("p521Square", squareStub (p521SquareRefWith p521CmovznzU64Ref))] 2) "P521Element.Mul"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 0 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 9), elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (vec9 (tv 5)), elementValue (tv 5)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 kernel_rfl canon_mul_eb_wrap : ∀ (F : Vector UInt64 9 → Vector UInt64 9 → Vector UInt64 9) (m : Nat) (s : Store) (g : List (String × Nat)) (b0 b1 b2 b3 b4 b5 b6 b7 b8 a0 a1 a2 a3 a4 a5 a6 a7 a8 : UInt64),
@@ -339,6 +339,14 @@ theorem canon_mul_eb (m : Nat) (s : Store) (g : List (String × Nat)) (b a : Vec
     (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5)]))
   (.hptr 0 []) [elementValue (vec9 (p521MulRefWith p521CmovznzU64Ref (tv 5) (tv 5))), elementValue (tv 5)]
 
+-- With an `F` other than the reference, the result is that `F`'s,
+-- so the stub answered.
+#guard canonIs (invoke p521LinkProg (stubbed p521LinkProg
+        [("p521Mul", mulStub (fun x _ => x)), ("p521Square", squareStub (p521SquareRefWith p521CmovznzU64Ref))] 2) "P521Element.Mul"
+    ([GoValue.hptr 0 [], .hptr 1 [], .hptr 1 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (vec9 (tv 5)), elementValue (tv 5)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 kernel_rfl canon_mul_ab_wrap : ∀ (F : Vector UInt64 9 → Vector UInt64 9 → Vector UInt64 9) (m : Nat) (s : Store) (g : List (String × Nat)) (e0 e1 e2 e3 e4 e5 e6 e7 e8 a0 a1 a2 a3 a4 a5 a6 a7 a8 : UInt64),
@@ -376,6 +384,14 @@ theorem canon_mul_ab (m : Nat) (s : Store) (g : List (String × Nat)) (e a : Vec
     ([GoValue.hptr 0 [], .hptr 0 [], .hptr 0 []] ++ [])
     (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5)]))
   (.hptr 0 []) [elementValue (vec9 (p521MulRefWith p521CmovznzU64Ref (tv 5) (tv 5)))]
+
+-- With an `F` other than the reference, the result is that `F`'s,
+-- so the stub answered.
+#guard canonIs (invoke p521LinkProg (stubbed p521LinkProg
+        [("p521Mul", mulStub (fun x _ => x)), ("p521Square", squareStub (p521SquareRefWith p521CmovznzU64Ref))] 2) "P521Element.Mul"
+    ([GoValue.hptr 0 [], .hptr 0 [], .hptr 0 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (vec9 (tv 5))]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -734,6 +750,14 @@ theorem canon_select_all (m : Nat) (s : Store) (g : List (String × Nat)) (c : I
     (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5)]))
   (.hptr 0 []) [elementValue (vec9 (p521SquareRefWith p521CmovznzU64Ref (tv 5))), elementValue (tv 5)]
 
+-- With an `F` other than the reference, the result is that `F`'s,
+-- so the stub answered.
+#guard canonIs (invoke p521LinkProg (stubbed p521LinkProg
+        [("p521Mul", mulStub (p521MulRefWith p521CmovznzU64Ref)), ("p521Square", squareStub (fun x => x))] 2) "P521Element.Square"
+    ([GoValue.hptr 0 [], .hptr 1 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 1), elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (vec9 (tv 5)), elementValue (tv 5)]
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 kernel_rfl canon_square_distinct_wrap : ∀ (F : Vector UInt64 9 → Vector UInt64 9) (m : Nat) (s : Store) (g : List (String × Nat)) (e0 e1 e2 e3 e4 e5 e6 e7 e8 a0 a1 a2 a3 a4 a5 a6 a7 a8 : UInt64),
@@ -771,6 +795,14 @@ theorem canon_square_distinct (m : Nat) (s : Store) (g : List (String × Nat)) (
     ([GoValue.hptr 0 [], .hptr 0 []] ++ [])
     (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5)]))
   (.hptr 0 []) [elementValue (vec9 (p521SquareRefWith p521CmovznzU64Ref (tv 5)))]
+
+-- With an `F` other than the reference, the result is that `F`'s,
+-- so the stub answered.
+#guard canonIs (invoke p521LinkProg (stubbed p521LinkProg
+        [("p521Mul", mulStub (p521MulRefWith p521CmovznzU64Ref)), ("p521Square", squareStub (fun x => x))] 2) "P521Element.Square"
+    ([GoValue.hptr 0 [], .hptr 0 []] ++ [])
+    (canon ⟨fun _ => #[]⟩ [] [elementValue (tv 5)]))
+  (.hptr 0 []) [elementValue (vec9 (tv 5))]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in

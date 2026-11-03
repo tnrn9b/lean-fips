@@ -1433,4 +1433,15 @@ theorem lookup_append_none {α : Type} {A B : List (String × α)} {f : String}
     | true => simp [hk] at h
     | false => simp only [hk] at h ⊢; exact ih h
 
+theorem lookup_append_some {α : Type} {A B : List (String × α)} {f : String} {v : α}
+    (h : A.lookup f = some v) : (A ++ B).lookup f = some v := by
+  induction A with
+  | nil => simp at h
+  | cons x A ih =>
+    obtain ⟨k, w⟩ := x
+    simp only [List.cons_append, List.lookup] at h ⊢
+    split at h
+    · simp_all
+    · simp_all
+
 end Go.Compose

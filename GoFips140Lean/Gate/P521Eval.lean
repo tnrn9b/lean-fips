@@ -1,4 +1,3 @@
-
 import GoFips140Lean.Go.KernelRfl
 import GoFips140Lean.Phase1.NistecFiatProg
 import GoFips140Lean.Phase1.P521Ref
@@ -232,7 +231,7 @@ theorem accOut_spec {n : AccNames} {env : List (String × GoValue)} {acc : Acc 9
 theorem u64At_append_of_some {ext env : List (String × GoValue)} {y : String} {w : UInt64}
     (h : u64At ext y = some w) : u64At (ext ++ env) y = some w := by
   have := u64At_lookup h
-  simp [u64At, lookup_append_of_some ext env y _ this]
+  simp [u64At, lookup_append_some (B := env) this]
 
 /-- The accumulator read in bindings is read the same with more behind them. -/
 theorem accOut_append {n : AccNames} {ext env : List (String × GoValue)} {acc : Acc 9}
@@ -344,7 +343,7 @@ theorem lookup_chain {ext E env : List (String × GoValue)} {D : List String} {y
     {w : GoValue} (hk : KeysIn D ext) (hy : y ∉ D) (h : E.lookup y = some w) :
     ((ext ++ E) ++ env).lookup y = some w := by
   rw [List.append_assoc, lookup_append_of_none_left _ _ _ (lookup_none_of_keysIn hk hy)]
-  exact lookup_append_of_some _ _ _ _ h
+  exact lookup_append_some h
 
 /-! ## The chain of rows -/
 
@@ -1020,22 +1019,30 @@ def fieldStubs : List (String × Stub) :=
   [("p521Mul", mulStub (p521MulRefWith p521CmovznzU64Ref)),
    ("p521Square", squareStub (p521SquareRefWith p521CmovznzU64Ref))]
 
-/-- The stubs answer as `p521Prog` runs the bodies. -/
-theorem fieldStubs_sound : StubSound p521Prog fieldStubs := by
+/-- The stubs answer as any program that holds fiat's three functions runs
+    the bodies. -/
+theorem fieldStubs_sound_of (prog : Program) (hmul : prog.lookup "p521Mul" = some p521MulFn)
+    (hsq : prog.lookup "p521Square" = some p521SquareFn)
+    (hcmov : prog.lookup "p521CmovznzU64" = some p521CmovznzU64Fn) :
+    StubSound prog fieldStubs := by
   intro f s hs n args st r hr
   by_cases hm : f = "p521Mul"
   · subst hm
     simp only [fieldStubs, List.lookup, beq_self_eq_true, Option.some.injEq] at hs
     subst hs
-    exact mulStub_sound p521Prog p521Prog_mul p521Prog_cmov n args st r hr
+    exact mulStub_sound prog hmul hcmov n args st r hr
   · by_cases hq : f = "p521Square"
     · subst hq
       simp [fieldStubs, List.lookup] at hs
       subst hs
-      exact squareStub_sound p521Prog p521Prog_square p521Prog_cmov n args st r hr
+      exact squareStub_sound prog hsq hcmov n args st r hr
     · have e1 : (f == "p521Mul") = false := beq_eq_false_iff_ne.mpr hm
       have e2 : (f == "p521Square") = false := beq_eq_false_iff_ne.mpr hq
       simp [fieldStubs, List.lookup, e1, e2] at hs
+
+/-- The stubs answer as `p521Prog` runs the bodies. -/
+theorem fieldStubs_sound : StubSound p521Prog fieldStubs :=
+  fieldStubs_sound_of p521Prog p521Prog_mul p521Prog_square p521Prog_cmov
 
 /-- `runElementAt`, with the calls of the method's body given. -/
 def runAtS (prog : Program) (calls : Calls) (method : String) (vals : List (Vector UInt64 9))
@@ -1066,13 +1073,20 @@ theorem vec9_eq (v : Vector UInt64 9) : vec9 v = v := (vec9_eta v).symm
     every limb literal: the receiver ends as `F` of the operands. Each check
     reduces the method's two statements, the call frame and the stub, not the
     callee's body; `F` stays a variable. The guards run it with fiat's
-    reference as `F`. -/
+    reference as `F` and, once per check, with another `F`, whose result
+    differs from the body's, so a stub that declined would fail a guard. -/
 
 #guard runAtS p521Prog (stubbed p521Prog fieldStubs 3) "P521Element.Mul" [g1, g2, g3] [0, 1, 2]
   == some (vec9 (p521MulRefWith p521CmovznzU64Ref g2 g3))
 
 #guard runAtS p521Prog (stubbed p521Prog fieldStubs 3) "P521Element.Mul" [g3, g3, g2] [0, 1, 2]
   == some (vec9 (p521MulRefWith p521CmovznzU64Ref g3 g2))
+
+-- With an `F` other than the reference, the result is that `F`'s, so the stub answered.
+#guard runAtS p521Prog (stubbed p521Prog
+    [("p521Mul", mulStub (fun a _ => a)), ("p521Square", squareStub (p521SquareRefWith p521CmovznzU64Ref))] 3)
+    "P521Element.Mul" [g1, g2, g3] [0, 1, 2]
+  == some (vec9 g2)
 
 kernel_rfl mulWrap_lit : ∀ (F : Vector UInt64 9 → Vector UInt64 9 → Vector UInt64 9)
     (e0 e1 e2 e3 e4 e5 e6 e7 e8 a0 a1 a2 a3 a4 a5 a6 a7 a8 b0 b1 b2 b3 b4 b5 b6 b7 b8 : UInt64),
@@ -1088,6 +1102,12 @@ kernel_rfl mulWrap_lit : ∀ (F : Vector UInt64 9 → Vector UInt64 9 → Vector
 #guard runAtS p521Prog (stubbed p521Prog fieldStubs 3) "P521Element.Mul" [g3] [0, 0, 0]
   == some (vec9 (p521MulRefWith p521CmovznzU64Ref g3 g3))
 
+-- With an `F` other than the reference, the result is that `F`'s, so the stub answered.
+#guard runAtS p521Prog (stubbed p521Prog
+    [("p521Mul", mulStub (fun _ b => b)), ("p521Square", squareStub (p521SquareRefWith p521CmovznzU64Ref))] 3)
+    "P521Element.Mul" [g3] [0, 0, 0]
+  == some (vec9 g3)
+
 kernel_rfl mulWrapAlias_lit : ∀ (F : Vector UInt64 9 → Vector UInt64 9 → Vector UInt64 9)
     (e0 e1 e2 e3 e4 e5 e6 e7 e8 : UInt64),
     runAtS p521Prog (stubbed p521Prog
@@ -1101,6 +1121,12 @@ kernel_rfl mulWrapAlias_lit : ∀ (F : Vector UInt64 9 → Vector UInt64 9 → V
 #guard runAtS p521Prog (stubbed p521Prog fieldStubs 3) "P521Element.Square" [g2, g3] [0, 1]
   == some (vec9 (p521SquareRefWith p521CmovznzU64Ref g3))
 
+-- With an `F` other than the reference, the result is that `F`'s, so the stub answered.
+#guard runAtS p521Prog (stubbed p521Prog
+    [("p521Mul", mulStub (p521MulRefWith p521CmovznzU64Ref)), ("p521Square", squareStub (fun a => a))] 3)
+    "P521Element.Square" [g1, g2] [0, 1]
+  == some (vec9 g2)
+
 kernel_rfl squareWrap_lit : ∀ (F : Vector UInt64 9 → Vector UInt64 9)
     (e0 e1 e2 e3 e4 e5 e6 e7 e8 a0 a1 a2 a3 a4 a5 a6 a7 a8 : UInt64),
     runAtS p521Prog (stubbed p521Prog
@@ -1113,6 +1139,12 @@ kernel_rfl squareWrap_lit : ∀ (F : Vector UInt64 9 → Vector UInt64 9)
 
 #guard runAtS p521Prog (stubbed p521Prog fieldStubs 3) "P521Element.Square" [g2] [0, 0]
   == some (vec9 (p521SquareRefWith p521CmovznzU64Ref g2))
+
+-- With an `F` other than the reference, the result is that `F`'s, so the stub answered.
+#guard runAtS p521Prog (stubbed p521Prog
+    [("p521Mul", mulStub (p521MulRefWith p521CmovznzU64Ref)), ("p521Square", squareStub (fun a => a))] 3)
+    "P521Element.Square" [g2] [0, 0]
+  == some (vec9 g2)
 
 kernel_rfl squareWrapAlias_lit : ∀ (F : Vector UInt64 9 → Vector UInt64 9)
     (e0 e1 e2 e3 e4 e5 e6 e7 e8 : UInt64),

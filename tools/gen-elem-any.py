@@ -67,8 +67,10 @@ CURVES = {
 # reference and rewrites the stubbed calls back into the program's calls with
 # `stubbed_eq` and the stubs' soundness (`fieldStubs_sound_link`), which rests
 # on the body theorems composed from the row pieces. Before the wrapper, one
-# `#guard` runs the real body (as for the other curves) and one runs the
-# wrapper's own equation with fiat's reference as `F`.
+# `#guard` runs the real body (as for the other curves), one runs the
+# wrapper's own equation with fiat's reference as `F`, and one with another
+# `F` (the first operand), whose result is not the body's, so a stub that
+# declined fails a guard rather than the kernel check.
 
 # For each operation: (method, kind, reference, generic function, bridge rewrites).
 OPS = [
@@ -160,16 +162,22 @@ def block(cfg):
                 vt = "Vector UInt64 %d" % L
                 if name == "mul":
                     Fty = "%s → %s → %s" % (vt, vt, vt)
-                    slist = '[("%sMul", %s F), ("%sSquare", %s (%s))]' % (
-                        cfg["c"], comp["mul"], cfg["c"], comp["square"], sqref)
+                    slistOf = lambda f: '[("%sMul", %s %s), ("%sSquare", %s (%s))]' % (
+                        cfg["c"], comp["mul"], f, cfg["c"], comp["square"], sqref)
+                    otherF = "(fun x _ => x)"
                     gW = "%s (%s %s)" % (vec, ref, " ".join(tv(o) for o in ops))
                     lW = "%s (F %s)" % (vec, " ".join(lit(o) for o in ops))
                 else:
                     Fty = "%s → %s" % (vt, vt)
-                    slist = '[("%sMul", %s (%s)), ("%sSquare", %s F)]' % (
-                        cfg["c"], comp["mul"], mulref, cfg["c"], comp["square"])
+                    slistOf = lambda f: '[("%sMul", %s (%s)), ("%sSquare", %s %s)]' % (
+                        cfg["c"], comp["mul"], mulref, cfg["c"], comp["square"], f)
+                    otherF = "(fun x => x)"
                     gW = "%s (%s %s)" % (vec, ref, tv(ops[0]))
                     lW = "%s (F %s)" % (vec, lit(ops[0]))
+                slist = slistOf("F")
+                # The result function's value at the guard limbs, for `otherF`:
+                # the first operand, which is not what the body computes.
+                gO = "%s %s" % (vec, tv(ops[0]))
                 out.append(
                     "\n#guard canonIs (invoke %s (stubbed %s %s 2) %s\n"
                     "    (%s ++ %s)\n"
@@ -177,6 +185,16 @@ def block(cfg):
                     "  (.hptr 0 []) %s\n" % (
                         prog, prog, stubsn, method, ptr, gextra, cellsv(cells, tv, None),
                         cellsv(after, tv, gW)))
+                out.append(
+                    "\n-- With an `F` other than the reference, the result is that `F`'s,\n"
+                    "-- so the stub answered.\n"
+                    "#guard canonIs (invoke %s (stubbed %s\n"
+                    "        %s 2) %s\n"
+                    "    (%s ++ %s)\n"
+                    "    (canon ⟨fun _ => #[]⟩ [] %s))\n"
+                    "  (.hptr 0 []) %s\n" % (
+                        prog, prog, slistOf(otherF), method, ptr, gextra,
+                        cellsv(cells, tv, None), cellsv(after, tv, gO)))
                 out.append(
                     "\nset_option maxRecDepth 100000 in\n"
                     "set_option maxHeartbeats %s in\n"

@@ -22,7 +22,7 @@ Two files hold generated blocks, between the lines
   `p521SquareRow{k}`), its reads, names and result, a small state, the
   guards, the `kernel_rfl` (`mulRow{k}_lit`, `squareRow{k}_lit`), the
   `blockOver` check, and the row from any state (`mulRow{k}`,
-  `squareRow{k}`); then the tail (`p521MulTail`, `mulTail_lit`, ...).
+  `squareRow{k}`); then the tail (`p521MulTail`, `tailSub`, `tailAny`, ...).
 * GoFips140Lean/Gate/P521BodySplit.lean: for each function, the parse of each
   piece (`fromExternal`), the scope the translation has before and after it,
   the translation of each piece (`kernel_rfl`, after a `#guard`), the parsed
@@ -672,9 +672,7 @@ def row0_block(fn):
 
 def tail_block(fn):
     p = fn.pieces[9]
-    acc = fn.shapes[8][2]
     R = fn.tail
-    lit = "%sTail_lit" % fn.f
     n = len(p.stmts)
     L = []
     L.append("/-! ### %s, the tail -/" % fn.F)
@@ -685,73 +683,6 @@ def tail_block(fn):
     L.append("")
     L.append("#guard %s == (%s.body.drop %d).take %d" % (R, fn.fn, p.start, n))
     L.append("#guard %s.length == %d" % (R, n))
-    L.append("")
-    if fn.key == "mul":
-        env = ['("%s", .u64 acc.lo[%d])' % (x, i) for i, x in enumerate(acc[:9])]
-        env += ['("%s", .u64 acc.hi)' % acc[9], '("out1", .ptr ⟨0, "o", []⟩)']
-        L.append("/-- The accumulator words the tail reads, and `out1` pointing at frame 0's")
-        L.append("    `o`. -/")
-        L.append("def tailEnv (acc : Acc 9) : List (String × GoValue) :=")
-        L.append("  [%s]" % ",\n   ".join(env))
-        L.append("")
-        L.append("/-- A state at call depth 1 whose only frame holds `o`, with any store, heap")
-        L.append("    and package variables. -/")
-        L.append("def tailState (acc : Acc 9) (o : Vector UInt64 9) (store : Store)")
-        L.append("    (gl : List (String × Nat)) (heap : List GoValue) : State :=")
-        L.append("  { env := tailEnv acc, store := store, heap := heap, globals := gl,")
-        L.append("    frames := [[(\"o\", .arr [%s])]] }" % ", ".join(".u64 o[%d]" % i for i in range(9)))
-        L.append("")
-        L.append("/-- After a run that fell through: what `out1` points at, and the store,")
-        L.append("    the package variables and the heap. -/")
-        L.append("def tailOut : Except GoPanic (State × Flow) →")
-        L.append("    Option (Vector UInt64 9 × Store × List (String × Nat) × List GoValue)")
-        L.append("  | .ok (σ, .fallthrough) =>")
-        L.append("    match σ.frames with")
-        L.append("    | [[(\"o\", .arr [.u64 w0, .u64 w1, .u64 w2, .u64 w3, .u64 w4, .u64 w5, .u64 w6, .u64 w7,")
-        L.append("        .u64 w8])]] => some (#v[w0, w1, w2, w3, w4, w5, w6, w7, w8], σ.store, σ.globals, σ.heap)")
-        L.append("    | _ => none")
-        L.append("  | _ => none")
-        L.append("")
-        L.append("/-- The words written, the first store array, the package variables and the")
-        L.append("    heap's length, for the guards. -/")
-        L.append("def tailView (r : Option (Vector UInt64 9 × Store × List (String × Nat) × List GoValue)) :")
-        L.append("    Option (List UInt64 × Array UInt8 × Nat × Nat) :=")
-        L.append("  r.map fun (w, s, g, h) => (w.toList, s.arrays 0, g.length, h.length)")
-        L.append("")
-    a, b = ("g2", "g3") if fn.key == "mul" else ("g2", "g2")
-    a2, b2 = ("g3", "g2") if fn.key == "mul" else ("g3", "g3")
-    L.append("-- The accumulator after the nine rows; then one of all ones, at the top of")
-    L.append("-- every word (the final subtraction borrows nowhere).")
-    for x, y in ((a, b), (a2, b2)):
-        L.append("#guard tailView (tailOut (evalStmtList (tailState (accAt %s %s 9) %s tstore [(\"g\", 0)] [.u64 7])" % (x, y, x))
-        L.append("    %s (callWith p521Prog 2))) ==" % R)
-        L.append("  some ((Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref (accAt %s %s 9)).toList, #[1, 2, 3], 1, 1)" % (x, y))
-    L.append("#guard tailView (tailOut (evalStmtList (tailState ones %s tstore [] []) %s (callWith p521Prog 1))) ==" % (a, R))
-    L.append("  some ((Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref ones).toList, #[1, 2, 3], 0, 0)")
-    L.append("")
-    lv, ov = VEC(LIMBS("l")), VEC(LIMBS("o"))
-    L.append("set_option maxRecDepth 100000 in")
-    L.append("set_option maxHeartbeats 4000000 in")
-    L.append("kernel_rfl %s : ∀ (%s h %s : UInt64) (store : Store)" % (lit, " ".join(LIMBS("l")), " ".join(LIMBS("o"))))
-    L.append("    (gl : List (String × Nat)) (heap : List GoValue) (n : Nat),")
-    L.append("    tailOut (evalStmtList (tailState ⟨%s, h⟩ %s store gl heap) %s" % (lv, ov, R))
-    L.append("        (callWith p521Prog (n + 1)))")
-    L.append("      = some (Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref ⟨%s, h⟩, store, gl, heap)" % lv)
-    L.append("")
-    L.append("/-- **The tail of `p521%s`**, from fresh accumulator words and any store," % fn.F)
-    L.append("    package variables and heap: it writes through `out1` the final")
-    L.append("    subtraction of `montMul` (`P521Rows.tail_eq`) and changes nothing else")
-    L.append("    that `tailOut` reads. -/")
-    L.append("theorem %sTail (acc : Acc 9) (o : Vector UInt64 9) (store : Store)" % fn.f)
-    L.append("    (gl : List (String × Nat)) (heap : List GoValue) (n : Nat) :")
-    L.append("    tailOut (evalStmtList (tailState acc o store gl heap) %s (callWith p521Prog (n + 1)))" % R)
-    L.append("      = some ((let t := subChain acc.lo Curves.p521.p 0")
-    L.append("               selectV (sub64 acc.hi 0 t.2).2 t.1 acc.lo), store, gl, heap) := by")
-    L.append("  obtain ⟨lo, hi⟩ := acc")
-    L.append("  have h := %s lo[0] lo[1] lo[2] lo[3] lo[4] lo[5] lo[6] lo[7] lo[8] hi" % lit)
-    L.append("    o[0] o[1] o[2] o[3] o[4] o[5] o[6] o[7] o[8] store gl heap n")
-    L.append("  rw [← vec9_eta lo, ← vec9_eta o] at h")
-    L.append("  rw [h, p521MulTail_congr _ cmov (fun _ hc x y => p521CmovznzU64Ref_eq_cmov hc x y), tail_eq]")
     L.append("")
     if fn.key == "mul":
         L += tail_any_block(fn)
@@ -971,7 +902,7 @@ def tail_any_block(fn):
     L.append("  obtain ⟨d, b⟩ := s")
     L.append("  obtain ⟨%s⟩ := %sOut_spec hout1" % (", ".join("hd%d" % i for i in range(9)) + ", hb", H))
     L.append("  have hE : ∀ x w, ext1.lookup x = some w → (ext1 ++ σ.env).lookup x = some w :=")
-    L.append("    fun x w h => lookup_append_of_some ext1 σ.env x w h")
+    L.append("    fun _ _ h => lookup_append_some h")
     for i, x in enumerate(acc[:9]):
         L.append('  have hl%d : (ext1 ++ σ.env).lookup "%s" = some (.u64 acc.lo[%d]) := by' % (i, x, i))
         L.append('    simpa [evalExpr, extEnv] using hR ext1 hk1 (v "%s", .u64 acc.lo[%d]) (by simp [%sReads])' % (x, i, H))

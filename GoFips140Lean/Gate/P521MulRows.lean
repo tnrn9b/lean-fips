@@ -33,10 +33,11 @@ For each function (`Mul`, and `Square`, which reads both operands through
   any state is `Compose.straightLine_frame`.
 
 The tail makes calls and writes through a pointer, so the frame lemma does
-not apply to it. `mulTail_lit` / `squareTail_lit` run it directly, through
-`callWith p521Prog`, from fresh accumulator words and any store, package
-variables and heap, with `out1` pointing into frame 0; `mulTail` /
-`squareTail` state the result as `P521Rows.tail_eq`'s right-hand side.
+not apply to all of it. `tailAny` / `squareTailAny` prove it from any state,
+for any program holding `p521CmovznzU64` and any `out1` outside the current
+frame: its final subtraction under the frame lemma (`tailSub`), the nine
+masked moves by `cmov_pair` and the nine stores by `stores_run`; the words
+written are fiat's `p521MulTail`.
 
 Before each `kernel_rfl` a `#guard` runs the same equation on concrete
 operands: `g2`, with limbs near the top of the word, and `g3 = 2^521`, above
@@ -97,9 +98,6 @@ private def accAt (a b : Vector UInt64 9) : Nat → Acc 9
   | k + 1 => Go.Phase1.P521Ref.p521MulRow (accAt a b k) a[k]! b
 
 private def accList (a : Acc 9) : List UInt64 := a.lo.toList ++ [a.hi]
-
-/-- A store that is not empty, for the tail's guards. -/
-private def tstore : Store := { arrays := fun _ => #[1, 2, 3] }
 
 /-! ## The tail's pieces from any state
 
@@ -267,18 +265,6 @@ theorem u64At_lookup {env : List (String × GoValue)} {x : String} {w : UInt64}
     (h : u64At env x = some w) : env.lookup x = some (.u64 w) := by
   unfold u64At at h
   split at h <;> simp_all
-
-theorem lookup_append_of_some (ext env : List (String × GoValue)) (x : String) (w : GoValue)
-    (h : ext.lookup x = some w) : (ext ++ env).lookup x = some w := by
-  induction ext with
-  | nil => simp at h
-  | cons p rest ih =>
-    obtain ⟨y, u⟩ := p
-    by_cases hxy : x = y
-    · subst hxy; simpa [List.lookup] using h
-    · have hb : (x == y) = false := by simp [hxy]
-      simp only [List.lookup, hb] at h
-      simp [List.lookup, hb, ih h]
 
 /-- fiat's final subtraction: the nine differences and the final borrow, as
     `P521Ref.p521MulTail` computes them before the moves. -/
@@ -3495,79 +3481,6 @@ def p521MulTail : List GoStmt := [
 #guard p521MulTail == (p521MulFn.body.drop 1454).take 56
 #guard p521MulTail.length == 56
 
-/-- The accumulator words the tail reads, and `out1` pointing at frame 0's
-    `o`. -/
-def tailEnv (acc : Acc 9) : List (String × GoValue) :=
-  [("x969", .u64 acc.lo[0]),
-   ("x971", .u64 acc.lo[1]),
-   ("x973", .u64 acc.lo[2]),
-   ("x975", .u64 acc.lo[3]),
-   ("x977", .u64 acc.lo[4]),
-   ("x979", .u64 acc.lo[5]),
-   ("x981", .u64 acc.lo[6]),
-   ("x983", .u64 acc.lo[7]),
-   ("x985", .u64 acc.lo[8]),
-   ("x987", .u64 acc.hi),
-   ("out1", .ptr ⟨0, "o", []⟩)]
-
-/-- A state at call depth 1 whose only frame holds `o`, with any store, heap
-    and package variables. -/
-def tailState (acc : Acc 9) (o : Vector UInt64 9) (store : Store)
-    (gl : List (String × Nat)) (heap : List GoValue) : State :=
-  { env := tailEnv acc, store := store, heap := heap, globals := gl,
-    frames := [[("o", .arr [.u64 o[0], .u64 o[1], .u64 o[2], .u64 o[3], .u64 o[4], .u64 o[5], .u64 o[6], .u64 o[7], .u64 o[8]])]] }
-
-/-- After a run that fell through: what `out1` points at, and the store,
-    the package variables and the heap. -/
-def tailOut : Except GoPanic (State × Flow) →
-    Option (Vector UInt64 9 × Store × List (String × Nat) × List GoValue)
-  | .ok (σ, .fallthrough) =>
-    match σ.frames with
-    | [[("o", .arr [.u64 w0, .u64 w1, .u64 w2, .u64 w3, .u64 w4, .u64 w5, .u64 w6, .u64 w7,
-        .u64 w8])]] => some (#v[w0, w1, w2, w3, w4, w5, w6, w7, w8], σ.store, σ.globals, σ.heap)
-    | _ => none
-  | _ => none
-
-/-- The words written, the first store array, the package variables and the
-    heap's length, for the guards. -/
-def tailView (r : Option (Vector UInt64 9 × Store × List (String × Nat) × List GoValue)) :
-    Option (List UInt64 × Array UInt8 × Nat × Nat) :=
-  r.map fun (w, s, g, h) => (w.toList, s.arrays 0, g.length, h.length)
-
--- The accumulator after the nine rows; then one of all ones, at the top of
--- every word (the final subtraction borrows nowhere).
-#guard tailView (tailOut (evalStmtList (tailState (accAt g2 g3 9) g2 tstore [("g", 0)] [.u64 7])
-    p521MulTail (callWith p521Prog 2))) ==
-  some ((Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref (accAt g2 g3 9)).toList, #[1, 2, 3], 1, 1)
-#guard tailView (tailOut (evalStmtList (tailState (accAt g3 g2 9) g3 tstore [("g", 0)] [.u64 7])
-    p521MulTail (callWith p521Prog 2))) ==
-  some ((Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref (accAt g3 g2 9)).toList, #[1, 2, 3], 1, 1)
-#guard tailView (tailOut (evalStmtList (tailState ones g2 tstore [] []) p521MulTail (callWith p521Prog 1))) ==
-  some ((Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref ones).toList, #[1, 2, 3], 0, 0)
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 4000000 in
-kernel_rfl mulTail_lit : ∀ (l0 l1 l2 l3 l4 l5 l6 l7 l8 h o0 o1 o2 o3 o4 o5 o6 o7 o8 : UInt64) (store : Store)
-    (gl : List (String × Nat)) (heap : List GoValue) (n : Nat),
-    tailOut (evalStmtList (tailState ⟨#v[l0, l1, l2, l3, l4, l5, l6, l7, l8], h⟩ #v[o0, o1, o2, o3, o4, o5, o6, o7, o8] store gl heap) p521MulTail
-        (callWith p521Prog (n + 1)))
-      = some (Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref ⟨#v[l0, l1, l2, l3, l4, l5, l6, l7, l8], h⟩, store, gl, heap)
-
-/-- **The tail of `p521Mul`**, from fresh accumulator words and any store,
-    package variables and heap: it writes through `out1` the final
-    subtraction of `montMul` (`P521Rows.tail_eq`) and changes nothing else
-    that `tailOut` reads. -/
-theorem mulTail (acc : Acc 9) (o : Vector UInt64 9) (store : Store)
-    (gl : List (String × Nat)) (heap : List GoValue) (n : Nat) :
-    tailOut (evalStmtList (tailState acc o store gl heap) p521MulTail (callWith p521Prog (n + 1)))
-      = some ((let t := subChain acc.lo Curves.p521.p 0
-               selectV (sub64 acc.hi 0 t.2).2 t.1 acc.lo), store, gl, heap) := by
-  obtain ⟨lo, hi⟩ := acc
-  have h := mulTail_lit lo[0] lo[1] lo[2] lo[3] lo[4] lo[5] lo[6] lo[7] lo[8] hi
-    o[0] o[1] o[2] o[3] o[4] o[5] o[6] o[7] o[8] store gl heap n
-  rw [← vec9_eta lo, ← vec9_eta o] at h
-  rw [h, p521MulTail_congr _ cmov (fun _ hc x y => p521CmovznzU64Ref_eq_cmov hc x y), tail_eq]
-
 /-! ### The tail from any state
 
   The tail's final subtraction is a block over the accumulator words and
@@ -3864,7 +3777,7 @@ theorem tailAny (σ : State) (prog : Program) (n : Nat)
   obtain ⟨d, b⟩ := s
   obtain ⟨hd0, hd1, hd2, hd3, hd4, hd5, hd6, hd7, hd8, hb⟩ := tailSubOut_spec hout1
   have hE : ∀ x w, ext1.lookup x = some w → (ext1 ++ σ.env).lookup x = some w :=
-    fun x w h => lookup_append_of_some ext1 σ.env x w h
+    fun _ _ h => lookup_append_some h
   have hl0 : (ext1 ++ σ.env).lookup "x969" = some (.u64 acc.lo[0]) := by
     simpa [evalExpr, extEnv] using hR ext1 hk1 (v "x969", .u64 acc.lo[0]) (by simp [tailSubReads])
   have hl1 : (ext1 ++ σ.env).lookup "x971" = some (.u64 acc.lo[1]) := by
@@ -7088,40 +7001,6 @@ def p521SquareTail : List GoStmt := [
 
 #guard p521SquareTail == (p521SquareFn.body.drop 1454).take 56
 #guard p521SquareTail.length == 56
-
--- The accumulator after the nine rows; then one of all ones, at the top of
--- every word (the final subtraction borrows nowhere).
-#guard tailView (tailOut (evalStmtList (tailState (accAt g2 g2 9) g2 tstore [("g", 0)] [.u64 7])
-    p521SquareTail (callWith p521Prog 2))) ==
-  some ((Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref (accAt g2 g2 9)).toList, #[1, 2, 3], 1, 1)
-#guard tailView (tailOut (evalStmtList (tailState (accAt g3 g3 9) g3 tstore [("g", 0)] [.u64 7])
-    p521SquareTail (callWith p521Prog 2))) ==
-  some ((Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref (accAt g3 g3 9)).toList, #[1, 2, 3], 1, 1)
-#guard tailView (tailOut (evalStmtList (tailState ones g2 tstore [] []) p521SquareTail (callWith p521Prog 1))) ==
-  some ((Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref ones).toList, #[1, 2, 3], 0, 0)
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 4000000 in
-kernel_rfl squareTail_lit : ∀ (l0 l1 l2 l3 l4 l5 l6 l7 l8 h o0 o1 o2 o3 o4 o5 o6 o7 o8 : UInt64) (store : Store)
-    (gl : List (String × Nat)) (heap : List GoValue) (n : Nat),
-    tailOut (evalStmtList (tailState ⟨#v[l0, l1, l2, l3, l4, l5, l6, l7, l8], h⟩ #v[o0, o1, o2, o3, o4, o5, o6, o7, o8] store gl heap) p521SquareTail
-        (callWith p521Prog (n + 1)))
-      = some (Go.Phase1.P521Ref.p521MulTail p521CmovznzU64Ref ⟨#v[l0, l1, l2, l3, l4, l5, l6, l7, l8], h⟩, store, gl, heap)
-
-/-- **The tail of `p521Square`**, from fresh accumulator words and any store,
-    package variables and heap: it writes through `out1` the final
-    subtraction of `montMul` (`P521Rows.tail_eq`) and changes nothing else
-    that `tailOut` reads. -/
-theorem squareTail (acc : Acc 9) (o : Vector UInt64 9) (store : Store)
-    (gl : List (String × Nat)) (heap : List GoValue) (n : Nat) :
-    tailOut (evalStmtList (tailState acc o store gl heap) p521SquareTail (callWith p521Prog (n + 1)))
-      = some ((let t := subChain acc.lo Curves.p521.p 0
-               selectV (sub64 acc.hi 0 t.2).2 t.1 acc.lo), store, gl, heap) := by
-  obtain ⟨lo, hi⟩ := acc
-  have h := squareTail_lit lo[0] lo[1] lo[2] lo[3] lo[4] lo[5] lo[6] lo[7] lo[8] hi
-    o[0] o[1] o[2] o[3] o[4] o[5] o[6] o[7] o[8] store gl heap n
-  rw [← vec9_eta lo, ← vec9_eta o] at h
-  rw [h, p521MulTail_congr _ cmov (fun _ hc x y => p521CmovznzU64Ref_eq_cmov hc x y), tail_eq]
 
 -- `p521Square`'s tail is `p521Mul`'s, statement for statement.
 #guard p521SquareTail == p521MulTail
