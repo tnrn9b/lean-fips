@@ -119,8 +119,8 @@ COUNTS="$(awk '{ printf "      %-28s %d\n", $1, $2 }' "$TMP/kat.counts")"
 TOTAL="$(awk '{ s += $2 } END { print s }' "$TMP/kat.counts")"
 NFN="$(wc -l < "$TMP/kat.counts" | tr -d ' ')"
 
-# The vectors the kernel checks again, by id (function/number), one theorem
-# per curve; see NOTES.md for the time and memory of each. None may run a
+# The vectors the kernel checks again, by id (function/number), in a few
+# theorems; see NOTES.md for the time and memory of each. None may run a
 # square root (`pNNNSqrt`, `pNNNSqrtCandidate`, `nistecP256Square`), an
 # inversion or a table's `FromP3`: the functions listed here call only the
 # Element methods `Mul`, `Square`, `Add`, `Sub`, `Select`, `Set` and `One`
@@ -128,13 +128,20 @@ NFN="$(wc -l < "$TMP/kat.counts" | tr -d ' ')"
 # #guard that every one of them holds on the program with those functions
 # taken out (`withoutDear`, NistecHarness.lean), where a run that reaches one
 # stops. A Sqrt id is also refused here, so the list fails early.
-KERNEL_IDS_224=(
-)
-KERNEL_IDS_256=(
-)
-KERNEL_IDS_384=(
-)
-KERNEL_IDS_521=(
+#
+# Each entry is one kernel theorem: the suffix of its Bool (`kernel<S>`),
+# the infix of its name (`nistec_kat_<I>_kernel`), the curve, and the ids.
+# Every P-256, P-224 or P-384 `Add`, `Double` or `AddAffine` vector costs
+# 12 to 42 s and 5 to 12.4 GB in the kernel alone, so they are split two to
+# a theorem (one for P-384); P-521's `Add` and `Double` do not fit (NOTES.md).
+KGROUPS=(
+  "P224 p224 224 P224Point.Add/8 P224Point.Double/6"
+  "P256Add p256_add 256 P256Point.Add/6 P256Point.Add/8"
+  "P256Double p256_double 256 P256Point.Double/1 P256Point.Double/6"
+  "P256AddAffine p256_add_affine 256 P256Point.AddAffine/2 P256Point.AddAffine/7"
+  "P256Small p256_small 256 P256Point.Select/1 P256Point.Select/2 P256Point.Select/4 P256Point.Negate/1 P256Point.Negate/2 p256AffinePoint.Negate/1 p256AffinePoint.Negate/2 p256AffinePoint.Projective/1 p256AffinePoint.Projective/2"
+  "P384Add p384_add 384 P384Point.Add/8"
+  "P384Double p384_double 384 P384Point.Double/6"
 )
 
 # kernel_lines CURVE IDS... : the props of the ids, one per line.
@@ -151,15 +158,21 @@ kernel_lines() {
     echo "$line"
   done
 }
-kernel_lines 224 ${KERNEL_IDS_224[@]+"${KERNEL_IDS_224[@]}"} > "$TMP/k224"
-kernel_lines 256 ${KERNEL_IDS_256[@]+"${KERNEL_IDS_256[@]}"} > "$TMP/k256"
-kernel_lines 384 ${KERNEL_IDS_384[@]+"${KERNEL_IDS_384[@]}"} > "$TMP/k384"
-kernel_lines 521 ${KERNEL_IDS_521[@]+"${KERNEL_IDS_521[@]}"} > "$TMP/k521"
-ALLK="$(cat "$TMP/k224" "$TMP/k256" "$TMP/k384" "$TMP/k521")"
-NKERNEL="$(printf '%s' "$ALLK" | grep -c . || true)"
-KLIST="$(printf '%s\n' ${KERNEL_IDS_224[@]+"${KERNEL_IDS_224[@]}"} ${KERNEL_IDS_256[@]+"${KERNEL_IDS_256[@]}"} \
-  ${KERNEL_IDS_384[@]+"${KERNEL_IDS_384[@]}"} ${KERNEL_IDS_521[@]+"${KERNEL_IDS_521[@]}"} \
-  | grep . | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 } END { print "." }' \
+: > "$TMP/kall"
+: > "$TMP/kids"
+for g in "${KGROUPS[@]}"; do
+  set -- $g
+  s="$1" c="$3"
+  shift 3
+  kernel_lines "$c" "$@" > "$TMP/k$s"
+  cat "$TMP/k$s" >> "$TMP/kall"
+  printf '%s\n' "$@" >> "$TMP/kids"
+done
+[[ "$(sort "$TMP/kids" | uniq -d)" == "" ]] || { echo "gen-nistec-kat: a kernel id is listed twice" >&2; exit 1; }
+ALLK="$(cat "$TMP/kall")"
+NKERNEL="$(grep -c . "$TMP/kall" || true)"
+NTHM="${#KGROUPS[@]}"
+KLIST="$(awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 } END { print "." }' "$TMP/kids" \
   | fold -s -w 66 | sed 's/^/    /; s/ *$//')"
 
 if [[ "$MODE" == check ]]; then OUT="$TMP/NistecKAT.lean"; else OUT="$ROOT/Tests/NistecKAT.lean"; fi
@@ -229,14 +242,16 @@ $COUNTS
     call made, and \`NewPNNNPoint\`'s three coordinates in three distinct
     cells.
 
-    $NKERNEL of them are checked a second time by the kernel, one theorem
-    per curve (\`decide +kernel\`):
+    $NKERNEL of them are checked a second time by the kernel, in $NTHM
+    theorems (\`decide +kernel\`) and their conjunction \`nistec_kat_kernel\`:
 $KLIST
     None of them runs a square root, an inversion or a \`FromP3\`: a
     \`#guard\` before the theorems checks that each holds on the program
     with those functions taken out (\`withoutDear\`), where a run that
     reaches one stops. The \`Sqrt\` vectors (253 to 519 squarings) and the
-    rest are \`#guard\` only; NOTES.md gives the measured costs.
+    rest are \`#guard\` only. P-521's \`Add\` and \`Double\` are among them:
+    alone in the kernel each runs past 60 s and 15 GB. NOTES.md gives the
+    measured costs.
 -/
 import GoFips140Lean.Phase1.NistecHarness
 
@@ -261,38 +276,38 @@ if [[ -n "$ALLK" ]]; then
   echo "        ].all id"
 fi
 CONJ=()
-for c in 224 256 384 521; do
-  [[ -s "$TMP/k$c" ]] || continue
-  n="$(grep -c . "$TMP/k$c")"
+for g in "${KGROUPS[@]}"; do
+  set -- $g
+  s="$1" i="$2" c="$3"
+  shift 3
+  n="$(grep -c . "$TMP/k$s")"
   echo
-  echo "/-- The $n P-$c vectors the kernel checks. -/"
-  echo "def kernelP$c : Bool :="
+  echo "/-- $n of the P-$c vectors above: $(echo "$*" | sed 's/ /, /g'). -/" | fold -s -w 78 \
+    | sed '2,$s/^/    /; s/ *$//'
+  echo "def kernel$s : Bool :="
   SEP="  [ "
   while IFS= read -r k; do
     echo "${SEP}decide ($k)"
     SEP="  , "
-  done < "$TMP/k$c"
+  done < "$TMP/k$s"
   echo "  ].all id"
   echo
   echo "set_option maxRecDepth 100000 in"
-  echo "/-- The P-$c vectors of \`kernelP$c\`, checked again by the kernel:"
-  echo "    \`decide +kernel\` reduces each run of the evaluator in the kernel itself. -/"
-  echo "theorem nistec_kat_p${c}_kernel : kernelP$c = true := by"
+  echo "/-- The vectors of \`kernel$s\`, checked again by the kernel: \`decide +kernel\`"
+  echo "    reduces each run of the evaluator in the kernel itself. -/"
+  echo "theorem nistec_kat_${i}_kernel : kernel$s = true := by"
   echo "  decide +kernel"
-  CONJ+=("$c")
+  CONJ+=("$s:$i")
 done
-if [[ "${#CONJ[@]}" -gt 0 ]]; then
-  echo
-  echo "/-- Every vector of the kernel subset, each curve's checked by the kernel"
-  echo "    above. -/"
-  printf 'theorem nistec_kat_kernel :\n    ('
-  SEP=""
-  for c in "${CONJ[@]}"; do printf '%skernelP%s' "$SEP" "$c"; SEP=" && "; done
-  printf ') = true := by\n  rw ['
-  SEP=""
-  for c in "${CONJ[@]}"; do printf '%snistec_kat_p%s_kernel' "$SEP" "$c"; SEP=", "; done
-  printf ']\n  rfl\n'
-fi
+echo
+echo "/-- Every vector of the kernel subset, each checked by the kernel above. -/"
+printf 'theorem nistec_kat_kernel :\n    ('
+SEP=""
+for e in "${CONJ[@]}"; do printf '%skernel%s' "$SEP" "${e%%:*}"; SEP=" && "; done
+printf ') = true := by\n  rw ['
+SEP=""
+for e in "${CONJ[@]}"; do printf '%snistec_kat_%s_kernel' "$SEP" "${e#*:}"; SEP=", "; done
+printf ']\n  rfl\n'
 echo
 echo "end Tests.NistecKAT"
 } > "$OUT"

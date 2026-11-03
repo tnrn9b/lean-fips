@@ -104,14 +104,22 @@
     call made, and `NewPNNNPoint`'s three coordinates in three distinct
     cells.
 
-    0 of them are checked a second time by the kernel, one theorem
-    per curve (`decide +kernel`):
-    .
+    19 of them are checked a second time by the kernel, in 7
+    theorems (`decide +kernel`) and their conjunction `nistec_kat_kernel`:
+    P224Point.Add/8, P224Point.Double/6, P256Point.Add/6,
+    P256Point.Add/8, P256Point.Double/1, P256Point.Double/6,
+    P256Point.AddAffine/2, P256Point.AddAffine/7, P256Point.Select/1,
+    P256Point.Select/2, P256Point.Select/4, P256Point.Negate/1,
+    P256Point.Negate/2, p256AffinePoint.Negate/1,
+    p256AffinePoint.Negate/2, p256AffinePoint.Projective/1,
+    p256AffinePoint.Projective/2, P384Point.Add/8, P384Point.Double/6.
     None of them runs a square root, an inversion or a `FromP3`: a
     `#guard` before the theorems checks that each holds on the program
     with those functions taken out (`withoutDear`), where a run that
     reaches one stops. The `Sqrt` vectors (253 to 519 squarings) and the
-    rest are `#guard` only; NOTES.md gives the measured costs.
+    rest are `#guard` only. P-521's `Add` and `Double` are among them:
+    alone in the kernel each runs past 60 s and 15 GB. NOTES.md gives the
+    measured costs.
 -/
 import GoFips140Lean.Phase1.NistecHarness
 
@@ -743,5 +751,124 @@ def p521eZero : GoValue :=
 -- None of the vectors the kernel checks runs a square root, an inversion or a
 -- `FromP3`: each holds on the program with them taken out, where a run that
 -- reaches one stops.
+#guard [ decide (nCall (withoutDear p224Prog) c224 "P224Point.Add" [p224G3] [0, 0, 0] [] = some [(nPoint [[8012654419254069203, 10524167875045933131, 7542658142236156762, 3445612912], [7842332416132825831, 17347868736484728047, 13122254630215607638, 4257828021], [5211925859101984179, 14904364737541452562, 749474225471620088, 4034241712]])])
+        , decide (nCall (withoutDear p224Prog) c224 "P224Point.Double" [p224G3] [0, 0] [] = some [(nPoint [[8012654419254069203, 10524167875045933131, 7542658142236156762, 3445612912], [7842332416132825831, 17347868736484728047, 13122254630215607638, 4257828021], [5211925859101984179, 14904364737541452562, 749474225471620088, 4034241712]])])
+        , decide (nCall (withoutDear p256Prog) c256 "P256Point.Add" [p256G2, p256G3, p256G] [0, 1, 2] [] = some [(nPoint [[14785108459960679090, 3838023279095023581, 3555615526157830307, 5177066488380472871], [18218186719108038403, 16281556341699656105, 1524227924561461191, 4148060517641909597], [2858290374115363433, 8942772026334130620, 3034451298319885113, 8447866036736640940]]), p256G3, p256G])
+        , decide (nCall (withoutDear p256Prog) c256 "P256Point.Add" [p256G3] [0, 0, 0] [] = some [(nPoint [[4997226935828183383, 16224587657055946750, 4035047045746472029, 3456188832529652001], [12144588119390013199, 14659011577190436635, 17044452146402065941, 7293107620679114455], [3066047076053923592, 5037566817507133740, 16354063088125850302, 6431222899961051216]])])
+        , decide (nCall (withoutDear p256Prog) c256 "P256Point.Double" [p256Zero, p256G] [0, 1] [] = some [p256G2, p256G])
+        , decide (nCall (withoutDear p256Prog) c256 "P256Point.Double" [p256G3] [0, 0] [] = some [(nPoint [[4997226935828183383, 16224587657055946750, 4035047045746472029, 3456188832529652001], [12144588119390013199, 14659011577190436635, 17044452146402065941, 7293107620679114455], [3066047076053923592, 5037566817507133740, 16354063088125850302, 6431222899961051216]])])
+        , decide (nCall (withoutDear p256Prog) c256 "P256Point.AddAffine" [p256Zero, p256G2, p256aG] [0, 1, 2] [.i64 1] = some [p256G2, p256G2, p256aG])
+        , decide (nCall (withoutDear p256Prog) c256 "P256Point.AddAffine" [p256G3, p256aG] [0, 0, 1] [.i64 0] = some [(nPoint [[14785108459960679090, 3838023279095023581, 3555615526157830307, 5177066488380472871], [18218186719108038403, 16281556341699656105, 1524227924561461191, 4148060517641909597], [2858290374115363433, 8942772026334130620, 3034451298319885113, 8447866036736640940]]), p256aG])
+        , decide (nCall (withoutDear p256Prog) c256 "P256Point.Select" [p256Zero, p256G, p256G2] [0, 1, 2] [.i64 0] = some [p256G2, p256G, p256G2])
+        , decide (nCall (withoutDear p256Prog) c256 "P256Point.Select" [p256Zero, p256G, p256G2] [0, 1, 2] [.i64 1] = some [p256G, p256G, p256G2])
+        , decide (nCall (withoutDear p256Prog) c256 "P256Point.Select" [p256G, p256G2] [0, 0, 1] [.i64 1] = some [p256G, p256G2])
+        , decide (nCall (withoutDear p256Prog) c256 "P256Point.Negate" [p256G] [0] [.i64 0] = some [p256G])
+        , decide (nCall (withoutDear p256Prog) c256 "P256Point.Negate" [p256G] [0] [.i64 1] = some [p256NegG])
+        , decide (nCall (withoutDear p256Prog) c256 "p256AffinePoint.Negate" [p256aG] [0] [.i64 0] = some [p256aG])
+        , decide (nCall (withoutDear p256Prog) c256 "p256AffinePoint.Negate" [p256aG] [0] [.i64 1] = some [(nAffine [[8784043285714375740, 8483257759279461889, 8789745728267363600, 1770019616739251654], [2453807210370345461, 8409706065941633955, 3249199208764148954, 8830996910827872891]])])
+        , decide (nFresh (withoutDear p256Prog) c256 "p256AffinePoint.Projective" [p256aG] [0] [] = some (p256G, [p256aG]))
+        , decide (nFresh (withoutDear p256Prog) c256 "p256AffinePoint.Projective" [p256aG2] [0] [] = some ((nPoint [[9583737883674400333, 12279877754802111101, 8296198976379850969, 17778859909846088251], [3401986641240187301, 1525831644595056632, 1849003687033449918, 8702493044913179195], [1, 18446744069414584320, 18446744073709551615, 4294967294]]), [p256aG2]))
+        , decide (nCall (withoutDear p384Prog) c384 "P384Point.Add" [p384G3] [0, 0, 0] [] = some [(nPoint [[4253429308450920467, 5085214737117162532, 10421756324248691793, 5472373129056577543, 9752316601817096570, 6692008717507758799], [16681922239079737593, 11098261125333487184, 8856882181896795750, 11642768785908301240, 17795028033173330499, 4021111883158682807], [5945126419156793002, 12779122018790278837, 2772268321002912869, 11500549868838772179, 5734807307142191121, 6053215318609481516]])])
+        , decide (nCall (withoutDear p384Prog) c384 "P384Point.Double" [p384G3] [0, 0] [] = some [(nPoint [[4253429308450920467, 5085214737117162532, 10421756324248691793, 5472373129056577543, 9752316601817096570, 6692008717507758799], [16681922239079737593, 11098261125333487184, 8856882181896795750, 11642768785908301240, 17795028033173330499, 4021111883158682807], [5945126419156793002, 12779122018790278837, 2772268321002912869, 11500549868838772179, 5734807307142191121, 6053215318609481516]])])
+        ].all id
+
+/-- 2 of the P-224 vectors above: P224Point.Add/8, P224Point.Double/6. -/
+def kernelP224 : Bool :=
+  [ decide (nCall p224Prog c224 "P224Point.Add" [p224G3] [0, 0, 0] [] = some [(nPoint [[8012654419254069203, 10524167875045933131, 7542658142236156762, 3445612912], [7842332416132825831, 17347868736484728047, 13122254630215607638, 4257828021], [5211925859101984179, 14904364737541452562, 749474225471620088, 4034241712]])])
+  , decide (nCall p224Prog c224 "P224Point.Double" [p224G3] [0, 0] [] = some [(nPoint [[8012654419254069203, 10524167875045933131, 7542658142236156762, 3445612912], [7842332416132825831, 17347868736484728047, 13122254630215607638, 4257828021], [5211925859101984179, 14904364737541452562, 749474225471620088, 4034241712]])])
+  ].all id
+
+set_option maxRecDepth 100000 in
+/-- The vectors of `kernelP224`, checked again by the kernel: `decide +kernel`
+    reduces each run of the evaluator in the kernel itself. -/
+theorem nistec_kat_p224_kernel : kernelP224 = true := by
+  decide +kernel
+
+/-- 2 of the P-256 vectors above: P256Point.Add/6, P256Point.Add/8. -/
+def kernelP256Add : Bool :=
+  [ decide (nCall p256Prog c256 "P256Point.Add" [p256G2, p256G3, p256G] [0, 1, 2] [] = some [(nPoint [[14785108459960679090, 3838023279095023581, 3555615526157830307, 5177066488380472871], [18218186719108038403, 16281556341699656105, 1524227924561461191, 4148060517641909597], [2858290374115363433, 8942772026334130620, 3034451298319885113, 8447866036736640940]]), p256G3, p256G])
+  , decide (nCall p256Prog c256 "P256Point.Add" [p256G3] [0, 0, 0] [] = some [(nPoint [[4997226935828183383, 16224587657055946750, 4035047045746472029, 3456188832529652001], [12144588119390013199, 14659011577190436635, 17044452146402065941, 7293107620679114455], [3066047076053923592, 5037566817507133740, 16354063088125850302, 6431222899961051216]])])
+  ].all id
+
+set_option maxRecDepth 100000 in
+/-- The vectors of `kernelP256Add`, checked again by the kernel: `decide +kernel`
+    reduces each run of the evaluator in the kernel itself. -/
+theorem nistec_kat_p256_add_kernel : kernelP256Add = true := by
+  decide +kernel
+
+/-- 2 of the P-256 vectors above: P256Point.Double/1, P256Point.Double/6. -/
+def kernelP256Double : Bool :=
+  [ decide (nCall p256Prog c256 "P256Point.Double" [p256Zero, p256G] [0, 1] [] = some [p256G2, p256G])
+  , decide (nCall p256Prog c256 "P256Point.Double" [p256G3] [0, 0] [] = some [(nPoint [[4997226935828183383, 16224587657055946750, 4035047045746472029, 3456188832529652001], [12144588119390013199, 14659011577190436635, 17044452146402065941, 7293107620679114455], [3066047076053923592, 5037566817507133740, 16354063088125850302, 6431222899961051216]])])
+  ].all id
+
+set_option maxRecDepth 100000 in
+/-- The vectors of `kernelP256Double`, checked again by the kernel: `decide +kernel`
+    reduces each run of the evaluator in the kernel itself. -/
+theorem nistec_kat_p256_double_kernel : kernelP256Double = true := by
+  decide +kernel
+
+/-- 2 of the P-256 vectors above: P256Point.AddAffine/2,
+    P256Point.AddAffine/7. -/
+def kernelP256AddAffine : Bool :=
+  [ decide (nCall p256Prog c256 "P256Point.AddAffine" [p256Zero, p256G2, p256aG] [0, 1, 2] [.i64 1] = some [p256G2, p256G2, p256aG])
+  , decide (nCall p256Prog c256 "P256Point.AddAffine" [p256G3, p256aG] [0, 0, 1] [.i64 0] = some [(nPoint [[14785108459960679090, 3838023279095023581, 3555615526157830307, 5177066488380472871], [18218186719108038403, 16281556341699656105, 1524227924561461191, 4148060517641909597], [2858290374115363433, 8942772026334130620, 3034451298319885113, 8447866036736640940]]), p256aG])
+  ].all id
+
+set_option maxRecDepth 100000 in
+/-- The vectors of `kernelP256AddAffine`, checked again by the kernel: `decide +kernel`
+    reduces each run of the evaluator in the kernel itself. -/
+theorem nistec_kat_p256_add_affine_kernel : kernelP256AddAffine = true := by
+  decide +kernel
+
+/-- 9 of the P-256 vectors above: P256Point.Select/1, P256Point.Select/2,
+    P256Point.Select/4, P256Point.Negate/1, P256Point.Negate/2,
+    p256AffinePoint.Negate/1, p256AffinePoint.Negate/2,
+    p256AffinePoint.Projective/1, p256AffinePoint.Projective/2. -/
+def kernelP256Small : Bool :=
+  [ decide (nCall p256Prog c256 "P256Point.Select" [p256Zero, p256G, p256G2] [0, 1, 2] [.i64 0] = some [p256G2, p256G, p256G2])
+  , decide (nCall p256Prog c256 "P256Point.Select" [p256Zero, p256G, p256G2] [0, 1, 2] [.i64 1] = some [p256G, p256G, p256G2])
+  , decide (nCall p256Prog c256 "P256Point.Select" [p256G, p256G2] [0, 0, 1] [.i64 1] = some [p256G, p256G2])
+  , decide (nCall p256Prog c256 "P256Point.Negate" [p256G] [0] [.i64 0] = some [p256G])
+  , decide (nCall p256Prog c256 "P256Point.Negate" [p256G] [0] [.i64 1] = some [p256NegG])
+  , decide (nCall p256Prog c256 "p256AffinePoint.Negate" [p256aG] [0] [.i64 0] = some [p256aG])
+  , decide (nCall p256Prog c256 "p256AffinePoint.Negate" [p256aG] [0] [.i64 1] = some [(nAffine [[8784043285714375740, 8483257759279461889, 8789745728267363600, 1770019616739251654], [2453807210370345461, 8409706065941633955, 3249199208764148954, 8830996910827872891]])])
+  , decide (nFresh p256Prog c256 "p256AffinePoint.Projective" [p256aG] [0] [] = some (p256G, [p256aG]))
+  , decide (nFresh p256Prog c256 "p256AffinePoint.Projective" [p256aG2] [0] [] = some ((nPoint [[9583737883674400333, 12279877754802111101, 8296198976379850969, 17778859909846088251], [3401986641240187301, 1525831644595056632, 1849003687033449918, 8702493044913179195], [1, 18446744069414584320, 18446744073709551615, 4294967294]]), [p256aG2]))
+  ].all id
+
+set_option maxRecDepth 100000 in
+/-- The vectors of `kernelP256Small`, checked again by the kernel: `decide +kernel`
+    reduces each run of the evaluator in the kernel itself. -/
+theorem nistec_kat_p256_small_kernel : kernelP256Small = true := by
+  decide +kernel
+
+/-- 1 of the P-384 vectors above: P384Point.Add/8. -/
+def kernelP384Add : Bool :=
+  [ decide (nCall p384Prog c384 "P384Point.Add" [p384G3] [0, 0, 0] [] = some [(nPoint [[4253429308450920467, 5085214737117162532, 10421756324248691793, 5472373129056577543, 9752316601817096570, 6692008717507758799], [16681922239079737593, 11098261125333487184, 8856882181896795750, 11642768785908301240, 17795028033173330499, 4021111883158682807], [5945126419156793002, 12779122018790278837, 2772268321002912869, 11500549868838772179, 5734807307142191121, 6053215318609481516]])])
+  ].all id
+
+set_option maxRecDepth 100000 in
+/-- The vectors of `kernelP384Add`, checked again by the kernel: `decide +kernel`
+    reduces each run of the evaluator in the kernel itself. -/
+theorem nistec_kat_p384_add_kernel : kernelP384Add = true := by
+  decide +kernel
+
+/-- 1 of the P-384 vectors above: P384Point.Double/6. -/
+def kernelP384Double : Bool :=
+  [ decide (nCall p384Prog c384 "P384Point.Double" [p384G3] [0, 0] [] = some [(nPoint [[4253429308450920467, 5085214737117162532, 10421756324248691793, 5472373129056577543, 9752316601817096570, 6692008717507758799], [16681922239079737593, 11098261125333487184, 8856882181896795750, 11642768785908301240, 17795028033173330499, 4021111883158682807], [5945126419156793002, 12779122018790278837, 2772268321002912869, 11500549868838772179, 5734807307142191121, 6053215318609481516]])])
+  ].all id
+
+set_option maxRecDepth 100000 in
+/-- The vectors of `kernelP384Double`, checked again by the kernel: `decide +kernel`
+    reduces each run of the evaluator in the kernel itself. -/
+theorem nistec_kat_p384_double_kernel : kernelP384Double = true := by
+  decide +kernel
+
+/-- Every vector of the kernel subset, each checked by the kernel above. -/
+theorem nistec_kat_kernel :
+    (kernelP224 && kernelP256Add && kernelP256Double && kernelP256AddAffine && kernelP256Small && kernelP384Add && kernelP384Double) = true := by
+  rw [nistec_kat_p224_kernel, nistec_kat_p256_add_kernel, nistec_kat_p256_double_kernel, nistec_kat_p256_add_affine_kernel, nistec_kat_p256_small_kernel, nistec_kat_p384_add_kernel, nistec_kat_p384_double_kernel]
+  rfl
 
 end Tests.NistecKAT
