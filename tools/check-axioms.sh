@@ -967,6 +967,28 @@ THEOREMS=(
   "Go.Spec.Fp.pow_card_sub_one"
   "Go.Spec.Fp.three_ne_zero"
   "Go.Spec.Fp.two_ne_zero"
+  # Pocklington primality certificates (Spec/Pocklington.lean): powMod by
+  # square-and-multiply, trial division below 2^16, Fermat carried from Fp r
+  # to Nat, a^gcd(x, y) = 1 along Euclid, Pocklington's theorem without
+  # valuations, the mutual soundness of checkPrime, and 2^61 - 1 checked by
+  # decide +kernel.
+  "Go.Spec.Fp.val_pow_ofNat"
+  "Go.Spec.certM61_check"
+  "Go.Spec.checkFactors_sound"
+  "Go.Spec.checkPrime_sound"
+  "Go.Spec.checkSmall_sound"
+  "Go.Spec.coprime_factorProd"
+  "Go.Spec.exists_prime_dvd"
+  "Go.Spec.isPrime_mersenne61"
+  "Go.Spec.isPrime_of_factors_large"
+  "Go.Spec.isPrime_of_no_small_dvd"
+  "Go.Spec.pocklington"
+  "Go.Spec.powModAux_eq"
+  "Go.Spec.powMod_eq"
+  "Go.Spec.pow_gcd_mod_eq_one"
+  "Go.Spec.pow_mod_one_of_dvd"
+  "Go.Spec.pow_sub_one_mod"
+  "Go.Spec.trialAux_sound"
   # Short Weierstrass curves with a = -3 (Spec/Weierstrass.lean): scaling a
   # projective point does not change its affine image, the only point at
   # infinity on the curve is (0 : Y : 0), and Z != 0 maps onto the affine
