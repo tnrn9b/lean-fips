@@ -913,6 +913,23 @@ THEOREMS=(
   "Go.Spec.tangent_x"
   "Go.Spec.tangent_y"
   "Go.Spec.tangent_z"
+  # Primes, Fermat and inverses mod p (Spec/Prime.lean): Euclid's lemma from
+  # Nat.gcd, no zero divisors in Fp p, Fermat by the permutation route over
+  # list products, and the inverse a ^ (p - 2).
+  "Go.Spec.IsPrime.dvd_mul"
+  "Go.Spec.IsPrime.neZero"
+  "Go.Spec.Fp.eq_one_of_mul_eq_self"
+  "Go.Spec.Fp.list_prod_eq_of_subset"
+  "Go.Spec.Fp.list_prod_erase"
+  "Go.Spec.Fp.list_prod_map_mul"
+  "Go.Spec.Fp.list_prod_ne_zero"
+  "Go.Spec.Fp.mul_eq_zero"
+  "Go.Spec.Fp.mul_inv"
+  "Go.Spec.Fp.one_ne_zero"
+  "Go.Spec.Fp.pow_card"
+  "Go.Spec.Fp.pow_card_sub_one"
+  "Go.Spec.Fp.three_ne_zero"
+  "Go.Spec.Fp.two_ne_zero"
   # The P-384 field layer. The any-state theory shared by every curve
   # (Gate/ElemAny.lean): the stubs' soundness from a curve's canonical runs.
   # fiat's P-384 rows are the generic Montgomery rows (Gate/P384Rows.lean); the
