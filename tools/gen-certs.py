@@ -31,6 +31,8 @@ The modes:
 variant) in pure Python, with a time limit per curve (`--minutes`, default
 20). It needs only F * F > n, so it stops adding prime factors of n - 1 once
 the product is large enough, and recurses on each one >= 2^16 it uses.
+It will not overwrite a JSON whose "how" was recorded by hand (one not starting
+with this tool's own string) unless `--force` is given; that curve is skipped.
 
 `--emit` is deterministic. For each `.pock n a fs` it chooses the least
 witness a >= 2 meeting every Pocklington condition. For each curve's
@@ -442,10 +444,22 @@ def render(consts):
 
 # --- modes ---------------------------------------------------------------------
 
-def do_factor(curves, minutes, consts):
+HOW = "tools/gen-certs.py --factor (trial division and Pollard rho)"
+
+
+def do_factor(curves, minutes, consts, force=False):
     os.makedirs(os.path.join(ROOT, CERT_DIR), exist_ok=True)
     for curve in curves:
         p, b = consts[curve]
+        path = os.path.join(ROOT, CERT_DIR, curve + ".json")
+        if os.path.exists(path) and not force:
+            with open(path, encoding="utf-8") as f:
+                old_how = json.load(f).get("how", "")
+            if not old_how.startswith("tools/gen-certs.py --factor"):
+                print("gen-certs: %s.json was recorded by hand (how: %s); "
+                      "pass --force to overwrite; skipping %s"
+                      % (curve, old_how[:60] + "...", curve))
+                continue
         print("gen-certs: factoring for %s" % NAMES[curve])
         t0 = time.time()
         table = {}
@@ -453,7 +467,7 @@ def do_factor(curves, minutes, consts):
             prove(p, t0 + 60 * minutes, table)
         except Timeout:
             die("%s: time limit reached; record published factors of p - 1 by hand" % curve)
-        dump(curve, p, b, "tools/gen-certs.py --factor (trial division and Pollard rho)", table)
+        dump(curve, p, b, HOW, table)
         print("gen-certs: wrote %s/%s.json (%.1f s)" % (CERT_DIR, curve, time.time() - t0))
 
 
@@ -493,6 +507,8 @@ def main():
     g.add_argument("--emit", action="store_true")
     g.add_argument("--check", action="store_true")
     ap.add_argument("--minutes", type=float, default=20.0)
+    ap.add_argument("--force", action="store_true",
+                    help="let --factor overwrite a hand-recorded JSON")
     a = ap.parse_args()
     consts = curve_constants()
     if a.factor is not None:
@@ -500,7 +516,7 @@ def main():
         for c in curves:
             if c not in CURVES:
                 die("unknown curve %s (one of %s)" % (c, ", ".join(CURVES)))
-        do_factor(curves, a.minutes, consts)
+        do_factor(curves, a.minutes, consts, a.force)
     elif a.emit:
         want = render(consts)
         path = os.path.join(ROOT, OUT)

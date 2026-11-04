@@ -2,7 +2,7 @@
 # Planted bugs in the specification of the nistec point functions, in the
 # statements about them, in the P-521 field multiply they rest on, and in the
 # certificates that the four NIST primes are prime and their cubics have no
-# root, each of which a proof, and a second, independent check, must catch.
+# root, each of which a proof, and a second check, must catch.
 #
 # Each bug is checked twice.
 #
@@ -29,7 +29,8 @@
 #      the cut is before it, so the false check is never run. `-M 6000` caps
 #      Lean's memory at 6 GB in any case.
 #
-# 2. A second, independent check:
+# 2. A second check (for the certificate bugs, the generator's own Python
+#    checker, independent of Lean but not of the generator):
 #    - the known answers of the point functions (the bugs in the
 #      specification and in the curves' b, and `select-flip`): the check of
 #      Tests/NistecFormulas.lean (the section `Tests.NistecFormulas.Agree`:

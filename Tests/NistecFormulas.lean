@@ -15,7 +15,7 @@ import Tests.NistecFormulaKAT
      (2·G + affine G, infinity 0), with P256Point.Negate/2 for `Negate`.
      Each point is checked to be the value the harness builds from the
      vector's limbs (`nPoint`), and the run to give the vector's output.
-     The same vectors then meet the affine group law: the inputs are on
+     The same vectors then agree with affine addition: the inputs are on
      the curve and Go's decoded result has affine image `affAdd` of the
      inputs' (GoFips140Lean/Gate/Group.lean), some with Z ≠ 1.
   2. A `Select` condition, `Negate` condition or `AddAffine` infinity flag
@@ -26,7 +26,7 @@ import Tests.NistecFormulaKAT
   4. At the end of the file, every known answer: the decoded specification
      gives Go's output for all 110 of the 157 vectors whose function is in
      the design's table, P-521's included; and for every `Add` and
-     `Double` vector whose inputs are on the curve, the affine group law.
+     `Double` vector whose inputs are on the curve, agreement with `affAdd`.
   5. Last, a `#check` of each P-521 point theorem that
      Tests/NistecFormulaKAT.lean names. -/
 
@@ -107,7 +107,7 @@ def aG : MAffine 4 := ⟨G.x, G.y⟩
 #guard rcbAdd c256.bF (c256.decP G3) (c256.decP G2) != c256.decP G3pG
 #guard rcbDouble (c256.bF + 1) (c256.decP G) != c256.decP G2
 
-/-! ## The affine group law on these vectors
+/-! ## Agreement with affine addition on these vectors
 
   The inputs decode to points on the curve, and the affine image of Go's
   decoded result is `affAdd` of the inputs' affine images, with `Fp.inv`
@@ -501,7 +501,7 @@ def disagreements : List String := (inTable.filter (!agrees ·)).map Vec.id
 
 end Tests.NistecFormulas.Agree
 
-/-! ## The affine group law on every `Add` and `Double` vector
+/-! ## Agreement with affine addition on every `Add` and `Double` vector
 
   For each `Add` and `Double` vector, the check reads the operands and Go's
   receiver as points and decodes them; when the inputs are on the curve
@@ -555,7 +555,7 @@ def affOf' (wrong : Bool) : Vec → Option (Bool × Bool × Bool)
 def affOf : Vec → Option (Bool × Bool × Bool) := affOf' false
 
 /-- Counts for a curve: vectors, vectors read, inputs on the curve, of those
-    with an input whose Z ∉ {0, 1}, and of those meeting the group law. -/
+    with an input whose Z ∉ {0, 1}, and of those agreeing with `affAdd`. -/
 def affCounts (pre : String) : Nat × Nat × Nat × Nat × Nat :=
   let rs := (addDouble pre).filterMap affOf
   let on := rs.filter (·.1)
@@ -565,7 +565,7 @@ def affCounts (pre : String) : Nat × Nat × Nat × Nat × Nat :=
 -- Each curve has 17 `Add` and `Double` vectors (P256Point.Add/1–10 and
 -- Double/1–7, and the same for the others); every one is read, has its
 -- inputs on the curve (the point at infinity (0 : 1 : 0) among them), and
--- meets the group law. In 8 of them an input has Z ∉ {0, 1}.
+-- agrees with `affAdd`. In 8 of them an input has Z ∉ {0, 1}.
 #guard affCounts "P256Point." == (17, 17, 17, 8, 17)
 #guard affCounts "P521Point." == (17, 17, 17, 8, 17)
 #guard affCounts "P224Point." == (17, 17, 17, 8, 17)

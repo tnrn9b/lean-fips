@@ -13,8 +13,10 @@
   - `chord_x`, `chord_y`: with λ = (y₂ − y₁)/(x₂ − x₁), x₃ = λ² − x₁ − x₂ and
     y₃ = λ(x₁ − x₃) − y₁, X₃ · (x₂ − x₁)² = x₃ (x₂ − x₁)² · Z₃ and
     Y₃ · (x₂ − x₁)³ = y₃ (x₂ − x₁)³ · Z₃. They hold for every pair of curve
-    points, x₁ = x₂ included (both sides are then multiples of Z₃ that the
-    identity makes agree), so they need no hypothesis beyond the curve.
+    points, x₁ = x₂ included (then the left side is 0 and the right is
+    (y₂ − y₁)²·Z₃, which is 0 modulo the two curve equations: for curve
+    points y₂ = ±y₁, and Z₃ = 0 at y₂ = −y₁ by `neg_case`), so they need no
+    hypothesis beyond the curve.
   - `tangent_x`, `tangent_y`, `tangent_z`: Q = P, λ = (3x₁² − 3)/(2y₁),
     denominators cleared by powers of 2y₁; and Z₃ = 8y₁³.
   - `neg_case`: Q = (x₁ : −y₁ : 1). Then Z₃ = 0 and X₃ = 0 as ring identities,

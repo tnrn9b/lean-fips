@@ -7542,8 +7542,9 @@ planted bugs below do the same for the four curves' certificates.
 
 ### Measurements
 
-Each module built alone under the watchdog (`/usr/bin/time -l`, maximum
-resident set size of the build):
+Each module built or elaborated alone (`lake build`, or `lake env lean` for
+the Spec/Prime and Spec/Weierstrass rows) under the watchdog (`/usr/bin/time -l`,
+maximum resident set size):
 
 | module | time | peak |
 |---|---|---|

@@ -264,3 +264,6 @@ built.
     of `affAdd` on all 4913 triples (a guard, not a theorem), and the
     known-answer guards cover `Add` and `Double` of all four curves, not
     only P-256 and P-521.
+12. **Fact names.** The per-curve facts are named `cNNN_prime`,
+    `cNNN_p_gt_three` and `cNNN_noRoot` (not `cNNN.prime` etc. as in
+    "Statements").

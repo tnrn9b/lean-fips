@@ -1,6 +1,6 @@
 /-
-  Gate/Group.lean — the facts about each NIST curve that the group law
-  needs: p is prime, p > 3, and x³ − 3x + b has no root mod p (so no point
+  Gate/Group.lean — the facts about each NIST curve that agreement with
+  affine addition needs: p is prime, p > 3, and x³ − 3x + b has no root mod p (so no point
   of the curve has y = 0, and doubling never meets a zero denominator).
 
   Primality is `checkPrime_sound` (Spec/Pocklington.lean) applied to the
@@ -116,7 +116,7 @@ theorem c521_noRoot : NoRoot c521.p c521.bF := by
   have h : checkNoRoot c521.p c521.b p521Root = true := by decide +kernel
   exact checkNoRoot_sound c521_prime h
 
-/-! ## The point functions are the affine group law
+/-! ## The point functions agree with affine addition
 
   For inputs below p whose decoded points are on the curve, each result is
   below p, decodes to a point on the curve, and its affine image is

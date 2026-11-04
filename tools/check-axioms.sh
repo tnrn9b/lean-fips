@@ -1017,7 +1017,7 @@ THEOREMS=(
   "Go.Spec.noRoot_eval"
   "Go.Spec.noRoot_mersenne61_6"
   "Go.Spec.prime11_check"
-  # The facts about each NIST curve the group law needs (Gate/Group.lean):
+  # The facts about each NIST curve agreement with affine addition needs (Gate/Group.lean):
   # p is prime, p > 3, and x^3 - 3x + b has no root mod p, each from a
   # certificate of Generated/Certs.lean (tools/gen-certs.py) checked by
   # decide +kernel.
