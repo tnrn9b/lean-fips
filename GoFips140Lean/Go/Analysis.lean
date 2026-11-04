@@ -228,6 +228,10 @@ def GoStmt.assigned : GoStmt → List String
   | .copyTo lhs _ _ => (lhs.bind GoPlace.root?).toList
   -- A declaration, like `var x T`, rebinds nothing outside its scope.
   | .varDeclHeap _ _ => []
+  -- Either branch may run, and a condition loop's body: everything they
+  -- assign. The condition reads and writes nothing.
+  | .ifElse _ t e => GoStmt.assignedList t ++ GoStmt.assignedList e
+  | .forCond _ body => GoStmt.assignedList body
 
 /-- `GoStmt.assigned` over a statement list. -/
 def GoStmt.assignedList : List GoStmt → List String
@@ -276,6 +280,9 @@ def GoStmt.writesStore : GoStmt → Bool
   | .store2 _ _ _ _ => true
   | .copyTo _ _ _ => true
   | .varDeclHeap _ _ => true
+  -- Whatever either branch, or a condition loop's body, writes.
+  | .ifElse _ t e => GoStmt.writesStoreList t || GoStmt.writesStoreList e
+  | .forCond _ body => GoStmt.writesStoreList body
 
 /-- `GoStmt.writesStore` over a statement list. -/
 def GoStmt.writesStoreList : List GoStmt → Bool
@@ -327,6 +334,9 @@ def GoStmt.writesIndirect : GoStmt → Bool
   -- conservatively.
   | .copyTo _ _ _ => true
   | .varDeclHeap _ _ => true
+  -- Whatever either branch, or a condition loop's body, writes.
+  | .ifElse _ t e => GoStmt.writesIndirectList t || GoStmt.writesIndirectList e
+  | .forCond _ body => GoStmt.writesIndirectList body
 
 /-- `GoStmt.writesIndirect` over a statement list. -/
 def GoStmt.writesIndirectList : List GoStmt → Bool
@@ -410,6 +420,8 @@ def GoStmt.addrRoots : GoStmt → List String
   | .store2 p1 p2 e1 e2 =>
       p1.addrRoots ++ p2.addrRoots ++ e1.addrRoots ++ e2.addrRoots
   | .copyTo lhs d s => GoPlace.addrRootsTargets [lhs] ++ d.addrRoots ++ s.addrRoots
+  | .ifElse c t e => c.addrRoots ++ GoStmt.addrRootsList t ++ GoStmt.addrRootsList e
+  | .forCond c body => c.addrRoots ++ GoStmt.addrRootsList body
 
 /-- `GoStmt.addrRoots` over a statement list. -/
 def GoStmt.addrRootsList : List GoStmt → List String
@@ -435,6 +447,10 @@ def GoStmt.declared : GoStmt → List String
   | .varDeclHeap x _ => [x]
   | .copyTo (some (.var x)) _ _ => [x]
   | .copyTo _ _ _ => []
+  -- What either branch, or a condition loop's body, declares; counted
+  -- though each is scoped to its block, as a loop body's are.
+  | .ifElse _ t e => GoStmt.declaredList t ++ GoStmt.declaredList e
+  | .forCond _ body => GoStmt.declaredList body
   | .assign _ _ | .assignIdx _ _ _ | .compound _ _ _ | .ifReturn _ _
   | .ifPanic _ _ | .ret _ | .retVoid | .store _ _ | .tuple _ _ _ | .call _ _
   | .brk | .brkIf _ | .store2 _ _ _ _ => []
@@ -554,6 +570,9 @@ def GoStmt.heapArrays : GoStmt → List String
   | .copyTo lhs d s =>
       GoPlace.slicedRootsTargets [lhs] ++ d.slicedRoots ++ s.slicedRoots
         ++ GoPlace.addrRootsTargets [lhs] ++ d.addrRoots ++ s.addrRoots
+  | .ifElse c t e =>
+      c.slicedRoots ++ c.addrRoots ++ GoStmt.heapArraysList t ++ GoStmt.heapArraysList e
+  | .forCond c body => c.slicedRoots ++ c.addrRoots ++ GoStmt.heapArraysList body
 
 /-- `GoStmt.heapArrays` over a statement list. -/
 def GoStmt.heapArraysList : List GoStmt → List String

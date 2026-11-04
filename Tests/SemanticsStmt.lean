@@ -932,3 +932,206 @@ def cxBound : GoExpr := .conv .int (.conv .uint32 (.index (.var "x") (.lit 0)))
 -- Both collapse to `none` at the `evalStmts` boundary.
 #guard sRetOf (evalStmts est []) = some none
 #guard sRetOf (evalStmts est [.retVoid]) = some none
+
+/-! ## General `if`/`else` and condition loops
+
+  `ifElse c t e` is Go's `if c { t } else { e }` and `forCond c body` its
+  `for c { body }`. Each statement list below is the Go function of the same
+  name in tools/goprobe-control/main.go, and every expected value is that
+  program's output on go1.24.7 (darwin/arm64), quoted beside its guard.
+
+  A condition loop runs under loop fuel, the last argument of `evalStmts`
+  (after `calls`): each iteration spends one unit, and with the condition
+  still true and no unit left the run stops with `GoPanic.outOfFuel`, never a
+  value. Go has no fuel; the fuel guards below are measured against the
+  iteration counts the probe prints. -/
+
+/-- An `int` constant, as lowering writes one. -/
+def iv (n : Nat) : GoExpr := .conv .int (.lit n)
+
+/-- `ifElse(x)`: `r := 0; if x > 3 { r = 10 } else { r = 20 }; return r`. -/
+def ifElseBody : List GoStmt :=
+  [ .define "r" (iv 0)
+  , .ifElse (.bin .gt (.var "x") (.lit 3)) [.assign "r" (iv 10)] [.assign "r" (iv 20)]
+  , .ret (.var "r") ]
+
+-- probe: `ifElse(5) 10`, `ifElse(1) 20`: each branch is taken.
+#guard retOf (runFn ifElseBody ["x"] [.i64 5] store0) = some (some (GoValue.i64 10))
+#guard retOf (runFn ifElseBody ["x"] [.i64 1] store0) = some (some (GoValue.i64 20))
+
+/-- `ifScope()`: a branch is a block. `y := 2` and `z := 3` inside it are gone
+    after it; `w = 5` to the outer `w` survives it. The `else` is empty. -/
+def ifScopeBody : List GoStmt :=
+  [ .define "y" (iv 1), .define "w" (iv 1)
+  , .ifElse (.bin .eq (.var "y") (.lit 1))
+      [.define "y" (iv 2), .define "z" (iv 3), .assign "w" (iv 5)] [] ]
+
+-- probe: `ifScope y w 1 5`.
+#guard sEnvOf (evalStmts est ifScopeBody)
+  = some [("w", GoValue.i64 5), ("y", GoValue.i64 1)]
+
+/-- `nested(x)`: an `if`/`else` with a `return` in each branch, inside the
+    `then` branch of another; the statement after the outer `if` runs only
+    when no branch returned. -/
+def nestedBody : List GoStmt :=
+  [ .ifElse (.bin .gt (.var "x") (.lit 0))
+      [ .ifElse (.bin .gt (.var "x") (.lit 10)) [.ret (iv 2)] [.ret (iv 1)] ]
+      []
+  , .ret (iv 0) ]
+
+-- probe: `nested(20) 2`, `nested(5) 1`, `nested(-1) 0`.
+#guard retOf (runFn nestedBody ["x"] [.i64 20] store0) = some (some (GoValue.i64 2))
+#guard retOf (runFn nestedBody ["x"] [.i64 5] store0) = some (some (GoValue.i64 1))
+#guard retOf (runFn nestedBody ["x"] [.i64 (-1)] store0) = some (some (GoValue.i64 0))
+-- The `return` inside the inner `if` reaches the list as a return, through
+-- both `if`s.
+#guard flowOf (evalStmtList { est with env := [("x", .i64 20)] } nestedBody)
+  = some (Flow.returned (some (GoValue.i64 2)))
+
+/-- `sumCond()` without its `return`: `s, i := 0, 0; for i < 5 { s += i; i++ }`. -/
+def sumCondLoop : List GoStmt :=
+  [ .define "s" (iv 0), .define "i" (iv 0)
+  , .forCond (.bin .lt (.var "i") (.lit 5))
+      [.compound .add "s" (.var "i"), .compound .add "i" (.lit 1)] ]
+
+/-- `sumCond()`, returning `s`. -/
+def sumCondBody : List GoStmt := sumCondLoop ++ [.ret (.var "s")]
+
+-- probe: `sumCond s i iterations 10 5 5`. The condition is re-tested before
+-- every iteration, and the loop stops when it fails.
+#guard sRetOf (evalStmts est sumCondBody) = some (some (GoValue.i64 10))
+#guard sEnvOf (evalStmts est sumCondLoop)
+  = some [("i", GoValue.i64 5), ("s", GoValue.i64 10)]
+-- Five iterations need exactly five units of loop fuel. With five the result
+-- is Go's; with one fewer the run stops with `.outOfFuel` and gives no value,
+-- never a sum of four iterations.
+#guard sRetOf (evalStmts est sumCondBody Calls.none 5) = some (some (GoValue.i64 10))
+#guard sRetOf (evalStmts est sumCondBody Calls.none 4) = none
+#guard sPanOf (evalStmts est sumCondBody Calls.none 4) = some GoPanic.outOfFuel
+#guard sPanOf (evalStmts est sumCondBody Calls.none 0) = some GoPanic.outOfFuel
+
+/-- `brkCond()`: `for i < 100 { if i == 7 { break }; s += i; i++ }`, then a
+    statement after the loop, which runs: the `break` leaves the loop only. -/
+def brkCondBody : List GoStmt :=
+  [ .define "s" (iv 0), .define "i" (iv 0)
+  , .forCond (.bin .lt (.var "i") (.lit 100))
+      [ .brkIf (.bin .eq (.var "i") (.lit 7))
+      , .compound .add "s" (.var "i"), .compound .add "i" (.lit 1) ]
+  , .define "after" (iv 1) ]
+
+-- probe: `brkCond s i 21 7`.
+#guard sEnvOf (evalStmts est brkCondBody)
+  = some [("after", GoValue.i64 1), ("i", GoValue.i64 7), ("s", GoValue.i64 21)]
+-- Seven full iterations and an eighth that breaks: the breaking iteration
+-- spends a unit too, so eight are needed.
+#guard sEnvOf (evalStmts est brkCondBody Calls.none 8)
+  = some [("after", GoValue.i64 1), ("i", GoValue.i64 7), ("s", GoValue.i64 21)]
+#guard sPanOf (evalStmts est brkCondBody Calls.none 7) = some GoPanic.outOfFuel
+
+/-- `brkElse()`: the `break` is in a branch of an `if`/`else` in the loop
+    body. An `if` is not a loop, so the `break` goes through it and leaves
+    the condition loop. -/
+def brkElseBody : List GoStmt :=
+  [ .define "s" (iv 0), .define "i" (iv 0)
+  , .forCond (.bin .lt (.var "i") (.lit 100))
+      [ .ifElse (.bin .gt (.var "s") (.lit 10)) [.brk] [.compound .add "s" (.var "i")]
+      , .compound .add "i" (.lit 1) ] ]
+
+-- probe: `brkElse s i 15 6`.
+#guard sEnvOf (evalStmts est brkElseBody)
+  = some [("i", GoValue.i64 6), ("s", GoValue.i64 15)]
+
+/-- `retCond()`: a `return` in a branch inside the loop leaves the function. -/
+def retCondBody : List GoStmt :=
+  [ .define "i" (iv 0)
+  , .forCond (.bin .lt (.var "i") (.lit 100))
+      [ .ifElse (.bin .eq (.var "i") (.lit 4)) [.ret (.bin .mul (.var "i") (.lit 10))] []
+      , .compound .add "i" (.lit 1) ]
+  , .ret (.neg (iv 1)) ]
+
+-- probe: `retCond 40`.
+#guard sRetOf (evalStmts est retCondBody) = some (some (GoValue.i64 40))
+
+/-- `noIter()`: `n := 0; for n > 0 { n++ }; return n`. -/
+def noIterBody : List GoStmt :=
+  [ .define "n" (iv 0)
+  , .forCond (.bin .gt (.var "n") (.lit 0)) [.compound .add "n" (.lit 1)]
+  , .ret (.var "n") ]
+
+-- probe: `noIter 0`. A condition false at the first test runs no iteration
+-- and needs no fuel.
+#guard sRetOf (evalStmts est noIterBody Calls.none 0) = some (some (GoValue.i64 0))
+
+/-- `bodyScope()`: each iteration is a block; its `t := i` is gone after it. -/
+def bodyScopeBody : List GoStmt :=
+  [ .define "t" (iv 100), .define "i" (iv 0)
+  , .forCond (.bin .lt (.var "i") (.lit 3))
+      [.define "t" (.var "i"), .compound .add "i" (.lit 1)] ]
+
+-- probe: `bodyScope t i 100 3`.
+#guard sEnvOf (evalStmts est bodyScopeBody)
+  = some [("i", GoValue.i64 3), ("t", GoValue.i64 100)]
+
+/-! ### Loop fuel is per loop
+
+  The fuel is passed unchanged into nested statement lists, so each condition
+  loop that runs is given all of it: it bounds each loop's iterations, not
+  their total. Two outer iterations of three inner ones run with fuel 3,
+  though six inner iterations run in all; with fuel 2 the inner loop runs
+  out. -/
+
+def nestedLoops : List GoStmt :=
+  [ .define "c" (iv 0), .define "i" (iv 0)
+  , .forCond (.bin .lt (.var "i") (.lit 2))
+      [ .define "j" (iv 0)
+      , .forCond (.bin .lt (.var "j") (.lit 3))
+          [.compound .add "j" (.lit 1), .compound .add "c" (.lit 1)]
+      , .compound .add "i" (.lit 1) ] ]
+
+#guard sEnvOf (evalStmts est nestedLoops Calls.none 3)
+  = some [("i", GoValue.i64 2), ("c", GoValue.i64 6)]
+#guard sPanOf (evalStmts est nestedLoops Calls.none 2) = some GoPanic.outOfFuel
+
+/-! ### Refusals and the loop that never ends
+
+  The condition must be a `bool`, in both forms; Go rejects any other at
+  compile time, and the model refuses. A loop whose condition never fails
+  runs out of fuel, however much it is given: no result, never a value. -/
+
+#guard sPanOf (evalStmts est [.ifElse (iv 1) [] []]) = some GoPanic.typeError
+#guard sPanOf (evalStmts est [.forCond (iv 1) []]) = some GoPanic.typeError
+#guard sPanOf (evalStmts est [.forCond (.boolLit true) []] Calls.none 10)
+  = some GoPanic.outOfFuel
+#guard sPanOf (evalStmts est [.forCond (.boolLit true) [.define "k" (iv 0)]] Calls.none 100)
+  = some GoPanic.outOfFuel
+-- A `break` in an `if` outside any loop is still a `break` outside any loop,
+-- and is refused.
+#guard sPanOf (evalStmts est [.ifElse (.boolLit true) [.brk] []]) = some GoPanic.typeError
+-- A panic in a branch, or in a loop body, propagates.
+#guard sPanOf (evalStmts est [.ifElse (.boolLit false) [] [.ifPanic (.boolLit true) "p"]])
+  = some (GoPanic.msg "p")
+#guard sPanOf (evalStmts est [.forCond (.boolLit true) [.ifPanic (.boolLit true) "q"]])
+  = some (GoPanic.msg "q")
+
+/-! ### Syntax and analysis
+
+  `DecidableEq GoStmt` tells the new forms apart, and the per-statement
+  analyses look into both branches and the loop body. -/
+
+#guard (GoStmt.ifElse (.var "a") [.brk] [] == .ifElse (.var "a") [.brk] []) = true
+#guard (GoStmt.ifElse (.var "a") [.brk] [] == .ifElse (.var "a") [] [.brk]) = false
+#guard (GoStmt.forCond (.var "a") [.brk] == .forCond (.var "b") [.brk]) = false
+#guard (GoStmt.forCond (.var "a") [] == .ifElse (.var "a") [] []) = false
+#guard GoStmt.assigned (.ifElse (.var "c") [.assign "a" (iv 1)] [.assign "b" (iv 2)])
+  = ["a", "b"]
+#guard GoStmt.assigned (.forCond (.var "c") [.compound .add "n" (iv 1)]) = ["n"]
+#guard GoStmt.writesStore (.ifElse (.var "c") [] [.store (.var "p") (iv 1)]) = true
+#guard GoStmt.declared (.forCond (.var "c") [.define "t" (iv 1)]) = ["t"]
+-- A counted loop whose body changes its bound inside an `if` or a condition
+-- loop is still refused by the bound check.
+#guard loopBoundSafe "i" (.var "n")
+  [.ifElse (.boolLit true) [.assign "n" (iv 1)] []] = false
+#guard loopBoundSafe "i" (.var "n")
+  [.forCond (.boolLit false) [.assign "n" (iv 1)]] = false
+#guard GoStmt.isLoop (.forCond (.boolLit true) []) = true
+#guard GoStmt.isLoop (.ifElse (.boolLit true) [] []) = false

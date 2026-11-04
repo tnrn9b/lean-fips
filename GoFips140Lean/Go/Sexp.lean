@@ -229,6 +229,11 @@ def GoStmt.toSexp : GoStmt → String
   | .copyTo lhs d s =>
       "(copyto " ++ optPlaceToSexp lhs ++ " " ++ d.toSexp ++ " " ++ s.toSexp ++ ")"
   | .varDeclHeap x t => "(vardeclheap " ++ sexpQuote x ++ " " ++ t.toSexp ++ ")"
+  | .ifElse c t e =>
+      "(ifelse " ++ c.toSexp ++ " (" ++ GoStmt.listItems t ++ ") ("
+        ++ GoStmt.listItems e ++ "))"
+  | .forCond c body =>
+      "(forcond " ++ c.toSexp ++ " (" ++ GoStmt.listItems body ++ "))"
 
 /-- The statements of a list, separated by single spaces, unparenthesised. -/
 def GoStmt.listItems : List GoStmt → String

@@ -2898,6 +2898,23 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  3f10de86... 2026-11-04: the general `if c { t } else
+#                   { e }` (`ifElse`: the condition a `bool`, one branch
+#                   run as a block, cut back by `scopeOut`) and the
+#                   condition loop `for c { body }` (`forCond`: the
+#                   condition re-tested before each iteration, each
+#                   iteration a block, `break` leaving it as `isLoop` now
+#                   says). The loop runs under LOOP FUEL (`iterCond`): one
+#                   unit per iteration, and with the condition true and
+#                   none left, `GoPanic.outOfFuel`, never a value. The fuel
+#                   is a new last parameter `fuel` of `evalStmt`,
+#                   `evalStmtList` and `evalStmts`, defaulting to
+#                   `defaultLoopFuel` (2^32), passed unchanged into nested
+#                   lists and read by `forCond` alone; the header's
+#                   "Termination" section records the choice. Every other
+#                   arm is unchanged but for the extra pattern; `forCount`
+#                   and `forRange` pass the fuel to their bodies. Before
+#                   that:
 #   Semantics.lean  605fcca5... 2026-11-02: `bool` for the nistec square
 #                   roots' named result: `zeroVal .bool` is `false`, and
 #                   `evalExpr` gives the new literal `boolLit b` the value
@@ -2997,6 +3014,13 @@ check_declared() {
 #                   Before that:
 #   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
 #                   `math/bits` stand-ins, as they stand.
+#   Analysis.lean   77688a09... 2026-11-04: arms for `ifElse` and `forCond`
+#                   in `assigned`, `writesStore`, `writesIndirect`,
+#                   `addrRoots`, `declared` and `heapArrays`: each walks
+#                   both branches, or the loop body, and the condition
+#                   where it reads addresses. `loopBoundSafe` is unchanged,
+#                   and sees through the new forms by these walks. Before
+#                   that:
 #   Analysis.lean   7758c897... 2026-11-02: arms for `boolLit` (`true` and
 #                   `false` read no local and no location, take no address
 #                   and slice nothing). `loopBoundSafe` is unchanged.
@@ -3052,6 +3076,13 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      561d6012... 2026-11-04: arms for the new evaluated
+#                   forms `ifElse` and `forCond`: `stmtReads` lists the
+#                   condition, `stmtMentions` walks the condition and the
+#                   branches or body, `promoteS` promotes through them, and
+#                   `arrayDecls` and `structDecls` look inside them. No new
+#                   form is lowered; every function lowers to the same tree.
+#                   Before that:
 #   Lower.lean      46bbf8fc... 2026-11-02: for the nistec points. `bool` is
 #                   a type (`resolve`, `typeName?`, `stypeOf`, `zeroLit`),
 #                   `true` and `false` not shadowed are `boolLit`, and in a
@@ -3175,12 +3206,12 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "33786b9f9622a535d9c6f6436ccb0c87e05faaee2cd2d0460ceb9ccc29d9cb01  GoFips140Lean/Go/Prelude.lean"
-  "605fcca55c41e9bf4adf0f84e6b299a4e72f0bbb07508d85adf3b2fef934d67c  GoFips140Lean/Go/Semantics.lean"
+  "3f10de8614fb87dbf4e5151adafe9cc252b41b6db0fab9b44bad87f7d63e881f  GoFips140Lean/Go/Semantics.lean"
   "f7d8f01b951de49f129a50037879caa1e20a5d9621e4b7c43ba88134fabb4257  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
-  "7758c897f92125fde9a0ac8327d1f8a68480febebbef41c97ba3e416c3db212a  GoFips140Lean/Go/Analysis.lean"
+  "77688a09fad65b97d061f46cccd88a00a5d406fb35622276780c2920abafcb8e  GoFips140Lean/Go/Analysis.lean"
   "2f8138648fe04d843bee86837cfc7b610e1e724b0ceba26591b134d31d67e17f  GoFips140Lean/Go/Program.lean"
-  "46bbf8fc4f6c6b90839466f10a43768369f6279d53679c09c131126f566808fc  GoFips140Lean/Go/Lower.lean"
+  "561d601249c0f9f0a2663ffd7f8e35ba27605b83281b1647b9a25847f271a1b3  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

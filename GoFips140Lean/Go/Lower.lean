@@ -2388,6 +2388,10 @@ def stmtReads : GoStmt → List GoExpr
   | .forRange _ _ e _ => [e]
   | .brkIf c => [c]
   | .brk | .varDeclHeap _ _ => []
+  -- A general `if` and a condition loop: the condition, and not the
+  -- statements under them, which `stmtMentions` walks. Nothing lowers to
+  -- either yet.
+  | .ifElse c _ _ | .forCond c _ => [c]
 
 /-- Is the statement a call? -/
 def isCallStmt : GoStmt → Bool
@@ -2534,6 +2538,8 @@ def stmtMentions (x : String) : GoStmt → Bool
   | .forCount j b body => j == x || b.vars.contains x || stmtsMention x body
   | .forRange j y e body =>
       j == x || y == some x || e.vars.contains x || stmtsMention x body
+  | .ifElse c t e => c.vars.contains x || stmtsMention x t || stmtsMention x e
+  | .forCond c body => c.vars.contains x || stmtsMention x body
   | s => (stmtReads s).any (fun e => e.vars.contains x) || s.assigned.contains x
       || s.declared.contains x
 
@@ -3135,6 +3141,8 @@ def promoteS (h : List String) : GoStmt → GoStmt
   | .store2 p1 p2 e1 e2 => .store2 (promoteP h p1) (promoteP h p2) (promoteE h e1) (promoteE h e2)
   | .copyTo lhs d s => .copyTo (lhs.map (promoteP h)) (promoteE h d) (promoteE h s)
   | .varDeclHeap x t => .varDeclHeap x t
+  | .ifElse c t e => .ifElse (promoteE h c) (promoteL h t) (promoteL h e)
+  | .forCond c body => .forCond (promoteE h c) (promoteL h body)
 
 /-- `promoteS` over a statement list. -/
 def promoteL (h : List String) : List GoStmt → List GoStmt
@@ -3151,6 +3159,8 @@ def arrayDecls : GoStmt → List String
   | .varDecl x (.array _ _) => [x]
   | .forCount _ _ body => arrayDeclsList body
   | .forRange _ _ _ body => arrayDeclsList body
+  | .ifElse _ t e => arrayDeclsList t ++ arrayDeclsList e
+  | .forCond _ body => arrayDeclsList body
   | _ => []
 
 /-- `arrayDecls` over a statement list. -/
@@ -3168,6 +3178,8 @@ def structDecls : GoStmt → List String
   | .varDecl x (.strct _) => [x]
   | .forCount _ _ body => structDeclsList body
   | .forRange _ _ _ body => structDeclsList body
+  | .ifElse _ t e => structDeclsList t ++ structDeclsList e
+  | .forCond _ body => structDeclsList body
   | _ => []
 
 /-- `structDecls` over a statement list. -/

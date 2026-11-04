@@ -72,3 +72,9 @@ open Go in
 -- names and messages are JSON-quoted
 open Go in
 #guard (GoStmt.ifPanic (.lit 1) "a\"b\\c\nd").toSexp = "(ifpanic (lit 1) \"a\\\"b\\\\c\\nd\")"
+-- a general `if` prints both branches, and a condition loop its body
+open Go in
+#guard (GoStmt.ifElse (.var "c") [.brk] []).toSexp = "(ifelse (var \"c\") ((break)) ())"
+open Go in
+#guard (GoStmt.forCond (.var "c") [.retVoid, .brk]).toSexp
+  = "(forcond (var \"c\") ((retvoid) (break)))"

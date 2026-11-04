@@ -64,6 +64,8 @@ partial def calleesS : GoStmt → List String
   | .callTo _ f _ => [f]
   | .forCount _ _ body => body.flatMap calleesS
   | .forRange _ _ _ body => body.flatMap calleesS
+  | .ifElse _ t e => t.flatMap calleesS ++ e.flatMap calleesS
+  | .forCond _ body => body.flatMap calleesS
   | _ => []
 
 /-- `l` with each repeat after the first left out. -/

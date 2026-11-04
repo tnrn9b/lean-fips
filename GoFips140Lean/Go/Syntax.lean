@@ -505,6 +505,13 @@ inductive GoStmt where
   /-- `var x T` for a local whose address reaches a slice: its value lives in
       a fresh heap cell, and `x` is bound to a pointer to that cell. -/
   | varDeclHeap (x : String) (t : GoType)
+  /-- `if c { t } else { e }`, with any statements in either branch; an `if`
+      with no `else` has `e = []`. Each branch is a block: what it declares
+      is gone after it. -/
+  | ifElse (c : GoExpr) (t e : List GoStmt)
+  /-- `for c { body }`: a condition loop, `c` tested before each iteration.
+      It runs under loop fuel; see Go/Semantics.lean. -/
+  | forCond (c : GoExpr) (body : List GoStmt)
   deriving Repr
 
 /-! ### `DecidableEq GoStmt`
@@ -661,6 +668,26 @@ def GoStmt.eqDec : (a b : GoStmt) → Decidable (a = b)
         exact decidable_of_iff (x = x' ∧ t = t')
           ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
            fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
+      all_goals exact isFalse nofun
+  | .ifElse c t e, b => by
+      cases b
+      case ifElse c' t' e' =>
+        exact
+          match decEq c c', GoStmt.eqDecList t t', GoStmt.eqDecList e e' with
+          | isTrue h1, isTrue h2, isTrue h3 =>
+              isTrue (by subst h1 h2 h3; rfl)
+          | isFalse h, _, _ => isFalse (by intro q; injection q with q1 q2 q3; exact h q1)
+          | _, isFalse h, _ => isFalse (by intro q; injection q with q1 q2 q3; exact h q2)
+          | _, _, isFalse h => isFalse (by intro q; injection q with q1 q2 q3; exact h q3)
+      all_goals exact isFalse nofun
+  | .forCond c body, b => by
+      cases b
+      case forCond c' body' =>
+        exact
+          match decEq c c', GoStmt.eqDecList body body' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro q; injection q with q1 q2; exact h q1)
+          | _, isFalse h => isFalse (by intro q; injection q with q1 q2; exact h q2)
       all_goals exact isFalse nofun
 
 def GoStmt.eqDecList : (as bs : List GoStmt) → Decidable (as = bs)

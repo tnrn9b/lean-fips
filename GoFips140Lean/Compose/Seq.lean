@@ -45,7 +45,8 @@ open Go
 /-- Not a return, a break or a loop, and not a call. -/
 def stmtStraight : GoStmt → Bool
   | .ifReturn _ _ | .ret _ | .retVoid | .brk | .brkIf _
-  | .forCount _ _ _ | .forRange _ _ _ _ | .call _ _ | .callTo _ _ _ => false
+  | .forCount _ _ _ | .forRange _ _ _ _ | .call _ _ | .callTo _ _ _
+  | .ifElse _ _ _ | .forCond _ _ => false
   | .varDecl _ _ | .define _ _ | .assign _ _ | .assignIdx _ _ _ | .compound _ _ _
   | .ifPanic _ _ | .store _ _ | .tuple _ _ _ | .store2 _ _ _ _ | .copyTo _ _ _
   | .varDeclHeap _ _ => true
@@ -546,6 +547,7 @@ theorem evalStmt_over {R : List GoExpr} {W : List String} {st st' : State}
   | .ifReturn _ _, h | .ifPanic _ _, h | .forCount _ _ _, h | .ret _, h | .retVoid, h
   | .store _ _, h | .call _ _, h | .callTo _ _ _, h | .brk, h | .brkIf _, h
   | .forRange _ _ _ _, h | .store2 _ _ _ _, h | .copyTo _ _ _, h | .varDeclHeap _ _, h
+  | .ifElse _ _ _, h | .forCond _ _, h
   | .tuple [] _ _, h | .tuple [_] _ _, h | .tuple (_ :: _ :: _ :: _) _ _, h =>
     simp [stmtOver] at h
 

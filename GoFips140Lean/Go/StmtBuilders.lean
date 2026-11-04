@@ -1186,6 +1186,8 @@ mutual
     hides. -/
 def containsReject : GoStmt → Bool
   | .forCount _ _ body => containsRejectList body
+  | .ifElse _ t e => containsRejectList t || containsRejectList e
+  | .forCond _ body => containsRejectList body
   | s => s == rejectStmt
 
 /-- `containsReject` over a statement list. -/

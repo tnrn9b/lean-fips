@@ -75,6 +75,12 @@
       arguments — `evalRhs`;
     * how `break`, and the conditional `if c { break }`, leave exactly one
       loop — `Flow`;
+    * how a general `if c { … } else { … }` scopes its branches, and how a
+      condition loop `for c { … }` re-tests its condition and runs under
+      LOOP FUEL, stopping with `GoPanic.outOfFuel` (never a value) when the
+      fuel is spent; the fuel is a parameter of the statement evaluator
+      with a default — `evalStmt`'s `ifElse` and `forCond` cases, `iterCond`,
+      and "The condition loop and its loop fuel" under "Termination";
     * how `range` fixes its count and what its second variable sees, and
       the order of a two-target assignment — `evalStmt`'s `forRange` and
       `store2` cases;
@@ -1429,8 +1435,10 @@ def scopeOut (outerLen : Nat) (env : List (String × GoValue)) :
 
 /-! ## Termination
 
-  **The counted loop is the only thing in this file that is not obviously
-  terminating, and it is made structural rather than well-founded.**
+  **The loops are the only things in this file that are not obviously
+  terminating, and they are made structural rather than well-founded.** The
+  counted loop is described first; the condition loop, which is the one that
+  needs fuel that can run out, after it.
 
   The naive shape — a mutual group of `evalStmt`, `evalStmtList` and a loop
   function recursing on `Nat` fuel — is not structurally recursive on any one
@@ -1448,8 +1456,34 @@ def scopeOut (outerLen : Nat) (env : List (String × GoValue)) :
   structurally on `Nat` alone, and neither needs `termination_by`, `partial`,
   or a fuel argument that could run out.
 
-  The fuel is exactly the bound, so it never runs out: there is no "out of
-  fuel" result, and `evalStmts` has no third outcome to be silent about. -/
+  For the counted loop the fuel is exactly the bound, so it never runs out:
+  a `forCount` or `forRange` never gives an "out of fuel" result.
+
+  ### The condition loop and its loop fuel
+
+  `forCond c body`, Go's `for c { body }`, has no bound to count: Go runs it
+  until `c` is false, which may be never. It is made total the same way, by
+  `iterCond` below, a structural recursion on a `Nat` defined before the
+  mutual group and handed a step that calls `evalStmtList body`. That `Nat`
+  is the LOOP FUEL, and here it can run out: each iteration spends one unit,
+  and when the condition is still true with no unit left, evaluation stops
+  with `GoPanic.outOfFuel` (Go/Value.lean), the outcome a call already gives
+  when the call fuel is spent. It is an error, never a value: it says
+  nothing about what the Go program does, only that more fuel is needed. A
+  loop that runs `k` iterations succeeds with `k` units or more and stops
+  with `.outOfFuel` with fewer; with enough fuel the result is Go's.
+
+  WHERE THE LOOP FUEL COMES FROM (a decision of this file): it is a
+  PARAMETER, `fuel`, of `evalStmt`, `evalStmtList` and `evalStmts`, placed
+  after `calls` and defaulting to `defaultLoopFuel` (2^32). It is passed
+  unchanged into every nested statement list, so each `forCond` that runs
+  is given the whole `fuel` afresh, nested ones included: it bounds the
+  iterations of each loop run, not a total over the run. It is not a field
+  of `State`, so no state changes when a loop runs and every statement but
+  `forCond` ignores it; and it is not the call fuel, which `Calls`
+  (Go/Program.lean) keeps to itself. A caller that names no fuel gets the
+  default, which is how `runFn` and the program runner of Go/Program.lean
+  run: they pass none. -/
 
 /-- Run `step` `n` times from state `st`, threading the state and passing the
     iteration index, which starts at `k`. Stops early on a `return`; a panic
@@ -1467,6 +1501,35 @@ def iterate (step : Nat → State → Except GoPanic (State × Flow))
       | (st', .returned v) => .ok (st', .returned v)
       | (st', .fallthrough) => iterate step (k + 1) n st'
       | (st', .broke) => .ok (st', .broke)
+
+/-- The loop fuel a condition loop is given when the caller names none:
+    2^32 iterations. See "The condition loop and its loop fuel" above. -/
+def defaultLoopFuel : Nat := 2 ^ 32
+
+/-- Run a condition loop with `n` units of loop fuel from state `st`: test
+    `cond`; when it is false the loop is done, with the state as it is; when
+    it is true, run `step`, spending one unit, and go round again. Stops
+    early on a `return` or a `break`, as `iterate` does; a panic, or a
+    condition that is not a `bool`, propagates through the `Except`. With the
+    condition true and no fuel left it gives `GoPanic.outOfFuel`, never a
+    value.
+
+    The condition is tested BEFORE the fuel is: a loop whose condition is
+    false needs no fuel to finish, so a loop that runs `k` iterations needs
+    exactly `k` units. Structurally recursive on `n`, and generic in `cond`
+    and `step`, for the same reason as `iterate`. -/
+def iterCond (cond : State → Except GoPanic Bool)
+    (step : State → Except GoPanic (State × Flow)) :
+    Nat → State → Except GoPanic (State × Flow)
+  | 0, st => do
+      if ← cond st then .error .outOfFuel else .ok (st, .fallthrough)
+  | n + 1, st => do
+      if ← cond st then
+        match ← step st with
+        | (st', .returned v) => .ok (st', .returned v)
+        | (st', .fallthrough) => iterCond cond step n st'
+        | (st', .broke) => .ok (st', .broke)
+      else .ok (st, .fallthrough)
 
 /-! ## The statement evaluator
 
@@ -1665,7 +1728,7 @@ def writeResult (st : State) (lhs : Option GoPlace) (q : Option Loc)
 
 /-- Is this statement a loop, the statement a `break` leaves? -/
 def GoStmt.isLoop : GoStmt → Bool
-  | .forCount _ _ _ | .forRange _ _ _ _ => true
+  | .forCount _ _ _ | .forRange _ _ _ _ | .forCond _ _ => true
   | _ => false
 
 mutual
@@ -1673,23 +1736,25 @@ mutual
 /-- Execute one Go statement. `Flow` says whether control fell through or
     returned; `Except GoPanic` carries a `panic(...)` from the Go source
     (`.msg`) and the fragment's refusals (`.typeError`) as described at the
-    top of this section. `calls` runs call statements; see `Calls`. -/
+    top of this section. `calls` runs call statements; see `Calls`. `fuel`
+    is the loop fuel each condition loop (`forCond`) is given; see
+    "Termination". -/
 def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
-    Except GoPanic (State × Flow)
+    (fuel : Nat := defaultLoopFuel) → Except GoPanic (State × Flow)
   -- `var x T`: Go's zero value for `T`. A slice type is refused; see `zeroVal`.
-  | .varDecl x t, _ => do
+  | .varDecl x t, _, _ => do
       let v ← reqVal (zeroVal t)
       .ok ({ st with env := (x, v) :: st.env }, .fallthrough)
   -- `x := e`: a new binding, shadowing any existing `x`, as Go's `:=` does.
   -- `e` is a whole right-hand side, so it may be `new(T)` or a package
   -- variable (`evalRhs`).
-  | .define x e, _ => do
+  | .define x e, _, _ => do
       let (v, st) ← reqVal (evalRhs st e)
       let v ← reqNoPtr v
       .ok ({ st with env := (x, v) :: st.env }, .fallthrough)
   -- `x = e`: update in place; refused if `x` is not already bound, which Go
   -- rejects at compile time.
-  | .assign x e, _ => do
+  | .assign x e, _, _ => do
       let (v, st) ← reqVal (evalRhs st e)
       let v ← reqNoPtr v
       let env ← reqVal (envSet st.env x v)
@@ -1699,7 +1764,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
   -- as it would to the spelled-out assignment and there is no second copy of
   -- it. Go evaluates the left operand once; `.var x` is a pure lookup, so
   -- that is automatic.
-  | .compound op x e, _ => do
+  | .compound op x e, _, _ => do
       let v ← reqVal (evalExpr st (.bin op (.var x) e))
       let env ← reqVal (envSet st.env x v)
       .ok ({ st with env := env }, .fallthrough)
@@ -1708,7 +1773,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
   -- aliasing observable (aliasing). Only `byte` elements
   -- exist in the fragment. An out-of-range index is refused rather than
   -- fabricated, matching `evalExpr`'s treatment of a read.
-  | .assignIdx s i e, _ => do
+  | .assignIdx s i e, _, _ => do
       let sv ← reqVal (evalExpr st s)
       let n ← reqVal (natOperand i (evalExpr st i))
       let v ← reqVal (evalExpr st e)
@@ -1728,7 +1793,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
   -- `if c { return e }`. The condition must be a `bool`: Go has no truthiness,
   -- and the comparisons already yield `GoValue.bool`. A numeric condition
   -- is an error, NOT a falsy value.
-  | .ifReturn c e, _ => do
+  | .ifReturn c e, _, _ => do
       match ← reqVal (evalExpr st c) with
       | .bool true => do
           let v ← reqRet st (← reqVal (evalExpr st e))
@@ -1739,12 +1804,12 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
   -- never a return value: the panic is MODELLED behaviour, so a caller can
   -- prove what the Go function does on a length mismatch instead of having to
   -- assume it never happens.
-  | .ifPanic c msg, _ => do
+  | .ifPanic c msg, _, _ => do
       match ← reqVal (evalExpr st c) with
       | .bool true => .error (.msg msg)
       | .bool false => .ok (st, .fallthrough)
       | _ => .error .typeError
-  | .forCount i bound body, calls =>
+  | .forCount i bound body, calls, fuel =>
       -- The bound-evaluated-once guard: refuses a body that could move the
       -- bound either by rebinding a name it reads or by writing a backing
       -- array it reads. Static, and checked BEFORE the bound is evaluated,
@@ -1758,20 +1823,20 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
         iterate (fun k stk => do
             let stIn : State :=
               { stk with env := (i, GoValue.i64 (Int64.ofNat k)) :: stk.env }
-            let (stOut, fl) ← evalStmtList stIn body calls
+            let (stOut, fl) ← evalStmtList stIn body calls fuel
             -- Cut the iteration's own bindings, `i` included, back off.
             .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl))
           0 n st
-  | .ret e, _ => do
+  | .ret e, _, _ => do
       let v ← reqRet st (← reqVal (evalExpr st e))
       .ok (st, .returned (some v))
-  | .retVoid, _ => .ok (st, .returned none)
+  | .retVoid, _, _ => .ok (st, .returned none)
   -- `p = e`: write to the location `p` names, which may be in a caller's
   -- frame or a heap cell when `p` goes through a pointer. The value keeps
   -- the location's type; see the "Locations" section. `e` is a whole
   -- right-hand side (`evalRhs`); an allocation changes only the heap, which
   -- no place's operands read, so `p` resolves the same before or after it.
-  | .store p e, _ => do
+  | .store p e, _, _ => do
       let (v, st) ← reqVal (evalRhs st e)
       let v ← reqNoPtr v
       let q ← reqVal (resolvePlace st p)
@@ -1785,7 +1850,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
   -- two results written: `x, c = bits.Add64(x, y, c)` uses the old `x` and
   -- `c`, and `i, a[i] = ...` writes the old `a[i]`. Exactly two targets,
   -- since each of the three functions has two results.
-  | .tuple lhs b args, _ => do
+  | .tuple lhs b args, _, _ => do
       let vs ← reqVal (u64Args st args)
       let r ← reqVal (applyBuiltin b vs)
       let qs ← reqVal (resolveTargets st lhs)
@@ -1797,7 +1862,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
       | _ => .error .typeError
   -- `f(args)`: the arguments are evaluated in the caller's state and `calls`
   -- runs the callee; see `Calls`. Any value the callee returns is discarded.
-  | .call f args, calls => do
+  | .call f args, calls, _ => do
       let vs ← reqVal (evalArgs st args)
       let (_, st') ← calls f vs st
       .ok (st', .fallthrough)
@@ -1806,7 +1871,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
   -- package variables are allowed, `evalRhsArgs`) and the left-hand side's
   -- operands resolved, then the call runs and its result is written
   -- (`writeResult`). `none` on the left discards the result.
-  | .callTo lhs f args, calls => do
+  | .callTo lhs f args, calls, _ => do
       let (vs, st1) ← reqVal (evalRhsArgs st args)
       let q ← reqVal (match lhs with
         | none => some none
@@ -1815,9 +1880,9 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
       let st3 ← writeResult st2 lhs q r
       .ok (st3, .fallthrough)
   -- `break`. See `Flow` on how it leaves exactly the innermost loop.
-  | .brk, _ => .ok (st, .broke)
+  | .brk, _, _ => .ok (st, .broke)
   -- `if c { break }`. The condition must be a `bool`, as for `ifReturn`.
-  | .brkIf c, _ => do
+  | .brkIf c, _, _ => do
       match ← reqVal (evalExpr st c) with
       | .bool true => .ok (st, .broke)
       | .bool false => .ok (st, .fallthrough)
@@ -1831,7 +1896,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
   -- 1.22 and later, the loop variables are fresh in each iteration, so
   -- an assignment to one in the body does not change the iterations. No
   -- bound check is needed: the count cannot move once fixed.
-  | .forRange i x e body, calls => do
+  | .forRange i x e body, calls, fuel => do
       let ev ← reqVal (evalExpr st e)
       let n ← reqVal (rangeLen ev)
       iterate (fun k stk => do
@@ -1841,7 +1906,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
             | some y => do
                 let w ← reqNoPtr (← reqVal (rangeElem ev k stk))
                 .ok ((y, w) :: ienv)
-          let (stOut, fl) ← evalStmtList { stk with env := env } body calls
+          let (stOut, fl) ← evalStmtList { stk with env := env } body calls fuel
           .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl))
         0 n st
   -- `p1, p2 = e1, e2`. Go's two phases, as for `tuple`: both places are
@@ -1850,7 +1915,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
   -- `v[i], v[j] = v[j], v[i]` swaps, and `i, v[i] = …` writes the old
   -- `v[i]`. Each value is refused if it holds a frame pointer, as for
   -- `store`.
-  | .store2 p1 p2 e1 e2, _ => do
+  | .store2 p1 p2 e1 e2, _, _ => do
       let q1 ← reqVal (resolvePlace st p1)
       let q2 ← reqVal (resolvePlace st p2)
       let v1 ← reqNoPtr (← reqVal (evalExpr st e1))
@@ -1862,7 +1927,7 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
   -- first, as for `callTo`, then the copy is made (`copyVal`, which reads
   -- every source element before writing any) and the count, an `int`, is
   -- written as a call's result is (`writeResult`).
-  | .copyTo lhs d s, _ => do
+  | .copyTo lhs d s, _, _ => do
       let q ← reqVal (match lhs with
         | none => some none
         | some p => (resolvePlace st p).map some)
@@ -1874,25 +1939,57 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
   -- `var x T` for a local declared on the heap: `T`'s zero value goes in a
   -- fresh cell, and `x` is bound to a pointer to it. So `&x` is that heap
   -- pointer, and a slice of `x` is a heap slice that outlives the frame.
-  | .varDeclHeap x t, _ => do
+  | .varDeclHeap x t, _, _ => do
       let v ← reqVal (zeroVal t)
       .ok ({ st with env := (x, .hptr st.heap.length []) :: st.env,
                      heap := st.heap ++ [v] }, .fallthrough)
+  -- `if c { t } else { e }`. The condition must be a `bool`, as for
+  -- `ifReturn`; it is evaluated once, and exactly one branch runs. A branch
+  -- is a block: what it declares is cut back off after it (`scopeOut`), and
+  -- what it assigns to outer names survives. A `return` or `break` in a
+  -- branch leaves the `if` with it, and goes on to the enclosing list: an
+  -- `if` is not a loop, so a `break` in it leaves the loop around it.
+  | .ifElse c t e, calls, fuel => do
+      match ← reqVal (evalExpr st c) with
+      | .bool true => do
+          let (stOut, fl) ← evalStmtList st t calls fuel
+          .ok ({ stOut with env := scopeOut st.env.length stOut.env }, fl)
+      | .bool false => do
+          let (stOut, fl) ← evalStmtList st e calls fuel
+          .ok ({ stOut with env := scopeOut st.env.length stOut.env }, fl)
+      | _ => .error .typeError
+  -- `for c { body }`. Unlike `forCount`, the condition is evaluated afresh
+  -- before EVERY iteration, in the state the previous iteration left, as Go
+  -- evaluates it, so no static check on the body is needed. It must be a
+  -- `bool`. Each iteration is a block, cut back as `forCount`'s are, and
+  -- spends one unit of loop fuel (`iterCond`); with none left and the
+  -- condition still true, evaluation stops with `.outOfFuel`, never a
+  -- value. A `break` leaves this loop (`GoStmt.isLoop`).
+  | .forCond c body, calls, fuel =>
+      iterCond
+        (fun stk => do
+          match ← reqVal (evalExpr stk c) with
+          | .bool b => .ok b
+          | _ => .error .typeError)
+        (fun stk => do
+          let (stOut, fl) ← evalStmtList stk body calls fuel
+          .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl))
+        fuel st
 
 /-- Execute statements in order, stopping at the first `return`. A panic
     propagates and nothing after it runs. -/
 def evalStmtList (st : State) : List GoStmt → (calls : Calls := Calls.none) →
-    Except GoPanic (State × Flow)
-  | [], _ => .ok (st, .fallthrough)
-  | s :: rest, calls => do
-      match ← evalStmt st s calls with
+    (fuel : Nat := defaultLoopFuel) → Except GoPanic (State × Flow)
+  | [], _, _ => .ok (st, .fallthrough)
+  | s :: rest, calls, fuel => do
+      match ← evalStmt st s calls fuel with
       | (st', .returned v) => .ok (st', .returned v)
-      | (st', .fallthrough) => evalStmtList st' rest calls
+      | (st', .fallthrough) => evalStmtList st' rest calls fuel
       -- A loop that a `break` left: the list carries on after it. Any other
       -- statement reporting `broke` is the `break` itself, which leaves the
       -- list.
       | (st', .broke) =>
-          if s.isLoop then evalStmtList st' rest calls else .ok (st', .broke)
+          if s.isLoop then evalStmtList st' rest calls fuel else .ok (st', .broke)
 
 end
 
@@ -1902,9 +1999,10 @@ end
     that it hit a bare `return`. Those are the same thing at a function
     boundary — neither produces a value — so `Flow`'s distinction between them
     is collapsed here and does not leak into the interface. -/
-def evalStmts (st : State) (ss : List GoStmt) (calls : Calls := Calls.none) :
+def evalStmts (st : State) (ss : List GoStmt) (calls : Calls := Calls.none)
+    (fuel : Nat := defaultLoopFuel) :
     Except GoPanic (State × Option GoValue) := do
-  match ← evalStmtList st ss calls with
+  match ← evalStmtList st ss calls fuel with
   | (st', .fallthrough) => .ok (st', none)
   | (st', .returned v) => .ok (st', v)
   -- A `break` outside any loop. Lowering never emits one; it is refused.
