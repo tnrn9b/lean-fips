@@ -103,3 +103,5 @@ import GoFips140Lean.Gate.P521Points
 import GoFips140Lean.Gate.P224Points
 import GoFips140Lean.Gate.P256PointAny
 import GoFips140Lean.Gate.P224PointAny
+import GoFips140Lean.Gate.P384PointAny
+import GoFips140Lean.Gate.P521PointAny

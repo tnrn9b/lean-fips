@@ -1370,7 +1370,9 @@ private def hP0 : List GoValue := hP (10, []) (2, [])
   * The fragment check `FragPtProg` assembled from checks of the parts of a
     literal callee list (`FragPtProg.of_parts`), so that each part can be a
     kernel check of its own: a curve whose whole-list check would hold too
-    many large bodies at once checks them a few at a time.
+    many large bodies at once checks them a few at a time. A part may also
+    come from the field layer's check of the same body
+    (`fragPtSub_of_fragS`), so that a large fiat body is checked only once.
   * Operand lists of a given length (`aptList1`, `aptList2`, `aptList3`),
     for any limb count.
   * The cells the nistec `Add` and `Double` bodies make (`rcbAddCells`,
@@ -1407,6 +1409,44 @@ theorem FragPtProg.of_parts {prog : Program} {bname : String} {names : List Stri
   have h' := fragPtSub_flatten h
   rw [hn] at h'
   exact h'
+
+/-- A right-hand side of the field code is one of the point code. -/
+theorem fragPtA_of_fragE {bname : String} {e : GoExpr} (h : fragE e = true) :
+    fragPtA bname e = true := by
+  cases e <;> simp_all [fragPtA, fragE]
+
+/-- A statement of the field code, its calls among `names1`, is one of the
+    point code with its calls among `names2`, when `names2` holds every name
+    of `names1`. -/
+theorem fragPt_of_fragS {bname : String} {names1 names2 : List String}
+    (hsub : ∀ g, names1.contains g = true → names2.contains g = true) {s : GoStmt}
+    (h : fragS names1 s = true) : fragPt bname names2 s = true := by
+  cases s
+  case define x e => exact fragPtA_of_fragE h
+  case call f args =>
+    simp only [fragS, Bool.and_eq_true] at h
+    simp only [fragPt, fragS, Bool.and_eq_true]
+    exact ⟨hsub f h.1, h.2⟩
+  case callTo lhs f args => simp [fragS] at h
+  case varDecl x t => cases t <;> first | rfl | simp [fragS] at h
+  all_goals exact h
+
+/-- **A part from the field layer's check.** A function whose body the field
+    layer has checked (`fragS`, calls among `names1`, in a program `link`
+    that agrees with `prog` on it) passes the point check, calls among any
+    `names2` holding `names1`. The large fiat bodies are checked once, by the
+    field layer, and not again here. -/
+theorem fragPtSub_of_fragS {prog link : Program} {bname : String} {names1 names2 : List String}
+    {f : String} (hl : link.lookup f = prog.lookup f) (hsub : names1.all names2.contains = true)
+    (h : ∃ fn, link.lookup f = some fn ∧ fn.body.all (fragS names1) = true) :
+    fragPtSub prog bname names2 [f] = true := by
+  have hs : ∀ g, names1.contains g = true → names2.contains g = true := fun g hg =>
+    (List.all_eq_true.mp hsub) g (by simpa using hg)
+  obtain ⟨fn, hfn, hb⟩ := h
+  rw [hl] at hfn
+  simp only [fragPtSub, List.all_cons, List.all_nil, Bool.and_true, hfn]
+  rw [List.all_eq_true] at hb ⊢
+  exact fun s hs' => fragPt_of_fragS hs (hb s hs')
 
 theorem aptList1 {n : Nat} {ops : List (APt n)} (h : ops.length = 1) : ∃ a, ops = [a] := by
   rcases ops with _ | ⟨a, _ | ⟨_, _⟩⟩

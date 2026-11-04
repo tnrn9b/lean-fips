@@ -864,6 +864,11 @@ THEOREMS=(
   # a given length.
   "Go.Compose.fragPtSub_flatten"
   "Go.Compose.FragPtProg.of_parts"
+  # A part of the fragment check from the field layer's check of the same
+  # body.
+  "Go.Compose.fragPtA_of_fragE"
+  "Go.Compose.fragPt_of_fragS"
+  "Go.Compose.fragPtSub_of_fragS"
   "Go.Compose.aptList1"
   "Go.Compose.aptList2"
   "Go.Compose.aptList3"
@@ -2283,6 +2288,74 @@ THEOREMS=(
   "Go.Gate.P224PointAny.pcDouble"
   "Go.Gate.P224PointAny.pcSelect"
   "Go.Gate.P224PointAny.p224PointStubs_sound"
+  # The P-384 point functions from any state (Gate/P384PointAny.lean): the
+  # fragment check in five parts (three kernel checks, the fiat multiply and
+  # square from the field layer's check of their bodies), the canonical runs
+  # over a free store and free globals with the cells each run makes, each
+  # function's PointCanon, and the soundness of the three P-384 point stubs.
+  "Go.Gate.P384PointAny.p384_fragPt_points"
+  "Go.Gate.P384PointAny.fragOne_body"
+  "Go.Gate.P384PointAny.p384_fragPt_mul"
+  "Go.Gate.P384PointAny.p384_fragPt_addSub"
+  "Go.Gate.P384PointAny.p384_fragPt_square"
+  "Go.Gate.P384PointAny.p384_fragPt_select"
+  "Go.Gate.P384PointAny.p384_fragPtProg"
+  "Go.Gate.P384PointAny.add_canon_lit"
+  "Go.Gate.P384PointAny.add_canon"
+  "Go.Gate.P384PointAny.add_alias_canon_lit"
+  "Go.Gate.P384PointAny.add_alias_canon"
+  "Go.Gate.P384PointAny.add_alias_left_canon_lit"
+  "Go.Gate.P384PointAny.add_alias_left_canon"
+  "Go.Gate.P384PointAny.add_alias_right_canon_lit"
+  "Go.Gate.P384PointAny.add_alias_right_canon"
+  "Go.Gate.P384PointAny.double_canon_lit"
+  "Go.Gate.P384PointAny.double_canon"
+  "Go.Gate.P384PointAny.double_alias_canon_lit"
+  "Go.Gate.P384PointAny.double_alias_canon"
+  "Go.Gate.P384PointAny.select0_canon_lit"
+  "Go.Gate.P384PointAny.select1_canon_lit"
+  "Go.Gate.P384PointAny.select_canon"
+  "Go.Gate.P384PointAny.select_alias0_canon_lit"
+  "Go.Gate.P384PointAny.select_alias1_canon_lit"
+  "Go.Gate.P384PointAny.select_alias_canon"
+  "Go.Gate.P384PointAny.pcAdd"
+  "Go.Gate.P384PointAny.pcDouble"
+  "Go.Gate.P384PointAny.pcSelect"
+  "Go.Gate.P384PointAny.p384PointStubs_sound"
+  # The P-521 point functions from any state (Gate/P521PointAny.lean): the
+  # fragment check in five parts (three kernel checks, the fiat multiply and
+  # square from the field layer's check of their bodies), the canonical runs
+  # over a free store and free globals with the cells each run makes, each
+  # function's PointCanon, and the soundness of the three P-521 point stubs.
+  "Go.Gate.P521PointAny.p521_fragPt_points"
+  "Go.Gate.P521PointAny.fragOne_body"
+  "Go.Gate.P521PointAny.p521_fragPt_mul"
+  "Go.Gate.P521PointAny.p521_fragPt_addSub"
+  "Go.Gate.P521PointAny.p521_fragPt_square"
+  "Go.Gate.P521PointAny.p521_fragPt_select"
+  "Go.Gate.P521PointAny.p521_fragPtProg"
+  "Go.Gate.P521PointAny.add_canon_lit"
+  "Go.Gate.P521PointAny.add_canon"
+  "Go.Gate.P521PointAny.add_alias_canon_lit"
+  "Go.Gate.P521PointAny.add_alias_canon"
+  "Go.Gate.P521PointAny.add_alias_left_canon_lit"
+  "Go.Gate.P521PointAny.add_alias_left_canon"
+  "Go.Gate.P521PointAny.add_alias_right_canon_lit"
+  "Go.Gate.P521PointAny.add_alias_right_canon"
+  "Go.Gate.P521PointAny.double_canon_lit"
+  "Go.Gate.P521PointAny.double_canon"
+  "Go.Gate.P521PointAny.double_alias_canon_lit"
+  "Go.Gate.P521PointAny.double_alias_canon"
+  "Go.Gate.P521PointAny.select0_canon_lit"
+  "Go.Gate.P521PointAny.select1_canon_lit"
+  "Go.Gate.P521PointAny.select_canon"
+  "Go.Gate.P521PointAny.select_alias0_canon_lit"
+  "Go.Gate.P521PointAny.select_alias1_canon_lit"
+  "Go.Gate.P521PointAny.select_alias_canon"
+  "Go.Gate.P521PointAny.pcAdd"
+  "Go.Gate.P521PointAny.pcDouble"
+  "Go.Gate.P521PointAny.pcSelect"
+  "Go.Gate.P521PointAny.p521PointStubs_sound"
 )
 
 # ---------------------------------------------------------------------------
