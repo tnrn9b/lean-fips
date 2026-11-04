@@ -31,7 +31,16 @@ standard library. Proved for all inputs:
   prime p > 3 for which the curve's cubic has no root, and on certificates,
   checked in the kernel, that the four NIST primes are prime and their
   cubics root-free. Associativity of the addition (that the points form a
-  group) is not proved.
+  group) is not proved;
+- those point functions called from any state, with other frames below the
+  call, the points anywhere in the heap (table entries included) and other
+  package variables bound: stubs proved sound for every state give the
+  limb-level results the theorems above are about, and exactly the cells
+  the body makes, whenever the points, their cells and the b cell overlap
+  only as one of the aliasing patterns above (`p.Add(p, t)` and the like),
+  `_pNNNB` holds b, and the operands are below p.
+  Other calls run the function's body, and nothing is claimed about them.
+  Scalar multiplication has no theorem.
 
 The theorems are about functional correctness only; constant-time behaviour
 is out of scope. The other functions of the Phase 1 set are refused or

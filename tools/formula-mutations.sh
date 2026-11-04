@@ -2,9 +2,10 @@
 # Planted bugs in the specification of the nistec point functions, in the
 # statements about them, in the P-521 field multiply they rest on, and in the
 # certificates that the four NIST primes are prime and their cubics have no
-# root, each of which a proof, and a second check, must catch.
+# root, each of which a proof, and a second check, must catch; and in the
+# point calls from any state, which their guards must catch.
 #
-# Each bug is checked twice.
+# Each bug but the point-call bugs is checked twice.
 #
 # 1. The build. The bug is planted in a copy of the repository, made with
 #    its build directory (copy-on-write where the file system allows it), and
@@ -18,12 +19,13 @@
 #    - `lake build M`, for the bugs in the specification's algorithms and in
 #      P-256's `select_correct`, whose proofs (`grind`, tactics) are not
 #      decisions;
-#    - for the P-521 bugs, the changed b of `c256` and `c521` and the
-#      certificate bugs, `lake env lean -M 6000` on the module's file cut
-#      off after the expected declaration (any module the bug is planted in
-#      rebuilt first with `lake build`). Lean goes on elaborating after a
-#      failing `#guard`, so a later `kernel_rfl` or `decide` would be handed
-#      a false claim, and one such check has been measured past 7 GB.
+#    - for the P-521 bugs, the changed b of `c256` and `c521`, the
+#      certificate bugs and the point-call bugs, `lake env lean -M 6000` on
+#      the module's file cut off after the expected declaration (any module
+#      the bug is planted in rebuilt first with `lake build`). Lean goes on
+#      elaborating after a failing `#guard`, so a later `kernel_rfl` or
+#      `decide` would be handed a false claim, and one such check has been
+#      measured past 7 GB.
 #      Cutting the file keeps every later declaration out of the run; where
 #      the declaration is a `kernel_rfl` or a `by decide` behind its guard,
 #      the cut is before it, so the false check is never run. `-M 6000` caps
@@ -55,6 +57,11 @@
 #      from the generator and run on the certificate built from
 #      tools/certs/*.json with the same bug. It is caught when they accept
 #      the unchanged certificate and reject the planted one.
+#    - the point-call bugs (`fresh-base`, `p256-add-double`, `p384-no-disj`)
+#      have no second check: what catches them is the guards themselves, and
+#      instead the run must report no error but failing `#guard`s (each error
+#      a `did not evaluate to true`), all between the first and the last line
+#      of the guards.
 #
 # The unchanged copy and the unchanged scratch files come first: the modules
 # must build or elaborate, every vector must agree and the generator must
@@ -97,6 +104,17 @@
 #               changed to b + 1, with the certificate unchanged
 #   p224-bezout P-224's no-root certificate (Certs.lean) with its Bezout
 #               coefficient a0 one more
+#   fresh-base  the relocation of a run that makes a cell (Tests/Compose.lean,
+#               `ρA`) with its first fresh real cell one past the real heap's
+#               end, where the cells a run makes land
+#   p256-add-double
+#               P-256's `Add` stub (GoFips140Lean/Gate/P256PointAny.lean,
+#               `addF`) answering with `doubleL P1` in the receiver, not
+#               `addL P1 P2`
+#   p384-no-disj
+#               P-384's stubs (GoFips140Lean/Gate/P384PointAny.lean) built on
+#               a copy of `pointStub` whose checks leave out the disjointness
+#               of the roots (the points, their coordinate cells, the b cell)
 #
 # The declarations expected to break: for a bug in an algorithm its closed
 # form in GoFips140Lean/Spec/RCB.lean (`rcbAdd_closed`, `rcbAddMixed_closed`,
@@ -107,7 +125,12 @@
 # moved cut, the guards of `mulRow0_lit` in GoFips140Lean/Gate/P521MulRows.lean;
 # for a certificate bug, the guard before the theorem that checks it in
 # GoFips140Lean/Gate/Group.lean (`c256_prime`, `c384_prime`, `c521_noRoot`,
-# `c224_noRoot`), cut off before that theorem's `decide +kernel`.
+# `c224_noRoot`), cut off before that theorem's `decide +kernel`. The
+# point-call bugs break guards, not a declaration: for `fresh-base`, the
+# guards of the relocation of Tests/Compose.lean's allocating run, cut off
+# before its fragment guards; for `p256-add-double` and `p384-no-disj`, the
+# section "The stubs answer as the program runs" of the curve's
+# PNNNPointAny.lean, cut off before its soundness proofs.
 #
 # Requires the library built, Tests/NistecFormulaKAT.lean current
 # (tools/gen-formula-kat.py --check) and Certs.lean current
@@ -135,7 +158,9 @@ incopy() {
 
 MODS=(GoFips140Lean.Spec.RCB GoFips140Lean.Spec.Curve GoFips140Lean.Gate.P256Points Tests.NistecFormulaKAT
       GoFips140Lean.Phase1.P521Ref GoFips140Lean.Gate.P521Rows GoFips140Lean.Gate.P521MulRows
-      GoFips140Lean.Generated.Certs GoFips140Lean.Gate.Group)
+      GoFips140Lean.Generated.Certs GoFips140Lean.Gate.Group
+      GoFips140Lean.Gate.P256Any GoFips140Lean.Compose.RelocAlloc GoFips140Lean.Gate.P256PointAny
+      GoFips140Lean.Gate.P384PointAny)
 for m in "${MODS[@]}"; do
   lake build "$m" > "$TMP/build.log" 2>&1 \
     || { cat "$TMP/build.log" >&2; echo "formula-mutations: build of $m failed" >&2; exit 1; }
@@ -294,6 +319,37 @@ assert m, "p224-bezout: no a0 in p224Root"
 bugs.append(("p224-bezout", "lean", CERTS, "GoFips140Lean.Generated.Certs", GROUP,
              once(certs, m.group(0), m.group(0).replace(m.group(1), str(int(m.group(1)) + 1)), "p224-bezout"),
              "cert", ""))
+# The bugs in the point calls from any state, each planted in the file that
+# holds its guards and elaborated there, cut off before the next kernel check
+# or proof (below, SECT).
+compose = rd("Tests/Compose.lean")
+p256any = rd("GoFips140Lean/Gate/P256PointAny.lean")
+p384any = rd("GoFips140Lean/Gate/P384PointAny.lean")
+pstub = rd("GoFips140Lean/Compose/PointStub.lean")
+RHO = "def ρA : RelocA := RelocA.ofRoots realSt.frames.length [(1, [.idx 1]), (3, [])] realSt.heap.length 1\n"
+bugs.append(("fresh-base", "lean", "Tests/Compose.lean", "-", "Tests/Compose.lean",
+             once(compose, RHO, RHO.replace("realSt.heap.length 1", "(realSt.heap.length + 1) 1"), "fresh-base"),
+             "guard", ""))
+ADDF = "    { recv := some (.proj (addL P1 P2)), ret := none, fresh := (addCells P1 P2).map .elem }\n"
+bugs.append(("p256-add-double", "lean", "GoFips140Lean/Gate/P256PointAny.lean", "-",
+             "GoFips140Lean/Gate/P256PointAny.lean",
+             once(p256any, ADDF, ADDF.replace("addL P1 P2", "doubleL P1"), "p256-add-double"), "guard", ""))
+# P-384's stubs through a copy of `pointStub` whose checks leave out the
+# disjointness of the roots.
+DISJ = "sh.pats.contains pat && pwDisj (R.map fun r => .idx r.1 :: r.2) && decide (bv = bL) &&"
+i0 = pstub.index("def callOk ")
+i1 = pstub.index("/-! ## Elements, points and made cells hold no pointer -/")
+nodisj = once(pstub[i0:i1], DISJ, "sh.pats.contains pat && decide (bv = bL) &&", "p384-no-disj")
+for a, b in [("callOk", "callOkND"), ("pointAnswer", "pointAnswerND"), ("pointStub", "pointStubND")]:
+    nodisj = re.sub(rf"\b{a}\b", b, nodisj)
+STUBS = "/-- **The P-384 point stubs.** -/\ndef p384PointStubs : List (String × Stub) :=\n"
+j0 = p384any.index(STUBS)
+j1 = p384any.index("\n\n", j0)
+assert p384any[j0:j1].count("pointStub 6 ") == 3, "p384-no-disj: three stubs not found"
+p384nd = p384any[:j0] + nodisj + p384any[j0:j1].replace("pointStub 6 ", "pointStubND 6 ") + p384any[j1:]
+bugs.append(("p384-no-disj", "lean", "GoFips140Lean/Gate/P384PointAny.lean", "-",
+             "GoFips140Lean/Gate/P384PointAny.lean", p384nd, "guard", ""))
+
 open(f"{tmp}/certcheck.py", "w").write(f'''import importlib.util, sys
 spec = importlib.util.spec_from_file_location("gen_certs", sys.argv[1])
 gc = importlib.util.module_from_spec(spec)
@@ -370,6 +426,28 @@ def span(text, marker, decl):
         assert stop >= lo, "the cut falls before the expected declaration's guard"
     return lo + 1, hi + 1, stop + 1
 
+# The point-call bugs are caught by guards, not by a declaration: each must
+# make a `#guard` fail between the first marker and the second, and the file
+# is cut off before the second (the next proof or kernel check after them).
+SECT = {
+    "fresh-base": ("#guard [GoValue.hptr 0 []].map (mapV ρA.toReloc) == [.hptr 1 [.idx 1]]",
+                   "-- The fragment: `F` and `Copy` pass;"),
+    "p256-add-double": ("/-! ## The stubs answer as the program runs", "/-! ## Soundness"),
+    "p384-no-disj": ("/-! ## The stubs answer as the program runs", "/-! ## Soundness"),
+}
+
+def sect(text, first, last):
+    """1-based first and last line of the guards, and the line to cut after."""
+    lines = text.split("\n")
+    lo = next(k for k, ln in enumerate(lines) if ln.startswith(first))
+    hi = next(k for k in range(lo, len(lines)) if lines[k].startswith(last)) - 1
+    return lo + 1, hi + 1, hi + 1
+
+def where(name, text):
+    if name in SECT:
+        return sect(text, *SECT[name])
+    return span(text, *EXPECT[name])
+
 open(f"{tmp}/baseline.lean", "w").write(PRE + algs + agree)
 open(f"{tmp}/fiatbase.lean", "w").write(ref + FIAT)
 with open(f"{tmp}/bugs", "w") as f:
@@ -377,14 +455,14 @@ with open(f"{tmp}/bugs", "w") as f:
         open(f"{tmp}/{name}.planted", "w").write(planted)
         if scratch:
             open(f"{tmp}/{name}.lean", "w").write(scratch)
-        marker, decl = EXPECT[name]
+        decl = EXPECT[name][1] if name in EXPECT else "guards"
         etext = planted if epath == path else rd(epath)
-        lo, hi, stop = span(etext, marker, decl)
+        lo, hi, stop = where(name, etext)
         if run == "lean":
             # The file cut off after the declaration, with the bug and without.
             open(f"{tmp}/{name}.cut", "w").write("\n".join(etext.split("\n")[:stop]) + "\n")
             orig = rd(epath)
-            _, _, bstop = span(orig, marker, decl)
+            _, _, bstop = where(name, orig)
             open(f"{tmp}/{name}.base", "w").write("\n".join(orig.split("\n")[:bstop]) + "\n")
         f.write(f"{name} {run} {path} {mod} {epath} {decl} {lo} {hi} {kind}\n")
 PY
@@ -402,7 +480,9 @@ gencheck() { set +e; python3 "$COPY/tools/gen-p521-rows.py" --check > "$1" 2>&1;
 # files elaborate, every vector agrees and the generator passes.
 (cd "$COPY" && for m in GoFips140Lean.Spec.RCB GoFips140Lean.Spec.Curve GoFips140Lean.Gate.P256Points \
                         GoFips140Lean.Phase1.P521Ref GoFips140Lean.Gate.P521Rows GoFips140Lean.Gate.P521MulRows \
-                        GoFips140Lean.Generated.Certs GoFips140Lean.Gate.Group; do
+                        GoFips140Lean.Generated.Certs GoFips140Lean.Gate.Group \
+                        GoFips140Lean.Gate.P256Any GoFips140Lean.Compose.RelocAlloc \
+                        GoFips140Lean.Gate.P256PointAny GoFips140Lean.Gate.P384PointAny; do
    lake build "$m" || exit 1; done) \
   > "$TMP/copy.log" 2>&1 || { tail -40 "$TMP/copy.log" >&2; echo "formula-mutations: the unchanged copy does not build" >&2; exit 1; }
 while read -r name run _ _ epath _; do
@@ -433,7 +513,7 @@ BAD=0
 # Spec.RCB may leave the copy to rebuild its dependents, P256Points among
 # them.
 for name in p521-cut p521-row-op c256-b c521-b p256-witness p384-drop p521-root-b p224-bezout \
-            select-flip add-op mixed-op double-op; do
+            fresh-base p256-add-double p384-no-disj select-flip add-op mixed-op double-op; do
   read -r _ run path mod epath decl lo hi kind < <(grep "^$name " "$TMP/bugs")
   cp "$TMP/$name.planted" "$COPY/$path"
   HIT="" WHAT="$mod"
@@ -508,6 +588,17 @@ for name in p521-cut p521-row-op c256-b c521-b p256-witness p384-drop p521-root-
       else
         KAT="NOT CAUGHT by gen-certs.py's checks (exit $RC): ${MSG:-$(tail -1 "$TMP/$name.cert")}"; BAD=1
       fi ;;
+    guard)
+      # Every error the run reports is a failing `#guard` inside the guards.
+      NERR="$(grep -cE "^$epath:[0-9]+:[0-9]+: error" "$TMP/$name.build" || true)"
+      NGUARD="$(grep -c "did not evaluate to" "$TMP/$name.build" || true)"
+      OUTSIDE="$(grep -E "^$epath:[0-9]+:[0-9]+: error" "$TMP/$name.build" \
+                 | awk -F: -v lo="$lo" -v hi="$hi" '$2 + 0 < lo || $2 + 0 > hi { print; exit }' || true)"
+      if [[ -n "$HIT" && -z "$OUTSIDE" && "$NERR" -gt 0 && "$NERR" == "$NGUARD" ]]; then
+        KAT="every error is a failing guard inside lines $lo-$hi ($NGUARD guards fail)"
+      else
+        KAT="NOT CAUGHT by guards alone: $NERR errors, $NGUARD failing guards, outside lines $lo-$hi: ${OUTSIDE:-none}"; BAD=1
+      fi ;;
   esac
   printf 'formula-mutations: %-11s %s\n' "$name" "$BUILD"
   printf 'formula-mutations: %-11s %s\n' "" "$KAT"
@@ -517,4 +608,4 @@ if [[ "$BAD" != 0 ]]; then
   echo "formula-mutations: FAIL: a planted bug was not caught" >&2
   exit 1
 fi
-echo "formula-mutations: PASS: every planted bug is caught by a build and by a second check"
+echo "formula-mutations: PASS: every planted bug is caught by a build and by a second check, or (the point-call bugs) by failing guards and nothing else"

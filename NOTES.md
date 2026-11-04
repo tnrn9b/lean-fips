@@ -29,7 +29,7 @@ functions of `nistec`'s 38. **23 are translations of the syntax only** (the
 of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
 `alias` translates.
 
-**Proved.** The axiom gate passes over **1722 library theorems and 118
+**Proved.** The axiom gate passes over **1977 library theorems and 118
 `Tests/` theorems** with an empty `ALLOW_NATIVE`; every footprint is within
 `{propext, Classical.choice, Quot.sound}`. In substance:
 
@@ -59,6 +59,14 @@ of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
   its closed form), or the chosen, negated or projective point. These are
   stated on the known-answer harness's layout ("The nistec point formulas";
   limits under "What this does not cover").
+* **Point calls from any state**: for the same 15 functions, point stubs
+  sound from any state (`pNNNPointStubs_sound`). A call from any state, its
+  points anywhere in the heap (table entries included), answered when its
+  points and the b cell are disjoint as one of the covered aliasing
+  patterns says, `_pNNNB` is bound to a cell holding b, the fuel is enough
+  and the operands are below p, gives the limb-level result the formula
+  theorems are about and exactly the cells the body makes; every other
+  call runs its body ("nistec point calls from any state").
 * **The complete formulas against affine addition**: for any prime p > 3
   and any b for which x³ − 3x + b has no root mod p, Algorithms 4, 5 and 6
   take points on the curve to a point on the curve whose affine image is
@@ -257,7 +265,8 @@ discovering them.
   (`e.Mul(e, e)` and the like); and for the nistec points, the aliased calls
   Go makes (`p.Add(p, t)`, `p.Double(p)`, the table lookup's
   `p.Select(p1, p, c)`, P-256's `p.AddAffine(p, t, c)` and the others in
-  "The nistec point formulas"), on the harness's layout. Elsewhere aliasing
+  "The nistec point formulas"), on the harness's layout, and from any state
+  for the aliasing patterns the point stubs cover. Elsewhere aliasing
   is exercised only by the aliased known-answer vectors.
 - **`< 2^63` size bounds.** The two loop bridges carry `x.size < 2^63` and the
   model genuinely disagrees with the transliteration beyond it (a counter
@@ -282,9 +291,10 @@ discovering them.
   in the next item only; for everything else that runs, the evidence is
   known answers on chosen inputs, which can miss a bug that no vector
   reaches.
-- **The nistec point theorems stop at affine addition, on the harness's
-  layout.** They say what `Add`, `Double`, `Select` (P-224, P-256,
-  P-384, P-521) and P-256's `Negate`, `Projective` and `AddAffine` compute
+- **The nistec point theorems stop at affine addition; from states other
+  than the harness's they are carried by stubs, under conditions.** They
+  say what `Add`, `Double`, `Select` (P-224, P-256, P-384, P-521) and
+  P-256's `Negate`, `Projective` and `AddAffine` compute
   ("The nistec point formulas"), and for `Add`, `Double` and `AddAffine`,
   on inputs on the curve, that the result is the affine sum ("The complete
   formulas against affine addition"):
@@ -299,12 +309,23 @@ discovering them.
     formula-level theorems. `Select`, `Negate` and `Projective` state exact
     results and have no affine corollary. Scalar multiplication and
     everything that runs `Invert` or `Sqrt` have no theorem.
-  - **The theorems are stated over the known-answer harness's heap
-    layout.** Each is about a call made by `nCall` (or `nFresh`) on the heap
-    the harness builds: the operand cells, then for P-224, P-384 and P-521
-    the coordinate cells, then `_pNNNB`, with fuel `nistecFuel`. Nothing yet
-    says what a point function does when called from another state, such as
-    from inside scalar multiplication with other frames and cells around it.
+  - **The formula and affine theorems are stated over the known-answer
+    harness's heap layout; stubs carry the results to other states.** Each
+    formula theorem is about a call made by `nCall` (or `nFresh`) on the
+    heap the harness builds: the operand cells, then for P-224, P-384 and
+    P-521 the coordinate cells, then `_pNNNB`, with fuel `nistecFuel`. For a
+    call from any other state (other frames below it, its points in table
+    entries or among other cells, other globals bound), the point stubs
+    (`pNNNPointStubs_sound`, "nistec point calls from any state") give the
+    limb-level result (`addL`, `doubleL`, …) and exactly the cells the body
+    makes, but only under their conditions: the points, their coordinate
+    cells and the b cell disjoint as one of the covered aliasing patterns
+    says, `_pNNNB` bound to a cell holding b, fuel at least 3, a condition
+    0 or 1, the operands below p. A call outside them runs its body, and
+    nothing says what it computes. The decoded formula and affine-sum
+    statements are not restated for calls from other states; they follow
+    from the limb-level theorems (`addL_dec` and its siblings) in a step
+    that is not written.
   - **The stub precondition.** The field stubs answer a call only when
     every pointer argument is a heap pointer to an Element, any two
     pointers are equal or disjoint, two levels of fuel are left and a
@@ -7616,4 +7637,227 @@ already current except DSLean's example file. Then:
   `--check-scope` and `--selftest`, `shallow-go.py`, `gen-elem-any.py`,
   `gen-p521-rows.py`, `gen-formula-kat.py`, `gen-certs.py`): pass.
 - `lake test`: exit 0 (every module replayed, 0.9 s).
+- tools/formula-mutations.sh: PASS, as above.
+
+## nistec point calls from any state
+
+The point theorems ("The nistec point formulas") are about calls made on the
+known-answer harness's heap layout. This piece proves, for each curve, point
+stubs that are sound from any state, as the field stubs are ("Patched calls,
+and the field methods from any state"), so that a later proof (scalar
+multiplication, for example) can take each point call as one step. Design:
+docs/design/specs/2026-11-04-phase1-nistec-point-any-design.md, with its
+amendments.
+
+### What is proved
+
+For each curve, a list of stubs and its soundness:
+
+| theorem | stubs |
+|---|---|
+| `p224PointStubs_sound : StubSound p224Prog p224PointStubs` | `P224Point.Add`, `Double`, `Select` |
+| `p256PointStubs_sound : StubSound p256Prog p256PointStubs` | `P256Point.Add`, `Double`, `Select`, `AddAffine`, `Negate`, `p256AffinePoint.Projective` |
+| `p384PointStubs_sound : StubSound p384Prog p384PointStubs` | `P384Point.Add`, `Double`, `Select` |
+| `p521PointStubs_sound : StubSound p521Prog p521PointStubs` | `P521Point.Add`, `Double`, `Select` |
+
+These are the 15 functions with formula theorems. `StubSound prog stubs`
+(GoFips140Lean/Compose/Calls.lean) says that every answer a stub gives to a
+call `f k args st`, from any state `st`, is the run of `f`'s body,
+`invoke prog (callWith prog k) f args st`; so by `stubbed_eq`, the program
+run with these stubs is the program run without them, at every fuel. The
+theorems are in GoFips140Lean/Gate/P224PointAny.lean … P521PointAny.lean.
+
+**When a stub answers.** A stub answers only when all of these hold, and
+otherwise declines, so the body runs:
+
+- the pointer arguments are heap pointers `hptr c q` (a path `q` may lead
+  into an array or struct cell, as for a table entry) to points of the
+  function's kinds: on P-256 projective or affine points of Elements, on
+  P-224, P-384 and P-521 points whose three fields are heap pointers to
+  Elements; a frame pointer is declined;
+- the way the pointer arguments coincide is one the canonical runs cover:
+  the patterns of the existing `*_run` theorems (for `Add` all distinct,
+  q = p1, q = p2 (not on P-256), all the same; for `Double` distinct and
+  q = p; for `Select` distinct and q = p2; for `AddAffine` distinct and
+  q = p1; one operand for `Negate` and `Projective`);
+- the roots the call touches (each distinct point, every coordinate cell on
+  the pointer layout, and the b cell) are pairwise disjoint, so the receiver
+  cannot alias the b cell and no two points can share part of their cells;
+- the globals bind `_pNNNB` to a cell holding an Element whose limbs are
+  b's;
+- the call has at least the canonical run's fuel (3);
+- a `Select`, `Negate` or `AddAffine` condition is 0 or 1;
+- every operand whose limbs the formula theorems constrain has limbs below
+  p.
+
+**The answer.** The receiver's pointer is returned (for `Projective`, a
+pointer to the point it makes); the receiver's cells hold the limb-level
+result the formula theorems name (`addL`, `doubleL`, the chosen point,
+`addMixedL` or the input for `AddAffine`, the negated or unchanged point for
+`Negate`); every other location is as it was; and the heap is extended,
+after every cell it already has, by exactly the cells the body makes, with
+their contents at return (`addCells`, `doubleCells`, `addAffineCells`,
+`negateCells`, Projective's new point; on the pointer layout the generic
+`rcbAddCells` and `rcbDoubleCells`). The frames, environment and globals are
+unchanged, and so is the store.
+
+The decoded meaning of the answer comes from the existing limb-level
+theorems (`addL_dec`, `doubleL_dec` and their siblings): for operands below
+p, `addL P1 P2` decodes to `rcbAdd` of the decoded operands, and so on. No
+theorem yet restates `add_correct` and its siblings, or the affine
+corollaries of Gate/Group.lean, for a call from any state: the parts are
+proved, the corollaries are not written.
+
+### How it is proved
+
+- **Canonical runs over free globals.** For each function and each aliasing
+  pattern, `*_canon` states the run of the real program
+  (`callWith pNNNProg (m + 3)`) from a canonical state: the operands' cells
+  (on the pointer layout, the point cells then the coordinate cells), then
+  the b cell, no frames, any store, and globals `(_pNNNB, bcell) :: g` with
+  `g` free. The final heap is stated whole, made cells included. Each is
+  derived from `*_lit` `kernel_rfl` checks over all limbs, the fuel, the
+  store and `g`, with the field operations abstract, the field stubs taken
+  out by `stubbed_eq` and `pNNNElemStubs_sound`. Free globals are written as
+  a binding in front of a free list because the kernel cannot reduce a
+  lookup in a free list.
+- **Relocation with allocation** (GoFips140Lean/Compose/RelocAlloc.lean).
+  `RelocA` extends Compose/Reloc.lean's relocation: canonical cell i < n
+  goes to its root (a cell and a path), and canonical cell n + k, made during
+  the run, goes to real cell L₀ + k, L₀ the real heap's length at the call.
+  `RelA` relates a canonical state to a real one: environment and frames
+  moved as before, the real heap the starting heap with the root cells put
+  at their roots followed by the made cells, the canonical globals
+  `(bname, cb) :: G` against the real `G`, which must bind `bname` to the
+  real cell cb moves to. `fragPt` extends the field's `fragE`/`fragS` with
+  `new`, a call whose pointer result goes to a local (or is discarded), and
+  a read of the package variable `bname` as a whole right-hand side; a read
+  of any other package variable, or a nested one, is outside it.
+  `invoke_topA` carries a canonical run to any state whose roots are
+  pairwise disjoint and whose globals bind `bname` to the moved b cell. The
+  expression and statement lemmas of Compose/Reloc.lean were generalised over
+  the relation (`RelOps`, `CallsSimG`) to be reused here; their statements
+  did not change.
+- **The generic stub** (GoFips140Lean/Compose/PointStub.lean). `pointStub n
+  bL ltp lay sh F bName fuel` decodes the call, checks the conditions above,
+  and writes `F`'s answer without running anything; `pointStub_sound`
+  proves it sound from `PointCanon`, the statement that each listed pattern's
+  canonical run gives `F`'s answer, for the inline layout (P-256) and the
+  pointer layout (P-224, P-384, P-521).
+- **The fragment check.** Each curve checks in the kernel that every
+  function its point code reaches (the point functions, the Element methods,
+  `pNNNB`, and the fiat functions behind them, listed literally) is in the
+  program and in `fragPt` for `_pNNNB`. P-256 does it in one check. P-224,
+  P-384 and P-521 split it in five parts (`FragPtProg.of_parts`): as one
+  check P-224's peaked at 3.64 GB. P-384's and P-521's `Mul` and `Square`
+  parts are not checked again: `fragPtSub_of_fragS` derives them from the
+  field layer's kernel-checked `p384_frag_mul`/`_square` and
+  `p521_frag_mul`/`_square`, since checking `p384Mul` directly peaked at
+  5.5 GB (the cost is lowering its 694 statements in the kernel).
+
+### Tests
+
+Per curve, in the PNNNPointAny file:
+
+- before each `*_lit` check, the same claim on concrete limbs (fuel m = 0 and
+  4, each condition separately), and the real run (every fiat body running)
+  with the exact final heap; below the canonical fuel the run differs;
+- stub guards on a state unlike the harness: a frame below the call and an
+  environment, unrelated cells before, between and after the points, points
+  inside an array cell, extra package variables, and, on the pointer layout,
+  coordinate cells scattered through the heap, two of them inside one array
+  cell. Each answered call checks that the stub's answer equals the body's
+  run, and that the program run with the field and point stubs equals the
+  run without them; one exact-answer guard per curve checks the heap cell by
+  cell;
+- decline guards: the receiver is the b cell; each of the receiver's
+  coordinates is the b cell (all three, for `Add`, `Double` and `Select`, on
+  P-384 and P-521); another operand's coordinate is the b cell; two points
+  share a coordinate cell; a point's two coordinates share a cell; an operand
+  is the array cell holding the receiver; patterns with no canonical run;
+  conditions 2 and −1; wrong arity or argument kinds; `_pNNNB` unbound, bound
+  to a cell that is not an Element (shadowing a correct binding), or to an
+  Element whose limbs are not b's; a limb not below p; fuel below 3.
+
+Compose/PointStub.lean runs the generic stub on toy programs in both
+layouts, and Tests/Compose.lean checks the relocation of a run that makes a
+cell and reads a package variable against the real run from a state with a
+frame, cells around the roots and a root inside an array cell.
+
+### Measurements
+
+Each check measured alone (a scratch copy with every other kernel check an
+axiom), whole `lean` process under the watchdog, `/usr/bin/time -l`:
+
+| check | time | peak |
+|---|---|---|
+| P-256 `p256_fragPtProg_eq` | 14.5 s | 3.76 GB |
+| P-256 canonical checks (16) | 7.0–7.6 s each | 1.63–1.81 GB |
+| P-224 fragment parts (5) | 5.0–8.5 s | 1.53–2.63 GB |
+| P-224 canonical checks (10) | 5.1–5.9 s | 1.60–1.79 GB |
+| P-384 fragment parts (3) | 2.6–3.8 s | 1.55–1.88 GB |
+| P-384 canonical checks (10) | 2.5–3.5 s | 1.61–1.82 GB |
+| P-521 fragment parts (3) | 2.6–4.0 s | 1.59–2.02 GB |
+| P-521 canonical checks (10) | 2.5–3.4 s | 1.62–1.83 GB |
+
+The import baselines are 6.5 s / 1.52 GB (P-256), 4.6 s / 1.44 GB (P-224)
+and 2.8 s / 1.43 GB (P-384, P-521). Rejected: P-224's fragment as one check
+(9.2 s, 3.64 GB, near the line) and P-384's `Mul` or `Square` alone (16.9 s,
+5.5 GB).
+
+Module builds (`lake build` by name, alone): Compose/RelocAlloc 2.1 s,
+0.54 GB; Compose/PointStub 3.1 s, 1.52 GB; Gate/P256PointAny 28.0 s,
+3.77 GB; Gate/P224PointAny 23.3 s, 2.66 GB; Gate/P384PointAny 18.5 s,
+1.89 GB; Gate/P521PointAny 25.0 s, 2.03 GB. Every check is under 60 s and
+4 GB; P-256's fragment check, at 3.76 GB, has the least margin.
+
+### What this does not cover
+
+- **Calls outside the conditions run their body.** A call the stubs decline
+  (points that partly overlap, the receiver on the b cell, an unlisted
+  aliasing pattern, an operand not below p, a frame pointer) runs the
+  function's body, so the stubbed program is still the real program, but
+  nothing here says what such a call computes.
+- **No restated formula or affine theorems.** The stubs answer with the
+  limb-level results; the decoded formula and affine-sum statements for a
+  call from any state are one step away (above) and not written.
+- **Scalar multiplication, the table lookups (`p256Table`, `SelectInto`),
+  `Invert`, `Sqrt`, `Bytes`, `SetBytes` and associativity** have no theorem.
+  The stubs are the step a proof of scalar multiplication would take each
+  point call by.
+
+### The planted bugs for the point calls
+
+tools/formula-mutations.sh plants three bugs, each in a copy of the
+repository, elaborated with `lake env lean -M 6000` on the file that holds
+its guards, cut off before the next proof or kernel check after them. These
+bugs have no second check: what catches each is its failing `#guard`s, and
+the run counts only if every error it reports is a failing guard between the
+guards' first and last line. Cut off unchanged, each file elaborates.
+
+| bug | the run (exit, peak) |
+|---|---|
+| `fresh-base`: the relocation of Tests/Compose.lean's allocating run with its first fresh real cell one past the real heap's end | Tests/Compose.lean, cut off before its fragment guards: 2 guards fail, the first the fresh cell's moved pointer (1, 1.44 GB) |
+| `p256-add-double`: P-256's `Add` stub answering with `doubleL P1` | the guards of Gate/P256PointAny.lean, cut off before its soundness proofs: 4 guards fail, the answered `Add` calls and the exact `Add` answer (1, 3.77 GB) |
+| `p384-no-disj`: P-384's stubs on a copy of `pointStub` whose checks leave out the disjointness of the roots | the guards of Gate/P384PointAny.lean, cut off before its soundness proofs: 13 decline guards fail (1, 1.88 GB) |
+
+The whole script, now fifteen bugs, under the copy of the watchdog with its
+limit lowered to 6 GB: 203 s, exit 0, peak 3.77 GB (Gate/P256PointAny.lean,
+whose kernel checks before the guards still run). The twelve earlier bugs
+are caught as before, each by its build and its second check.
+
+### The gate at the end of the piece
+
+Every module of `GoFips140Lean`, `DSLean` and `Tests` (174) was built by
+name, one at a time and in import order, each under the watchdog; 12 were
+out of date (Spec/Prime and the modules after it, the root module, and four
+`Tests/` modules), the slowest Gate/Group.lean at 11.1 s and 1.70 GB. Then:
+
+- `SERIAL_BUILD=1 tools/check-axioms.sh`: PASS, 1977 library and 118
+  `Tests/` theorems (255 library theorems more than before this piece),
+  `ALLOW_NATIVE` empty; 606 s, peak 1.47 GB.
+- every generator `--check` CI runs (`normalize-go.py --check`,
+  `--check-scope` and `--selftest`, `shallow-go.py`, `gen-elem-any.py`,
+  `gen-p521-rows.py`, `gen-formula-kat.py`, `gen-certs.py`): pass.
+- `lake test`: exit 0 (every module replayed).
 - tools/formula-mutations.sh: PASS, as above.

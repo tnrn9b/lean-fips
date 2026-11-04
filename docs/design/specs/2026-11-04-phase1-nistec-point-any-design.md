@@ -1,7 +1,8 @@
 # Phase 1: nistec point calls from any state
 
 Date: 2026-11-04
-Status: design approved, not yet implemented.
+Status: implemented on branch feat/point-any, with the amendments at the
+end of this document.
 
 ## Why
 
@@ -136,3 +137,82 @@ empty and its globals bind only `_pNNNB`.
 
 Scalar multiplication; the table lookups (`p256Table`, `SelectInto`);
 `Invert`, `Sqrt`, `SetBytes`, `Bytes`; associativity.
+
+## Amendments (2026-11-04, after implementation)
+
+Each item records where the implementation departs from, or makes precise,
+the design above. No statement proved before this piece changed, except
+`add_canon` on this branch (item 8).
+
+1. **Canonical globals.** The canonical globals are `(bname, bcell) :: g`
+   with `g` free, not "any globals with `g.lookup bname = some bcell`". The
+   kernel cannot reduce `List.lookup` on a free list, and a lookup
+   hypothesis cannot be used by a definitional check, so the lookup-based
+   form is not kernel-reducible. The relation of Compose/RelocAlloc.lean
+   (`RelA`) relates canonical globals `(bname, cb) :: G` to the real
+   globals `G`, and requires `G.lookup bname` to be the whole real cell that
+   canonical cell `cb` is moved to: the real globals must bind `_pNNNB` to
+   the moved b pointer, and may bind anything else (a second, shadowed
+   binding of `_pNNNB` included). This replaces `Rel`'s equality of globals
+   for this layer. The check that the point bodies read no other package
+   variable is the fragment check: `fragPt` admits `global x` only for
+   `x = bname`, and only as a whole right-hand side, so a nested read of any
+   package variable is refused.
+2. **The cells a call makes are stated exactly.** The design let the
+   canonical runs leave the made cells existential. They do not: each
+   canonical theorem states the final heap whole, the made cells' count and
+   contents included, through a function per body (`addCells`,
+   `doubleCells`, `addAffineCells`, `negateCells`; the generic
+   `rcbAddCells` and `rcbDoubleCells` for the pointer layout), checked by
+   the same kernel check as the rest of the heap. The stub returns those
+   cells. The alternative, a stub that ran the body to find them, would make
+   every use of a stub as costly as the real run.
+3. **`pointStub`'s signature.** It is
+   `pointStub (n : Nat) (bL : Vector UInt64 n) (ltp : Vector UInt64 n → Bool)
+   (lay : Layout) (sh : PointShape) (F : List Nat → List (APt n) → Int64 →
+   PtOut n) (bName : String) (fuel : Nat) : Stub`: the limb count, b's limbs
+   (the b-cell check) and the limb check (operands below p) come before the
+   layout, the shape, the result function, b's package variable and the
+   canonical fuel. `F` returns the receiver's new value, the returned
+   pointer (the receiver's or a made cell's) and the made cells.
+4. **Four more fragment forms.** Beyond the field's `fragE`/`fragS`, the
+   point bodies use, and `fragPt` admits: `callTo (some (var x)) f args` (a
+   call whose pointer result goes to a local); `newObj` as a call argument
+   (the receiver of `new(E).Op(…)`); `define x (newObj t)`; and
+   `define x (global _pNNNB)` (in `pNNNB()`). `callTo none` is admitted too;
+   no point body uses it. Calls are keyed on the callee's name in both
+   forms.
+5. **The fragment check is split per function.** The literal-list check of
+   every function the point code reaches (`fragPtProg`) peaked at 3.76 GB
+   for P-256 and 3.64 GB for P-224 as one `kernel_rfl`, near the 4 GB line.
+   `FragPtProg.of_parts` (Compose/PointStub.lean) assembles `FragPtProg`
+   from per-part checks; P-224, P-384 and P-521 use five parts (points,
+   Element and b; `Mul`; `Add` and `Sub`; `Square`; `Selectznz` and
+   `CmovznzU64`). P-256 keeps its single check (3.76 GB).
+6. **P-384 and P-521 `Mul`/`Square` fragment facts come from the field
+   layer.** A direct check of `p384Mul` or `p384Square`, one function per
+   part, peaked at 5.5 GB: the cost is lowering the 694-statement body in
+   the kernel. Instead, `fragPtA_of_fragE`, `fragPt_of_fragS` and
+   `fragPtSub_of_fragS` (Compose/PointStub.lean), proved theorems, derive
+   those parts from the field layer's existing kernel-checked facts
+   (`P384Any.p384_frag_mul`/`_square`, and `P521Any.p521_frag_mul`/`_square`,
+   which were checked on P-521's body pieces). Nothing is trusted that was
+   not already checked.
+7. **Reloc.lean's lemmas are generalised over the relation.** The
+   expression and statement lemmas of Compose/Reloc.lean are stated for any
+   relation with five properties (`RelOps`) and a generic call hypothesis
+   (`CallsSimG`), so RelocAlloc reuses them for `RelA`. The original names
+   are kept as corollaries; no statement changed.
+8. **`add_canon` is stated on `callWith`.** The first canonical run
+   (P-256 `Add`) was stated on `stubbed … p256ElemStubs` with existential
+   made cells. It is now stated on `callWith p256Prog (m + 3)`, the real
+   program, with the made cells exact (item 2); the two forms are equivalent
+   by `stubbed_eq`, and nothing else used the first.
+9. **Smaller points.** The canonical fuel is 3 on every curve. The
+   condition "every operand's limbs are below p" is checked by the stub
+   (`ltp`) though the canonical runs hold for any limbs, so such calls are
+   declined, not wrongly answered. Tests/Compose.lean, not a file listed
+   above, holds the guards of the relocation of an allocating run; the
+   fresh-cell planted bug is planted there. The three planted bugs have no
+   second check: what catches each is its failing guards, and the script
+   requires that every error the run reports be one of them.
