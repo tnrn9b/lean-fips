@@ -62,6 +62,7 @@ import GoFips140Lean.Compose.Paths
 import GoFips140Lean.Compose.Calls
 import GoFips140Lean.Compose.Reloc
 import GoFips140Lean.Compose.RelocAlloc
+import GoFips140Lean.Compose.PointStub
 import GoFips140Lean.Compose.Seq
 import GoFips140Lean.Compose.LowerSplit
 import GoFips140Lean.Gate.P256Any
