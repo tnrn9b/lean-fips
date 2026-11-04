@@ -210,9 +210,12 @@ the design above. No statement proved before this piece changed, except
    by `stubbed_eq`, and nothing else used the first.
 9. **Smaller points.** The canonical fuel is 3 on every curve. The
    condition "every operand's limbs are below p" is checked by the stub
-   (`ltp`) though the canonical runs hold for any limbs, so such calls are
-   declined, not wrongly answered. Tests/Compose.lean, not a file listed
-   above, holds the guards of the relocation of an allocating run; the
-   fresh-cell planted bug is planted there. The three planted bugs have no
-   second check: what catches each is its failing guards, and the script
-   requires that every error the run reports be one of them.
+   (`ltp`), as the design lists, although the canonical runs themselves
+   hold for any limbs: the limb-level results decode to the formulas only
+   below p, so a call with an operand not below p is declined.
+   Tests/Compose.lean, not a file listed above, holds the guards of the
+   relocation of an allocating run; the fresh-cell planted bug is planted
+   there. The three planted bugs have no second check: what catches each
+   is its failing guards, and the script requires that every error the run
+   reports be one of them, and that the run ended as a normal Lean failure
+   (not killed by the memory cap or a watchdog).

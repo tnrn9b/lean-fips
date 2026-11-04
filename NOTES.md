@@ -61,12 +61,15 @@ of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
   limits under "What this does not cover").
 * **Point calls from any state**: for the same 15 functions, point stubs
   sound from any state (`pNNNPointStubs_sound`). A call from any state, its
-  points anywhere in the heap (table entries included), answered when its
-  points and the b cell are disjoint as one of the covered aliasing
-  patterns says, `_pNNNB` is bound to a cell holding b, the fuel is enough
-  and the operands are below p, gives the limb-level result the formula
-  theorems are about and exactly the cells the body makes; every other
-  call runs its body ("nistec point calls from any state").
+  points anywhere in the heap (table entries included), gives the
+  limb-level result the formula theorems are about and exactly the cells
+  the body makes, when all of these hold: every point argument is a heap
+  pointer (a frame pointer is declined) to a point of the expected kind;
+  the points, their coordinate cells and the b cell are disjoint except as
+  one of the covered aliasing patterns says; `_pNNNB` is bound to a cell
+  holding b; the fuel is at least the canonical run's (3); a condition
+  argument is 0 or 1; and the operands are below p. Every other call runs
+  its body ("nistec point calls from any state" has the full list).
 * **The complete formulas against affine addition**: for any prime p > 3
   and any b for which x³ − 3x + b has no root mod p, Algorithms 4, 5 and 6
   take points on the curve to a point on the curve whose affine image is
@@ -7833,7 +7836,10 @@ repository, elaborated with `lake env lean -M 6000` on the file that holds
 its guards, cut off before the next proof or kernel check after them. These
 bugs have no second check: what catches each is its failing `#guard`s, and
 the run counts only if every error it reports is a failing guard between the
-guards' first and last line. Cut off unchanged, each file elaborates.
+guards' first and last line, and it ended as Lean ends on errors (exit 1,
+with no sign of the memory cap, a kill or a watchdog). Cut off unchanged,
+each file elaborates. `MUTATIONS="…" tools/formula-mutations.sh` runs only
+the named bugs (the three alone: 127 s, all caught).
 
 | bug | the run (exit, peak) |
 |---|---|

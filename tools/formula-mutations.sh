@@ -61,7 +61,8 @@
 #      have no second check: what catches them is the guards themselves, and
 #      instead the run must report no error but failing `#guard`s (each error
 #      a `did not evaluate to true`), all between the first and the last line
-#      of the guards.
+#      of the guards, and must end as Lean ends on errors (exit 1, with no
+#      sign of the memory cap, a kill or a watchdog in its output).
 #
 # The unchanged copy and the unchanged scratch files come first: the modules
 # must build or elaborate, every vector must agree and the generator must
@@ -139,6 +140,8 @@
 # each step's peak memory is printed with its exit code.
 #
 # Usage:  tools/formula-mutations.sh
+#         MUTATIONS="fresh-base p384-no-disj" tools/formula-mutations.sh
+#           (only the named bugs; the unchanged checks still run first)
 set -eu
 cd "$(dirname "$0")/.." || exit 1
 ROOT="$(pwd)"
@@ -512,8 +515,10 @@ BAD=0
 # behind. Then select-flip, before the bugs in Spec.RCB: a failed build of
 # Spec.RCB may leave the copy to rebuild its dependents, P256Points among
 # them.
-for name in p521-cut p521-row-op c256-b c521-b p256-witness p384-drop p521-root-b p224-bezout \
-            fresh-base p256-add-double p384-no-disj select-flip add-op mixed-op double-op; do
+ALL="p521-cut p521-row-op c256-b c521-b p256-witness p384-drop p521-root-b p224-bezout
+     fresh-base p256-add-double p384-no-disj select-flip add-op mixed-op double-op"
+for name in ${MUTATIONS:-$ALL}; do
+  grep -q "^$name " "$TMP/bugs" || { echo "formula-mutations: unknown bug $name" >&2; exit 2; }
   read -r _ run path mod epath decl lo hi kind < <(grep "^$name " "$TMP/bugs")
   cp "$TMP/$name.planted" "$COPY/$path"
   HIT="" WHAT="$mod"
@@ -535,6 +540,7 @@ for name in p521-cut p521-row-op c256-b c521-b p256-witness p384-drop p521-root-
     HIT="$(grep -E "^$epath:[0-9]+:[0-9]+: error" "$TMP/$name.build" \
            | awk -F: -v lo="$lo" -v hi="$hi" '$2 + 0 >= lo && $2 + 0 <= hi { print; exit }' || true)"
   fi
+  BRC=$RC
   RUN="exit $RC$(peak "$TMP/$name.build")"
   if [[ $RC == 0 ]]; then
     BUILD="NOT CAUGHT: $WHAT elaborates ($RUN)"; BAD=1
@@ -589,15 +595,20 @@ for name in p521-cut p521-row-op c256-b c521-b p256-witness p384-drop p521-root-
         KAT="NOT CAUGHT by gen-certs.py's checks (exit $RC): ${MSG:-$(tail -1 "$TMP/$name.cert")}"; BAD=1
       fi ;;
     guard)
-      # Every error the run reports is a failing `#guard` inside the guards.
+      # Every error the run reports is a failing `#guard` inside the guards,
+      # and the run ended as Lean ends on errors (exit 1): a run stopped by
+      # the -M cap, a signal or a watchdog never counts, whatever it printed
+      # before it stopped.
       NERR="$(grep -cE "^$epath:[0-9]+:[0-9]+: error" "$TMP/$name.build" || true)"
       NGUARD="$(grep -c "did not evaluate to" "$TMP/$name.build" || true)"
       OUTSIDE="$(grep -E "^$epath:[0-9]+:[0-9]+: error" "$TMP/$name.build" \
                  | awk -F: -v lo="$lo" -v hi="$hi" '$2 + 0 < lo || $2 + 0 > hi { print; exit }' || true)"
-      if [[ -n "$HIT" && -z "$OUTSIDE" && "$NERR" -gt 0 && "$NERR" == "$NGUARD" ]]; then
-        KAT="every error is a failing guard inside lines $lo-$hi ($NGUARD guards fail)"
+      STRAY="$(grep -iE "error|out of memory|memory limit|killed|WATCHDOG|terminated" "$TMP/$name.build" \
+               | grep -vE "^$epath:[0-9]+:[0-9]+: error" | head -1 || true)"
+      if [[ $BRC == 1 && -z "$STRAY" && -n "$HIT" && -z "$OUTSIDE" && "$NERR" -gt 0 && "$NERR" == "$NGUARD" ]]; then
+        KAT="every error is a failing guard inside lines $lo-$hi ($NGUARD guards fail), and lean exited 1"
       else
-        KAT="NOT CAUGHT by guards alone: $NERR errors, $NGUARD failing guards, outside lines $lo-$hi: ${OUTSIDE:-none}"; BAD=1
+        KAT="NOT CAUGHT by guards alone: exit $BRC, $NERR errors, $NGUARD failing guards, outside lines $lo-$hi: ${OUTSIDE:-none}, other: ${STRAY:-none}"; BAD=1
       fi ;;
   esac
   printf 'formula-mutations: %-11s %s\n' "$name" "$BUILD"
@@ -608,4 +619,5 @@ if [[ "$BAD" != 0 ]]; then
   echo "formula-mutations: FAIL: a planted bug was not caught" >&2
   exit 1
 fi
+[[ -z "${MUTATIONS:-}" ]] || echo "formula-mutations: only these bugs were run: $MUTATIONS"
 echo "formula-mutations: PASS: every planted bug is caught by a build and by a second check, or (the point-call bugs) by failing guards and nothing else"

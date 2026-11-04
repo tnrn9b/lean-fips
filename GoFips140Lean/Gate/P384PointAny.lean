@@ -734,8 +734,9 @@ private def qD : GoValue := .hptr 8 []
   stubNo "P384Point.Add" 3 [qA, qB, qC] (rs (hA a) G) &&
   stubNo "P384Point.Double" 3 [qA, qB] (rs (hA a) G) &&
   [(0 : Int64), 1].all fun c => stubNo "P384Point.Select" 3 [qA, qB, qC, .i64 c] (rs (hA a) G)
--- With A's coordinates restored the same calls are answered, so the
--- declines above are the b cell's doing.
+-- With A's coordinates restored, `Double [A, B]` is answered (here), as are
+-- `Add [A, B, C]` and `Select [A, B, C]` at both conditions (the answered
+-- calls above); so the declines above are the b cell's doing.
 #guard stubOk "P384Point.Double" 3 [qA, qB] (rs H G)
 -- An operand other than the receiver has a coordinate in the b cell: B's x
 -- (B a point inside the array cell 1), C's z.

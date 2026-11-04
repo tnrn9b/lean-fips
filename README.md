@@ -36,9 +36,14 @@ standard library. Proved for all inputs:
   call, the points anywhere in the heap (table entries included) and other
   package variables bound: stubs proved sound for every state give the
   limb-level results the theorems above are about, and exactly the cells
-  the body makes, whenever the points, their cells and the b cell overlap
-  only as one of the aliasing patterns above (`p.Add(p, t)` and the like),
-  `_pNNNB` holds b, and the operands are below p.
+  the body makes, whenever all of these hold: every point argument is
+  reached by a heap pointer (not a pointer into a frame) to a point of the
+  expected kind; the points, their coordinate cells and the b cell overlap
+  only as one of the aliasing patterns above (`p.Add(p, t)` and the like);
+  `_pNNNB` is bound to a cell holding b; the call has at least the
+  canonical run's fuel (3); a condition argument (`Select`, `Negate`,
+  `AddAffine`) is 0 or 1; and the operands are below p (the full list is in
+  NOTES.md, "nistec point calls from any state").
   Other calls run the function's body, and nothing is claimed about them.
   Scalar multiplication has no theorem.
 
