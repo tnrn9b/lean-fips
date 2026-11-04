@@ -15,7 +15,8 @@
   Every check is Nat arithmetic the kernel does on literals (`+`, `-`, `*`,
   `/`, `%`, `^`, `Nat.gcd`, `Nat.ble`, `Nat.beq`), and `powMod` squares and
   multiplies over the bits of the exponent, so a certificate is checked by
-  `decide`.
+  `decide +kernel` (the kernel alone; the elaborator's own evaluation of
+  `decide` runs out of recursion depth), after a `#guard` of the same call.
 
   Soundness (`checkPrime_sound`). Let r be a prime factor of n. Then
   a^(n−1) ≡ 1 and, by Fermat (`Fp.pow_card_sub_one`, carried to Nat by
@@ -293,7 +294,7 @@ theorem pocklington {n a : Nat} (fs : List (Nat × Nat × PrimeCert)) (hn : 2 �
       rw [show n - 1 = (n - 2) + 1 by omega, Nat.pow_succ]
       exact Nat.dvd_trans (Nat.dvd_of_mod_eq_zero h0) (Nat.dvd_mul_left a _)
     rw [Nat.mod_eq_zero_of_dvd hdiv] at han
-    exact absurd han (by decide)
+    exact absurd han Nat.zero_ne_one
   have hfr := pow_sub_one_mod hr har
   obtain ⟨g, hg⟩ : ∃ g, g = Nat.gcd (n - 1) (r - 1) := ⟨_, rfl⟩
   have hag : a ^ g % r = 1 := by
@@ -441,6 +442,13 @@ def certM61 : PrimeCert :=
 #guard checkPrime (.pock 1000003 2 [(2, 1, .small 2), (3, 1, .small 3),
   (166667, 1, .pock 166667 3 [(2, 1, .small 2), (167, 1, .small 167),
     (499, 1, .small 499)])]) == false
+-- Rejected: the Carmichael number 561 = 3 · 11 · 17 with base 2. It passes
+-- the Fermat condition and F · F > n (560 = 2^4 · 5 · 7, all listed), and
+-- fails only the gcd condition (gcd(2^280 − 1, 561) = 561).
+#guard powMod 2 560 561 == 1
+#guard 561 < 560 * 560 && 560 % 560 == 0
+#guard !pockWitness 561 2 2 && !pockWitness 561 2 5 && !pockWitness 561 2 7
+#guard checkPrime (.pock 561 2 [(2, 4, .small 2), (5, 1, .small 5), (7, 1, .small 7)]) == false
 -- Rejected: n < 2.
 #guard checkPrime (.pock 0 1 []) == false
 #guard checkPrime (.pock 1 1 []) == false
