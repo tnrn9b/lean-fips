@@ -913,6 +913,43 @@ THEOREMS=(
   "Go.Spec.tangent_x"
   "Go.Spec.tangent_y"
   "Go.Spec.tangent_z"
+  # The generic theorems (Spec/RCBGroup.lean): for a prime p > 3 and b whose
+  # cubic has no root, Algorithms 4, 6 and 5 map points of the curve to points
+  # of the curve that represent the chord-and-tangent sum; the scaling
+  # helpers, the identity cases, doubling and mixed addition as instances of
+  # addition, and the ring steps by grind in their own lemmas.
+  "Go.Spec.Proj.coords_eq"
+  "Go.Spec.Proj.eq_smul_affine"
+  "Go.Spec.ProjOnCurve.of_onCurve"
+  "Go.Spec.ProjOnCurve.smul"
+  "Go.Spec.ProjOnCurve.y_ne_zero"
+  "Go.Spec.chord_onCurve"
+  "Go.Spec.coord_x_of_cleared"
+  "Go.Spec.coord_y_of_cleared"
+  "Go.Spec.curve_eq_inf"
+  "Go.Spec.curve_eq_one"
+  "Go.Spec.curve_eq_smul"
+  "Go.Spec.eight_cube"
+  "Go.Spec.mul_inv_of_one"
+  "Go.Spec.mul_mul_inv_cancel"
+  "Go.Spec.rcbAddMixed_aff"
+  "Go.Spec.rcbAddMixed_eq_rcbAdd"
+  "Go.Spec.rcbAddMixed_onCurve"
+  "Go.Spec.rcbAddMixed_smul"
+  "Go.Spec.rcbAdd_aff"
+  "Go.Spec.rcbAdd_affine"
+  "Go.Spec.rcbAdd_inf_left"
+  "Go.Spec.rcbAdd_inf_right"
+  "Go.Spec.rcbAdd_onCurve"
+  "Go.Spec.rcbAdd_smul"
+  "Go.Spec.rcbAdd_spec"
+  "Go.Spec.rcbDouble_aff"
+  "Go.Spec.rcbDouble_eq_rcbAdd"
+  "Go.Spec.rcbDouble_onCurve"
+  "Go.Spec.rcbDouble_smul"
+  "Go.Spec.same_x_y_sq"
+  "Go.Spec.tangent_onCurve"
+  "Go.Spec.toAff_mk_one"
   # Primes, Fermat and inverses mod p (Spec/Prime.lean): Euclid's lemma from
   # Nat.gcd, no zero divisors in Fp p, Fermat by the permutation route over
   # list products, and the inverse a ^ (p - 2).
