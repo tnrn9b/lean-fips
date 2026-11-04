@@ -1365,4 +1365,155 @@ private def hP0 : List GoValue := hP (10, []) (2, [])
     (invoke tProg (callWith tProg 1) "TAddP" (canonArgs shP pat 0)
       (cstate tStore (("_tB", bIdx .ptrs ops.length) :: gB) (canonCells .ptrs tbL ops)))
 
+/-! ## What the curves' stubs share
+
+  * The fragment check `FragPtProg` assembled from checks of the parts of a
+    literal callee list (`FragPtProg.of_parts`), so that each part can be a
+    kernel check of its own: a curve whose whole-list check would hold too
+    many large bodies at once checks them a few at a time.
+  * Operand lists of a given length (`aptList1`, `aptList2`, `aptList3`),
+    for any limb count.
+  * The cells the nistec `Add` and `Double` bodies make (`rcbAddCells`,
+    `rcbDoubleCells`), for any limb count and any b: P-224, P-384 and P-521
+    have the same bodies, as P-256 does with its coordinates inline. -/
+
+/-- The fragment check of the functions `fs`, each call among `names`. -/
+def fragPtSub (prog : Program) (bname : String) (names fs : List String) : Bool :=
+  fs.all fun f =>
+    match prog.lookup f with
+    | some fn => fn.body.all (fragPt bname names)
+    | none => false
+
+/-- Every part passes the fragment check, each call among `names`. -/
+def FragParts (prog : Program) (bname : String) (names : List String) : List (List String) → Prop
+  | [] => True
+  | p :: ps => fragPtSub prog bname names p = true ∧ FragParts prog bname names ps
+
+theorem fragPtSub_flatten {prog : Program} {bname : String} {names : List String} :
+    ∀ {parts : List (List String)}, FragParts prog bname names parts →
+      fragPtSub prog bname names parts.flatten = true
+  | [], _ => rfl
+  | p :: ps, ⟨h1, h2⟩ => by
+    have ih := fragPtSub_flatten h2
+    simp only [fragPtSub, List.flatten_cons, List.all_append, Bool.and_eq_true] at h1 ih ⊢
+    exact ⟨h1, ih⟩
+
+/-- **The fragment check from its parts.** If the parts of a callee list
+    each pass the check (calls among the whole list), the whole list does. -/
+theorem FragPtProg.of_parts {prog : Program} {bname : String} {names : List String}
+    (parts : List (List String)) (hn : parts.flatten = names)
+    (h : FragParts prog bname names parts) : FragPtProg prog bname names := by
+  apply FragPtProg.of_check
+  have h' := fragPtSub_flatten h
+  rw [hn] at h'
+  exact h'
+
+theorem aptList1 {n : Nat} {ops : List (APt n)} (h : ops.length = 1) : ∃ a, ops = [a] := by
+  rcases ops with _ | ⟨a, _ | ⟨_, _⟩⟩
+  all_goals (try (simp only [List.length_cons, List.length_nil] at h; omega))
+  exact ⟨a, rfl⟩
+
+theorem aptList2 {n : Nat} {ops : List (APt n)} (h : ops.length = 2) : ∃ a b, ops = [a, b] := by
+  rcases ops with _ | ⟨a, _ | ⟨b, _ | ⟨_, _⟩⟩⟩
+  all_goals (try (simp only [List.length_cons, List.length_nil] at h; omega))
+  exact ⟨a, b, rfl⟩
+
+theorem aptList3 {n : Nat} {ops : List (APt n)} (h : ops.length = 3) : ∃ a b c, ops = [a, b, c] := by
+  rcases ops with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨_, _⟩⟩⟩⟩
+  all_goals (try (simp only [List.length_cons, List.length_nil] at h; omega))
+  exact ⟨a, b, c, rfl⟩
+
+/-- The cells `q.Add(p1, p2)` makes, at the field operations `Fm`, `Fa`,
+    `Fs` and b's limbs `bL`: `t0, t1, t2, t3, t4, x3, y3, z3`, in the order
+    the body makes them (`new(E)`), each as it stands at the return. -/
+def rcbAddCells {n : Nat} (bL : Vector UInt64 n)
+    (Fm Fa Fs : Vector UInt64 n → Vector UInt64 n → Vector UInt64 n) (P1 P2 : MPoint n) :
+    List (Vector UInt64 n) :=
+  let t0 := Fm P1.x P2.x
+  let t1 := Fm P1.y P2.y
+  let t2 := Fm P1.z P2.z
+  let t3 := Fa P1.x P1.y
+  let t4 := Fa P2.x P2.y
+  let t3 := Fm t3 t4
+  let t4 := Fa t0 t1
+  let t3 := Fs t3 t4
+  let t4 := Fa P1.y P1.z
+  let x3 := Fa P2.y P2.z
+  let t4 := Fm t4 x3
+  let x3 := Fa t1 t2
+  let t4 := Fs t4 x3
+  let x3 := Fa P1.x P1.z
+  let y3 := Fa P2.x P2.z
+  let x3 := Fm x3 y3
+  let y3 := Fa t0 t2
+  let y3 := Fs x3 y3
+  let z3 := Fm bL t2
+  let x3 := Fs y3 z3
+  let z3 := Fa x3 x3
+  let x3 := Fa x3 z3
+  let z3 := Fs t1 x3
+  let x3 := Fa t1 x3
+  let y3 := Fm bL y3
+  let t1 := Fa t2 t2
+  let t2 := Fa t1 t2
+  let y3 := Fs y3 t2
+  let y3 := Fs y3 t0
+  let t1 := Fa y3 y3
+  let y3 := Fa t1 y3
+  let t1 := Fa t0 t0
+  let t0 := Fa t1 t0
+  let t0 := Fs t0 t2
+  let t1 := Fm t4 y3
+  let t2 := Fm t0 y3
+  let y3 := Fm x3 z3
+  let y3 := Fa y3 t2
+  let x3 := Fm t3 x3
+  let x3 := Fs x3 t1
+  let z3 := Fm t4 z3
+  let t1 := Fm t3 t0
+  let z3 := Fa z3 t1
+  [t0, t1, t2, t3, t4, x3, y3, z3]
+
+/-- The cells `q.Double(p)` makes, at the field operations `Fm`, `Fa`, `Fs`,
+    `Fq` and b's limbs `bL`: `t0, t1, t2, t3, z3, y3, x3`, in the order the
+    body makes them, each as it stands at the return. -/
+def rcbDoubleCells {n : Nat} (bL : Vector UInt64 n)
+    (Fm Fa Fs : Vector UInt64 n → Vector UInt64 n → Vector UInt64 n)
+    (Fq : Vector UInt64 n → Vector UInt64 n) (P : MPoint n) : List (Vector UInt64 n) :=
+  let t0 := Fq P.x
+  let t1 := Fq P.y
+  let t2 := Fq P.z
+  let t3 := Fm P.x P.y
+  let t3 := Fa t3 t3
+  let z3 := Fm P.x P.z
+  let z3 := Fa z3 z3
+  let y3 := Fm bL t2
+  let y3 := Fs y3 z3
+  let x3 := Fa y3 y3
+  let y3 := Fa x3 y3
+  let x3 := Fs t1 y3
+  let y3 := Fa t1 y3
+  let y3 := Fm x3 y3
+  let x3 := Fm x3 t3
+  let t3 := Fa t2 t2
+  let t2 := Fa t2 t3
+  let z3 := Fm bL z3
+  let z3 := Fs z3 t2
+  let z3 := Fs z3 t0
+  let t3 := Fa z3 z3
+  let z3 := Fa z3 t3
+  let t3 := Fa t0 t0
+  let t0 := Fa t3 t0
+  let t0 := Fs t0 t2
+  let t0 := Fm t0 z3
+  let y3 := Fa y3 t0
+  let t0 := Fm P.y P.z
+  let t0 := Fa t0 t0
+  let z3 := Fm t0 z3
+  let x3 := Fs x3 z3
+  let z3 := Fm t0 t1
+  let z3 := Fa z3 z3
+  let z3 := Fa z3 z3
+  [t0, t1, t2, t3, z3, y3, x3]
+
 end Go.Compose

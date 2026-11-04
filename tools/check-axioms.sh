@@ -859,6 +859,14 @@ THEOREMS=(
   "Go.Compose.pointAnswer_sound"
   "Go.Compose.pointStub_sound"
   "Go.Compose.stubSound_of_each"
+  # What the curves' point stubs share (Compose/PointStub.lean): the
+  # fragment check assembled from checks of its parts, and operand lists of
+  # a given length.
+  "Go.Compose.fragPtSub_flatten"
+  "Go.Compose.FragPtProg.of_parts"
+  "Go.Compose.aptList1"
+  "Go.Compose.aptList2"
+  "Go.Compose.aptList3"
   "Go.Gate.P256Any.BinCanon.ab"
   "Go.Gate.P256Any.BinCanon.all"
   "Go.Gate.P256Any.BinCanon.distinct"
@@ -2241,6 +2249,40 @@ THEOREMS=(
   "Go.Gate.P256PointAny.pcNegate"
   "Go.Gate.P256PointAny.pcProjective"
   "Go.Gate.P256PointAny.p256PointStubs_sound"
+  # The P-224 point functions from any state (Gate/P224PointAny.lean): the
+  # fragment check on the literal callee list in five parts, the canonical
+  # runs over a free store and free globals with the cells each run makes
+  # (kernel_rfl with the field operations abstract, then the program's run),
+  # each function's PointCanon, and the soundness of the three P-224 point
+  # stubs.
+  "Go.Gate.P224PointAny.p224_fragPt_points"
+  "Go.Gate.P224PointAny.p224_fragPt_mul"
+  "Go.Gate.P224PointAny.p224_fragPt_addSub"
+  "Go.Gate.P224PointAny.p224_fragPt_square"
+  "Go.Gate.P224PointAny.p224_fragPt_select"
+  "Go.Gate.P224PointAny.p224_fragPtProg"
+  "Go.Gate.P224PointAny.add_canon_lit"
+  "Go.Gate.P224PointAny.add_canon"
+  "Go.Gate.P224PointAny.add_alias_canon_lit"
+  "Go.Gate.P224PointAny.add_alias_canon"
+  "Go.Gate.P224PointAny.add_alias_left_canon_lit"
+  "Go.Gate.P224PointAny.add_alias_left_canon"
+  "Go.Gate.P224PointAny.add_alias_right_canon_lit"
+  "Go.Gate.P224PointAny.add_alias_right_canon"
+  "Go.Gate.P224PointAny.double_canon_lit"
+  "Go.Gate.P224PointAny.double_canon"
+  "Go.Gate.P224PointAny.double_alias_canon_lit"
+  "Go.Gate.P224PointAny.double_alias_canon"
+  "Go.Gate.P224PointAny.select0_canon_lit"
+  "Go.Gate.P224PointAny.select1_canon_lit"
+  "Go.Gate.P224PointAny.select_canon"
+  "Go.Gate.P224PointAny.select_alias0_canon_lit"
+  "Go.Gate.P224PointAny.select_alias1_canon_lit"
+  "Go.Gate.P224PointAny.select_alias_canon"
+  "Go.Gate.P224PointAny.pcAdd"
+  "Go.Gate.P224PointAny.pcDouble"
+  "Go.Gate.P224PointAny.pcSelect"
+  "Go.Gate.P224PointAny.p224PointStubs_sound"
 )
 
 # ---------------------------------------------------------------------------
