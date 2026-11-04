@@ -1033,6 +1033,18 @@ THEOREMS=(
   "Go.Gate.Group.c521_noRoot"
   "Go.Gate.Group.c521_p_gt_three"
   "Go.Gate.Group.c521_prime"
+  # The nistec point functions on points of the curve (Gate/Group.lean): the
+  # result of Add, Double and P-256's AddAffine is on the curve and its affine
+  # image is the chord-and-tangent sum of the inputs' affine images.
+  "Go.Gate.Group.p224_add_aff"
+  "Go.Gate.Group.p224_double_aff"
+  "Go.Gate.Group.p256_addAffine_aff"
+  "Go.Gate.Group.p256_add_aff"
+  "Go.Gate.Group.p256_double_aff"
+  "Go.Gate.Group.p384_add_aff"
+  "Go.Gate.Group.p384_double_aff"
+  "Go.Gate.Group.p521_add_aff"
+  "Go.Gate.Group.p521_double_aff"
   # Short Weierstrass curves with a = -3 (Spec/Weierstrass.lean): scaling a
   # projective point does not change its affine image, the only point at
   # infinity on the curve is (0 : Y : 0), and Z != 0 maps onto the affine

@@ -2,6 +2,7 @@ import GoFips140Lean.Gate.P256Points
 import GoFips140Lean.Gate.P384Points
 import GoFips140Lean.Gate.P224Points
 import GoFips140Lean.Gate.P521Points
+import GoFips140Lean.Gate.Group
 import Tests.NistecFormulaKAT
 
 /-! # The nistec point formulas on concrete points
@@ -14,6 +15,9 @@ import Tests.NistecFormulaKAT
      (2·G + affine G, infinity 0), with P256Point.Negate/2 for `Negate`.
      Each point is checked to be the value the harness builds from the
      vector's limbs (`nPoint`), and the run to give the vector's output.
+     The same vectors then meet the affine group law: the inputs are on
+     the curve and Go's decoded result has affine image `affAdd` of the
+     inputs' (GoFips140Lean/Gate/Group.lean), some with Z ≠ 1.
   2. A `Select` condition, `Negate` condition or `AddAffine` infinity flag
      outside {0, 1} is not a choice: with 2 the result is neither of the
      two outcomes, which is why the theorems assume 0 or 1.
@@ -21,7 +25,8 @@ import Tests.NistecFormulaKAT
      the decoded theorems' hypothesis; it decodes to the same element as 0.
   4. At the end of the file, every known answer: the decoded specification
      gives Go's output for all 110 of the 157 vectors whose function is in
-     the design's table, P-521's included.
+     the design's table, P-521's included; and for every `Add` and
+     `Double` vector whose inputs are on the curve, the affine group law.
   5. Last, a `#check` of each P-521 point theorem that
      Tests/NistecFormulaKAT.lean names. -/
 
@@ -101,6 +106,38 @@ def aG : MAffine 4 := ⟨G.x, G.y⟩
 #guard rcbAdd (c256.bF + 1) (c256.decP G3) (c256.decP G) != c256.decP G3pG
 #guard rcbAdd c256.bF (c256.decP G3) (c256.decP G2) != c256.decP G3pG
 #guard rcbDouble (c256.bF + 1) (c256.decP G) != c256.decP G2
+
+/-! ## The affine group law on these vectors
+
+  The inputs decode to points on the curve, and the affine image of Go's
+  decoded result is `affAdd` of the inputs' affine images, with `Fp.inv`
+  evaluated: what `p256_add_aff`, `p256_double_aff` and `p256_addAffine_aff`
+  (Gate/Group.lean) state of these calls. G2 and G3 have Z ≠ 1. -/
+
+#guard [G, G2, G3].all fun P => decide (ProjOnCurve c256.bF (c256.decP P))
+#guard decide (OnCurve c256.bF (c256.dec aG.x) (c256.dec aG.y))
+#guard (c256.decP G).z == 1 && (c256.decP G2).z != 1 && (c256.decP G3).z != 1
+
+-- P256Point.Add/6: 3·G + G, the first input with Z ≠ 1.
+#guard decide (ProjOnCurve c256.bF (c256.decP G3pG))
+#guard toAff (c256.decP G3pG) == affAdd c256.bF (toAff (c256.decP G3)) (toAff (c256.decP G))
+-- P256Point.Double/1: 2·G, a result with Z ≠ 1.
+#guard toAff (c256.decP G2) == affAdd c256.bF (toAff (c256.decP G)) (toAff (c256.decP G))
+-- P256Point.AddAffine/1: 2·G + affine G, infinity 0, the projective input with Z ≠ 1.
+#guard toAff (c256.decP G3) ==
+  affAdd c256.bF (toAff (c256.decP G2)) (some (c256.dec aG.x, c256.dec aG.y))
+-- 3·G is an affine point, not the identity, and is G + G + G however the
+-- sums are bracketed.
+#guard toAff (c256.decP G3) != none
+#guard toAff (c256.decP G3) ==
+  affAdd c256.bF (toAff (c256.decP G)) (affAdd c256.bF (toAff (c256.decP G)) (toAff (c256.decP G)))
+-- With the wrong operand the affine sum is another point.
+#guard toAff (c256.decP G3pG) != affAdd c256.bF (toAff (c256.decP G3)) (toAff (c256.decP G2))
+
+-- AddAffine with infinity 1 leaves `p1` in the receiver, Algorithm 5 unused:
+-- the `inf = 1` branch of `p256_addAffine_aff`.
+#guard Phase1.Nistec.nCall Phase1.Nistec.p256Prog Phase1.Nistec.c256 "P256Point.AddAffine"
+  [ptP Z, ptP G2, affA aG] [0, 1, 2] [.i64 1] == some [ptP G2, ptP G2, affA aG]
 
 /-! ## A `Select` condition of 2 is not a choice -/
 
@@ -463,6 +500,86 @@ def disagreements : List String := (inTable.filter (!agrees ·)).map Vec.id
 #guard disagreements == []
 
 end Tests.NistecFormulas.Agree
+
+/-! ## The affine group law on every `Add` and `Double` vector
+
+  For each `Add` and `Double` vector, the check reads the operands and Go's
+  receiver as points and decodes them; when the inputs are on the curve
+  (`ProjOnCurve`, which admits (0 : Y : 0) with Y ≠ 0), Go's decoded
+  receiver is on the curve and its affine image is `affAdd` of the inputs'
+  affine images, with `Fp.inv` evaluated. That is what the corollaries of
+  GoFips140Lean/Gate/Group.lean (`pNNN_add_aff`, `pNNN_double_aff`) state of
+  these calls. The P-256 and P-521 vectors are the ones the design names;
+  P-224's and P-384's are checked the same way. This sits outside the
+  section `Tests.NistecFormulas.Agree`, which tools/formula-mutations.sh
+  copies on its own. -/
+
+namespace Tests.NistecFormulas.AffineLaw
+
+open Go Go.Arith Go.Spec Tests.NistecFormulaKAT Tests.NistecFormulas.Agree
+
+/-- For an `Add` or `Double` vector: whether its inputs are on the curve,
+    whether one of them has Z ∉ {0, 1}, and whether Go's receiver is on the
+    curve with affine image `affAdd` of the inputs' affine images. `none`
+    if a value is not of the expected shape. With `wrong`, the first input
+    stands in for Go's receiver (to show the check can fail). -/
+def affCall (wrong : Bool) (f : String) (ops : List GoValue) (refs : List Nat)
+    (extra outs : List GoValue) : Option (Bool × Bool × Bool) := do
+  let c ← curveOf f
+  let pt (i : Nat) : Option (MPoint c.limbs) := do point? c.limbs (← ops[i]?)
+  let res (i : Nat) : Option (MPoint c.limbs) := do point? c.limbs (← outs[i]?)
+  let on (P : MPoint c.limbs) : Bool := decide (ProjOnCurve c.bF (c.decP P))
+  let zOther (P : MPoint c.limbs) : Bool := (c.decP P).z != 0 && (c.decP P).z != 1
+  match (f.splitOn ".").getLastD "", refs, extra with
+  | "Add", [r, a, b], [] =>
+    let P1 ← pt a; let P2 ← pt b; let R ← if wrong then pt a else res r
+    return (on P1 && on P2, zOther P1 || zOther P2,
+      on R && toAff (c.decP R) == affAdd c.bF (toAff (c.decP P1)) (toAff (c.decP P2)))
+  | "Double", [r, a], [] =>
+    let P ← pt a; let R ← if wrong then pt a else res r
+    return (on P, zOther P,
+      on R && toAff (c.decP R) == affAdd c.bF (toAff (c.decP P)) (toAff (c.decP P)))
+  | _, _, _ => none
+
+/-- The `Add` and `Double` vectors of a curve, by the prefix of their
+    function names. -/
+def addDouble (pre : String) : List Vec :=
+  vectors.filter fun v => v.fn == pre ++ "Add" || v.fn == pre ++ "Double"
+
+/-- The check of `affCall` on a vector, `none` for a vector of another kind. -/
+def affOf' (wrong : Bool) : Vec → Option (Bool × Bool × Bool)
+  | .call _ f ops refs extra outs => affCall wrong f ops refs extra outs
+  | _ => none
+
+/-- The check of `affCall` on a vector, with Go's receiver. -/
+def affOf : Vec → Option (Bool × Bool × Bool) := affOf' false
+
+/-- Counts for a curve: vectors, vectors read, inputs on the curve, of those
+    with an input whose Z ∉ {0, 1}, and of those meeting the group law. -/
+def affCounts (pre : String) : Nat × Nat × Nat × Nat × Nat :=
+  let rs := (addDouble pre).filterMap affOf
+  let on := rs.filter (·.1)
+  ((addDouble pre).length, rs.length, on.length, (on.filter (·.2.1)).length,
+    (on.filter (·.2.2)).length)
+
+-- Each curve has 17 `Add` and `Double` vectors (P256Point.Add/1–10 and
+-- Double/1–7, and the same for the others); every one is read, has its
+-- inputs on the curve (the point at infinity (0 : 1 : 0) among them), and
+-- meets the group law. In 8 of them an input has Z ∉ {0, 1}.
+#guard affCounts "P256Point." == (17, 17, 17, 8, 17)
+#guard affCounts "P521Point." == (17, 17, 17, 8, 17)
+#guard affCounts "P224Point." == (17, 17, 17, 8, 17)
+#guard affCounts "P384Point." == (17, 17, 17, 8, 17)
+
+-- The check is not met by any receiver: with Go's receiver replaced by the
+-- first input, it holds only where the sum is that input: G + ∞, ∞ + ∞ and
+-- 2·∞ (Add/2, Add/3, Double/2).
+#guard ((addDouble "P256Point.").filter fun v => (affOf' true v).any (·.2.2)).map Vec.id ==
+  ["P256Point.Add/2", "P256Point.Add/3", "P256Point.Double/2"]
+#guard ((addDouble "P521Point.").filter fun v => (affOf' true v).any (·.2.2)).map Vec.id ==
+  ["P521Point.Add/2", "P521Point.Add/3", "P521Point.Double/2"]
+
+end Tests.NistecFormulas.AffineLaw
 
 /-! ## The P-521 theorems the vectors name
 
