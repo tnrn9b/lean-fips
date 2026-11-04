@@ -20,22 +20,26 @@
 //     (appendNone; `append(s)` with no values means the same, but `go vet`
 //     flags that call, so it is not written here);
 //   - append onto a []uint64 (appendU64);
-//   - two appends onto one grown slice (afterGrowth): the one place the
-//     model's aliasing differs from gc's (see Semantics.lean, "`append` and
-//     aliasing: where the model differs from gc");
+//   - two appends onto one grown slice past its length (afterGrowth): gc
+//     writes both into the grown slice's spare capacity; the model does not
+//     know that capacity and refuses (see Semantics.lean, "A grown slice's
+//     capacity is UNKNOWN, and depending on it is refused");
+//   - an append onto a re-slice of a grown slice that stays within the
+//     elements the growth put there: in place in gc whatever its capacity,
+//     and in the model (grownInLB);
+//   - what `Sum` does: spread a prefix of an array onto an empty slice of
+//     capacity 0 (sumLike);
 //   - an 8-target assignment that rotates, and one over slice elements and
 //     locals with swaps, a sum of old values and a repeated target (rot8,
 //     mixed8);
 //   - an 8-name definition from an array, and `x, y := y, x` in an inner
 //     block (def8, defSwap).
 //
-// `cap` of a grown slice is gc's growth policy, which the model does not
-// follow: the model's grown slice has `cap` equal to its `len`. The `cap`
-// values below that come after a growth are printed to show gc's value, and
-// the guards pin the model's instead. Likewise afterGrowth's `x[3]`: gc's 5
-// comes from x and y sharing g's spare capacity, which the model's grown g
-// does not have, so the guard pins the model's 4 beside gc's 5. Every other
-// value is the model's too.
+// After a growth gc's capacity comes from its growth policy, which the
+// model does not follow: a grown slice's capacity is unknown to the model,
+// `cap` of it is refused, and so is anything that depends on it. The `gc cap`
+// values below are printed to show gc's value only; afterGrowth's line is
+// what the model refuses to reproduce. Every other value is the model's too.
 //
 // Run: cd tools/goprobe-append && go run .
 // Last run: go1.24.7 darwin/arm64, 2026-11-04, GOTOOLCHAIN=local, the whole
@@ -50,6 +54,8 @@
 //	appendNone t [99 4 5] 3 6 s[0] 99
 //	appendU64 t [5 100 200] 3 3 b [5 100 200]
 //	afterGrowth g [1 2 3] 3 gc cap 8 x[3] y[3] 5 5
+//	grownInLB g [1 2 9] h [1 2 9] 3
+//	sumLike out [1 2 3 4 5 6] 6 gc cap 8 in 0 0
 //	rot8 8 1 2 3 4 5 6 7
 //	mixed8 s [4 3 2 1] x y z w 20 10 30 1
 //	mixed8 repeated x 2
@@ -125,6 +131,22 @@ func afterGrowth() {
 	fmt.Println("afterGrowth g", g, len(g), "gc cap", cap(g), "x[3] y[3]", x[3], y[3])
 }
 
+func grownInLB() {
+	a := new([2]byte)
+	a[0], a[1] = 1, 2
+	s := a[0:2]
+	g := append(s, 3)
+	h := append(g[0:2], 9)
+	fmt.Println("grownInLB g", g, "h", h, len(h))
+}
+
+func sumLike() {
+	in := make([]byte, 0)
+	hash := bytes8()
+	out := append(in, hash[:6]...)
+	fmt.Println("sumLike out", out, len(out), "gc cap", cap(out), "in", len(in), cap(in))
+}
+
 func rot8() {
 	var a, b, c, d, e, f, g, h uint64 = 1, 2, 3, 4, 5, 6, 7, 8
 	a, b, c, d, e, f, g, h = h, a, b, c, d, e, f, g
@@ -171,6 +193,8 @@ func main() {
 	appendNone()
 	appendU64()
 	afterGrowth()
+	grownInLB()
+	sumLike()
 	rot8()
 	mixed8()
 	def8()

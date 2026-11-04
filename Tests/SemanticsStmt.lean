@@ -1178,11 +1178,12 @@ def ifShadowBody : List GoStmt :=
   …, en` and `defineN xs es` is `x1, …, xn := e1, …, en`. Each statement
   list below is the Go function of the same name in
   tools/goprobe-append/main.go, and every expected value is that program's
-  output on go1.24.7 (darwin/arm64), quoted beside its guard, except where
-  a guard says the model differs from gc: the `cap` of a grown slice (the
-  model's is its `len`) and the aliasing after a growth (`afterGrowth`).
-  See "`append` and aliasing: where the model differs from gc" in
-  Go/Semantics.lean. -/
+  output on go1.24.7 (darwin/arm64), quoted beside its guard. The one
+  thing the model does not reproduce is the capacity gc's growth policy
+  gives a grown slice: the model does not know it, and refuses `cap` of a
+  grown slice and everything else whose result depends on it (`afterGrowth`
+  is refused). See "A grown slice's capacity is UNKNOWN, and depending on it
+  is refused" in Go/Semantics.lean. -/
 
 namespace AppendN
 
@@ -1254,10 +1255,11 @@ def appendOut : List GoStmt :=
   bytes8 ++ [ .define "s" (sl "a" 6 8), .appendTo (.var "t") (.var "s") [.lit 9] ]
 
 -- probe: `appendOut t [7 8 9] 3 gc cap 8 a [1 2 3 4 5 6 7 8] s [7 8] 2 2`.
--- The result is all of heap cell 1, its `cap` its `len`, 3, where gc's
+-- The result is all of the array in heap cell 1, held under the reserved
+-- field `%grown`: its capacity is unknown, 3 a lower bound (gc's is 8).
 -- growth policy gives 8.
 #guard elemsOf (evalStmts est appendOut) "t" = some (u8s [7, 8, 9])
-#guard varOf (evalStmts est appendOut) "t" = some (.hslice 1 [] 0 3 3)
+#guard varOf (evalStmts est appendOut) "t" = some (.hslice 1 [.fld "%grown"] 0 3 3)
 #guard cellOf (evalStmts est appendOut) 0 = some (.arr (u8s [1, 2, 3, 4, 5, 6, 7, 8]))
 #guard varOf (evalStmts est appendOut) "s" = some (.hslice 0 [] 6 2 2)
 -- probe: `appendOut after t[0]=77 s[0] 7 a[6] 7`: two arrays.
@@ -1267,7 +1269,7 @@ def appendOut : List GoStmt :=
 #guard cellOf (evalStmts est (appendOut ++ [.store (sAt "t" 0) (bv 77)])) 0
   = some (.arr (u8s [1, 2, 3, 4, 5, 6, 7, 8]))
 #guard cellOf (evalStmts est (appendOut ++ [.store (sAt "t" 0) (bv 77)])) 1
-  = some (.arr (u8s [77, 8, 9]))
+  = some (.strct [("%grown", .arr (u8s [77, 8, 9]))])
 
 /-! ### Spread append of a sub-slice of the same array
 
@@ -1287,9 +1289,9 @@ def spreadOut : List GoStmt :=
   bytes8 ++ [ .define "s" (sl "a" 6 8), .appendSpread (.var "t") (.var "s") (sl "a" 0 3) ]
 
 -- probe: `spreadOut t [7 8 1 2 3] 5 gc cap 8 a [1 2 3 4 5 6 7 8]`; the
--- model's `cap` is 5.
+-- model's capacity is unknown, 5 a lower bound.
 #guard elemsOf (evalStmts est spreadOut) "t" = some (u8s [7, 8, 1, 2, 3])
-#guard varOf (evalStmts est spreadOut) "t" = some (.hslice 1 [] 0 5 5)
+#guard varOf (evalStmts est spreadOut) "t" = some (.hslice 1 [.fld "%grown"] 0 5 5)
 #guard cellOf (evalStmts est spreadOut) 0 = some (.arr (u8s [1, 2, 3, 4, 5, 6, 7, 8]))
 
 /-! ### Appending nothing gives the slice itself -/
@@ -1322,30 +1324,80 @@ def appendU64 : List GoStmt :=
 #guard varOf (evalStmts est appendU64) "t" = some (.hslice 0 [] 0 3 3)
 #guard cellOf (evalStmts est appendU64) 0 = some (.arr (u64s [5, 100, 200]))
 
-/-! ### Two appends onto one grown slice: where the model differs from gc
+/-! ### A grown slice's capacity is unknown: depending on it is refused
 
-  `g := append(s, 3)` grows. gc gives `g` capacity 8, so `x := append(g, 4)`
-  and `y := append(g, 5)` both write `g`'s spare element in place, into one
-  array, and `x[3]` reads the later write, 5. The model gives `g` capacity
-  3, so each of `x` and `y` grows into a cell of its own and `x[3]` is 4.
-  The elements of `g`, and of `y`, agree with gc's. -/
+  `g := append(s, 3)` grows. gc gives `g` capacity 8, from its growth
+  policy; the model does not know `g`'s capacity, only that it is at least
+  3. So `x := append(g, 4)`, which gc writes into `g`'s spare capacity in
+  place, is refused: whether it fits in place depends on the capacity. So
+  is `cap(g)`, and slicing `g` past the 3 elements the growth put there.
+  What does not depend on the capacity still runs: the elements, `len`, a
+  re-slice within the 3, an append onto `g[0:2]` that stays within them
+  (in place in gc whatever the capacity, and in the model), `copy` into
+  `g`, and spreading `g` into another append. -/
 
-def afterGrowth : List GoStmt :=
+def grown : List GoStmt :=
   [ .define "a" (.newObj (.array 2 .byte))
   , .storeN [pAt "a" 0, pAt "a" 1] [bv 1, bv 2]
   , .define "s" (sl "a" 0 2)
-  , .appendTo (.var "g") (.var "s") [.lit 3]
-  , .appendTo (.var "x") (.var "g") [.lit 4]
+  , .appendTo (.var "g") (.var "s") [.lit 3] ]
+
+def afterGrowth : List GoStmt :=
+  grown ++
+  [ .appendTo (.var "x") (.var "g") [.lit 4]
   , .appendTo (.var "y") (.var "g") [.lit 5]
   , .define "x3" (.index (.var "x") (.lit 3))
   , .define "y3" (.index (.var "y") (.lit 3)) ]
 
--- probe: `afterGrowth g [1 2 3] 3 gc cap 8 x[3] y[3] 5 5`.
-#guard elemsOf (evalStmts est afterGrowth) "g" = some (u8s [1, 2, 3])
-#guard varOf (evalStmts est afterGrowth) "g" = some (.hslice 1 [] 0 3 3)
-#guard varOf (evalStmts est afterGrowth) "y3" = some (.u8 5)
--- THE MODEL DIFFERS HERE: gc prints 5, the model gives 4.
-#guard varOf (evalStmts est afterGrowth) "x3" = some (.u8 4)
+-- probe: `afterGrowth g [1 2 3] 3 gc cap 8 x[3] y[3] 5 5`. The growth
+-- itself agrees with gc; the first append past `g`'s length is refused.
+#guard elemsOf (evalStmts est grown) "g" = some (u8s [1, 2, 3])
+#guard varOf (evalStmts est grown) "g" = some (.hslice 1 [.fld "%grown"] 0 3 3)
+#guard refused (evalStmts est afterGrowth)
+#guard refused (evalStmts est (grown ++ [.appendTo (.var "x") (.var "g") [.lit 4]]))
+#guard refused (evalStmts est (grown ++ [.appendSpread (.var "x") (.var "g") (.var "s")]))
+-- `cap` of a grown slice, or of a re-slice of one, is refused; `len` is not.
+#guard refused (evalStmts est (grown ++ [.define "c" (.cap (.var "g"))]))
+#guard refused (evalStmts est (grown ++ [.define "h" (sl "g" 1 2), .define "c" (.cap (.var "h"))]))
+#guard varOf (evalStmts est (grown ++ [.define "n" (.len (.var "g"))])) "n" = some (.i64 3)
+-- `cap` of a slice that did not grow is still its capacity.
+#guard varOf (evalStmts est (appendIn ++ [.define "c" (.cap (.var "t"))])) "c" = some (.i64 8)
+-- Slicing past the elements the growth put there is refused; within them,
+-- even past a re-slice's length, it is allowed.
+#guard refused (evalStmts est (grown ++ [.define "h" (sl "g" 0 4)]))
+#guard elemsOf (evalStmts est (grown ++ [.define "h" (sl "g" 0 1), .define "k" (sl "h" 0 3)])) "k"
+  = some (u8s [1, 2, 3])
+-- Appending nothing onto a grown slice always fits.
+#guard elemsOf (evalStmts est (grown ++ [.appendSpread (.var "x") (.var "g") (sl "s" 0 0)])) "x"
+  = some (u8s [1, 2, 3])
+-- `copy` into a grown slice writes within its length only.
+#guard elemsOf (evalStmts est (grown ++ [.copyTo none (.var "g") (sl "s" 0 2)])) "g"
+  = some (u8s [1, 2, 3])
+#guard elemsOf (evalStmts est (grown ++ [.copyTo none (sl "g" 1 3) (sl "s" 0 2)])) "g"
+  = some (u8s [1, 1, 2])
+
+def grownInLB : List GoStmt :=
+  grown ++ [ .appendTo (.var "h") (sl "g" 0 2) [.lit 9] ]
+
+-- probe: `grownInLB g [1 2 9] h [1 2 9] 3`: in place, within the elements
+-- the growth put there, so in place whatever gc's capacity.
+#guard elemsOf (evalStmts est grownInLB) "g" = some (u8s [1, 2, 9])
+#guard elemsOf (evalStmts est grownInLB) "h" = some (u8s [1, 2, 9])
+#guard varOf (evalStmts est grownInLB) "h" = some (.hslice 1 [.fld "%grown"] 0 3 3)
+
+/-- What `Sum` does: `append(in, hash[:6]...)` onto an empty slice of
+    capacity 0. -/
+def sumLike : List GoStmt :=
+  [ .define "in" (.makeSlice .byte 0) ] ++ bytes8 ++
+  [ .appendSpread (.var "out") (.var "in") (sl "a" 0 6) ]
+
+-- probe: `sumLike out [1 2 3 4 5 6] 6 gc cap 8 in 0 0`.
+#guard elemsOf (evalStmts est sumLike) "out" = some (u8s [1, 2, 3, 4, 5, 6])
+#guard varOf (evalStmts est (sumLike ++ [.define "n" (.len (.var "out"))])) "n" = some (.i64 6)
+#guard varOf (evalStmts est sumLike) "in" = some (.hslice 0 [] 0 0 0)
+#guard varOf (evalStmts est (sumLike ++ [.define "c" (.cap (.var "in"))])) "c" = some (.i64 0)
+-- Its capacity is unknown, as gc's 8 comes from the growth policy.
+#guard refused (evalStmts est (sumLike ++ [.define "c" (.cap (.var "out"))]))
 
 /-! ### Eight targets at once: a rotation, and swaps
 

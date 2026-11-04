@@ -90,12 +90,13 @@
       `lhs = append(s, x1, …, xn)` with the elements listed, and
       `appendSpread lhs s src` is `lhs = append(s, src...)`. Within
       capacity it writes in place and extends the length; beyond it, it
-      takes a fresh heap cell holding the old elements and then the new,
-      with capacity EXACTLY the new length. Go's spec leaves that capacity
-      open and gc's growth policy picks a larger one, so `cap` of a grown
-      slice, and the aliasing of later appends onto it, differ from gc's;
-      the elements and length of every result agree. "`append` and
-      aliasing: where the model differs from gc" says exactly where;
+      takes a fresh heap cell holding the old elements and then the new.
+      Go's spec leaves the grown capacity open and gc's growth policy
+      picks one the model does not reproduce, so the capacity of a grown
+      slice is UNKNOWN, and every operation whose result depends on it
+      (`cap`, an `append` past the elements the growth put there, slicing
+      past them) is refused — "A grown slice's capacity is UNKNOWN, and
+      depending on it is refused" under "Heap slices";
     * the order of an n-way assignment `p1, …, pn = e1, …, en` and
       definition `x1, …, xn := e1, …, en`: every place resolved and every
       value evaluated before any write or binding — `evalStmt`'s `storeN`
@@ -947,8 +948,10 @@ end
 
   Every element access checks the index against `len` (`i < len`), and the
   array access behind it checks `off + i` against the array's length.
-  Re-slicing checks `lo ≤ hi ≤ cap`, Go's rule. Only `append` grows a
-  slice; see "`append`" below. An
+  Re-slicing checks `lo ≤ hi ≤ cap`, Go's rule (for a slice an `append`
+  grew, `cap` is a lower bound on the unknown capacity, and the same check
+  refuses what that capacity would decide). Only `append` grows a slice;
+  see "`append`" below. An
   out-of-range index or bound is a Go run-time panic; here it stops
   evaluation with no result (`none`, then `.typeError`), as an out-of-range
   index on a byte slice does.
@@ -1057,31 +1060,59 @@ def copyVal (st : State) : GoValue → GoValue → Option (State × Nat)
   refused, while other values must then share one kind. An `s` or `src`
   that is not a heap slice is refused.
 
-  ### `append` and aliasing: where the model differs from gc
+  ### A grown slice's capacity is UNKNOWN, and depending on it is refused
 
   The spec says only that a grown array is "sufficiently large"; gc's
   runtime (`growslice`) chooses its capacity by a growth policy (double the
   old capacity up to 256 elements, then about 1.25 times, the result
-  rounded up to an allocator size class), so it usually leaves room to
-  spare. The model leaves NONE: a grown result has `cap` equal to its
-  `len`. So:
+  rounded up to an allocator size class). The model does not reproduce that
+  policy. Instead it never gives a value that depends on it: the capacity
+  of a slice an `append` grew is UNKNOWN to the model, and every operation
+  whose result could depend on it is refused (no result, never a value).
 
-  * the ELEMENTS and the LENGTH of every `append` result agree with gc's,
-    within capacity and beyond it, and after a growth the old slice and its
-    array are unchanged in both (tools/goprobe-append);
-  * `cap` of a grown slice differs: the model gives its length, gc its
-    policy's capacity (the probe prints gc's);
-  * ALIASING AFTER A GROWTH differs: a later `append` onto a grown slice
-    grows again in the model, always into a fresh cell, where gc may write
-    into the spare capacity in place. Two appends onto the same grown slice
-    then share an array under gc and do not in the model, and a program
-    that writes through one result and reads through the other can see
-    different values (the probe's `afterGrowth` line shows one).
+  Representation (a decision of this file; `GoValue` is unchanged): a grown
+  array is held in its fresh heap cell under the reserved struct field
+  `grownField` (`"%grown"`, which no Go field name can be), and the result
+  is `hslice cell [.fld grownField] 0 n n`. A heap slice whose path starts
+  at that field (`grownPath`) is CAPACITY-UNKNOWN, and so is every slice
+  re-sliced from it, since re-slicing keeps the path. For such a slice the
+  `cap` field is not its capacity but a LOWER BOUND on it: gc's array holds
+  at least the `n` elements the growth put there, and the model's cell
+  holds exactly those `n`, with the same values. The slices that existed
+  before keep their representation and their meaning: `cap` is the
+  capacity.
 
-  Within capacity, with no growth, the model shares exactly as gc does. The
-  model is a conforming implementation of the spec's `append`, not of gc's
-  growth policy, and nothing detects a program whose result depends on
-  that policy: its result here is the one exact growth gives. -/
+  So, for a capacity-unknown slice:
+
+  * `cap(s)` is refused (`evalExpr`'s `cap` case);
+  * an `append` that fits within the lower bound (`len + k ≤ cap`) writes
+    in place, as gc does whatever capacity it chose, since gc's capacity is
+    at least the bound; an `append` that does not is refused, since gc
+    might write in place or grow (`appendVal`). Appending nothing always
+    fits;
+  * slicing `s[a:b]` is allowed for `b` up to the lower bound, which every
+    capacity gc could have chosen allows, and refused past it
+    (`sliceVal`'s existing `b ≤ cap` check is exactly this);
+  * reading elements, `len`, `range`, `copy` (which reads and writes only
+    within `len`), spreading it into another `append`, and passing it on
+    are unaffected.
+
+  Every value the model then gives agrees with gc's: the elements and
+  length of every `append` result, within capacity and beyond it, with the
+  old slice and its array unchanged after a growth in both
+  (tools/goprobe-append). A program that appends twice onto one grown slice
+  past its length (the probe's `afterGrowth`, where gc's two results share
+  spare capacity) is refused. -/
+
+/-- The reserved struct field a grown array is held under: see "A grown
+    slice's capacity is UNKNOWN". `%` cannot occur in a Go identifier. -/
+def grownField : String := "%grown"
+
+/-- Is this heap-slice path that of a grown array, whose capacity the model
+    does not know? -/
+def grownPath : List Step → Bool
+  | .fld f :: _ => f == grownField
+  | _ => false
 
 /-- The array a heap slice's view is into: the elements at heap cell `c`,
     `path`. -/
@@ -1113,18 +1144,21 @@ def sliceElemRef (st : State) : GoValue → Option (Option GoValue)
     values to append, already evaluated and checked (`appendKindOk`): the
     result slice and the state after it. Within capacity the values are
     written after `s`'s elements in its own array (`writeRange`, each write
-    keeping its location's type) and the result shares that array; beyond
-    it, a fresh cell holds `s`'s elements and then `vs`, and the result is
-    all of it, its capacity exactly its length. See "`append`". -/
+    keeping its location's type) and the result shares that array. Beyond
+    it, a slice whose capacity is unknown is refused; otherwise a fresh cell
+    holds `s`'s elements and then `vs` under `grownField`, and the result is
+    all of it, capacity-unknown with lower bound its length. See "A grown
+    slice's capacity is UNKNOWN". -/
 def appendVal (st : State) : GoValue → List GoValue → Option (GoValue × State)
   | .hslice c path off len cap, vs =>
       if len + vs.length ≤ cap then do
         let st' ← writeRange c path st (off + len) vs
         some (.hslice c path off (len + vs.length) cap, st')
+      else if grownPath path then none
       else do
         let old ← readRange st c path off len
-        some (.hslice st.heap.length [] 0 (len + vs.length) (len + vs.length),
-              { st with heap := st.heap ++ [.arr (old ++ vs)] })
+        some (.hslice st.heap.length [.fld grownField] 0 (len + vs.length) (len + vs.length),
+              { st with heap := st.heap ++ [.strct [(grownField, .arr (old ++ vs))]] })
   | _, _ => none
 
 /-- The number of iterations of `range` over an already-evaluated operand:
@@ -1246,7 +1280,9 @@ def evalExpr (st : State) : GoExpr → Option GoValue
       | _ => none
   | .cap s => do
       match ← evalExpr st s with
-      | .hslice _ _ _ _ cap => intOfLen cap
+      -- A grown slice's capacity is unknown, and `cap` of it is refused
+      -- (see "A grown slice's capacity is UNKNOWN").
+      | .hslice _ path _ _ cap => if grownPath path then none else intOfLen cap
       | _ => none
   -- `s[lo:hi]`: both bounds are counts, like an index (see "Heap slices").
   | .slice s lo hi => do
