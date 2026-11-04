@@ -62,11 +62,17 @@ and `blockGeneric` (the compression function) is not pinned at all.
 - `for c { … }`: a condition loop. Each iteration spends one unit of loop
   fuel; out of fuel, the run stops with no result (never a wrong value).
 - `copy(dst, src)` and `append(s, xs…)` on the existing slice model. When
-  capacity is exceeded, `append` takes a fresh backing cell; Go's growth
-  policy changes aliasing, never values. This is documented, and probed
-  where the hashing path could observe it.
+  capacity is exceeded, `append` takes a fresh backing cell. Go's growth
+  policy is not modelled: a grown slice's capacity is unknown, and
+  anything depending on it (`cap`, an append past the elements the growth
+  put there, slicing past them) is refused, never given a value. This is
+  documented in Go/Semantics.lean and probed (tools/goprobe-append). Nil
+  slices are not modelled; the harness calls `Sum` with an empty heap
+  slice (`make([]byte, 0)`), onto which `Sum`'s spread append works.
 - Multi-value assignment and definition from a list of expressions,
-  evaluated before any is assigned (Go's order).
+  evaluated before any is assigned (Go's order). A definition naming a
+  name already bound is refused, since Go's `:=` may assign it; lowering
+  renames or assigns instead.
 - Each primitive is checked against real Go by a probe in the style of
   `tools/goprobe-shift`.
 

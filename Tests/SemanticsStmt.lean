@@ -1257,7 +1257,6 @@ def appendOut : List GoStmt :=
 -- probe: `appendOut t [7 8 9] 3 gc cap 8 a [1 2 3 4 5 6 7 8] s [7 8] 2 2`.
 -- The result is all of the array in heap cell 1, held under the reserved
 -- field `%grown`: its capacity is unknown, 3 a lower bound (gc's is 8).
--- growth policy gives 8.
 #guard elemsOf (evalStmts est appendOut) "t" = some (u8s [7, 8, 9])
 #guard varOf (evalStmts est appendOut) "t" = some (.hslice 1 [.fld "%grown"] 0 3 3)
 #guard cellOf (evalStmts est appendOut) 0 = some (.arr (u8s [1, 2, 3, 4, 5, 6, 7, 8]))
@@ -1449,7 +1448,7 @@ def mixed8 : List GoStmt :=
 #guard sEnvOf (evalStmts est (mixed8 ++ [.storeN [.var "x", .var "y"] [.var "y", .var "x"]]))
   = sEnvOf (evalStmts est (mixed8 ++ [.store2 (.var "x") (.var "y") (.var "y") (.var "x")]))
 
-/-! ### Eight names at once, and `x, y := y, x` -/
+/-! ### Eight names at once, and `a, b := y, x` -/
 
 def def8 : List GoStmt :=
   GoStmt.define "dig" (.newObj (.array 8 .uint64)) ::
@@ -1460,18 +1459,72 @@ def def8 : List GoStmt :=
 #guard (abcdefgh.map fun x => varOf (evalStmts est def8) x)
   = (u64s [10, 20, 30, 40, 50, 60, 70, 80]).map some
 
-/-- `defSwap()`: in a branch, `x, y := y, x` declares new `x` and `y` from
-    the OLD values, crosswise; after the `if` the outer ones are back. -/
+/-- `defSwap()`: in a branch, `a, b := y, x` declares fresh `a` and `b` from
+    `y` and `x`, crosswise; after the `if` they are gone. -/
 def defSwap : List GoStmt :=
   [ .defineN ["x", "y"] [iv 1, iv 2]
   , .defineN ["rx", "ry"] [iv 0, iv 0]
   , .ifElse (.bin .eq (.var "x") (.lit 1))
-      [ .defineN ["x", "y"] [.var "y", .var "x"]
-      , .storeN [.var "rx", .var "ry"] [.var "x", .var "y"] ] [] ]
+      [ .defineN ["a", "b"] [.var "y", .var "x"]
+      , .storeN [.var "rx", .var "ry"] [.var "a", .var "b"] ] [] ]
 
 -- probe: `defSwap rx ry x y 2 1 1 2`.
 #guard sEnvOf (evalStmts est defSwap)
   = some [("ry", .i64 1), ("rx", .i64 2), ("y", .i64 2), ("x", .i64 1)]
+
+/-! ### An n-way definition of a name already bound is refused
+
+  `redecl()`: `x, y := *b, 0` with `x` declared in the same block. Go's
+  `:=` ASSIGNS `x` (only `y` is new), and `s`, a slice of `x`, sees it:
+  `r` is 1. The model cannot tell a same-block name, which Go assigns, from
+  an outer one, which Go shadows, so a definition naming any bound name is
+  refused, never answered with a new binding that `s` would not see. -/
+
+def redecl : List GoStmt :=
+  [ .varDeclHeap "x" (.array 4 .byte)
+  , .define "s" (sl "x" 0 4)
+  , .define "b" (.newObj (.array 4 .byte))
+  , .store (pAt "b" 0) (bv 1)
+  , .defineN ["x", "y"] [.load (.deref (.var "b")), iv 0]
+  , .define "r" (.index (.var "s") (.lit 0)) ]
+
+-- probe: `redecl r 1`; the model refuses.
+#guard refused (evalStmts est redecl)
+-- So is shadowing an outer name, in a branch: `x, y := y, x` there.
+#guard refused (evalStmts est
+  [ .defineN ["x", "y"] [iv 1, iv 2]
+  , .ifElse (.boolLit true) [.defineN ["x", "y"] [.var "y", .var "x"]] [] ])
+-- With every name fresh the same definition runs.
+#guard varOf (evalStmts est (redecl.take 4 ++
+    [.defineN ["x2", "y"] [.load (.deref (.var "b")), iv 0]])) "x2"
+  = some (.arr (u8s [1, 0, 0, 0]))
+
+/-! ### A target whose index or pointer is an earlier target
+
+  `idxTarget()`: `i, s[i] = 1, 9` writes `s` at the OLD `i`, 0.
+  `ptrTarget()`: `p, *p = q, 5` writes 5 through the OLD `p`. Every place is
+  resolved before any write, as Go's two phases do. -/
+
+def idxTarget : List GoStmt :=
+  [ .define "arr" (.newObj (.array 3 .byte))
+  , .define "s" (sl "arr" 0 3)
+  , .define "i" (iv 0)
+  , .storeN [.var "i", .sliceIdx (.var "s") (.var "i")] [iv 1, bv 9] ]
+
+-- probe: `idxTarget i s 1 [9 0 0]`.
+#guard varOf (evalStmts est idxTarget) "i" = some (.i64 1)
+#guard elemsOf (evalStmts est idxTarget) "s" = some (u8s [9, 0, 0])
+
+def ptrTarget : List GoStmt :=
+  [ .define "p" (.newObj .int), .define "q" (.newObj .int), .define "o" (.var "p")
+  , .storeN [.var "p", .deref (.var "p")] [.var "q", iv 5]
+  , .define "vo" (.load (.deref (.var "o"))), .define "vq" (.load (.deref (.var "q"))) ]
+
+-- probe: `ptrTarget *o *q p==q 5 0 true`.
+#guard varOf (evalStmts est ptrTarget) "vo" = some (.i64 5)
+#guard varOf (evalStmts est ptrTarget) "vq" = some (.i64 0)
+#guard varOf (evalStmts est ptrTarget) "p" = varOf (evalStmts est ptrTarget) "q"
+#guard varOf (evalStmts est ptrTarget) "p" = some (.hptr 1 [])
 
 /-! ### Refusals
 
@@ -1507,12 +1560,18 @@ def defSwap : List GoStmt :=
 #guard refused (evalStmts est (appendIn ++
   [ .define "b" (.newObj (.array 3 .uint64)), .define "v" (sl "b" 0 3)
   , .appendSpread (.var "u") (.var "s") (.var "v") ]))
--- Over the empty array of `make([]byte, 0)` a bare constant has no element
--- type to take, and is refused; a typed value is appended into a fresh cell.
+-- Over the empty array of `make([]byte, 0)` nothing ties a listed element
+-- to the element type: a bare constant, a `byte` and a `uint64` are all
+-- refused. Spreading a typed source there runs (`sumLike` above).
 #guard refused (evalStmts est [.define "s" (.makeSlice .byte 0),
   .appendTo (.var "t") (.var "s") [.lit 1]])
-#guard elemsOf (evalStmts est [.define "s" (.makeSlice .byte 0),
-  .appendTo (.var "t") (.var "s") [bv 1]]) "t" = some (u8s [1])
+#guard refused (evalStmts est [.define "s" (.makeSlice .byte 0),
+  .appendTo (.var "t") (.var "s") [bv 1]])
+#guard refused (evalStmts est [.define "s" (.makeSlice .byte 0),
+  .appendTo (.var "t") (.var "s") [uv 1]])
+-- Appending nothing listed there is the slice itself.
+#guard varOf (evalStmts est [.define "s" (.makeSlice .byte 0),
+  .appendTo (.var "t") (.var "s") []]) "t" = some (.hslice 0 [] 0 0 0)
 -- The result written to a bound name of another type is refused.
 #guard refused (evalStmts est (appendIn ++ [.define "m" (iv 0),
   .appendTo (.var "m") (.var "s") [bv 1]]))

@@ -32,14 +32,21 @@
 //   - an 8-target assignment that rotates, and one over slice elements and
 //     locals with swaps, a sum of old values and a repeated target (rot8,
 //     mixed8);
-//   - an 8-name definition from an array, and `x, y := y, x` in an inner
-//     block (def8, defSwap).
+//   - an 8-name definition from an array, and `a, b := y, x` into fresh
+//     names in an inner block (def8, defSwap);
+//   - `x, y := *b, 0` with `x` already declared in the same block, which Go
+//     ASSIGNS, seen through a slice of `x` (redecl): the model refuses an
+//     n-way definition of a name already bound;
+//   - an n-way assignment whose later target's index, or pointer, is an
+//     earlier target: written at the old index, through the old pointer
+//     (idxTarget, ptrTarget).
 //
 // After a growth gc's capacity comes from its growth policy, which the
 // model does not follow: a grown slice's capacity is unknown to the model,
 // `cap` of it is refused, and so is anything that depends on it. The `gc cap`
 // values below are printed to show gc's value only; afterGrowth's line is
-// what the model refuses to reproduce. Every other value is the model's too.
+// what the model refuses to reproduce, and so is redecl's. Every other value
+// is the model's too.
 //
 // Run: cd tools/goprobe-append && go run .
 // Last run: go1.24.7 darwin/arm64, 2026-11-04, GOTOOLCHAIN=local, the whole
@@ -61,6 +68,9 @@
 //	mixed8 repeated x 2
 //	def8 10 20 30 40 50 60 70 80
 //	defSwap rx ry x y 2 1 1 2
+//	redecl r 1
+//	idxTarget i s 1 [9 0 0]
+//	ptrTarget *o *q p==q 5 0 true
 package main
 
 import "fmt"
@@ -179,10 +189,37 @@ func defSwap() {
 	x, y := 1, 2
 	rx, ry := 0, 0
 	if x == 1 {
-		x, y := y, x
-		rx, ry = x, y
+		a, b := y, x
+		rx, ry = a, b
 	}
 	fmt.Println("defSwap rx ry x y", rx, ry, x, y)
+}
+
+func redecl() {
+	var x [4]byte
+	s := x[:]
+	b := new([4]byte)
+	b[0] = 1
+	x, y := *b, 0
+	_ = y
+	r := s[0]
+	fmt.Println("redecl r", r)
+}
+
+func idxTarget() {
+	arr := new([3]byte)
+	s := arr[:]
+	i := 0
+	i, s[i] = 1, 9
+	fmt.Println("idxTarget i s", i, s)
+}
+
+func ptrTarget() {
+	p := new(int)
+	q := new(int)
+	o := p
+	p, *p = q, 5
+	fmt.Println("ptrTarget *o *q p==q", *o, *q, p == q)
 }
 
 func main() {
@@ -199,4 +236,7 @@ func main() {
 	mixed8()
 	def8()
 	defSwap()
+	redecl()
+	idxTarget()
+	ptrTarget()
 }

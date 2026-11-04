@@ -2898,6 +2898,17 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  d5d278b9... 2026-11-04: the n-way definition `defineN`
+#                   refuses when any of its names is already bound in the
+#                   environment (Go's `:=` assigns a same-block name and
+#                   shadows an outer one, and the environment does not
+#                   record blocks); its comment no longer claims that
+#                   `addrShadowFree` covers the difference, which a slice of
+#                   a heap-declared local shows it does not. `appendTo` with
+#                   any element over an empty array (`make([]T, 0)`) is
+#                   refused, since nothing ties the element to the slice's
+#                   element type; `appendSpread` there is unchanged.
+#                   Before that:
 #   Semantics.lean  524d872f... 2026-11-04: a grown slice's capacity is
 #                   UNKNOWN, and depending on it is refused. `appendVal`
 #                   puts a grown array in its fresh cell under the reserved
@@ -3250,7 +3261,7 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "33786b9f9622a535d9c6f6436ccb0c87e05faaee2cd2d0460ceb9ccc29d9cb01  GoFips140Lean/Go/Prelude.lean"
-  "524d872fdd35b1af925fc897375438a04d224c15faf7f03b96af3fa96e13ae7c  GoFips140Lean/Go/Semantics.lean"
+  "d5d278b987e95e6ac55c7c49716f5ffa1f2ec4e35cc07a6df7183de6cdd0fe73  GoFips140Lean/Go/Semantics.lean"
   "f7d8f01b951de49f129a50037879caa1e20a5d9621e4b7c43ba88134fabb4257  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "6a053ac9d37f974ae31fb4292c6c4ee09e4c50e703487d8f0b2c9add63b248e0  GoFips140Lean/Go/Analysis.lean"

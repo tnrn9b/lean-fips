@@ -99,8 +99,9 @@
       depending on it is refused" under "Heap slices";
     * the order of an n-way assignment `p1, …, pn = e1, …, en` and
       definition `x1, …, xn := e1, …, en`: every place resolved and every
-      value evaluated before any write or binding — `evalStmt`'s `storeN`
-      and `defineN` cases;
+      value evaluated before any write or binding, and a definition refused
+      when any of its names is already bound, since Go's `:=` may assign
+      it — `evalStmt`'s `storeN` and `defineN` cases;
     * what `bool` is: the constants `true` and `false` (`evalExpr`'s
       `boolLit` case) and its zero value `false` (`zeroVal`). No operator
       but `==`, `!=` and `&&` takes a `bool`, and no conversion does —
@@ -1055,10 +1056,14 @@ def copyVal (st : State) : GoValue → GoValue → Option (State × Nat)
   cell, so it must hold no frame pointer, and it must have the kind of the
   slice's elements (`sameKind` with an element of `s`'s array). A bare
   untyped constant among `appendTo`'s elements takes the element type, as
-  Go gives it, from an element of the array; over an empty array (only
-  `make([]T, 0)` makes one) there is nothing to take it from, and it is
-  refused, while other values must then share one kind. An `s` or `src`
-  that is not a heap slice is refused.
+  Go gives it, from an element of the array. Over an empty array (only
+  `make([]T, 0)` makes one) the array carries no element type, so nothing
+  ties a listed element to it: `appendTo` with any element there is
+  refused. `appendSpread` there is allowed, its values all of one kind,
+  the kind of its source slice's elements (what `Sum` does: `append(in,
+  hash[:n]...)` onto an empty `in`); it relies on the source and `s` having
+  one element type, as Go's type checker guarantees. An `s` or `src` that
+  is not a heap slice is refused.
 
   ### A grown slice's capacity is UNKNOWN, and depending on it is refused
 
@@ -1123,7 +1128,10 @@ def sliceArray (st : State) (c : Nat) (path : List Step) : Option (List GoValue)
 
 /-- Do the values to append fit the slice: none holds a frame pointer, and
     all have the kind of `ref`, an element of the slice's array, or when the
-    array is empty (`ref = none`) one kind among themselves. -/
+    array is empty (`ref = none`) one kind among themselves. The empty case
+    is reached only by `appendSpread` (values of its source's one element
+    type) and an empty `appendTo`: `evalStmt` refuses `appendTo` with any
+    element over an empty array. -/
 def appendKindOk (ref : Option GoValue) (vs : List GoValue) : Bool :=
   !vs.any GoValue.hasPtr &&
     match ref with
@@ -2197,7 +2205,9 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
       let sv ← reqVal (evalExpr st s)
       let ref ← reqVal (sliceElemRef st sv)
       let vs ← reqVal (appendElems st ref xs)
-      if !appendKindOk ref vs then .error .typeError else do
+      -- Over an empty array nothing ties a listed element to the slice's
+      -- element type, so a non-empty list is refused there.
+      if (ref.isNone && !xs.isEmpty) || !appendKindOk ref vs then .error .typeError else do
         let (r, st1) ← reqVal (appendVal st sv vs)
         let st2 ← writeResult st1 (some lhs) (some q) (some r)
         .ok (st2, .fallthrough)
@@ -2229,18 +2239,23 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
         let st' ← reqVal (writeLocs st qs vs)
         .ok (st', .fallthrough)
   -- `x1, …, xn := e1, …, en`: every value evaluated in the state BEFORE the
-  -- statement, then each name bound, as `define` binds one (a new binding,
-  -- shadowing). So `x, y := y, x` binds the old values crosswise. Go's `:=`
-  -- ASSIGNS a name already declared in the same block instead; the two
-  -- differ only to a pointer to the old variable, and `addrShadowFree`
-  -- refuses a body that takes the address of a name it declares twice
-  -- (`GoStmt.declared` counts `defineN`'s names). The names
-  -- must be distinct, as Go requires, and as many as the values, at least
-  -- one. Each value is a pure expression (`evalExpr`): unlike `define`, no
-  -- allocation. A value holding a frame pointer is refused.
+  -- statement, then each name bound, as `define` binds one. EVERY NAME MUST
+  -- BE UNBOUND in the current environment, or the statement is refused:
+  -- Go's `:=` ASSIGNS a name already declared in the same block and
+  -- declares a new variable for one declared in an outer block, and the
+  -- environment does not record blocks, so the model cannot tell the two
+  -- apart. Binding anew where Go assigns would be wrong wherever the old
+  -- variable is still reachable (through a slice of a heap-declared local,
+  -- for one), so both are refused; lowering renames, or assigns with
+  -- `storeN`. So `a, b := y, x`, with `a` and `b` fresh, binds the values
+  -- of `y` and `x` crosswise. The names must be distinct, as Go requires, and
+  -- as many as the values, at least one. Each value is a pure expression
+  -- (`evalExpr`): unlike `define`, no allocation. A value holding a frame
+  -- pointer is refused.
   | .defineN xs es, _, _ => do
       let vs ← reqVal (evalArgs st es)
       if xs.isEmpty || xs.length != es.length || !namesDistinct xs
+          || xs.any (fun x => (st.env.lookup x).isSome)
           || vs.any GoValue.hasPtr then
         .error .typeError
       else
