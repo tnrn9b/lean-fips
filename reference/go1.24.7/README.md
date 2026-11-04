@@ -94,6 +94,29 @@ pinned, and the field's `byteorder.LEPutUint64` is resolved to
 `internal/byteorder`'s function under the package name `byteorder`. The
 forwarding call is the only step left out; Go's inliner removes it too.
 
+## sha512/sha512block.go — pinned, not yet in the manifest
+
+    file     crypto/internal/fips140/sha512/sha512block.go
+    go       go1.24.7
+    sha256   18407d3a3e353342409d6199eca224dac2d6f660f54c1496aa07f33591e52dc9
+
+The generic SHA-512 block function, `blockGeneric`, and the round constants
+`_K`; `sha512block_noasm.go`'s `block` calls it under the `purego` tag (and
+on architectures without assembly). Its only import is `math/bits`, for
+`RotateLeft64`, which the pinned `math/bits/bits.go` above already holds.
+The copy was taken from the go1.24.7 GOROOT that `golang.org/dl/go1.24.7`
+installs (its `VERSION` reads `go1.24.7`), not from a go1.24.13 GOROOT.
+
+Until its functions are translated it has no `tools/manifest.toml` entry,
+so this README holds its pin; `tools/gen-sha512-kat.sh` reads the pin from
+here. The other files the SHA-512 hashing path compiles are pinned already:
+`sha512/sha512.go` and `sha512/sha512block_noasm.go` in the manifest, and
+`internal/byteorder/byteorder.go` above, which holds `BEAppendUint64`,
+`BEUint64` and `BEPutUint64`. `sha512.go` reaches them through the
+forwarding package `fips140deps/byteorder`, not copied here but with its
+sha256 recorded above, as for `edwards25519/field`. Each was checked
+against the go1.24.7 toolchain's own copy and matches its recorded sha256.
+
 ## Licence
 
 The files in this directory are copied unmodified from the Go source tree,
