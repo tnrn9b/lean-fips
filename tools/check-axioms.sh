@@ -896,6 +896,23 @@ THEOREMS=(
   "Go.Spec.rcbDoubleWith_hom"
   "Go.Spec.rcbDoubleWith_map"
   "Go.Spec.rcbDouble_closed"
+  # Complete addition against chord and tangent (Spec/RCBGroup.lean): the
+  # chord, tangent and P + (−P) identities on affine curve points modulo the
+  # curve equations, by grind, and the output triple's non-vanishing when
+  # there are no zero divisors and the cubic has no root.
+  "Go.Spec.Fp.exists_mul_eq_one"
+  "Go.Spec.affine_triple_ne_zero"
+  "Go.Spec.chord_x"
+  "Go.Spec.chord_y"
+  "Go.Spec.chord_z_ne_zero"
+  "Go.Spec.chord_z_sq"
+  "Go.Spec.cubic_hom_ne_zero"
+  "Go.Spec.neg_case"
+  "Go.Spec.neg_case_y_ne_zero"
+  "Go.Spec.neg_y_sq"
+  "Go.Spec.tangent_x"
+  "Go.Spec.tangent_y"
+  "Go.Spec.tangent_z"
   # The P-384 field layer. The any-state theory shared by every curve
   # (Gate/ElemAny.lean): the stubs' soundness from a curve's canonical runs.
   # fiat's P-384 rows are the generic Montgomery rows (Gate/P384Rows.lean); the

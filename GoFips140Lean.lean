@@ -66,6 +66,7 @@ import GoFips140Lean.Compose.LowerSplit
 import GoFips140Lean.Gate.P256Any
 import GoFips140Lean.Spec.Fp
 import GoFips140Lean.Spec.RCB
+import GoFips140Lean.Spec.RCBGroup
 import GoFips140Lean.Spec.Curve
 import GoFips140Lean.Gate.P256Points
 import GoFips140Lean.Phase1.P224Ref
