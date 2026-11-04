@@ -2068,6 +2068,11 @@ THEOREMS=(
   "Go.Gate.PointRun.runProg_eq_S"
   "Go.Gate.PointRun.selP_one"
   "Go.Gate.PointRun.selP_zero"
+  # The P-256 point functions from any state (Gate/P256PointAny.lean): the
+  # canonical run of Add over a free store and free globals, by kernel_rfl
+  # with the field operations abstract, and with the field stubs.
+  "Go.Gate.P256PointAny.add_canon"
+  "Go.Gate.P256PointAny.add_canon_lit"
 )
 
 # ---------------------------------------------------------------------------
