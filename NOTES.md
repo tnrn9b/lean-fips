@@ -29,7 +29,7 @@ functions of `nistec`'s 38. **23 are translations of the syntax only** (the
 of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
 `alias` translates.
 
-**Proved.** The axiom gate passes over **1596 library theorems and 118
+**Proved.** The axiom gate passes over **1722 library theorems and 118
 `Tests/` theorems** with an empty `ALLOW_NATIVE`; every footprint is within
 `{propext, Classical.choice, Quot.sound}`. In substance:
 
@@ -57,9 +57,18 @@ of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
   decoded out of the Montgomery domain, is what the complete formulas of
   eprint 2015/1060 give (GoFips140Lean/Spec/RCB.lean, each algorithm with
   its closed form), or the chosen, negated or projective point. These are
-  stated on the known-answer harness's layout, and there is no group law
-  yet ("The nistec point formulas"; limits under "What this does not
-  cover").
+  stated on the known-answer harness's layout ("The nistec point formulas";
+  limits under "What this does not cover").
+* **The complete formulas against affine addition**: for any prime p > 3
+  and any b for which x³ − 3x + b has no root mod p, Algorithms 4, 5 and 6
+  take points on the curve to a point on the curve whose affine image is
+  the chord-and-tangent sum of the inputs' (Spec/RCBGroup.lean). The four
+  NIST primes are proved prime, and their cubics root-free, by certificates
+  checked in the kernel (Gate/Group.lean). Chained with the point theorems:
+  for inputs below p on the curve, `Add` and `Double` of P-224, P-256, P-384
+  and P-521 and P-256's `AddAffine` return a point on the curve that is the
+  affine sum of the inputs ("The complete formulas against affine
+  addition"). Associativity is not proved.
 * **`math/bits`**: the evaluator's `Add64`, `Sub64` and `Mul64` equal what
   the lowered source of `bits.go` computes (Gate/Bits.lean).
 * **`Tests/`**: 84 theorems pin the tree lowering gives chosen functions
@@ -69,9 +78,11 @@ of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
   one `kernel_rfl` check, and 2 prove the closed form of complete
   addition's Z by `grind` (Tests/Compose.lean).
 
-Not proved: the other fiat functions, edwards25519, the group law, scalar
-multiplication and every nistec function that runs `Invert` or `Sqrt` have
-no theorem over all inputs; their evidence is below.
+Not proved: the other fiat functions, edwards25519, scalar multiplication
+and every nistec function that runs `Invert` or `Sqrt` have no theorem over
+all inputs; their evidence is below. Nor is associativity: the point
+functions are proved to agree with affine addition, not that affine
+addition makes the curve's points a group.
 
 **Tested against Go.** Each expected value comes from running the pinned Go
 package. Vectors are `#guard`s (for `subtle`, `decide` theorems on the
@@ -109,8 +120,8 @@ names it (below).
 
 **Checks and trust.** `tools/normalize-go.py --check` and `--check-scope`,
 `tools/shallow-go.py --check`, `tools/gen-elem-any.py --check`,
-`tools/gen-p521-rows.py --check` and `tools/gen-formula-kat.py --check`
-pass. The Go-to-Lean correspondence is
+`tools/gen-p521-rows.py --check`, `tools/gen-formula-kat.py --check` and
+`tools/gen-certs.py --check` pass. The Go-to-Lean correspondence is
 trusted at seven files under GoFips140Lean/Go/ (`Prelude`, `Semantics`,
 `Value`, `Bits`, `Analysis`, `Program`, `Lower`), pinned by sha256 in
 `TRUSTED_SHA256` in tools/check-axioms.sh. None is frozen: each has been
@@ -271,16 +282,23 @@ discovering them.
   in the next item only; for everything else that runs, the evidence is
   known answers on chosen inputs, which can miss a bug that no vector
   reaches.
-- **The nistec point theorems are at the level of formulas, on the
-  harness's layout.** They say what `Add`, `Double`, `Select` (P-224, P-256,
-  P-384, P-521) and P-256's `Negate`, `Projective` and `AddAffine` compute, and
-  stop there ("The nistec point formulas"):
-  - **No group law yet.** The decoded result is what the complete formulas
-    of eprint 2015/1060 (Algorithms 4, 5 and 6) give on the decoded inputs.
-    That those formulas add points on the curve is not proved here; it is
-    the next piece, which starts from the closed forms in Spec/RCB.lean.
-    Scalar multiplication and everything that runs `Invert` or `Sqrt` have
-    no theorem.
+- **The nistec point theorems stop at affine addition, on the harness's
+  layout.** They say what `Add`, `Double`, `Select` (P-224, P-256,
+  P-384, P-521) and P-256's `Negate`, `Projective` and `AddAffine` compute
+  ("The nistec point formulas"), and for `Add`, `Double` and `AddAffine`,
+  on inputs on the curve, that the result is the affine sum ("The complete
+  formulas against affine addition"):
+  - **Agreement with affine addition, not the group structure.** The
+    decoded result is what the complete formulas of eprint 2015/1060
+    (Algorithms 4, 5 and 6) give on the decoded inputs. For inputs on the
+    curve (`ProjOnCurve`, and `OnCurve` for `AddAffine`'s affine operand
+    when `inf = 0`), the result is on the curve and its affine image is the
+    chord-and-tangent sum `affAdd`. That `affAdd` is associative, so that
+    the points form a group, is **not proved**; a `#guard` checks it over
+    one small field (p = 11) only. Inputs off the curve have only the
+    formula-level theorems. `Select`, `Negate` and `Projective` state exact
+    results and have no affine corollary. Scalar multiplication and
+    everything that runs `Invert` or `Sqrt` have no theorem.
   - **The theorems are stated over the known-answer harness's heap
     layout.** Each is about a call made by `nCall` (or `nFresh`) on the heap
     the harness builds: the operand cells, then for P-224, P-384 and P-521
@@ -6828,8 +6846,10 @@ design's table, P-521's 24 included ("Agreement with Go on every known
 answer", below).
 
 **What is not proved** is listed under "What this does not cover": the
-group law, the theorems' fixed layout, and the stub precondition as a
-limit. Scalar multiplication, `Bytes`, `SetBytes`,
+theorems' fixed layout and the stub precondition as a limit. (The group
+law was also unproved when this piece ended; agreement with affine
+addition, though not associativity, is now proved: "The complete formulas
+against affine addition".) Scalar multiplication, `Bytes`, `SetBytes`,
 and everything that runs `Invert` or `Sqrt` are out of scope.
 
 **Kernel figures.** Every point check takes at most 1.4 s in the kernel
@@ -6930,7 +6950,7 @@ Tests/NistecFormulas.lean checks the decoded specification against Go's known an
 - `Select`, `Negate` and `AddAffine` with a flag of 2 leave neither outcome.
 - A coordinate equal to p is not below p, and decodes to 0.
 
-**Out of scope here.** The group law, scalar multiplication, and everything that runs Invert or Sqrt. P-224 and P-384 are in "The P-224 and P-384 points, at the level of formulas", and P-521 in "The P-521 points, at the level of formulas".
+**Out of scope here.** The group law (agreement with affine addition, though not associativity, came later: "The complete formulas against affine addition"), scalar multiplication, and everything that runs Invert or Sqrt. P-224 and P-384 are in "The P-224 and P-384 points, at the level of formulas", and P-521 in "The P-521 points, at the level of formulas".
 
 ### Kernel times and memory for the P-256 points
 
@@ -7270,9 +7290,11 @@ Neither is near the 4 GB line of tools/build-heavy.sh.
 
 ### The planted bugs for the point formulas
 
-tools/formula-mutations.sh plants eight bugs: three in the formulas'
-algorithms, one in P-256's `select_correct`, one in each of `c256`'s and
-`c521`'s b, and two in P-521's field multiply. It checks each in two ways,
+tools/formula-mutations.sh plants eight bugs for the point formulas: three
+in the formulas' algorithms, one in P-256's `select_correct`, one in each of
+`c256`'s and `c521`'s b, and two in P-521's field multiply. (It also plants
+four in the curve certificates, described under "The complete formulas
+against affine addition".) It checks each in two ways,
 and requires both to catch it:
 
 1. **The build.** The bug is planted in a copy of the repository, made with
@@ -7338,3 +7360,259 @@ which the subtraction and the addition agree, because the word and the
 carry they take are zero there (every vector with the operand 0 among
 them). `add-op`
 changes every `Add` vector, infinity plus infinity included.
+
+## The complete formulas against affine addition
+
+The point theorems ("The nistec point formulas") stop at the complete
+formulas: the decoded result of `Add`, `Double` and `AddAffine` is what
+Algorithms 4, 6 and 5 of eprint 2015/1060 give on the decoded inputs. This
+piece proves that, on the curve, those formulas compute the
+chord-and-tangent sum, and chains that to the Go functions. Design:
+docs/design/specs/2026-11-03-phase1-nistec-group-law-design.md, with its
+amendments.
+
+### What is proved
+
+**The reference.** Spec/Weierstrass.lean, over `Fp p` with a = −3:
+`OnCurve b x y` (y² = x³ − 3x + b); `ProjOnCurve b P` (Y²Z = X³ − 3XZ² + bZ³
+and not the all-zero triple); `NoRoot p b` (x³ − 3x + b has no root in
+`Fp p`); `Aff p = Option (Fp p × Fp p)`, `none` the point at infinity;
+`affAdd b`, chord-and-tangent addition with `none` as identity and
+P + (−P) = `none`; `toAff`, `none` when Z = 0 and (X·Z⁻¹, Y·Z⁻¹) otherwise.
+Spec/Prime.lean has `IsPrime`, Fermat's little theorem over `Fp p` (by
+permuting the non-zero residues), `Fp.inv a = a^(p−2)` and the absence of
+zero divisors.
+
+**The generic theorems** (Spec/RCBGroup.lean), for `IsPrime p`, `3 < p`,
+`NoRoot p b` and inputs with `ProjOnCurve b`:
+
+| theorem | statement |
+|---|---|
+| `rcbAdd_onCurve`, `rcbAdd_aff` | `ProjOnCurve b (rcbAdd b P Q)`; `toAff (rcbAdd b P Q) = affAdd b (toAff P) (toAff Q)` |
+| `rcbDouble_onCurve`, `rcbDouble_aff` | the same for `rcbDouble b P`, against `affAdd b (toAff P) (toAff P)` |
+| `rcbAddMixed_onCurve`, `rcbAddMixed_aff` | for `OnCurve b x y`, the same for `rcbAddMixed b P x y`, against `affAdd b (toAff P) (some (x, y))` |
+
+These hold for every representative: Go's points are never normalised, and
+the inputs may have any non-zero Z, or Z = 0 (the point at infinity).
+
+**The four curves** (Gate/Group.lean): `cNNN_prime : IsPrime cNNN.p`,
+`cNNN_p_gt_three : 3 < cNNN.p` and `cNNN_noRoot : NoRoot cNNN.p cNNN.bF` for
+P-224, P-256, P-384 and P-521.
+
+**The Go functions** (Gate/Group.lean). Nine corollaries, each keeping the
+call exactly as its point theorem states it:
+
+| theorem | hypotheses | conclusion |
+|---|---|---|
+| `pNNN_add_aff` (four curves) | `P1`, `P2` below p, each decoding to a point with `ProjOnCurve` | the call returns some `R` below p, `ProjOnCurve` of its decoding, and `toAff` of it is `affAdd` of the inputs' |
+| `pNNN_double_aff` (four curves) | `P` below p, on the curve | the same, against `affAdd` of `P` with itself |
+| `p256_addAffine_aff` | `inf = 0 ∨ inf = 1`, `P` below p and on the curve, the affine operand below p, and `inf = 0 →` it is `OnCurve` | with `inf = 1` the result decodes to `P`, as `addAffine_correct` says; with `inf = 0` it is on the curve and is the mixed sum |
+
+Every footprint is within `{propext, Classical.choice, Quot.sound}`.
+
+### What is not proved
+
+- **Associativity.** The theorems say the formulas agree with `affAdd`; they
+  do not say `affAdd` is associative, so nothing here says the points form
+  a group. A `#guard` checks associativity on all 4913 triples of one small
+  curve (p = 11, b = 1), which is a test and not a proof.
+- **Inputs off the curve.** The corollaries need `ProjOnCurve` (and
+  `OnCurve` for `AddAffine`'s affine operand); off the curve only the
+  formula-level point theorems speak.
+- **Everything the point theorems leave out.** The calls are still on the
+  known-answer harness's layout. `Select`, `Negate` and `Projective` already
+  state exact results and have no corollary. Scalar multiplication,
+  `Invert`, `Sqrt`, `Bytes` and `SetBytes` have no theorem.
+
+### How the generic theorems are proved
+
+- **Scaling.** Algorithm 4's closed form is bihomogeneous of degree (2, 2):
+  `rcbAdd_smul` scales P by k and Q by m and the result by k²m². `toAff`
+  ignores a non-zero scale, so inputs with Z ≠ 0 reduce to Z = 1.
+- **Infinity.** On the curve, Z = 0 forces X = 0 and Y ≠ 0. `rcbAdd_inf_left`
+  and `rcbAdd_inf_right` show the result is the other input scaled by
+  P.y²·Q.y or P.y·Q.y², non-zero because `NoRoot` rules out Y = 0 on the
+  curve.
+- **The affine cases**, P = (x₁, y₁), Q = (x₂, y₂):
+  - x₁ ≠ x₂ (chord): Z₃² is the homogenised cubic at x(P − Q) with
+    denominator (x₁ − x₂)² (`chord_z_sq`), so `NoRoot` gives Z₃ ≠ 0;
+    `chord_x` and `chord_y` are the chord formulas with denominators cleared.
+  - x₁ = x₂, y₂ = −y₁ (P + (−P)): Z₃ = X₃ = 0, and Y₃ = (2y₁)³·y(2P). Y₃
+    vanishes exactly at points of order 4, so y₁ ≠ 0 is not enough: Y₃² is
+    the homogenised cubic at x(2P) (`neg_y_sq`), and `neg_case_y_ne_zero`
+    takes Y₃ ≠ 0 from `NoRoot` there. A guard pins a curve with a root
+    (p = 11, b = 3, P = (5, 5)) where the triple is (0, 0, 0).
+  - x₁ = x₂, y₂ ≠ −y₁ (tangent): the curve equations give y₂ = y₁, the
+    branch condition y₁ ≠ −y₁ gives y₁ ≠ 0, and Z₃ = 8y₁³.
+- **The shape of the result.** Each case shows R = (x₃ : y₃ : 1) scaled by
+  Z₃, with (x₃, y₃) `affAdd`'s chord or tangent sum, and proves (x₃, y₃) on
+  the curve with the slope's denominator inverted (degree about 6). The
+  projective curve equation of R proved outright, modulo both curve
+  equations, is a degree-12 identity: `grind` proved it only with
+  `maxRecDepth 20000`, in 10.5 s and 2.2 GB, in a scratch test, and it is
+  not used.
+- **Doubling and mixed addition.** On the curve `rcbDouble b P = rcbAdd b P P`
+  (X and Y agree as polynomials, Z modulo the curve equation), and
+  `rcbAddMixed b P x y = rcbAdd b P (x : y : 1)` outright.
+- Every identity is plain `grind` over standalone lemmas with no
+  disjunction in context; no explicit multipliers were needed. One identity
+  (`chord_z_sq`) failed inline, where `grind` case-split on the hypotheses
+  in context, and passed in under 1 s as its own lemma.
+
+### The certificates, and how they are checked
+
+**Primality** (Spec/Pocklington.lean). A `PrimeCert` is `.small n`, accepted
+when 2 ≤ n < 2^16 and trial division finds no factor, or
+`.pock n a [(q, k, cert), …]`, accepted when each sub-certificate is accepted
+and is about its q, gcd(a^((n−1)/q) − 1 mod n, n) = 1 for each q,
+F = ∏ q^k divides n − 1, n < F², and a^(n−1) ≡ 1 mod n. `checkPrime_sound`
+proves Pocklington's criterion without element order: for a prime r ∣ n,
+a^(n−1) ≡ 1 and a^(r−1) ≡ 1 mod r, so a^g ≡ 1 mod r with
+g = gcd(n − 1, r − 1); a listed q dividing (n − 1)/g would put r in the gcd
+above, so F ∣ g ∣ r − 1, r > F and r² > n. Modular powering is
+`powMod` by repeated squaring on the exponent's bits.
+
+**No root** (Spec/NoRoot.lean). With f = x³ − 3x + b, `checkNoRoot`
+computes g = x^p mod f by repeated squaring on coefficient triples
+(x³ = 3x − b). At a root r of f, evaluation respects multiplication mod f,
+so g(r) = r^p = r by Fermat, and r is a root of h = g − x. The certificate
+gives A = a1·x + a0, B = b2·x² + b1·x + b0 and a constant c with
+A·f + B·h = c, checked coefficient by coefficient in degrees 0 to 4, and
+c ≢ 0 mod p; at r it reads 0 = c. A double root is a root, so `NoRoot` also
+makes the curve non-singular.
+
+**The data** (tools/gen-certs.py, tools/certs/<curve>.json,
+GoFips140Lean/Generated/Certs.lean). Each JSON file records, for p and every
+number whose primality the certificate needs, a fully factored part F of
+n − 1 with F² > n. `--emit` writes Certs.lean from it: the least witness
+meeting every Pocklington condition at each node, and the Bezout
+coefficients by the extended Euclidean algorithm over F_p. `--check`
+(run in CI) recomputes every condition in Python from the JSON, checks p
+and b against Spec/Curve.lean, and fails if Certs.lean is not what `--emit`
+writes. Certificate depths: P-224 1, P-256 5, P-384 5, P-521 2.
+
+**Where the factors come from.** P-224's, P-256's and P-521's were found by
+`--factor` (trial division and Brent's Pollard rho, pure Python), in 0.0 s,
+3.3 s and 14.9 s. P-384's were not: p − 1 = 2·19·67·807145746439·P101, and
+P101 − 1 = 2⁴·11³·8389·38557·312289·1357291859799823621·
+529709925838459440593·(a 44-digit prime), whose 60- and 69-bit factors are
+beyond pure-Python rho within its time limit. These two factor lists are a
+published factorisation, taken from factordb.com (status "fully factored")
+and recorded by hand in tools/certs/p384.json, whose "how" field says so;
+the lists of the smaller primes were produced by the generator, and the
+44-digit factor is not needed. Nothing in the data is trusted: the kernel
+checks every factor's certificate and every condition. `--factor p384`
+cannot regenerate the file.
+
+**In the kernel.** Gate/Group.lean proves each fact by `decide +kernel` on
+`checkPrime pNNNPrime && pNNNPrime.n == cNNN.p` or
+`checkNoRoot cNNN.p cNNN.b pNNNRoot`, after a `#guard` of the same
+expression, then applies the soundness theorem; `cNNN.bF` is definitionally
+`Fin.ofNat cNNN.p cNNN.b`, the form `checkNoRoot_sound` concludes with.
+Plain `decide` exceeds the elaborator's recursion depth evaluating these
+terms; `decide +kernel` leaves the evaluation to the kernel and adds no
+axiom.
+
+**Rejection.** Guards in Spec/Pocklington.lean reject a certificate with
+F² ≤ n, a wrong witness, a forged factor list for a composite, the
+Carmichael number 561 with base 2, a sub-certificate about the wrong
+number, an exponent too high and a failing nested certificate. Guards in
+Spec/NoRoot.lean reject each of the six certificate fields off by one, the
+all-zero certificate, c ≡ 0, a cubic with a root and a split cubic. The
+planted bugs below do the same for the four curves' certificates.
+
+### Tests
+
+- Spec/Weierstrass.lean, p = 11, b = 1 (16 affine points and infinity):
+  `affAdd` closed, with identity, commutative, with inverses, and
+  associative on all 4913 triples; `toAff` and scaling on every
+  representative with Z ∈ {2, 7} and at infinity.
+- Spec/RCBGroup.lean, p = 11: the chord, tangent and P + (−P) identities on
+  every pair and point; on 50 projective points (each affine point at
+  Z = 1, 2 and 7, and two representatives of infinity) `rcbAdd` agrees with
+  `affAdd` on all 2500 pairs, `rcbDouble` on all 50, `rcbAddMixed` on
+  50 × 16, with the scaling lemmas on every pair.
+- Tests/NistecFormulas.lean: P-256's `Add`/6, `Double`/1 and `AddAffine`/1
+  (inputs or results with Z ≠ 1) give the affine sums, and `AddAffine` with
+  `inf = 1` leaves the projective input. `Tests.NistecFormulas.AffineLaw`
+  checks, for each of the four curves, the 17 `Add` and `Double` vectors of
+  Tests/NistecKAT.lean (8 with an input whose decoded Z is neither 0 nor
+  1): Go's result is on the curve and its affine image is `affAdd` of the
+  inputs'.
+
+### Measurements
+
+Each module built alone under the watchdog (`/usr/bin/time -l`, maximum
+resident set size of the build):
+
+| module | time | peak |
+|---|---|---|
+| Spec/Prime.lean | 0.82 s | 0.44 GB |
+| Spec/Weierstrass.lean | 2.1 s | 0.43 GB |
+| Spec/RCBGroup.lean | 3.66 s | 0.69 GB |
+| Spec/Pocklington.lean | 1.39 s | 0.48 GB |
+| Spec/NoRoot.lean | 0.84 s | 0.46 GB |
+| Generated/Certs.lean | 2.5 s | 0.43 GB |
+| Gate/Group.lean | 3.0 s (6 s with lake) | 1.69 GB (the process imports the point modules) |
+
+The slowest `grind` step in Spec/RCBGroup.lean takes 0.61 s, and the slowest
+theorem of the identities, `affine_triple_ne_zero`, 0.89 s.
+
+The certificate checks, each in its own scratch file under `-M 6000`
+(kernel time from the profiler; the import alone is 0.50 s and 0.40 GB):
+
+| curve | `cNNN_prime` | `cNNN_noRoot` |
+|---|---|---|
+| P-224 | 93 ms, 0.44 GB | 38 ms, 0.42 GB |
+| P-256 | 392 ms, 0.51 GB | 40 ms, 0.42 GB |
+| P-384 | 438 ms, 0.52 GB | 75 ms, 0.44 GB |
+| P-521 | 1.23 s, 0.66 GB | 119 ms, 0.45 GB |
+
+Each `cNNN_p_gt_three` takes under 1 ms. All are far inside the 60 s and
+4 GB budget.
+
+### The planted bugs for the certificates
+
+tools/formula-mutations.sh plants four bugs in the curve certificates, in
+the same way as its bugs for the point formulas ("The planted bugs for the
+point formulas"): each in a copy of the repository, never in the repository
+itself. Three are planted in GoFips140Lean/Generated/Certs.lean (the module
+is rebuilt in the copy with the bug); the changed b is planted in the check
+of Gate/Group.lean, since b is not part of the certificate. In each case
+Gate/Group.lean is cut off before the `decide +kernel` of the affected fact,
+keeping the `#guard` before it, and elaborated with `lake env lean -M 6000`,
+so the false claim never reaches the kernel. The run counts as catching the
+bug only if the error is in that guard or theorem. The second check runs
+tools/gen-certs.py's own Python checks (`check_prime`, `check_root`, the
+kernel's conditions written again) on the certificate built from the JSON
+with the same bug; they must accept the unchanged certificate and reject the
+planted one. Cut off unchanged, each Gate/Group.lean prefix elaborates
+(exit 0, peak 1.42 to 1.67 GB), and `gen-certs.py --check` passes on the
+unchanged copy.
+
+| bug | the build (exit, peak) | the second check |
+|---|---|---|
+| `p256-witness`: P-256's witness for p lowered from 6 to 5 (the generator picks the least witness that works, so 5 fails a condition) | Gate/Group.lean, cut off before `c256_prime`'s `decide +kernel`, fails at the guard before it (1, 1.42 GB) | rejected with witness 5 |
+| `p384-drop`: P-384's 101-digit prime factor of p − 1 dropped with its certificate, so F² < p | the guard before `c384_prime` (1, 1.50 GB) | rejected with the factor dropped |
+| `p521-root-b`: P-521's no-root check run with b + 1 and the certificate unchanged | the guard before `c521_noRoot` (1, 1.67 GB) | rejected with b + 1 |
+| `p224-bezout`: P-224's Bezout coefficient a0 one more | the guard before `c224_noRoot` (1, 1.42 GB) | rejected with a0 + 1 |
+
+The whole script, all twelve bugs, under a copy of the watchdog with its
+limit lowered to 6 GB: 252 s, exit 0, peak 1.84 GB (the build of P256Points
+with `select-flip`). The eight bugs for the point formulas are caught as
+before, with the same counts of disagreeing vectors.
+
+### The gate at the end of the piece
+
+Every module of `GoFips140Lean`, `DSLean` and `Tests` (168) was built by
+name, one at a time and in import order, each under the watchdog; all were
+already current except DSLean's example file. Then:
+
+- `SERIAL_BUILD=1 tools/check-axioms.sh`: PASS, 1722 library and 118
+  `Tests/` theorems, `ALLOW_NATIVE` empty; 1083 s, peak 1.46 GB (most of the
+  time is the per-module elaboration of the `Tests/` check files).
+- every generator `--check` CI runs (`normalize-go.py --check`,
+  `--check-scope` and `--selftest`, `shallow-go.py`, `gen-elem-any.py`,
+  `gen-p521-rows.py`, `gen-formula-kat.py`, `gen-certs.py`): pass.
+- `lake test`: exit 0 (every module replayed, 0.9 s).
+- tools/formula-mutations.sh: PASS, as above.

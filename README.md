@@ -22,8 +22,15 @@ standard library. Proved for all inputs:
   P-384 and P-521, and P-256's `Negate`, `Projective` and `AddAffine`:
   decoded out of the Montgomery domain, each result is what the complete
   formulas of Renes, Costello and Batina (eprint 2015/1060) give, for points
-  laid out as the known-answer harness lays them out. The group law is not
-  yet proved.
+  laid out as the known-answer harness lays them out;
+- for inputs on the curve, `Add` and `Double` of the four curves and
+  P-256's `AddAffine` return a point on the curve that is the
+  chord-and-tangent (affine) sum of the inputs. This rests on a generic
+  theorem that the complete formulas agree with affine addition over any
+  prime p > 3 for which the curve's cubic has no root, and on certificates,
+  checked in the kernel, that the four NIST primes are prime and their
+  cubics root-free. Associativity of the addition (that the points form a
+  group) is not proved.
 
 The theorems are about functional correctness only; constant-time behaviour
 is out of scope. The other functions of the Phase 1 set are refused or

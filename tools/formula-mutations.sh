@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Planted bugs in the specification of the nistec point functions, in the
-# statements about them, and in the P-521 field multiply they rest on, each
-# of which a proof, and a check against known answers, must catch.
+# statements about them, in the P-521 field multiply they rest on, and in the
+# certificates that the four NIST primes are prime and their cubics have no
+# root, each of which a proof, and a second, independent check, must catch.
 #
 # Each bug is checked twice.
 #
@@ -17,15 +18,15 @@
 #    - `lake build M`, for the bugs in the specification's algorithms and in
 #      P-256's `select_correct`, whose proofs (`grind`, tactics) are not
 #      decisions;
-#    - for the P-521 bugs and the changed b of `c256` and `c521`,
-#      `lake env lean -M 6000` on the module's file cut off after the
-#      expected declaration (any module the bug is planted in rebuilt first
-#      with `lake build`). Lean goes on elaborating after a failing
-#      `#guard`, so a later `kernel_rfl` or `decide` would be handed a false
-#      claim, and one such check has been measured past 7 GB. Cutting the
-#      file keeps every later declaration out of the run; where the
-#      declaration is a `kernel_rfl` or a `by decide` behind its guard, the
-#      cut is before it, so the false check is never run. `-M 6000` caps
+#    - for the P-521 bugs, the changed b of `c256` and `c521` and the
+#      certificate bugs, `lake env lean -M 6000` on the module's file cut
+#      off after the expected declaration (any module the bug is planted in
+#      rebuilt first with `lake build`). Lean goes on elaborating after a
+#      failing `#guard`, so a later `kernel_rfl` or `decide` would be handed
+#      a false claim, and one such check has been measured past 7 GB.
+#      Cutting the file keeps every later declaration out of the run; where
+#      the declaration is a `kernel_rfl` or a `by decide` behind its guard,
+#      the cut is before it, so the false check is never run. `-M 6000` caps
 #      Lean's memory at 6 GB in any case.
 #
 # 2. A second, independent check:
@@ -46,7 +47,13 @@
 #    - the generator (`p521-cut`): no known answer reads the generated row
 #      pieces, so the second check is tools/gen-p521-rows.py. It is caught
 #      when `--check` refuses the block with the moved cut, and the generator
-#      with its cut moved refuses the source.
+#      with its cut moved refuses the source;
+#    - the certificates (`p256-witness`, `p384-drop`, `p521-root-b`,
+#      `p224-bezout`): the Python checks of tools/gen-certs.py (`check_prime`,
+#      `check_root`, the conditions the kernel checks, written again), loaded
+#      from the generator and run on the certificate built from
+#      tools/certs/*.json with the same bug. It is caught when they accept
+#      the unchanged certificate and reject the planted one.
 #
 # The unchanged copy and the unchanged scratch files come first: the modules
 # must build or elaborate, every vector must agree and the generator must
@@ -77,6 +84,18 @@
 #               last statement moved to row 1, and the slices and lengths in
 #               the guards moved with it); for the generator, its row-0 length
 #               set to 141 and its tail to 57
+#   p256-witness
+#               P-256's Pocklington certificate
+#               (GoFips140Lean/Generated/Certs.lean) with the witness of p
+#               lowered from 6 to 5 (`--emit` picks the least witness that
+#               meets every condition, so 5 fails one)
+#   p384-drop   P-384's Pocklington certificate with the 101-digit prime
+#               factor of p - 1 (and its own certificate) dropped, so the
+#               product F of the listed factors has F * F < p
+#   p521-root-b the b of P-521's no-root check (GoFips140Lean/Gate/Group.lean)
+#               changed to b + 1, with the certificate unchanged
+#   p224-bezout P-224's no-root certificate (Certs.lean) with its Bezout
+#               coefficient a0 one more
 #
 # The declarations expected to break: for a bug in an algorithm its closed
 # form in GoFips140Lean/Spec/RCB.lean (`rcbAdd_closed`, `rcbAddMixed_closed`,
@@ -84,10 +103,14 @@
 # guard just before it, in GoFips140Lean/Spec/Curve.lean; for the flipped
 # condition, `select_correct` in GoFips140Lean/Gate/P256Points.lean; for the
 # swapped operation, `row0_eq` in GoFips140Lean/Gate/P521Rows.lean; for the
-# moved cut, the guards of `mulRow0_lit` in GoFips140Lean/Gate/P521MulRows.lean.
+# moved cut, the guards of `mulRow0_lit` in GoFips140Lean/Gate/P521MulRows.lean;
+# for a certificate bug, the guard before the theorem that checks it in
+# GoFips140Lean/Gate/Group.lean (`c256_prime`, `c384_prime`, `c521_noRoot`,
+# `c224_noRoot`), cut off before that theorem's `decide +kernel`.
 #
-# Requires the library built and Tests/NistecFormulaKAT.lean current
-# (tools/gen-formula-kat.py --check); the script builds the modules it uses.
+# Requires the library built, Tests/NistecFormulaKAT.lean current
+# (tools/gen-formula-kat.py --check) and Certs.lean current
+# (tools/gen-certs.py --check); the script builds the modules it uses.
 # Every Lean step runs one at a time. Where /usr/bin/time -l works (macOS),
 # each step's peak memory is printed with its exit code.
 #
@@ -110,7 +133,8 @@ incopy() {
 }
 
 MODS=(GoFips140Lean.Spec.RCB GoFips140Lean.Spec.Curve GoFips140Lean.Gate.P256Points Tests.NistecFormulaKAT
-      GoFips140Lean.Phase1.P521Ref GoFips140Lean.Gate.P521Rows GoFips140Lean.Gate.P521MulRows)
+      GoFips140Lean.Phase1.P521Ref GoFips140Lean.Gate.P521Rows GoFips140Lean.Gate.P521MulRows
+      GoFips140Lean.Generated.Certs GoFips140Lean.Gate.Group)
 for m in "${MODS[@]}"; do
   lake build "$m" > "$TMP/build.log" 2>&1 \
     || { cat "$TMP/build.log" >&2; echo "formula-mutations: build of $m failed" >&2; exit 1; }
@@ -137,6 +161,8 @@ ref = rd("GoFips140Lean/Phase1/P521Ref.lean")
 mulrows = rd("GoFips140Lean/Gate/P521MulRows.lean")
 gen = rd("tools/gen-p521-rows.py")
 fiatkat = rd("Tests/FiatKAT.lean")
+certs = rd("GoFips140Lean/Generated/Certs.lean")
+group = rd("GoFips140Lean/Gate/Group.lean")
 
 # The algorithms of RCB.lean: from its namespace to the closed forms.
 algs = rcb[rcb.index("namespace Go.Spec\n"):rcb.index("/-! ## The closed forms")]
@@ -241,6 +267,65 @@ bugs.append(("p521-row-op", "lean", "GoFips140Lean/Phase1/P521Ref.lean", "GoFips
 bugs.append(("p521-cut", "lean", "GoFips140Lean/Gate/P521MulRows.lean", "-",
              "GoFips140Lean/Gate/P521MulRows.lean", cut, "gen", ""))
 
+# The certificate bugs, planted in Certs.lean (the changed b in the check of
+# Gate/Group.lean) and elaborated through Gate/Group.lean, cut off before
+# the `decide +kernel`. certcheck.py (below) is the second check: the same
+# bug in the certificate gen-certs.py builds from the JSON, run through its
+# Python `check_prime` and `check_root`.
+CERTS, GROUP = "GoFips140Lean/Generated/Certs.lean", "GoFips140Lean/Gate/Group.lean"
+m = re.search(r"^def p256Prime : PrimeCert :=\n  \.pock (\d+) (\d+)\n", certs, re.M)
+assert m and int(m.group(2)) > 2, "p256-witness: no witness above 2 for p in p256Prime"
+w256 = m.group(0).replace(" %s\n" % m.group(2), " %d\n" % (int(m.group(2)) - 1))
+bugs.append(("p256-witness", "lean", CERTS, "GoFips140Lean.Generated.Certs", GROUP,
+             once(certs, m.group(0), w256, "p256-witness"), "cert", ""))
+BIG384 = ("19173790298027098165721053155794528970226934547887232785722672956982046098136719667167519737147526097")
+i384 = certs.index("def p384Prime : PrimeCert :=\n")
+e384 = certs.index("\n\n/-- P-384: x^3 - 3x + b has no root mod p. -/", i384)
+d384 = certs.index(",\n     (%s, 1,\n" % BIG384, i384)
+assert d384 < e384, "p384-drop: the factor is not in p384Prime's top-level list"
+bugs.append(("p384-drop", "lean", CERTS, "GoFips140Lean.Generated.Certs", GROUP,
+             certs[:d384] + "]" + certs[e384:], "cert", ""))
+RB = ("checkNoRoot c521.p c521.b p521Root", "checkNoRoot c521.p (c521.b + 1) p521Root")
+assert group.count(RB[0]) == 2, "p521-root-b: the check is not in the guard and the theorem"
+bugs.append(("p521-root-b", "lean", GROUP, "-", GROUP, group.replace(RB[0], RB[1]), "cert", ""))
+m = re.search(r"^def p224Root : RootCert :=\n  \{ a0 := (\d+),\n", certs, re.M)
+assert m, "p224-bezout: no a0 in p224Root"
+bugs.append(("p224-bezout", "lean", CERTS, "GoFips140Lean.Generated.Certs", GROUP,
+             once(certs, m.group(0), m.group(0).replace(m.group(1), str(int(m.group(1)) + 1)), "p224-bezout"),
+             "cert", ""))
+open(f"{tmp}/certcheck.py", "w").write(f'''import importlib.util, sys
+spec = importlib.util.spec_from_file_location("gen_certs", sys.argv[1])
+gc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gc)
+name = sys.argv[2]
+consts = gc.curve_constants()
+def load(curve):
+    p, b, table = gc.load(curve, consts)
+    return p, b, gc.build(p, table)
+if name == "p256-witness":
+    p, b, c = load("p256")
+    bad = (c[0], c[1], c[2] - 1, c[3])
+    ok, rej, what = gc.check_prime(c), not gc.check_prime(bad), "witness %d" % bad[2]
+elif name == "p384-drop":
+    p, b, c = load("p384")
+    bad = (c[0], c[1], c[2], [f for f in c[3] if f[0] != {BIG384}])
+    assert len(bad[3]) == len(c[3]) - 1
+    ok, rej, what = gc.check_prime(c), not gc.check_prime(bad), "the 101-digit factor dropped"
+elif name == "p521-root-b":
+    p, b, _ = gc.load("p521", consts)
+    rc = gc.root_cert(p, b)
+    ok, rej, what = gc.check_root(p, b, rc), not gc.check_root(p, b + 1, rc), "b + 1"
+elif name == "p224-bezout":
+    p, b, _ = gc.load("p224", consts)
+    rc = gc.root_cert(p, b)
+    ok, rej, what = gc.check_root(p, b, rc), not gc.check_root(p, b, (rc[0] + 1,) + rc[1:]), "a0 + 1"
+else:
+    sys.exit("certcheck: unknown bug " + name)
+print("CERT the unchanged certificate is %s; with %s it is %s" %
+      ("accepted" if ok else "REJECTED", what, "rejected" if rej else "ACCEPTED"))
+sys.exit(0 if ok and rej else 1)
+''')
+
 # What each bug must break: the lines from a start marker through the end of
 # the named declaration (up to the next top-level command). The run counts as
 # catching the bug only if it reports an error on one of these lines.
@@ -253,6 +338,10 @@ EXPECT = {
     "select-flip": ("theorem select_correct ", "select_correct"),
     "p521-row-op": ("theorem row0_eq ", "row0_eq"),
     "p521-cut": ("#guard (runWith row0Out (evalStmtList (row0State g2 g3) p521MulRow0))", "mulRow0_lit"),
+    "p256-witness": ("#guard checkPrime p256Prime && p256Prime.n == c256.p", "c256_prime"),
+    "p384-drop": ("#guard checkPrime p384Prime && p384Prime.n == c384.p", "c384_prime"),
+    "p521-root-b": ("#guard checkNoRoot c521.p ", "c521_noRoot"),
+    "p224-bezout": ("#guard checkNoRoot c224.p c224.b p224Root", "c224_noRoot"),
 }
 TOP = re.compile(r"^((theorem|lemma|def|abbrev|instance|example|kernel_rfl|#guard|#eval|end|namespace|section|"
                  r"set_option|open|private)\b|/--|/-!)")
@@ -311,7 +400,8 @@ gencheck() { set +e; python3 "$COPY/tools/gen-p521-rows.py" --check > "$1" 2>&1;
 # The unchanged copy builds the modules a bug is planted in, the cut-off
 # files elaborate, every vector agrees and the generator passes.
 (cd "$COPY" && for m in GoFips140Lean.Spec.RCB GoFips140Lean.Spec.Curve GoFips140Lean.Gate.P256Points \
-                        GoFips140Lean.Phase1.P521Ref GoFips140Lean.Gate.P521Rows GoFips140Lean.Gate.P521MulRows; do
+                        GoFips140Lean.Phase1.P521Ref GoFips140Lean.Gate.P521Rows GoFips140Lean.Gate.P521MulRows \
+                        GoFips140Lean.Generated.Certs GoFips140Lean.Gate.Group; do
    lake build "$m" || exit 1; done) \
   > "$TMP/copy.log" 2>&1 || { tail -40 "$TMP/copy.log" >&2; echo "formula-mutations: the unchanged copy does not build" >&2; exit 1; }
 while read -r name run _ _ epath _; do
@@ -332,14 +422,17 @@ scratch fiatbase
   cat "$TMP/fiatbase.out" >&2; echo "formula-mutations: the unchanged P-521 reference does not agree with every vector" >&2; exit 1; }
 gencheck "$TMP/genbase.out"
 [[ $RC == 0 ]] || { cat "$TMP/genbase.out" >&2; echo "formula-mutations: gen-p521-rows.py --check fails unchanged" >&2; exit 1; }
-echo "formula-mutations: unchanged: the modules build in the copy, all 110 point vectors and all 16 P-521 field vectors agree, and gen-p521-rows.py --check passes"
+set +e; python3 "$COPY/tools/gen-certs.py" --check > "$TMP/certsbase.out" 2>&1; RC=$?; set -e
+[[ $RC == 0 ]] || { cat "$TMP/certsbase.out" >&2; echo "formula-mutations: gen-certs.py --check fails unchanged" >&2; exit 1; }
+echo "formula-mutations: unchanged: the modules build in the copy, all 110 point vectors and all 16 P-521 field vectors agree, and gen-p521-rows.py --check and gen-certs.py --check pass"
 
 BAD=0
 # The bugs run without `lake build` first: none leaves a failed build
 # behind. Then select-flip, before the bugs in Spec.RCB: a failed build of
 # Spec.RCB may leave the copy to rebuild its dependents, P256Points among
 # them.
-for name in p521-cut p521-row-op c256-b c521-b select-flip add-op mixed-op double-op; do
+for name in p521-cut p521-row-op c256-b c521-b p256-witness p384-drop p521-root-b p224-bezout \
+            select-flip add-op mixed-op double-op; do
   read -r _ run path mod epath decl lo hi kind < <(grep "^$name " "$TMP/bugs")
   cp "$TMP/$name.planted" "$COPY/$path"
   HIT="" WHAT="$mod"
@@ -403,6 +496,16 @@ for name in p521-cut p521-row-op c256-b c521-b select-flip add-op mixed-op doubl
         KAT="caught by the generator: --check refuses the moved block (exit $RC1); moved, it refuses the source (exit $RC2): $MSG"
       else
         KAT="NOT CAUGHT by the generator: --check on the moved block exit $RC1; moved generator exit $RC2: $MSG"; BAD=1
+      fi ;;
+    cert)
+      # gen-certs.py's Python checks, on the certificate it builds from the
+      # JSON with the same bug: they must accept it unchanged and reject it.
+      set +e; python3 "$TMP/certcheck.py" "$ROOT/tools/gen-certs.py" "$name" > "$TMP/$name.cert" 2>&1; RC=$?; set -e
+      MSG="$(grep '^CERT ' "$TMP/$name.cert" | sed 's/^CERT //' || true)"
+      if [[ $RC == 0 ]]; then
+        KAT="caught by gen-certs.py's checks: $MSG"
+      else
+        KAT="NOT CAUGHT by gen-certs.py's checks (exit $RC): ${MSG:-$(tail -1 "$TMP/$name.cert")}"; BAD=1
       fi ;;
   esac
   printf 'formula-mutations: %-11s %s\n' "$name" "$BUILD"
