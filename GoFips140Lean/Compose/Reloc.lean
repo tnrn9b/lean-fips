@@ -502,6 +502,30 @@ theorem writeLoc_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
                 rw [setNth?_length _ _ _ _ hs]; exact hR.hlen, hR.disj, hR.store, hR.globals⟩
             · cases h0
 
+/-! ## What the simulation of expressions and statements uses
+
+  The proofs for expressions and statements below use five facts about the
+  relation: the environment is moved, the frame count is shifted, reads and
+  writes are carried over, and replacing the environment keeps the relation.
+  They are stated for any relation with these facts (`RelOps`), and `Rel` is
+  one (`Rel.ops`); Compose/RelocAlloc.lean has another. -/
+
+/-- The facts about a relation `RR` between canonical and real states that the
+    simulation of expressions and statements uses. -/
+structure RelOps (ρ : Reloc) (RR : State → State → Prop) : Prop where
+  env : ∀ {sc sr : State}, RR sc sr → sr.env = mapFs ρ sc.env
+  flen : ∀ {sc sr : State}, RR sc sr → sr.frames.length = sc.frames.length + ρ.shift
+  read : ∀ {sc sr : State}, RR sc sr → ∀ (l : Loc) (v : GoValue), readLoc sc l = some v →
+    readLoc sr (ρ.loc l) = some (mapV ρ v)
+  write : ∀ {sc sr : State}, RR sc sr → ∀ (l : Loc) (v : GoValue) (sc' : State),
+    writeLoc sc l v = some sc' → ∃ sr', writeLoc sr (ρ.loc l) (mapV ρ v) = some sr' ∧ RR sc' sr'
+  withEnv : ∀ {sc sr : State}, RR sc sr → ∀ (env : List (String × GoValue)),
+    RR { sc with env := env } { sr with env := mapFs ρ env }
+
+theorem Rel.ops : RelOps ρ (Rel ρ B H0) :=
+  ⟨fun hR => hR.env, fun hR => hR.flen, fun hR => readLoc_sim hR, fun hR => writeLoc_sim hR,
+    fun hR _ => ⟨rfl, hR.frames, hR.blen, hR.heap, hR.hlen, hR.disj, hR.store, hR.globals⟩⟩
+
 /-! ## Scalar operations -/
 
 /-- A pointer, an array or a struct: the values `mapV` may change. -/
@@ -694,14 +718,15 @@ theorem bin_sim {sc sr : State} {op : GoBinOp} (hop : arithOp op = true) {l r : 
     | some _ => simp [hl, hr] at h
 
 mutual
-theorem evalExpr_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
+theorem evalExpr_simG {RR : State → State → Prop} (hS : RelOps ρ RR) {sc sr : State}
+    (hR : RR sc sr) :
     ∀ (e : GoExpr), fragE e = true → ∀ v, evalExpr sc e = some v → evalExpr sr e = some (mapV ρ v)
   | .var x, _, v, h => by
-      simp only [evalExpr] at h ⊢; rw [hR.env, lookup_mapFs, h]; rfl
+      simp only [evalExpr] at h ⊢; rw [hS.env hR, lookup_mapFs, h]; rfl
   | .lit _, _, v, h => by simp [evalExpr] at h
   | .conv t e, hf, v, h => by
       simp only [fragE] at hf
-      have ih := evalExpr_sim hR e hf
+      have ih := evalExpr_simG hS hR e hf
       simp only [evalExpr] at h ⊢
       cases hl : litLike e with
       | some n =>
@@ -717,7 +742,7 @@ theorem evalExpr_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
           rw [convVal_mapV, h, mapV_of_not_isRef ρ v (convVal_notRef h)]
   | .bnot e, hf, v, h => by
       simp only [fragE] at hf
-      have ih := evalExpr_sim hR e hf
+      have ih := evalExpr_simG hS hR e hf
       simp only [evalExpr] at h ⊢
       cases he : evalExpr sc e with
       | none => simp [he] at h
@@ -728,23 +753,23 @@ theorem evalExpr_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
   | .bin op l r, hf, v, h => by
       simp only [fragE, Bool.and_eq_true] at hf
       obtain ⟨⟨hop, hl⟩, hr⟩ := hf
-      have ihl := evalExpr_sim hR l hl
-      have ihr := evalExpr_sim hR r hr
+      have ihl := evalExpr_simG hS hR l hl
+      have ihr := evalExpr_simG hS hR r hr
       cases op <;> simp [arithOp] at hop <;> simp only [evalExpr] at h ⊢ <;>
         exact bin_sim rfl ihl ihr h
   | .load p, hf, v, h => by
       simp only [fragE] at hf
-      have ih := resolvePlace_sim hR p hf
+      have ih := resolvePlace_simG hS hR p hf
       simp only [evalExpr] at h ⊢
       cases hp : resolvePlace sc p with
       | none => simp [hp] at h
       | some l =>
         simp only [hp, Option.bind_eq_bind, Option.bind_some] at h
         rw [ih l hp]; simp only [Option.bind_eq_bind, Option.bind_some]
-        exact readLoc_sim hR l v h
+        exact hS.read hR l v h
   | .addr p, hf, v, h => by
       simp only [fragE] at hf
-      have ih := resolvePlace_sim hR p hf
+      have ih := resolvePlace_simG hS hR p hf
       simp only [evalExpr] at h ⊢
       cases hp : resolvePlace sc p with
       | none => simp [hp] at h
@@ -755,14 +780,14 @@ theorem evalExpr_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
         | some w =>
           simp only [hr, Option.bind_eq_bind, Option.bind_some] at h
           rw [ih l hp]; simp only [Option.bind_eq_bind, Option.bind_some]
-          rw [readLoc_sim hR l w hr]; simp only [Option.bind_eq_bind, Option.bind_some]
+          rw [hS.read hR l w hr]; simp only [Option.bind_eq_bind, Option.bind_some]
           simp only [Option.some.injEq] at h
           rw [← h, loc_toValue]
   | .convPtr t e, hf, v, h => by
       match t, hf with
       | .ptr (.array n .uint64), hf =>
         simp only [fragE] at hf
-        have ih := evalExpr_sim hR e hf
+        have ih := evalExpr_simG hS hR e hf
         simp only [evalExpr] at h ⊢
         cases he : evalExpr sc e with
         | none => simp [he] at h
@@ -776,7 +801,7 @@ theorem evalExpr_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
             cases hr : readLoc sc (.frame q) with
             | none => simp [hr] at h
             | some u =>
-              have hr' := readLoc_sim hR (.frame q) u hr
+              have hr' := hS.read hR (.frame q) u hr
               simp only [Reloc.loc] at hr'
               simp [hr] at h; simp [hr']
               rw [← mapV_replicate_u64 ρ n, sameKind_mapV]; simp only [h.1, ite_true]; rw [← h.2]; exact ⟨trivial, rfl⟩
@@ -787,7 +812,7 @@ theorem evalExpr_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
             cases hr : readLoc sc (.heap c p) with
             | none => simp [hr] at h
             | some u =>
-              have hr' := readLoc_sim hR (.heap c p) u hr
+              have hr' := hS.read hR (.heap c p) u hr
               rw [hl] at hr'
               simp [hr] at h; simp [hr']
               rw [← mapV_replicate_u64 ρ n, sameKind_mapV]; simp only [h.1, ite_true]; rw [← h.2]
@@ -797,15 +822,16 @@ theorem evalExpr_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
   | .newObj _, hf, _, _ | .strctLit _, hf, _, _ | .global _, hf, _, _ | .slice _ _ _, hf, _, _
   | .cap _, hf, _, _ | .makeSlice _ _, hf, _, _ | .errNew _, hf, _, _ | .errNil, hf, _, _
   | .sliceLit _ _, hf, _, _ | .boolLit _, hf, _, _ => by simp [fragE] at hf
-theorem resolvePlace_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
+theorem resolvePlace_simG {RR : State → State → Prop} (hS : RelOps ρ RR) {sc sr : State}
+    (hR : RR sc sr) :
     ∀ (p : GoPlace), fragP p = true → ∀ l, resolvePlace sc p = some l →
       resolvePlace sr p = some (ρ.loc l)
   | .var x, _, l, h => by
       simp only [resolvePlace, Option.some.injEq] at h ⊢; subst h
-      simp [Reloc.loc, hR.flen]
+      simp [Reloc.loc, hS.flen hR]
   | .idx p (.lit n), hf, l, h => by
       simp only [fragP] at hf
-      have ih := resolvePlace_sim hR p hf
+      have ih := resolvePlace_simG hS hR p hf
       simp only [resolvePlace] at h ⊢
       cases hp : resolvePlace sc p with
       | none => simp [hp] at h
@@ -818,7 +844,7 @@ theorem resolvePlace_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
         | some k => simp [hn] at h ⊢; rw [← h, loc_push]
   | .fld p f, hf, l, h => by
       simp only [fragP] at hf
-      have ih := resolvePlace_sim hR p hf
+      have ih := resolvePlace_simG hS hR p hf
       simp only [resolvePlace] at h ⊢
       cases hp : resolvePlace sc p with
       | none => simp [hp] at h
@@ -828,7 +854,7 @@ theorem resolvePlace_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
         rw [ih l0 hp, loc_push]; rfl
   | .deref (.var x), _, l, h => by
       simp only [resolvePlace, evalExpr] at h ⊢
-      rw [hR.env, lookup_mapFs]
+      rw [hS.env hR, lookup_mapFs]
       cases hx : sc.env.lookup x with
       | none => simp [hx] at h
       | some w =>
@@ -857,6 +883,15 @@ theorem resolvePlace_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
   | .deref (.convPtr _ _), hf, _, _ | .deref (.sliceLit _ _), hf, _, _
   | .deref (.boolLit _), hf, _, _ | .sliceIdx _ _, hf, _, _ => by simp [fragP] at hf
 end
+
+theorem evalExpr_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
+    ∀ (e : GoExpr), fragE e = true → ∀ v, evalExpr sc e = some v → evalExpr sr e = some (mapV ρ v) :=
+  evalExpr_simG Rel.ops hR
+
+theorem resolvePlace_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) :
+    ∀ (p : GoPlace), fragP p = true → ∀ l, resolvePlace sc p = some l →
+      resolvePlace sr p = some (ρ.loc l) :=
+  resolvePlace_simG Rel.ops hR
 
 /-! ## Statements -/
 
@@ -891,6 +926,15 @@ def CallsSim (ρ : Reloc) (B : List (List (String × GoValue))) (H0 : List GoVal
   ∀ f, names.contains f = true → ∀ args sc sr r sc', Rel ρ B H0 sc sr →
     cc f args sc = .ok (r, sc') →
     ∃ sr', cr f (args.map (mapV ρ)) sr = .ok (r.map (mapV ρ), sr') ∧ Rel ρ B H0 sc' sr' ∧
+      sc'.frames.length = sc.frames.length
+
+/-- `CallsSim` for any relation `RR`, for the calls whose canonical state
+    after satisfies `P`. -/
+def CallsSimG (ρ : Reloc) (RR : State → State → Prop) (P : State → Prop) (names : List String)
+    (cc cr : Calls) : Prop :=
+  ∀ f, names.contains f = true → ∀ args sc sr r sc', RR sc sr →
+    cc f args sc = .ok (r, sc') → P sc' →
+    ∃ sr', cr f (args.map (mapV ρ)) sr = .ok (r.map (mapV ρ), sr') ∧ RR sc' sr' ∧
       sc'.frames.length = sc.frames.length
 
 theorem writeLoc_flen {st st' : State} {l : Loc} {v : GoValue} (h : writeLoc st l v = some st') :
@@ -931,15 +975,17 @@ theorem reqNoPtr_mapV (ρ : Reloc) {v w : GoValue} (h : reqNoPtr v = .ok w) :
   · simp at h
   · simp at h; subst h; rw [if_neg (by assumption)]
 
-theorem reqRet_mapV {sc sr : State} (hR : Rel ρ B H0 sc sr) {v w : GoValue}
+theorem reqRet_mapVG {RR : State → State → Prop} (hS : RelOps ρ RR) {sc sr : State}
+    (hR : RR sc sr) {v w : GoValue}
     (h : reqRet sc v = .ok w) : reqRet sr (mapV ρ v) = .ok (mapV ρ w) := by
   unfold reqRet at h ⊢
-  rw [ptrsBelow_mapV ρ sc.frames.length sr.frames.length (by intro j; rw [hR.flen]; omega)]
+  rw [ptrsBelow_mapV ρ sc.frames.length sr.frames.length (by intro j; rw [hS.flen hR]; omega)]
   split at h
   · simp at h; subst h; rw [if_pos (by assumption)]
   · simp at h
 
-theorem evalArgs_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) : ∀ (args : List GoExpr),
+theorem evalArgs_simG {RR : State → State → Prop} (hS : RelOps ρ RR) {sc sr : State}
+    (hR : RR sc sr) : ∀ (args : List GoExpr),
     args.all fragE = true → ∀ vs, evalArgs sc args = some vs →
       evalArgs sr args = some (vs.map (mapV ρ))
   | [], _, vs, h => by simp only [evalArgs, Option.some.injEq] at h; subst h; rfl
@@ -953,9 +999,10 @@ theorem evalArgs_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) : ∀ (args : List
         | none => simp [he, hs] at h
         | some ws =>
           simp [he, hs] at h; subst h
-          simp [evalExpr_sim hR e hf.1 v he, evalArgs_sim hR es hf.2 ws hs]
+          simp [evalExpr_simG hS hR e hf.1 v he, evalArgs_simG hS hR es hf.2 ws hs]
 
-theorem u64Args_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) : ∀ (args : List GoExpr),
+theorem u64Args_simG {RR : State → State → Prop} (hS : RelOps ρ RR) {sc sr : State}
+    (hR : RR sc sr) : ∀ (args : List GoExpr),
     args.all fragE = true → ∀ ws, u64Args sc args = some ws → u64Args sr args = some ws
   | [], _, ws, h => h
   | e :: es, hf, ws, h => by
@@ -970,7 +1017,7 @@ theorem u64Args_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) : ∀ (args : List 
           cases he : evalExpr sc e with
           | none => simp [he] at hw
           | some v =>
-            rw [evalExpr_sim hR e hf.1 v he]
+            rw [evalExpr_simG hS hR e hf.1 v he]
             cases v <;> simp [he] at hw
             subst hw; rfl
       simp only [u64Args] at h ⊢
@@ -979,9 +1026,10 @@ theorem u64Args_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) : ∀ (args : List 
       | some w =>
         cases h2 : u64Args sc es with
         | none => simp [h1, h2] at h
-        | some ws' => simp [h1, h2] at h; subst h; simp [hu w h1, u64Args_sim hR es hf.2 ws' h2]
+        | some ws' => simp [h1, h2] at h; subst h; simp [hu w h1, u64Args_simG hS hR es hf.2 ws' h2]
 
-theorem resolveTargets_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) : ∀ (lhs : List (Option GoPlace)),
+theorem resolveTargets_simG {RR : State → State → Prop} (hS : RelOps ρ RR) {sc sr : State}
+    (hR : RR sc sr) : ∀ (lhs : List (Option GoPlace)),
     lhs.all fragT = true → ∀ qs, resolveTargets sc lhs = some qs →
       resolveTargets sr lhs = some (qs.map (Option.map ρ.loc))
   | [], _, qs, h => by simp only [resolveTargets, Option.some.injEq] at h; subst h; rfl
@@ -990,7 +1038,7 @@ theorem resolveTargets_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) : ∀ (lhs :
       simp only [resolveTargets] at h ⊢
       cases hs : resolveTargets sc ts with
       | none => simp [hs] at h
-      | some qs' => simp [hs] at h; subst h; simp [resolveTargets_sim hR ts hf.2 qs' hs]
+      | some qs' => simp [hs] at h; subst h; simp [resolveTargets_simG hS hR ts hf.2 qs' hs]
   | some p :: ts, hf, qs, h => by
       simp only [List.all_cons, Bool.and_eq_true] at hf
       have hp : fragP p = true := by
@@ -1003,51 +1051,53 @@ theorem resolveTargets_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) : ∀ (lhs :
         | none => simp [h1, hs] at h
         | some qs' =>
           simp [h1, hs] at h; subst h
-          simp [resolvePlace_sim hR p hp l h1, resolveTargets_sim hR ts hf.2 qs' hs]
+          simp [resolvePlace_simG hS hR p hp l h1, resolveTargets_simG hS hR ts hf.2 qs' hs]
 
-theorem writeTarget_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) (q : Option Loc) (v : GoValue)
+theorem writeTarget_simG {RR : State → State → Prop} (hS : RelOps ρ RR) {sc sr : State}
+    (hR : RR sc sr) (q : Option Loc) (v : GoValue)
     {sc' : State} (h : writeTarget sc q v = some sc') :
-    ∃ sr', writeTarget sr (q.map ρ.loc) (mapV ρ v) = some sr' ∧ Rel ρ B H0 sc' sr' ∧
+    ∃ sr', writeTarget sr (q.map ρ.loc) (mapV ρ v) = some sr' ∧ RR sc' sr' ∧
       sc'.frames.length = sc.frames.length := by
   cases q with
   | none => simp only [writeTarget, Option.some.injEq] at h; subst h; exact ⟨sr, rfl, hR, rfl⟩
   | some l =>
     simp only [writeTarget] at h
-    obtain ⟨sr', h1, h2⟩ := writeLoc_sim hR l v sc' h
+    obtain ⟨sr', h1, h2⟩ := hS.write hR l v sc' h
     exact ⟨sr', h1, h2, writeLoc_flen h⟩
 
 theorem Rel.withEnv {sc sr : State} (hR : Rel ρ B H0 sc sr) (env : List (String × GoValue)) :
     Rel ρ B H0 { sc with env := env } { sr with env := mapFs ρ env } :=
   ⟨rfl, hR.frames, hR.blen, hR.heap, hR.hlen, hR.disj, hR.store, hR.globals⟩
 
-theorem evalStmt_sim {names : List String} {cc cr : Calls} (hc : CallsSim ρ B H0 names cc cr)
-    {sc sr : State} (hR : Rel ρ B H0 sc sr) :
-    ∀ (s : GoStmt), fragS names s = true → ∀ sc' fl, evalStmt sc s cc = .ok (sc', fl) →
-      ∃ sr', evalStmt sr s cr = .ok (sr', mapFlow ρ fl) ∧ Rel ρ B H0 sc' sr' ∧
+theorem evalStmt_simG {RR : State → State → Prop} (hS : RelOps ρ RR) {P : State → Prop}
+    {names : List String} {cc cr : Calls} (hc : CallsSimG ρ RR P names cc cr)
+    {sc sr : State} (hR : RR sc sr) :
+    ∀ (s : GoStmt), fragS names s = true → ∀ sc' fl, evalStmt sc s cc = .ok (sc', fl) → P sc' →
+      ∃ sr', evalStmt sr s cr = .ok (sr', mapFlow ρ fl) ∧ RR sc' sr' ∧
         sc'.frames.length = sc.frames.length
-  | .define x e, hf, sc', fl, h => by
+  | .define x e, hf, sc', fl, h, _ => by
       simp only [fragS] at hf
       simp only [evalStmt, evalRhs_frag sc e hf] at h
       simp only [evalStmt, evalRhs_frag sr e hf]
       cases he : evalExpr sc e with
       | none => simp [he, reqVal, bind, Except.bind] at h
       | some v =>
-        rw [evalExpr_sim hR e hf v he]
+        rw [evalExpr_simG hS hR e hf v he]
         cases hp : reqNoPtr v with
         | error _ => simp [he, hp, reqVal, bind, Except.bind] at h
         | ok w =>
           simp [he, hp, reqVal, bind, Except.bind] at h
           obtain ⟨rfl, rfl⟩ := h
-          refine ⟨{ sr with env := mapFs ρ ((x, w) :: sc.env) }, ?_, hR.withEnv _, rfl⟩
-          simp [reqVal, bind, Except.bind, reqNoPtr_mapV ρ hp, mapFs, hR.env, mapFlow]
-  | .varDecl x t, hf, sc', fl, h => by
+          refine ⟨{ sr with env := mapFs ρ ((x, w) :: sc.env) }, ?_, hS.withEnv hR _, rfl⟩
+          simp [reqVal, bind, Except.bind, reqNoPtr_mapV ρ hp, mapFs, hS.env hR, mapFlow]
+  | .varDecl x t, hf, sc', fl, h, _ => by
       match t, hf with
       | .uint64, _ =>
         simp [evalStmt, zeroVal, reqVal, bind, Except.bind] at h
         obtain ⟨rfl, rfl⟩ := h
-        refine ⟨{ sr with env := mapFs ρ ((x, .u64 0) :: sc.env) }, ?_, hR.withEnv _, rfl⟩
-        simp [evalStmt, zeroVal, reqVal, bind, Except.bind, mapFs, hR.env, mapV, mapFlow]
-  | .tuple lhs b args, hf, sc', fl, h => by
+        refine ⟨{ sr with env := mapFs ρ ((x, .u64 0) :: sc.env) }, ?_, hS.withEnv hR _, rfl⟩
+        simp [evalStmt, zeroVal, reqVal, bind, Except.bind, mapFs, hS.env hR, mapV, mapFlow]
+  | .tuple lhs b args, hf, sc', fl, h, _ => by
       simp only [fragS, Bool.and_eq_true] at hf
       simp only [evalStmt] at h ⊢
       cases hu : u64Args sc args with
@@ -1059,7 +1109,7 @@ theorem evalStmt_sim {names : List String} {cc cr : Calls} (hc : CallsSim ρ B H
           cases hq : resolveTargets sc lhs with
           | none => simp [hu, ha, hq, reqVal, bind, Except.bind] at h
           | some qs =>
-            rw [u64Args_sim hR args hf.2 ws hu, resolveTargets_sim hR lhs hf.1 qs hq]
+            rw [u64Args_simG hS hR args hf.2 ws hu, resolveTargets_simG hS hR lhs hf.1 qs hq]
             match qs with
             | [q1, q2] =>
               cases h1 : writeTarget sc q1 (.u64 r.1) with
@@ -1070,15 +1120,15 @@ theorem evalStmt_sim {names : List String} {cc cr : Calls} (hc : CallsSim ρ B H
                 | some st2 =>
                   simp [hu, ha, hq, h1, h2, reqVal, bind, Except.bind] at h
                   obtain ⟨rfl, rfl⟩ := h
-                  obtain ⟨sr1, k1, R1, l1⟩ := writeTarget_sim hR q1 _ h1
-                  obtain ⟨sr2, k2, R2, l2⟩ := writeTarget_sim R1 q2 _ h2
+                  obtain ⟨sr1, k1, R1, l1⟩ := writeTarget_simG hS hR q1 _ h1
+                  obtain ⟨sr2, k2, R2, l2⟩ := writeTarget_simG hS R1 q2 _ h2
                   refine ⟨sr2, ?_, R2, by rw [l2, l1]⟩
                   simp only [mapV] at k1 k2
                   simp [ha, k1, k2, reqVal, bind, Except.bind, mapFlow]
             | [] => simp [hu, ha, hq, reqVal, bind, Except.bind] at h
             | [_] => simp [hu, ha, hq, reqVal, bind, Except.bind] at h
             | _ :: _ :: _ :: _ => simp [hu, ha, hq, reqVal, bind, Except.bind] at h
-  | .call f args, hf, sc', fl, h => by
+  | .call f args, hf, sc', fl, h, hP => by
       simp only [fragS, Bool.and_eq_true] at hf
       simp only [evalStmt] at h ⊢
       cases hv : evalArgs sc args with
@@ -1090,17 +1140,17 @@ theorem evalStmt_sim {names : List String} {cc cr : Calls} (hc : CallsSim ρ B H
           obtain ⟨r, st'⟩ := res
           simp [hv, hk, reqVal, bind, Except.bind] at h
           obtain ⟨rfl, rfl⟩ := h
-          obtain ⟨sr', k, R, l⟩ := hc f hf.1 vs sc sr r st' hR hk
+          obtain ⟨sr', k, R, l⟩ := hc f hf.1 vs sc sr r st' hR hk hP
           refine ⟨sr', ?_, R, l⟩
-          simp [evalArgs_sim hR args hf.2 vs hv, k, reqVal, bind, Except.bind, mapFlow]
-  | .store p e, hf, sc', fl, h => by
+          simp [evalArgs_simG hS hR args hf.2 vs hv, k, reqVal, bind, Except.bind, mapFlow]
+  | .store p e, hf, sc', fl, h, _ => by
       simp only [fragS, Bool.and_eq_true] at hf
       simp only [evalStmt, evalRhs_frag sc e hf.2] at h
       simp only [evalStmt, evalRhs_frag sr e hf.2]
       cases he : evalExpr sc e with
       | none => simp [he, reqVal, bind, Except.bind] at h
       | some v =>
-        rw [evalExpr_sim hR e hf.2 v he]
+        rw [evalExpr_simG hS hR e hf.2 v he]
         cases hp : reqNoPtr v with
         | error _ => simp [he, hp, reqVal, bind, Except.bind] at h
         | ok w =>
@@ -1112,11 +1162,11 @@ theorem evalStmt_sim {names : List String} {cc cr : Calls} (hc : CallsSim ρ B H
             | some st' =>
               simp [he, hp, hl, hw, reqVal, bind, Except.bind] at h
               obtain ⟨rfl, rfl⟩ := h
-              obtain ⟨sr', k, R⟩ := writeLoc_sim hR l w st' hw
+              obtain ⟨sr', k, R⟩ := hS.write hR l w st' hw
               refine ⟨sr', ?_, R, writeLoc_flen hw⟩
               simp [reqVal, bind, Except.bind, reqNoPtr_mapV ρ hp,
-                resolvePlace_sim hR p hf.1 l hl, k, mapFlow]
-  | .ret e, hf, sc', fl, h => by
+                resolvePlace_simG hS hR p hf.1 l hl, k, mapFlow]
+  | .ret e, hf, sc', fl, h, _ => by
       simp only [fragS] at hf
       simp only [evalStmt] at h ⊢
       cases he : evalExpr sc e with
@@ -1128,12 +1178,44 @@ theorem evalStmt_sim {names : List String} {cc cr : Calls} (hc : CallsSim ρ B H
           simp [he, hp, reqVal, bind, Except.bind] at h
           obtain ⟨rfl, rfl⟩ := h
           refine ⟨sr, ?_, hR, rfl⟩
-          simp [evalExpr_sim hR e hf v he, reqVal, bind, Except.bind, reqRet_mapV hR hp, mapFlow]
-  | .assign _ _, hf, _, _, _ | .assignIdx _ _ _, hf, _, _, _ | .compound _ _ _, hf, _, _, _
-  | .ifReturn _ _, hf, _, _, _ | .ifPanic _ _, hf, _, _, _ | .forCount _ _ _, hf, _, _, _
-  | .retVoid, hf, _, _, _ | .callTo _ _ _, hf, _, _, _ | .brk, hf, _, _, _ | .brkIf _, hf, _, _, _
-  | .forRange _ _ _ _, hf, _, _, _ | .store2 _ _ _ _, hf, _, _, _ | .copyTo _ _ _, hf, _, _, _
-  | .varDeclHeap _ _, hf, _, _, _ => by simp [fragS] at hf
+          simp [evalExpr_simG hS hR e hf v he, reqVal, bind, Except.bind, reqRet_mapVG hS hR hp, mapFlow]
+  | .assign _ _, hf, _, _, _, _ | .assignIdx _ _ _, hf, _, _, _, _ | .compound _ _ _, hf, _, _, _, _
+  | .ifReturn _ _, hf, _, _, _, _ | .ifPanic _ _, hf, _, _, _, _ | .forCount _ _ _, hf, _, _, _, _
+  | .retVoid, hf, _, _, _, _ | .callTo _ _ _, hf, _, _, _, _ | .brk, hf, _, _, _, _ | .brkIf _, hf, _, _, _, _
+  | .forRange _ _ _ _, hf, _, _, _, _ | .store2 _ _ _ _, hf, _, _, _, _ | .copyTo _ _ _, hf, _, _, _, _
+  | .varDeclHeap _ _, hf, _, _, _, _ => by simp [fragS] at hf
+
+theorem reqRet_mapV {sc sr : State} (hR : Rel ρ B H0 sc sr) {v w : GoValue}
+    (h : reqRet sc v = .ok w) : reqRet sr (mapV ρ v) = .ok (mapV ρ w) :=
+  reqRet_mapVG Rel.ops hR h
+
+theorem evalArgs_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) : ∀ (args : List GoExpr),
+    args.all fragE = true → ∀ vs, evalArgs sc args = some vs →
+      evalArgs sr args = some (vs.map (mapV ρ)) :=
+  evalArgs_simG Rel.ops hR
+
+theorem u64Args_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) : ∀ (args : List GoExpr),
+    args.all fragE = true → ∀ ws, u64Args sc args = some ws → u64Args sr args = some ws :=
+  u64Args_simG Rel.ops hR
+
+theorem resolveTargets_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) : ∀ (lhs : List (Option GoPlace)),
+    lhs.all fragT = true → ∀ qs, resolveTargets sc lhs = some qs →
+      resolveTargets sr lhs = some (qs.map (Option.map ρ.loc)) :=
+  resolveTargets_simG Rel.ops hR
+
+theorem writeTarget_sim {sc sr : State} (hR : Rel ρ B H0 sc sr) (q : Option Loc) (v : GoValue)
+    {sc' : State} (h : writeTarget sc q v = some sc') :
+    ∃ sr', writeTarget sr (q.map ρ.loc) (mapV ρ v) = some sr' ∧ Rel ρ B H0 sc' sr' ∧
+      sc'.frames.length = sc.frames.length :=
+  writeTarget_simG Rel.ops hR q v h
+
+theorem evalStmt_sim {names : List String} {cc cr : Calls} (hc : CallsSim ρ B H0 names cc cr)
+    {sc sr : State} (hR : Rel ρ B H0 sc sr) :
+    ∀ (s : GoStmt), fragS names s = true → ∀ sc' fl, evalStmt sc s cc = .ok (sc', fl) →
+      ∃ sr', evalStmt sr s cr = .ok (sr', mapFlow ρ fl) ∧ Rel ρ B H0 sc' sr' ∧
+        sc'.frames.length = sc.frames.length :=
+  fun s hf sc' fl h => evalStmt_simG (P := fun _ => True) Rel.ops
+    (fun f hf' args sc sr r sc' hR h _ => hc f hf' args sc sr r sc' hR h) hR s hf sc' fl h trivial
 
 theorem evalStmtList_sim {names : List String} {cc cr : Calls} (hc : CallsSim ρ B H0 names cc cr) :
     ∀ (ss : List GoStmt) {sc sr : State}, Rel ρ B H0 sc sr → ss.all (fragS names) = true →

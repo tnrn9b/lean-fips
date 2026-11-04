@@ -1,5 +1,6 @@
 import GoFips140Lean.Gate.P256Any
 import GoFips140Lean.Gate.P521MulRows
+import GoFips140Lean.Compose.RelocAlloc
 
 /-! # Patched calls, the any-state Element methods, and `grind`
 
@@ -257,5 +258,84 @@ theorem alg4Z_fin (b X1 Y1 Z1 X2 Y2 Z2 : Fin P256) :
         (X1 * Y2 + X2 * Y1) * (3 * (X1 * X2) - 3 * (Z1 * Z2)) := by
   unfold alg4Z
   grind
+
+/-! ## Relocation of a run that allocates and reads a package variable
+
+  `F(p)` reads the package variable `_tB` (a pointer to an Element), makes a
+  new Element holding a copy of it, copies that into `*p`, and returns the
+  new Element. Run from the canonical state (`*p` in cell 0, the `_tB` cell
+  in cell 1, no frames) and from a real state with a frame below the call,
+  unrelated cells before, between and after the roots, `*p` inside an array
+  cell and extra package variables, the two runs are related by the
+  `RelocA` that sends cell 0 to cell 1 at `[1]`, cell 1 to cell 3, and the
+  fresh cell 2 to cell 5, the real heap's length at the call. -/
+
+def eT : GoType := .strct [("x", .array 2 .uint64)]
+def eV (a b : UInt64) : GoValue := .strct [("x", .arr [.u64 a, .u64 b])]
+
+/-- `Copy(e, a)`: `e.x = a.x; return e`. -/
+def copyFn : GoFunc :=
+  { params := [("e", .ptr eT), ("a", .ptr eT)],
+    body := [.store (.fld (.deref (.var "e")) "x") (.load (.fld (.deref (.var "a")) "x")),
+             .ret (.var "e")] }
+
+/-- `F(p)`: `b := _tB; t := new(E).Copy(b); p.Copy(t); return t`. -/
+def allocFn : GoFunc :=
+  { params := [("p", .ptr eT)],
+    body := [.define "b" (.global "_tB"),
+             .callTo (some (.var "t")) "Copy" [.newObj eT, .var "b"],
+             .call "Copy" [.var "p", .var "t"],
+             .ret (.var "t")] }
+
+def allocProg : Program := [("F", allocFn), ("Copy", copyFn)]
+
+def realG : List (String × Nat) := [("_x", 0), ("_tB", 3)]
+
+def canonSt : State :=
+  { env := [], store := ⟨fun _ => #[]⟩, frames := [], heap := [eV 1 2, eV 7 8],
+    globals := ("_tB", 1) :: realG }
+
+def realSt : State :=
+  { env := [("w", .u64 2)], store := ⟨fun _ => #[]⟩, frames := [[("q", .u64 1)]],
+    heap := [.u64 99, .arr [eV 0 0, eV 1 2], .u64 5, eV 7 8, .u64 42], globals := realG }
+
+def ρA : RelocA := RelocA.ofRoots realSt.frames.length [(1, [.idx 1]), (3, [])] realSt.heap.length 1
+
+def canonRun := invoke allocProg (callWith allocProg 3) "F" [.hptr 0 []] canonSt
+def realRun := invoke allocProg (callWith allocProg 3) "F" ([.hptr 0 []].map (mapV ρA.toReloc)) realSt
+
+/-- What `invoke_topA` says the real run gives: the moved result, and the real
+    heap with the first `n` final canonical cells put at their roots, followed
+    by the fresh ones. -/
+def predicted : Option (Option GoValue × List GoValue) :=
+  match canonRun with
+  | .ok (r, sc') =>
+    match putAll (.arr realSt.heap) (ρA.toReloc.paths.take ρA.n)
+        (mapVs ρA.toReloc (sc'.heap.take ρA.n)) with
+    | some (.arr Hp) => some (r.map (mapV ρA.toReloc), Hp ++ mapVs ρA.toReloc (sc'.heap.drop ρA.n))
+    | _ => none
+  | .error _ => none
+
+#guard [GoValue.hptr 0 []].map (mapV ρA.toReloc) == [.hptr 1 [.idx 1]]
+#guard mapV ρA.toReloc (.hptr 2 []) == .hptr 5 []
+#guard predicted.isSome
+#guard (outcome realRun).map (fun o => (o.1, o.2.1)) == predicted
+#guard (outcome canonRun).map (·.1) == some (some (.hptr 2 []))
+#guard (outcome realRun).map (·.1) == some (some (.hptr 5 []))
+#guard (outcome realRun).map (·.2.1) ==
+  some [.u64 99, .arr [eV 0 0, eV 7 8], .u64 5, eV 7 8, .u64 42, eV 7 8]
+#guard (outcome realRun).map (fun o => (o.2.2.1, o.2.2.2)) == some (realSt.env, realSt.frames)
+#guard (match realRun with | .ok (_, st) => st.globals == realG | .error _ => false)
+-- The fragment: `F` and `Copy` pass; a read of another package variable, a
+-- callee not in the list, an undefined callee and a nested package-variable
+-- read do not.
+#guard fragPtProg allocProg "_tB" ["F", "Copy"]
+#guard !fragPtProg allocProg "_tC" ["F", "Copy"]
+#guard !fragPtProg allocProg "_tB" ["F"]
+#guard !fragPtProg allocProg "_tB" ["F", "Copy", "Missing"]
+#guard !fragPt "_tB" ["Copy"]
+  (.store (.fld (.deref (.var "e")) "x") (.load (.fld (.deref (.global "_tB")) "x")))
+#guard !fragPt "_tB" [] (.define "y" (.bin .add (.global "_tB") (.lit 1)))
+#guard !fragPt "_tB" ["Copy"] (.callTo (some (.var "t")) "Copy" [.newObj eT, .global "_tC"])
 
 end Tests.Compose

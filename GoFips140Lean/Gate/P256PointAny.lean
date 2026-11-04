@@ -1,20 +1,18 @@
 import GoFips140Lean.Gate.P256Points
 import GoFips140Lean.Gate.ElemAny
+import GoFips140Lean.Compose.RelocAlloc
 
 /-! # The P-256 point functions from any state: canonical runs
 
-The point stubs (GoFips140Lean/Compose/RelocAlloc.lean, to come) answer a
-point call from any state by moving a canonical run into place. This file
-holds the canonical runs of P-256, over a free store and free globals.
+The point stubs answer a point call from any state by moving a canonical run
+into place (GoFips140Lean/Compose/RelocAlloc.lean). This file holds the
+canonical runs of P-256, over a free store and free globals.
 
 ## The forms the point code uses
 
-`pointShapes` writes each statement of a lowered body as its shape: the
-constructor, with every expression and place written as its constructor tree
-(variables `var`, constants `lit`, `new(T)` as `new`, a package variable as
-`global x`). The guards below list the shapes of the fifteen point functions
-and of every function they reach that has no field stub, and check that no
-package variable other than the curve's `_pNNNB` is read.
+The guards below check that the fifteen point functions, and every function
+they reach, are in the point fragment `fragPt` with the curve's `_pNNNB` as
+the one package variable read, and list the functions reached.
 
 ## The canonical state over free globals
 
@@ -40,72 +38,6 @@ open Go.Gate.ElemAny (canon)
 
 /-! ## The forms the point code uses -/
 
-mutual
-/-- An expression's constructor tree. -/
-partial def shapeE : GoExpr → String
-  | .lit _ => "lit"
-  | .var _ => "var"
-  | .bnot e => s!"bnot({shapeE e})"
-  | .neg e => s!"neg({shapeE e})"
-  | .bin _ l r => s!"bin({shapeE l},{shapeE r})"
-  | .conv _ e => s!"conv({shapeE e})"
-  | .index s i => s!"index({shapeE s},{shapeE i})"
-  | .len s => s!"len({shapeE s})"
-  | .min2 a b => s!"min2({shapeE a},{shapeE b})"
-  | .addr p => s!"addr({shapeP p})"
-  | .load p => s!"load({shapeP p})"
-  | .newObj _ => "new"
-  | .strctLit fs => s!"strctLit({",".intercalate (fs.map fun f => shapeE f.2)})"
-  | .global x => s!"global {x}"
-  | .slice s lo hi => s!"slice({shapeE s},{shapeE lo},{shapeE hi})"
-  | .cap s => s!"cap({shapeE s})"
-  | .makeSlice _ _ => "makeSlice"
-  | .errNew _ => "errNew"
-  | .errNil => "errNil"
-  | .convPtr _ e => s!"convPtr({shapeE e})"
-  | .sliceLit _ es => s!"sliceLit({",".intercalate (es.map shapeE)})"
-  | .boolLit _ => "boolLit"
-/-- A place's constructor tree. -/
-partial def shapeP : GoPlace → String
-  | .var _ => "var"
-  | .idx p i => s!"idx({shapeP p},{shapeE i})"
-  | .fld p _ => s!"fld({shapeP p})"
-  | .deref e => s!"deref({shapeE e})"
-  | .sliceIdx s i => s!"sliceIdx({shapeE s},{shapeE i})"
-end
-
-/-- The shape of a call's or a tuple's target: `_` or the place's. -/
-def shapeT (o : Option GoPlace) : String :=
-  match o with
-  | none => "_"
-  | some p => shapeP p
-
-/-- The shapes of a list of arguments. -/
-def shapeArgs (es : List GoExpr) : String := s!"[{",".intercalate (es.map shapeE)}]"
-
-/-- A statement's shape, followed by those of the statements of a loop body. -/
-partial def shapeS : GoStmt → List String
-  | .varDecl _ _ => ["varDecl"]
-  | .define _ e => [s!"define {shapeE e}"]
-  | .assign _ e => [s!"assign {shapeE e}"]
-  | .assignIdx s i e => [s!"assignIdx {shapeE s} {shapeE i} {shapeE e}"]
-  | .compound _ _ e => [s!"compound {shapeE e}"]
-  | .ifReturn c e => [s!"ifReturn {shapeE c} {shapeE e}"]
-  | .ifPanic c _ => [s!"ifPanic {shapeE c}"]
-  | .forCount _ b body => s!"forCount {shapeE b}" :: body.flatMap shapeS
-  | .ret e => [s!"ret {shapeE e}"]
-  | .retVoid => ["retVoid"]
-  | .store p e => [s!"store {shapeP p} {shapeE e}"]
-  | .tuple lhs _ args => [s!"tuple [{",".intercalate (lhs.map shapeT)}] {shapeArgs args}"]
-  | .call _ args => [s!"call {shapeArgs args}"]
-  | .callTo lhs _ args => [s!"callTo {shapeT lhs} {shapeArgs args}"]
-  | .brk => ["brk"]
-  | .brkIf c => [s!"brkIf {shapeE c}"]
-  | .forRange _ _ e body => s!"forRange {shapeE e}" :: body.flatMap shapeS
-  | .store2 p1 p2 e1 e2 => [s!"store2 {shapeP p1} {shapeP p2} {shapeE e1} {shapeE e2}"]
-  | .copyTo lhs d s => [s!"copyTo {shapeT lhs} {shapeE d} {shapeE s}"]
-  | .varDeclHeap _ _ => ["varDeclHeap"]
-
 /-- The functions a statement calls. -/
 partial def calleesS : GoStmt → List String
   | .call f _ => [f]
@@ -117,43 +49,6 @@ partial def calleesS : GoStmt → List String
 /-- `l` with each repeat after the first left out. -/
 def dedup (l : List String) : List String :=
   l.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) []
-
-/-- The shapes of a lowered body, each once, in order of first use. -/
-def pointShapes (body : List GoStmt) : List String := dedup (body.flatMap shapeS)
-
-/-- Every shape that occurs in the fifteen point functions and the functions
-    they reach without a field stub (the guards below). -/
-def pointFormList : List String :=
-  [ "callTo var [new,addr(fld(deref(var))),addr(fld(deref(var)))]"
-  , "define var"
-  , "call [var,var,var]"
-  , "call [var,addr(fld(deref(var))),addr(fld(deref(var)))]"
-  , "callTo var []"
-  , "callTo var [new,var,var]"
-  , "call [addr(fld(deref(var))),var]"
-  , "ret var"
-  , "callTo var [new,addr(fld(deref(var)))]"
-  , "call [addr(fld(deref(var))),addr(fld(deref(var))),addr(fld(deref(var))),var]"
-  , "call [var,var,addr(fld(deref(var)))]"
-  , "callTo var [new,var,addr(fld(deref(var)))]"
-  , "call [addr(fld(deref(var))),addr(fld(deref(var))),var,var]"
-  , "define new"
-  , "call [addr(fld(deref(var))),var,addr(fld(deref(var))),var]"
-  , "store fld(deref(var)) load(fld(deref(var)))"
-  , "call [addr(fld(deref(var)))]"
-  , "define global _p256B"
-  , "store idx(deref(var),lit) conv(lit)"
-  , "callTo var [new,load(fld(deref(var))),load(fld(deref(var)))]"
-  , "call [var,load(fld(deref(var))),load(fld(deref(var)))]"
-  , "call [load(fld(deref(var))),var]"
-  , "callTo var [new,load(fld(deref(var)))]"
-  , "call [load(fld(deref(var))),load(fld(deref(var))),load(fld(deref(var))),var]"
-  , "define global _p224B"
-  , "define global _p384B"
-  , "define global _p521B" ]
-
-/-- Whether every statement of `body` has a shape of `pointFormList`. -/
-def pointForms (body : List GoStmt) : Bool := (pointShapes body).all pointFormList.contains
 
 /-- A key with a field stub: an Element's `Mul`, `Square`, `Add`, `Sub` or
     `Select`. -/
@@ -184,15 +79,6 @@ def reach (prog : Program) (fs : List String) : Nat → List String
 def reachedBodies : List (String × List GoStmt) := fifteen.flatMap fun (prog, fs) =>
   (reach prog fs 10).filterMap fun f => (prog.lookup f).map fun fn => (f, fn.body)
 
-/-- The package variables a statement reads. -/
-partial def globalsS : GoStmt → List String
-  | .define _ (.global x) => [x]
-  | .assign _ (.global x) => [x]
-  | .callTo _ _ args => args.filterMap fun | .global x => some x | _ => none
-  | .forCount _ _ body => body.flatMap globalsS
-  | .forRange _ _ _ body => body.flatMap globalsS
-  | _ => []
-
 -- The functions reached: each point function's, and, without a field stub,
 -- `pNNNB`, `PNNNElement.Set`, and for `Projective` `P256Element.One` and the
 -- fiat `p256SetOne`. No point function calls another.
@@ -203,13 +89,35 @@ partial def globalsS : GoStmt → List String
     "P224Point.Add", "P224Point.Double", "P224Point.Select", "p224B", "P224Element.Set",
     "P384Point.Add", "P384Point.Double", "P384Point.Select", "p384B", "P384Element.Set",
     "P521Point.Add", "P521Point.Double", "P521Point.Select", "p521B", "P521Element.Set" ]
--- Every shape that occurs, each once, in order of first use, is the list.
-#guard dedup (reachedBodies.flatMap fun (_, b) => pointShapes b) == pointFormList
-#guard reachedBodies.all fun (_, b) => pointForms b
--- The only package variable read is the curve's b, each by its `pNNNB`.
-#guard (reachedBodies.filter fun (_, b) => !(b.flatMap globalsS).isEmpty).map
-    (fun (f, b) => (f, b.flatMap globalsS)) ==
-  [("p256B", ["_p256B"]), ("p224B", ["_p224B"]), ("p384B", ["_p384B"]), ("p521B", ["_p521B"])]
+
+/-- `fs` with every function they call, stubbed or not, repeated up to `k`
+    times. -/
+def reachAll (prog : Program) (fs : List String) : Nat → List String
+  | 0 => fs
+  | k + 1 =>
+    let more := fs.flatMap fun f => match prog.lookup f with
+      | some fn => fn.body.flatMap calleesS
+      | none => []
+    let fs' := dedup (fs ++ more)
+    if fs'.length == fs.length then fs else reachAll prog fs' k
+
+/-- Each curve's package variable for b. -/
+def bNames : List String := ["_p256B", "_p224B", "_p384B", "_p521B"]
+
+-- Every function the fifteen reach, the field-stubbed Element methods and
+-- the fiat code under them included, is in the program and in the point
+-- fragment `fragPt` (GoFips140Lean/Compose/RelocAlloc.lean) for its curve's
+-- b, and so reads no package variable but that one: with any other curve's
+-- b the check fails.
+#guard reachAll Phase1.Nistec.p256Prog (fifteen.head!.2) 30 ==
+  [ "P256Point.Add", "P256Point.Double", "P256Point.Select", "P256Point.AddAffine",
+    "P256Point.Negate", "p256AffinePoint.Projective", "P256Element.Mul", "P256Element.Add",
+    "P256Element.Sub", "p256B", "P256Element.Set", "P256Element.Square", "P256Element.Select",
+    "P256Element.One", "p256Mul", "p256Add", "p256Sub", "p256Square", "p256Selectznz",
+    "p256SetOne", "p256CmovznzU64" ]
+#guard (fifteen.zip bNames).all fun ((prog, fs), b) => fragPtProg prog b (reachAll prog fs 30)
+#guard (fifteen.zip bNames).all fun ((prog, fs), b) =>
+  bNames.all fun b' => b' == b || !fragPtProg prog b' (reachAll prog fs 30)
 
 /-! ## `Add` from a canonical state with free globals -/
 
