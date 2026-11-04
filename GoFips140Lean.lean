@@ -68,6 +68,7 @@ import GoFips140Lean.Spec.Fp
 import GoFips140Lean.Spec.Prime
 import GoFips140Lean.Spec.Pocklington
 import GoFips140Lean.Spec.Weierstrass
+import GoFips140Lean.Spec.NoRoot
 import GoFips140Lean.Spec.RCB
 import GoFips140Lean.Spec.RCBGroup
 import GoFips140Lean.Spec.Curve

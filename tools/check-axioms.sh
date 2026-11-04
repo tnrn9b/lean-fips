@@ -989,6 +989,34 @@ THEOREMS=(
   "Go.Spec.pow_mod_one_of_dvd"
   "Go.Spec.pow_sub_one_mod"
   "Go.Spec.trialAux_sound"
+  # No-root certificates (Spec/NoRoot.lean): the Nat-to-Fp p casts through
+  # + * % and negation, evaluation at a root of x^3 - 3x + b respecting the
+  # residue product and power, the certificate identity A*f + B*h = c
+  # evaluated at a root, the soundness of checkNoRoot, and two examples
+  # (p = 11 and p = 2^61 - 1) checked by decide +kernel.
+  "Go.Spec.Fp.ofNat_add"
+  "Go.Spec.Fp.ofNat_eq_of_mod"
+  "Go.Spec.Fp.ofNat_mod"
+  "Go.Spec.Fp.ofNat_mul"
+  "Go.Spec.Fp.ofNat_ne_zero"
+  "Go.Spec.Fp.ofNat_one"
+  "Go.Spec.Fp.ofNat_sub_mod"
+  "Go.Spec.Fp.ofNat_three"
+  "Go.Spec.Fp.ofNat_val"
+  "Go.Spec.Fp.ofNat_zero"
+  "Go.Spec.Fp.pow_two_mul"
+  "Go.Spec.Quad.eval_mul"
+  "Go.Spec.Quad.eval_one"
+  "Go.Spec.Quad.eval_pow"
+  "Go.Spec.Quad.eval_powAux"
+  "Go.Spec.Quad.mul_identity"
+  "Go.Spec.cert11_check"
+  "Go.Spec.certM61b6_check"
+  "Go.Spec.checkNoRoot_sound"
+  "Go.Spec.noRoot_11_1"
+  "Go.Spec.noRoot_eval"
+  "Go.Spec.noRoot_mersenne61_6"
+  "Go.Spec.prime11_check"
   # Short Weierstrass curves with a = -3 (Spec/Weierstrass.lean): scaling a
   # projective point does not change its affine image, the only point at
   # infinity on the curve is (0 : Y : 0), and Z != 0 maps onto the affine
