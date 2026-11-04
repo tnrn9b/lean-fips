@@ -864,4 +864,11 @@ theorem p384PointStubs_sound : StubSound Go.Phase1.Nistec.p384Prog p384PointStub
   · exact pointStub_sound p384_fragPtProg (by decide) pcDouble
   · exact pointStub_sound p384_fragPtProg (by decide) pcSelect
 
+/-- **The combined P-384 stub list is sound**: the field-element stubs and the
+    point stubs together, the list the guards and later pieces run
+    `stubbed` with. -/
+theorem p384AllStubs_sound :
+    StubSound Go.Phase1.Nistec.p384Prog (p384ElemStubs ++ p384PointStubs) :=
+  StubSound.append p384ElemStubs_sound p384PointStubs_sound
+
 end Go.Gate.P384PointAny

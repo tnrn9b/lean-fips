@@ -864,4 +864,11 @@ theorem p521PointStubs_sound : StubSound Go.Phase1.Nistec.p521Prog p521PointStub
   · exact pointStub_sound p521_fragPtProg (by decide) pcDouble
   · exact pointStub_sound p521_fragPtProg (by decide) pcSelect
 
+/-- **The combined P-521 stub list is sound**: the field-element stubs and the
+    point stubs together, the list the guards and later pieces run
+    `stubbed` with. -/
+theorem p521AllStubs_sound :
+    StubSound Go.Phase1.Nistec.p521Prog (p521ElemStubs ++ p521PointStubs) :=
+  StubSound.append p521ElemStubs_sound p521PointStubs_sound
+
 end Go.Gate.P521PointAny

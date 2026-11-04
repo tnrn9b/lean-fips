@@ -18,7 +18,7 @@ layout.
 `p224PtNames` is every function `Add`, `Double` and `Select` reach (the
 closure `reachAll` of GoFips140Lean/Gate/P256PointAny.lean, written out).
 The kernel checks that each is in `p224Prog` and in the point fragment for
-`_p224B` in four parts (`FragPtProg.of_parts`): the whole-list check holds
+`_p224B` in five parts (`FragPtProg.of_parts`): the whole-list check holds
 the large fiat bodies at once and peaks near the 4 GB limit, the parts do
 not.
 
@@ -816,5 +816,12 @@ theorem p224PointStubs_sound : StubSound Go.Phase1.Nistec.p224Prog p224PointStub
   · exact pointStub_sound p224_fragPtProg (by decide) pcAdd
   · exact pointStub_sound p224_fragPtProg (by decide) pcDouble
   · exact pointStub_sound p224_fragPtProg (by decide) pcSelect
+
+/-- **The combined P-224 stub list is sound**: the field-element stubs and the
+    point stubs together, the list the guards and later pieces run
+    `stubbed` with. -/
+theorem p224AllStubs_sound :
+    StubSound Go.Phase1.Nistec.p224Prog (p224ElemStubs ++ p224PointStubs) :=
+  StubSound.append p224ElemStubs_sound p224PointStubs_sound
 
 end Go.Gate.P224PointAny

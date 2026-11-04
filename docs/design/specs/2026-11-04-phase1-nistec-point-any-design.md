@@ -209,8 +209,10 @@ the design above. No statement proved before this piece changed, except
    program, with the made cells exact (item 2); the two forms are equivalent
    by `stubbed_eq`, and nothing else used the first.
 9. **Smaller points.** The canonical fuel is 3 on every curve. The
-   condition "every operand's limbs are below p" is checked by the stub
-   (`ltp`), as the design lists, although the canonical runs themselves
+   condition "limbs are below p" is checked by the stub (`ltp`) on the
+   operands at the positions the shape marks (`sh.lt`: operands 1 and 2 for
+   Add, Select and AddAffine, operand 1 for Double, operand 0 for Negate and
+   Projective), as the design lists, although the canonical runs themselves
    hold for any limbs: the limb-level results decode to the formulas only
    below p, so a call with an operand not below p is declined.
    Tests/Compose.lean, not a file listed above, holds the guards of the

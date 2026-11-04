@@ -721,6 +721,8 @@ THEOREMS=(
   "Go.Compose.setNth?_self"
   "Go.Compose.setNth?_setNth?"
   "Go.Compose.stubbed_eq"
+  "Go.Compose.stubLookup_append_some"
+  "Go.Compose.StubSound.append"
   "Go.Compose.u64Args_sim"
   "Go.Compose.unsnoc?_concat"
   "Go.Compose.updVar_mapFs"
@@ -2254,6 +2256,7 @@ THEOREMS=(
   "Go.Gate.P256PointAny.pcNegate"
   "Go.Gate.P256PointAny.pcProjective"
   "Go.Gate.P256PointAny.p256PointStubs_sound"
+  "Go.Gate.P256PointAny.p256AllStubs_sound"
   # The P-224 point functions from any state (Gate/P224PointAny.lean): the
   # fragment check on the literal callee list in five parts, the canonical
   # runs over a free store and free globals with the cells each run makes
@@ -2288,6 +2291,7 @@ THEOREMS=(
   "Go.Gate.P224PointAny.pcDouble"
   "Go.Gate.P224PointAny.pcSelect"
   "Go.Gate.P224PointAny.p224PointStubs_sound"
+  "Go.Gate.P224PointAny.p224AllStubs_sound"
   # The P-384 point functions from any state (Gate/P384PointAny.lean): the
   # fragment check in five parts (three kernel checks, the fiat multiply and
   # square from the field layer's check of their bodies), the canonical runs
@@ -2322,6 +2326,7 @@ THEOREMS=(
   "Go.Gate.P384PointAny.pcDouble"
   "Go.Gate.P384PointAny.pcSelect"
   "Go.Gate.P384PointAny.p384PointStubs_sound"
+  "Go.Gate.P384PointAny.p384AllStubs_sound"
   # The P-521 point functions from any state (Gate/P521PointAny.lean): the
   # fragment check in five parts (three kernel checks, the fiat multiply and
   # square from the field layer's check of their bodies), the canonical runs
@@ -2356,6 +2361,7 @@ THEOREMS=(
   "Go.Gate.P521PointAny.pcDouble"
   "Go.Gate.P521PointAny.pcSelect"
   "Go.Gate.P521PointAny.p521PointStubs_sound"
+  "Go.Gate.P521PointAny.p521AllStubs_sound"
 )
 
 # ---------------------------------------------------------------------------

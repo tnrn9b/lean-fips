@@ -1249,4 +1249,11 @@ theorem p256PointStubs_sound : StubSound Go.Phase1.Nistec.p256Prog p256PointStub
   · exact pointStub_sound p256_fragPtProg (by decide) pcNegate
   · exact pointStub_sound p256_fragPtProg (by decide) pcProjective
 
+/-- **The combined P-256 stub list is sound**: the field-element stubs and the
+    point stubs together, the list the guards and later pieces run
+    `stubbed` with. -/
+theorem p256AllStubs_sound :
+    StubSound Go.Phase1.Nistec.p256Prog (p256ElemStubs ++ p256PointStubs) :=
+  StubSound.append p256ElemStubs_sound p256PointStubs_sound
+
 end Go.Gate.P256PointAny

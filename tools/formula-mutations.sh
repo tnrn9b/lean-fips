@@ -143,6 +143,13 @@
 #         MUTATIONS="fresh-base p384-no-disj" tools/formula-mutations.sh
 #           (only the named bugs; the unchanged checks still run first)
 set -eu
+
+# A MUTATIONS that is set but selects no bug runs nothing: refuse it before
+# any work, rather than report a pass.
+if [[ -n "${MUTATIONS+x}" && -z "${MUTATIONS//[[:space:]]/}" ]]; then
+  echo "formula-mutations: no bugs selected (MUTATIONS is empty or only whitespace); unset it to run every bug" >&2
+  exit 2
+fi
 cd "$(dirname "$0")/.." || exit 1
 ROOT="$(pwd)"
 TMP="$(mktemp -d)"
@@ -517,7 +524,8 @@ BAD=0
 # them.
 ALL="p521-cut p521-row-op c256-b c521-b p256-witness p384-drop p521-root-b p224-bezout
      fresh-base p256-add-double p384-no-disj select-flip add-op mixed-op double-op"
-for name in ${MUTATIONS:-$ALL}; do
+SELECTED="${MUTATIONS-$ALL}"
+for name in $SELECTED; do
   grep -q "^$name " "$TMP/bugs" || { echo "formula-mutations: unknown bug $name" >&2; exit 2; }
   read -r _ run path mod epath decl lo hi kind < <(grep "^$name " "$TMP/bugs")
   cp "$TMP/$name.planted" "$COPY/$path"
@@ -619,5 +627,8 @@ if [[ "$BAD" != 0 ]]; then
   echo "formula-mutations: FAIL: a planted bug was not caught" >&2
   exit 1
 fi
-[[ -z "${MUTATIONS:-}" ]] || echo "formula-mutations: only these bugs were run: $MUTATIONS"
-echo "formula-mutations: PASS: every planted bug is caught by a build and by a second check, or (the point-call bugs) by failing guards and nothing else"
+if [[ -n "${MUTATIONS+x}" ]]; then
+  echo "formula-mutations: PASS (selected bugs only: $SELECTED): each is caught as above; the other planted bugs were not run"
+else
+  echo "formula-mutations: PASS: every planted bug is caught by a build and by a second check, or (the point-call bugs) by failing guards and nothing else"
+fi
