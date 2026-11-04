@@ -72,6 +72,8 @@ import GoFips140Lean.Spec.NoRoot
 import GoFips140Lean.Spec.RCB
 import GoFips140Lean.Spec.RCBGroup
 import GoFips140Lean.Spec.Curve
+import GoFips140Lean.Generated.Certs
+import GoFips140Lean.Gate.Group
 import GoFips140Lean.Gate.P256Points
 import GoFips140Lean.Phase1.P224Ref
 import GoFips140Lean.Phase1.P384Ref

@@ -1017,6 +1017,22 @@ THEOREMS=(
   "Go.Spec.noRoot_eval"
   "Go.Spec.noRoot_mersenne61_6"
   "Go.Spec.prime11_check"
+  # The facts about each NIST curve the group law needs (Gate/Group.lean):
+  # p is prime, p > 3, and x^3 - 3x + b has no root mod p, each from a
+  # certificate of Generated/Certs.lean (tools/gen-certs.py) checked by
+  # decide +kernel.
+  "Go.Gate.Group.c224_noRoot"
+  "Go.Gate.Group.c224_p_gt_three"
+  "Go.Gate.Group.c224_prime"
+  "Go.Gate.Group.c256_noRoot"
+  "Go.Gate.Group.c256_p_gt_three"
+  "Go.Gate.Group.c256_prime"
+  "Go.Gate.Group.c384_noRoot"
+  "Go.Gate.Group.c384_p_gt_three"
+  "Go.Gate.Group.c384_prime"
+  "Go.Gate.Group.c521_noRoot"
+  "Go.Gate.Group.c521_p_gt_three"
+  "Go.Gate.Group.c521_prime"
   # Short Weierstrass curves with a = -3 (Spec/Weierstrass.lean): scaling a
   # projective point does not change its affine image, the only point at
   # infinity on the curve is (0 : Y : 0), and Z != 0 maps onto the affine
