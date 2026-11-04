@@ -96,17 +96,15 @@ def p384PtParts : List (List String) :=
 -- With another curve's b the check fails.
 #guard ["_p224B", "_p256B", "_p521B"].all fun b => !fragPtProg p384Prog b p384PtNames
 
-#guard fragPtSub p384Prog "_p384B" p384PtNames (p384PtParts[0]!)
+#guard fragPtSub p384Prog "_p384B" p384PtNames
+    [ "P384Point.Add", "P384Point.Double", "P384Point.Select", "P384Element.Mul",
+      "P384Element.Add", "P384Element.Sub", "p384B", "P384Element.Set", "P384Element.Square",
+      "P384Element.Select" ]
 set_option maxRecDepth 100000 in
 kernel_rfl p384_fragPt_points : fragPtSub p384Prog "_p384B" p384PtNames
     [ "P384Point.Add", "P384Point.Double", "P384Point.Select", "P384Element.Mul",
       "P384Element.Add", "P384Element.Sub", "p384B", "P384Element.Set", "P384Element.Square",
       "P384Element.Select" ] = true
-
--- The field layer's names are among the point code's (used by `decide`
--- below), and `p384Mul` and `p384Square` are field-layer names.
-#guard p384FragNames.all p384PtNames.contains
-#guard ["p384Mul", "p384Square"].all p384FragNames.contains
 
 /-- The body the field layer's check of `f` covers, without reducing the
     lookup: the check is a match on it. -/
@@ -120,6 +118,10 @@ theorem fragOne_body {f : String}
   | none => intro h; simp at h
   | some fn => intro h; exact ⟨fn, rfl, h⟩
 
+-- `p384Mul` is a field-layer name, and the field layer's names are among
+-- the point code's (the two `decide`s below).
+#guard p384FragNames.contains "p384Mul"
+#guard p384FragNames.all p384PtNames.contains
 /-- `p384Mul` is point code: from the field layer's check of its body
     (`P384Any.p384_frag_mul`), which the program here holds unchanged.
     Checking the body again would lower its 694 statements in the kernel
@@ -132,6 +134,10 @@ theorem p384_fragPt_mul : fragPtSub p384Prog "_p384B" p384PtNames ["p384Mul"] = 
 set_option maxRecDepth 100000 in
 kernel_rfl p384_fragPt_addSub : fragPtSub p384Prog "_p384B" p384PtNames ["p384Add", "p384Sub"] = true
 
+-- `p384Square` is a field-layer name, and the field layer's names are among
+-- the point code's (the two `decide`s below).
+#guard p384FragNames.contains "p384Square"
+#guard p384FragNames.all p384PtNames.contains
 /-- `p384Square` is point code, as `p384Mul` is. -/
 theorem p384_fragPt_square : fragPtSub p384Prog "_p384B" p384PtNames ["p384Square"] = true :=
   fragPtSub_of_fragS (p384Prog_lookup "p384Square" (by decide)) (by decide)
@@ -223,14 +229,6 @@ private abbrev doubleLS (P : MPoint 6) : MPoint 6 :=
 /-! ### `Add`: `q.Add(p1, p2)`, `q.Add(q, q)`, `q.Add(q, p2)`, `q.Add(p1, q)` -/
 
 #guard [0, 4].all fun m =>
-  runIs (invoke p384Prog (stubbed p384Prog sF (m + 3)) "P384Point.Add"
-      [.hptr 0 [], .hptr 1 [], .hptr 2 []]
-      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 19), etaP (tp 37)] ++ [bVal])))
-    (.hptr 0 [])
-    (lay [addLS (tp 19) (tp 37), etaP (tp 19), etaP (tp 37)] ++ [bVal] ++
-      (addCellsS (tp 19) (tp 37)).map elementValue)
-    (gb 12 g0)
-#guard [0, 4].all fun m =>
   runIs (realRun m "P384Point.Add" [.hptr 0 [], .hptr 1 [], .hptr 2 []]
       (cstate s0 (gb 12 g0) (lay [tp 1, tp 19, tp 37] ++ [bVal])))
     (.hptr 0 [])
@@ -242,6 +240,14 @@ private abbrev doubleLS (P : MPoint 6) : MPoint 6 :=
       (cstate s0 (gb 12 g0) (lay [tp 1, tp 19, tp 37] ++ [bVal])))
     (.hptr 0 [])
     (lay [addL (tp 19) (tp 37), tp 19, tp 37] ++ [bVal] ++ (addCells (tp 19) (tp 37)).map elementValue)
+    (gb 12 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p384Prog (stubbed p384Prog sF (m + 3)) "P384Point.Add"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 []]
+      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 19), etaP (tp 37)] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [addLS (tp 19) (tp 37), etaP (tp 19), etaP (tp 37)] ++ [bVal] ++
+      (addCellsS (tp 19) (tp 37)).map elementValue)
     (gb 12 g0)
 
 set_option maxRecDepth 100000 in
@@ -272,15 +278,15 @@ theorem add_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P1 P2 : MP
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P384Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 0 []]
+      (cstate s0 (gb 4 g0) (lay [tp 19] ++ [bVal])))
+    (.hptr 0 []) (lay [addL (tp 19) (tp 19)] ++ [bVal] ++ (addCells (tp 19) (tp 19)).map elementValue)
+    (gb 4 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p384Prog (stubbed p384Prog sF (m + 3)) "P384Point.Add"
       [.hptr 0 [], .hptr 0 [], .hptr 0 []] (cstate s0 (gb 4 g0) (lay [etaP (tp 19)] ++ [bVal])))
     (.hptr 0 [])
     (lay [addLS (tp 19) (tp 19)] ++ [bVal] ++ (addCellsS (tp 19) (tp 19)).map elementValue)
-    (gb 4 g0)
-#guard runIs (realRun 0 "P384Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 0 []]
-      (cstate s0 (gb 4 g0) (lay [tp 19] ++ [bVal])))
-    (.hptr 0 []) (lay [addL (tp 19) (tp 19)] ++ [bVal] ++ (addCells (tp 19) (tp 19)).map elementValue)
     (gb 4 g0)
 
 set_option maxRecDepth 100000 in
@@ -305,17 +311,17 @@ theorem add_alias_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P : MP
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P384Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 1 []]
+      (cstate s0 (gb 8 g0) (lay [tp 19, tp 37] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [addL (tp 19) (tp 37), tp 37] ++ [bVal] ++ (addCells (tp 19) (tp 37)).map elementValue)
+    (gb 8 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p384Prog (stubbed p384Prog sF (m + 3)) "P384Point.Add"
       [.hptr 0 [], .hptr 0 [], .hptr 1 []]
       (cstate s0 (gb 8 g0) (lay [etaP (tp 19), etaP (tp 37)] ++ [bVal])))
     (.hptr 0 [])
     (lay [addLS (tp 19) (tp 37), etaP (tp 37)] ++ [bVal] ++ (addCellsS (tp 19) (tp 37)).map elementValue)
-    (gb 8 g0)
-#guard runIs (realRun 0 "P384Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 1 []]
-      (cstate s0 (gb 8 g0) (lay [tp 19, tp 37] ++ [bVal])))
-    (.hptr 0 [])
-    (lay [addL (tp 19) (tp 37), tp 37] ++ [bVal] ++ (addCells (tp 19) (tp 37)).map elementValue)
     (gb 8 g0)
 
 set_option maxRecDepth 100000 in
@@ -340,17 +346,17 @@ theorem add_alias_left_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P384Point.Add" [.hptr 0 [], .hptr 1 [], .hptr 0 []]
+      (cstate s0 (gb 8 g0) (lay [tp 37, tp 19] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [addL (tp 19) (tp 37), tp 19] ++ [bVal] ++ (addCells (tp 19) (tp 37)).map elementValue)
+    (gb 8 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p384Prog (stubbed p384Prog sF (m + 3)) "P384Point.Add"
       [.hptr 0 [], .hptr 1 [], .hptr 0 []]
       (cstate s0 (gb 8 g0) (lay [etaP (tp 37), etaP (tp 19)] ++ [bVal])))
     (.hptr 0 [])
     (lay [addLS (tp 19) (tp 37), etaP (tp 19)] ++ [bVal] ++ (addCellsS (tp 19) (tp 37)).map elementValue)
-    (gb 8 g0)
-#guard runIs (realRun 0 "P384Point.Add" [.hptr 0 [], .hptr 1 [], .hptr 0 []]
-      (cstate s0 (gb 8 g0) (lay [tp 37, tp 19] ++ [bVal])))
-    (.hptr 0 [])
-    (lay [addL (tp 19) (tp 37), tp 19] ++ [bVal] ++ (addCells (tp 19) (tp 37)).map elementValue)
     (gb 8 g0)
 
 set_option maxRecDepth 100000 in
@@ -378,15 +384,15 @@ theorem add_alias_right_canon (m : Nat) (s : Store) (g : List (String × Nat)) (
 
 /-! ### `Double`: `q.Double(p)`, `q.Double(q)` -/
 
+#guard runIs (realRun 0 "P384Point.Double" [.hptr 0 [], .hptr 1 []]
+      (cstate s0 (gb 8 g0) (lay [tp 1, tp 19] ++ [bVal])))
+    (.hptr 0 []) (lay [doubleL (tp 19), tp 19] ++ [bVal] ++ (doubleCells (tp 19)).map elementValue)
+    (gb 8 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p384Prog (stubbed p384Prog sF (m + 3)) "P384Point.Double"
       [.hptr 0 [], .hptr 1 []] (cstate s0 (gb 8 g0) (lay [etaP (tp 1), etaP (tp 19)] ++ [bVal])))
     (.hptr 0 [])
     (lay [doubleLS (tp 19), etaP (tp 19)] ++ [bVal] ++ (doubleCellsS (tp 19)).map elementValue)
-    (gb 8 g0)
-#guard runIs (realRun 0 "P384Point.Double" [.hptr 0 [], .hptr 1 []]
-      (cstate s0 (gb 8 g0) (lay [tp 1, tp 19] ++ [bVal])))
-    (.hptr 0 []) (lay [doubleL (tp 19), tp 19] ++ [bVal] ++ (doubleCells (tp 19)).map elementValue)
     (gb 8 g0)
 
 set_option maxRecDepth 100000 in
@@ -411,15 +417,15 @@ theorem double_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P : MPo
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P384Point.Double" [.hptr 0 [], .hptr 0 []]
+      (cstate s0 (gb 4 g0) (lay [tp 19] ++ [bVal])))
+    (.hptr 0 []) (lay [doubleL (tp 19)] ++ [bVal] ++ (doubleCells (tp 19)).map elementValue) (gb 4 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p384Prog (stubbed p384Prog sF (m + 3)) "P384Point.Double"
       [.hptr 0 [], .hptr 0 []] (cstate s0 (gb 4 g0) (lay [etaP (tp 19)] ++ [bVal])))
     (.hptr 0 [])
     (lay [doubleLS (tp 19)] ++ [bVal] ++ (doubleCellsS (tp 19)).map elementValue)
     (gb 4 g0)
-#guard runIs (realRun 0 "P384Point.Double" [.hptr 0 [], .hptr 0 []]
-      (cstate s0 (gb 4 g0) (lay [tp 19] ++ [bVal])))
-    (.hptr 0 []) (lay [doubleL (tp 19)] ++ [bVal] ++ (doubleCells (tp 19)).map elementValue) (gb 4 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -447,17 +453,17 @@ theorem double_alias_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P :
   `Select` makes no cell. Its `Select` stub computes `modSelect c` itself,
   so each condition has its own check. -/
 
-#guard [(0 : Int64), 1].all fun c => [0, 4].all fun m =>
-  runIs (invoke p384Prog (stubbed p384Prog p384ElemStubs (m + 3)) "P384Point.Select"
-      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 c]
-      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 19), etaP (tp 37)] ++ [bVal])))
-    (.hptr 0 [])
-    (lay [selP c.toUInt64 (etaP (tp 19)) (etaP (tp 37)), etaP (tp 19), etaP (tp 37)] ++ [bVal])
-    (gb 12 g0)
 #guard [(0 : Int64), 1].all fun c =>
   runIs (realRun 0 "P384Point.Select" [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 c]
       (cstate s0 (gb 12 g0) (lay [tp 1, tp 19, tp 37] ++ [bVal])))
     (.hptr 0 []) (lay [if c = 1 then tp 19 else tp 37, tp 19, tp 37] ++ [bVal]) (gb 12 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p384Prog (stubbed p384Prog p384ElemStubs (m + 3)) "P384Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 0]
+      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 19), etaP (tp 37)] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [selP 0 (etaP (tp 19)) (etaP (tp 37)), etaP (tp 19), etaP (tp 37)] ++ [bVal])
+    (gb 12 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -467,6 +473,14 @@ kernel_rfl select0_canon_lit : ∀ (m : Nat) (s : Store) (g : List (String × Na
       (cstate s (gb 12 g) (lay [etaP q, etaP P1, etaP P2] ++ [bVal])) =
     .ok (some (.hptr 0 []), cstate s (gb 12 g)
       (lay [selP 0 (etaP P1) (etaP P2), etaP P1, etaP P2] ++ [bVal]))
+
+#guard [0, 4].all fun m =>
+  runIs (invoke p384Prog (stubbed p384Prog p384ElemStubs (m + 3)) "P384Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 1]
+      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 19), etaP (tp 37)] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [selP 1 (etaP (tp 19)) (etaP (tp 37)), etaP (tp 19), etaP (tp 37)] ++ [bVal])
+    (gb 12 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -499,16 +513,16 @@ theorem select_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P1 P2 :
     rw [ite_eq_left rfl]
     exact h
 
-#guard [(0 : Int64), 1].all fun c => [0, 4].all fun m =>
-  runIs (invoke p384Prog (stubbed p384Prog p384ElemStubs (m + 3)) "P384Point.Select"
-      [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 c]
-      (cstate s0 (gb 8 g0) (lay [etaP (tp 37), etaP (tp 19)] ++ [bVal])))
-    (.hptr 0 []) (lay [selP c.toUInt64 (etaP (tp 19)) (etaP (tp 37)), etaP (tp 19)] ++ [bVal])
-    (gb 8 g0)
 #guard [(0 : Int64), 1].all fun c =>
   runIs (realRun 0 "P384Point.Select" [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 c]
       (cstate s0 (gb 8 g0) (lay [tp 37, tp 19] ++ [bVal])))
     (.hptr 0 []) (lay [if c = 1 then tp 19 else tp 37, tp 19] ++ [bVal]) (gb 8 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p384Prog (stubbed p384Prog p384ElemStubs (m + 3)) "P384Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 0]
+      (cstate s0 (gb 8 g0) (lay [etaP (tp 37), etaP (tp 19)] ++ [bVal])))
+    (.hptr 0 []) (lay [selP 0 (etaP (tp 19)) (etaP (tp 37)), etaP (tp 19)] ++ [bVal])
+    (gb 8 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -517,6 +531,13 @@ kernel_rfl select_alias0_canon_lit : ∀ (m : Nat) (s : Store) (g : List (String
       [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 0]
       (cstate s (gb 8 g) (lay [etaP P2, etaP P1] ++ [bVal])) =
     .ok (some (.hptr 0 []), cstate s (gb 8 g) (lay [selP 0 (etaP P1) (etaP P2), etaP P1] ++ [bVal]))
+
+#guard [0, 4].all fun m =>
+  runIs (invoke p384Prog (stubbed p384Prog p384ElemStubs (m + 3)) "P384Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 1]
+      (cstate s0 (gb 8 g0) (lay [etaP (tp 37), etaP (tp 19)] ++ [bVal])))
+    (.hptr 0 []) (lay [selP 1 (etaP (tp 19)) (etaP (tp 37)), etaP (tp 19)] ++ [bVal])
+    (gb 8 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -706,6 +727,16 @@ private def qD : GoValue := .hptr 8 []
 #guard stubNo "P384Point.Select" 3 [.hptr 4 [], qB, qC, .i64 0] (rs H G)
 #guard stubNo "P384Point.Double" 3 [.hptr 4 [], qB] (rs H G)
 #guard stubNo "P384Point.Add" 3 [qA, qB, qC] (rs (hA (pS (4, []) (5, []) (9, [.idx 1]))) G)
+-- Each of the receiver's coordinates in turn is the b cell (x, y, z), for
+-- all three functions and both conditions.
+#guard [pS (4, []) (5, []) (9, [.idx 1]), pS (20, []) (4, []) (9, [.idx 1]),
+    pS (20, []) (5, []) (4, [])].all fun a =>
+  stubNo "P384Point.Add" 3 [qA, qB, qC] (rs (hA a) G) &&
+  stubNo "P384Point.Double" 3 [qA, qB] (rs (hA a) G) &&
+  [(0 : Int64), 1].all fun c => stubNo "P384Point.Select" 3 [qA, qB, qC, .i64 c] (rs (hA a) G)
+-- With A's coordinates restored the same calls are answered, so the
+-- declines above are the b cell's doing.
+#guard stubOk "P384Point.Double" 3 [qA, qB] (rs H G)
 -- An operand other than the receiver has a coordinate in the b cell: B's x
 -- (B a point inside the array cell 1), C's z.
 #guard stubNo "P384Point.Add" 3 [qA, qB, qC] (rs (H.set 1 (.arr [aCell, pS (4, []) (3, []) (11, [])])) G)
@@ -813,8 +844,11 @@ theorem pcSelect :
     exact select_alias_canon m s g P1 P2 c hc'
 
 -- Each stub's key is among the functions checked by `p384_fragPtProg`
--- (used by `decide` below).
-#guard p384PointStubs.all fun (f, _) => p384PtNames.contains f
+-- (used by `decide` below, one claim per stub).
+#guard p384PtNames.contains "P384Point.Add"
+#guard p384PtNames.contains "P384Point.Double"
+#guard p384PtNames.contains "P384Point.Select"
+#guard p384PointStubs.map Prod.fst == ["P384Point.Add", "P384Point.Double", "P384Point.Select"]
 
 /-- **The P-384 point stubs are sound from any state**: every answer one of
     them gives is the run of the function's body, `invoke p384Prog

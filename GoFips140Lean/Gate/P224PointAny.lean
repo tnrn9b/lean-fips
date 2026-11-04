@@ -94,7 +94,10 @@ def p224PtParts : List (List String) :=
 -- With another curve's b the check fails.
 #guard ["_p256B", "_p384B", "_p521B"].all fun b => !fragPtProg p224Prog b p224PtNames
 
-#guard fragPtSub p224Prog "_p224B" p224PtNames (p224PtParts[0]!)
+#guard fragPtSub p224Prog "_p224B" p224PtNames
+    [ "P224Point.Add", "P224Point.Double", "P224Point.Select", "P224Element.Mul",
+      "P224Element.Add", "P224Element.Sub", "p224B", "P224Element.Set", "P224Element.Square",
+      "P224Element.Select" ]
 set_option maxRecDepth 100000 in
 kernel_rfl p224_fragPt_points : fragPtSub p224Prog "_p224B" p224PtNames
     [ "P224Point.Add", "P224Point.Double", "P224Point.Select", "P224Element.Mul",
@@ -199,14 +202,6 @@ private abbrev doubleLS (P : MPoint 4) : MPoint 4 :=
 /-! ### `Add`: `q.Add(p1, p2)`, `q.Add(q, q)`, `q.Add(q, p2)`, `q.Add(p1, q)` -/
 
 #guard [0, 4].all fun m =>
-  runIs (invoke p224Prog (stubbed p224Prog sF (m + 3)) "P224Point.Add"
-      [.hptr 0 [], .hptr 1 [], .hptr 2 []]
-      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 13), etaP (tp 25)] ++ [bVal])))
-    (.hptr 0 [])
-    (lay [addLS (tp 13) (tp 25), etaP (tp 13), etaP (tp 25)] ++ [bVal] ++
-      (addCellsS (tp 13) (tp 25)).map elementValue)
-    (gb 12 g0)
-#guard [0, 4].all fun m =>
   runIs (realRun m "P224Point.Add" [.hptr 0 [], .hptr 1 [], .hptr 2 []]
       (cstate s0 (gb 12 g0) (lay [tp 1, tp 13, tp 25] ++ [bVal])))
     (.hptr 0 [])
@@ -218,6 +213,14 @@ private abbrev doubleLS (P : MPoint 4) : MPoint 4 :=
       (cstate s0 (gb 12 g0) (lay [tp 1, tp 13, tp 25] ++ [bVal])))
     (.hptr 0 [])
     (lay [addL (tp 13) (tp 25), tp 13, tp 25] ++ [bVal] ++ (addCells (tp 13) (tp 25)).map elementValue)
+    (gb 12 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p224Prog (stubbed p224Prog sF (m + 3)) "P224Point.Add"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 []]
+      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 13), etaP (tp 25)] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [addLS (tp 13) (tp 25), etaP (tp 13), etaP (tp 25)] ++ [bVal] ++
+      (addCellsS (tp 13) (tp 25)).map elementValue)
     (gb 12 g0)
 
 set_option maxRecDepth 100000 in
@@ -248,15 +251,15 @@ theorem add_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P1 P2 : MP
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P224Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 0 []]
+      (cstate s0 (gb 4 g0) (lay [tp 13] ++ [bVal])))
+    (.hptr 0 []) (lay [addL (tp 13) (tp 13)] ++ [bVal] ++ (addCells (tp 13) (tp 13)).map elementValue)
+    (gb 4 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p224Prog (stubbed p224Prog sF (m + 3)) "P224Point.Add"
       [.hptr 0 [], .hptr 0 [], .hptr 0 []] (cstate s0 (gb 4 g0) (lay [etaP (tp 13)] ++ [bVal])))
     (.hptr 0 [])
     (lay [addLS (tp 13) (tp 13)] ++ [bVal] ++ (addCellsS (tp 13) (tp 13)).map elementValue)
-    (gb 4 g0)
-#guard runIs (realRun 0 "P224Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 0 []]
-      (cstate s0 (gb 4 g0) (lay [tp 13] ++ [bVal])))
-    (.hptr 0 []) (lay [addL (tp 13) (tp 13)] ++ [bVal] ++ (addCells (tp 13) (tp 13)).map elementValue)
     (gb 4 g0)
 
 set_option maxRecDepth 100000 in
@@ -281,17 +284,17 @@ theorem add_alias_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P : MP
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P224Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 1 []]
+      (cstate s0 (gb 8 g0) (lay [tp 13, tp 25] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [addL (tp 13) (tp 25), tp 25] ++ [bVal] ++ (addCells (tp 13) (tp 25)).map elementValue)
+    (gb 8 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p224Prog (stubbed p224Prog sF (m + 3)) "P224Point.Add"
       [.hptr 0 [], .hptr 0 [], .hptr 1 []]
       (cstate s0 (gb 8 g0) (lay [etaP (tp 13), etaP (tp 25)] ++ [bVal])))
     (.hptr 0 [])
     (lay [addLS (tp 13) (tp 25), etaP (tp 25)] ++ [bVal] ++ (addCellsS (tp 13) (tp 25)).map elementValue)
-    (gb 8 g0)
-#guard runIs (realRun 0 "P224Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 1 []]
-      (cstate s0 (gb 8 g0) (lay [tp 13, tp 25] ++ [bVal])))
-    (.hptr 0 [])
-    (lay [addL (tp 13) (tp 25), tp 25] ++ [bVal] ++ (addCells (tp 13) (tp 25)).map elementValue)
     (gb 8 g0)
 
 set_option maxRecDepth 100000 in
@@ -316,17 +319,17 @@ theorem add_alias_left_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P224Point.Add" [.hptr 0 [], .hptr 1 [], .hptr 0 []]
+      (cstate s0 (gb 8 g0) (lay [tp 25, tp 13] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [addL (tp 13) (tp 25), tp 13] ++ [bVal] ++ (addCells (tp 13) (tp 25)).map elementValue)
+    (gb 8 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p224Prog (stubbed p224Prog sF (m + 3)) "P224Point.Add"
       [.hptr 0 [], .hptr 1 [], .hptr 0 []]
       (cstate s0 (gb 8 g0) (lay [etaP (tp 25), etaP (tp 13)] ++ [bVal])))
     (.hptr 0 [])
     (lay [addLS (tp 13) (tp 25), etaP (tp 13)] ++ [bVal] ++ (addCellsS (tp 13) (tp 25)).map elementValue)
-    (gb 8 g0)
-#guard runIs (realRun 0 "P224Point.Add" [.hptr 0 [], .hptr 1 [], .hptr 0 []]
-      (cstate s0 (gb 8 g0) (lay [tp 25, tp 13] ++ [bVal])))
-    (.hptr 0 [])
-    (lay [addL (tp 13) (tp 25), tp 13] ++ [bVal] ++ (addCells (tp 13) (tp 25)).map elementValue)
     (gb 8 g0)
 
 set_option maxRecDepth 100000 in
@@ -354,15 +357,15 @@ theorem add_alias_right_canon (m : Nat) (s : Store) (g : List (String × Nat)) (
 
 /-! ### `Double`: `q.Double(p)`, `q.Double(q)` -/
 
+#guard runIs (realRun 0 "P224Point.Double" [.hptr 0 [], .hptr 1 []]
+      (cstate s0 (gb 8 g0) (lay [tp 1, tp 13] ++ [bVal])))
+    (.hptr 0 []) (lay [doubleL (tp 13), tp 13] ++ [bVal] ++ (doubleCells (tp 13)).map elementValue)
+    (gb 8 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p224Prog (stubbed p224Prog sF (m + 3)) "P224Point.Double"
       [.hptr 0 [], .hptr 1 []] (cstate s0 (gb 8 g0) (lay [etaP (tp 1), etaP (tp 13)] ++ [bVal])))
     (.hptr 0 [])
     (lay [doubleLS (tp 13), etaP (tp 13)] ++ [bVal] ++ (doubleCellsS (tp 13)).map elementValue)
-    (gb 8 g0)
-#guard runIs (realRun 0 "P224Point.Double" [.hptr 0 [], .hptr 1 []]
-      (cstate s0 (gb 8 g0) (lay [tp 1, tp 13] ++ [bVal])))
-    (.hptr 0 []) (lay [doubleL (tp 13), tp 13] ++ [bVal] ++ (doubleCells (tp 13)).map elementValue)
     (gb 8 g0)
 
 set_option maxRecDepth 100000 in
@@ -387,15 +390,15 @@ theorem double_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P : MPo
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P224Point.Double" [.hptr 0 [], .hptr 0 []]
+      (cstate s0 (gb 4 g0) (lay [tp 13] ++ [bVal])))
+    (.hptr 0 []) (lay [doubleL (tp 13)] ++ [bVal] ++ (doubleCells (tp 13)).map elementValue) (gb 4 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p224Prog (stubbed p224Prog sF (m + 3)) "P224Point.Double"
       [.hptr 0 [], .hptr 0 []] (cstate s0 (gb 4 g0) (lay [etaP (tp 13)] ++ [bVal])))
     (.hptr 0 [])
     (lay [doubleLS (tp 13)] ++ [bVal] ++ (doubleCellsS (tp 13)).map elementValue)
     (gb 4 g0)
-#guard runIs (realRun 0 "P224Point.Double" [.hptr 0 [], .hptr 0 []]
-      (cstate s0 (gb 4 g0) (lay [tp 13] ++ [bVal])))
-    (.hptr 0 []) (lay [doubleL (tp 13)] ++ [bVal] ++ (doubleCells (tp 13)).map elementValue) (gb 4 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -423,17 +426,17 @@ theorem double_alias_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P :
   `Select` makes no cell. Its `Select` stub computes `modSelect c` itself,
   so each condition has its own check. -/
 
-#guard [(0 : Int64), 1].all fun c => [0, 4].all fun m =>
-  runIs (invoke p224Prog (stubbed p224Prog p224ElemStubs (m + 3)) "P224Point.Select"
-      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 c]
-      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 13), etaP (tp 25)] ++ [bVal])))
-    (.hptr 0 [])
-    (lay [selP c.toUInt64 (etaP (tp 13)) (etaP (tp 25)), etaP (tp 13), etaP (tp 25)] ++ [bVal])
-    (gb 12 g0)
 #guard [(0 : Int64), 1].all fun c =>
   runIs (realRun 0 "P224Point.Select" [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 c]
       (cstate s0 (gb 12 g0) (lay [tp 1, tp 13, tp 25] ++ [bVal])))
     (.hptr 0 []) (lay [if c = 1 then tp 13 else tp 25, tp 13, tp 25] ++ [bVal]) (gb 12 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p224Prog (stubbed p224Prog p224ElemStubs (m + 3)) "P224Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 0]
+      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 13), etaP (tp 25)] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [selP 0 (etaP (tp 13)) (etaP (tp 25)), etaP (tp 13), etaP (tp 25)] ++ [bVal])
+    (gb 12 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -443,6 +446,14 @@ kernel_rfl select0_canon_lit : ∀ (m : Nat) (s : Store) (g : List (String × Na
       (cstate s (gb 12 g) (lay [etaP q, etaP P1, etaP P2] ++ [bVal])) =
     .ok (some (.hptr 0 []), cstate s (gb 12 g)
       (lay [selP 0 (etaP P1) (etaP P2), etaP P1, etaP P2] ++ [bVal]))
+
+#guard [0, 4].all fun m =>
+  runIs (invoke p224Prog (stubbed p224Prog p224ElemStubs (m + 3)) "P224Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 1]
+      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 13), etaP (tp 25)] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [selP 1 (etaP (tp 13)) (etaP (tp 25)), etaP (tp 13), etaP (tp 25)] ++ [bVal])
+    (gb 12 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -475,16 +486,16 @@ theorem select_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P1 P2 :
     rw [ite_eq_left rfl]
     exact h
 
-#guard [(0 : Int64), 1].all fun c => [0, 4].all fun m =>
-  runIs (invoke p224Prog (stubbed p224Prog p224ElemStubs (m + 3)) "P224Point.Select"
-      [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 c]
-      (cstate s0 (gb 8 g0) (lay [etaP (tp 25), etaP (tp 13)] ++ [bVal])))
-    (.hptr 0 []) (lay [selP c.toUInt64 (etaP (tp 13)) (etaP (tp 25)), etaP (tp 13)] ++ [bVal])
-    (gb 8 g0)
 #guard [(0 : Int64), 1].all fun c =>
   runIs (realRun 0 "P224Point.Select" [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 c]
       (cstate s0 (gb 8 g0) (lay [tp 25, tp 13] ++ [bVal])))
     (.hptr 0 []) (lay [if c = 1 then tp 13 else tp 25, tp 13] ++ [bVal]) (gb 8 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p224Prog (stubbed p224Prog p224ElemStubs (m + 3)) "P224Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 0]
+      (cstate s0 (gb 8 g0) (lay [etaP (tp 25), etaP (tp 13)] ++ [bVal])))
+    (.hptr 0 []) (lay [selP 0 (etaP (tp 13)) (etaP (tp 25)), etaP (tp 13)] ++ [bVal])
+    (gb 8 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -493,6 +504,13 @@ kernel_rfl select_alias0_canon_lit : ∀ (m : Nat) (s : Store) (g : List (String
       [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 0]
       (cstate s (gb 8 g) (lay [etaP P2, etaP P1] ++ [bVal])) =
     .ok (some (.hptr 0 []), cstate s (gb 8 g) (lay [selP 0 (etaP P1) (etaP P2), etaP P1] ++ [bVal]))
+
+#guard [0, 4].all fun m =>
+  runIs (invoke p224Prog (stubbed p224Prog p224ElemStubs (m + 3)) "P224Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 1]
+      (cstate s0 (gb 8 g0) (lay [etaP (tp 25), etaP (tp 13)] ++ [bVal])))
+    (.hptr 0 []) (lay [selP 1 (etaP (tp 13)) (etaP (tp 25)), etaP (tp 13)] ++ [bVal])
+    (gb 8 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -780,8 +798,11 @@ theorem pcSelect :
     exact select_alias_canon m s g P1 P2 c hc'
 
 -- Each stub's key is among the functions checked by `p224_fragPtProg`
--- (used by `decide` below).
-#guard p224PointStubs.all fun (f, _) => p224PtNames.contains f
+-- (used by `decide` below, one claim per stub).
+#guard p224PtNames.contains "P224Point.Add"
+#guard p224PtNames.contains "P224Point.Double"
+#guard p224PtNames.contains "P224Point.Select"
+#guard p224PointStubs.map Prod.fst == ["P224Point.Add", "P224Point.Double", "P224Point.Select"]
 
 /-- **The P-224 point stubs are sound from any state**: every answer one of
     them gives is the run of the function's body, `invoke p224Prog

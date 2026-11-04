@@ -365,15 +365,6 @@ private abbrev realRun (m : Nat) (f : String) (args : List GoValue) (st : State)
 /-! ### `Add`: `q.Add(p1, p2)`, `q.Add(q, q)`, `q.Add(q, p2)` -/
 
 #guard [0, 4].all fun m =>
-  runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.Add"
-      [.hptr 0 [], .hptr 1 [], .hptr 2 []]
-      (cstate s0 (gb 3 g0) [ptP (etaP (tp 1)), ptP (etaP (tp 13)), ptP (etaP (tp 25)), bVal]))
-    (.hptr 0 [])
-    ([ptP (addLF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaP (tp 25))),
-      ptP (etaP (tp 13)), ptP (etaP (tp 25)), bVal] ++
-      (addCellsF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaP (tp 25))).map elementValue)
-    (gb 3 g0)
-#guard [0, 4].all fun m =>
   runIs (realRun m "P256Point.Add" [.hptr 0 [], .hptr 1 [], .hptr 2 []]
       (cstate s0 (gb 3 g0) [ptP (tp 1), ptP (tp 13), ptP (tp 25), bVal]))
     (.hptr 0 [])
@@ -386,6 +377,15 @@ private abbrev realRun (m : Nat) (f : String) (args : List GoValue) (st : State)
     (.hptr 0 [])
     ([ptP (addL (tp 13) (tp 25)), ptP (tp 13), ptP (tp 25), bVal] ++
       (addCells (tp 13) (tp 25)).map elementValue) (gb 3 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.Add"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 []]
+      (cstate s0 (gb 3 g0) [ptP (etaP (tp 1)), ptP (etaP (tp 13)), ptP (etaP (tp 25)), bVal]))
+    (.hptr 0 [])
+    ([ptP (addLF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaP (tp 25))),
+      ptP (etaP (tp 13)), ptP (etaP (tp 25)), bVal] ++
+      (addCellsF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaP (tp 25))).map elementValue)
+    (gb 3 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -414,16 +414,16 @@ theorem add_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P1 P2 : MP
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P256Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 0 []]
+      (cstate s0 (gb 1 g0) [ptP (tp 13), bVal]))
+    (.hptr 0 []) ([ptP (addL (tp 13) (tp 13)), bVal] ++ (addCells (tp 13) (tp 13)).map elementValue)
+    (gb 1 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.Add"
       [.hptr 0 [], .hptr 0 [], .hptr 0 []] (cstate s0 (gb 1 g0) [ptP (etaP (tp 13)), bVal]))
     (.hptr 0 [])
     ([ptP (addLF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaP (tp 13))), bVal] ++
       (addCellsF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaP (tp 13))).map elementValue)
-    (gb 1 g0)
-#guard runIs (realRun 0 "P256Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 0 []]
-      (cstate s0 (gb 1 g0) [ptP (tp 13), bVal]))
-    (.hptr 0 []) ([ptP (addL (tp 13) (tp 13)), bVal] ++ (addCells (tp 13) (tp 13)).map elementValue)
     (gb 1 g0)
 
 set_option maxRecDepth 100000 in
@@ -447,6 +447,11 @@ theorem add_alias_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P : MP
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P256Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 1 []]
+      (cstate s0 (gb 2 g0) [ptP (tp 13), ptP (tp 25), bVal]))
+    (.hptr 0 [])
+    ([ptP (addL (tp 13) (tp 25)), ptP (tp 25), bVal] ++ (addCells (tp 13) (tp 25)).map elementValue)
+    (gb 2 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.Add"
       [.hptr 0 [], .hptr 0 [], .hptr 1 []]
@@ -455,11 +460,6 @@ theorem add_alias_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P : MP
     ([ptP (addLF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaP (tp 25))),
       ptP (etaP (tp 25)), bVal] ++
       (addCellsF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaP (tp 25))).map elementValue)
-    (gb 2 g0)
-#guard runIs (realRun 0 "P256Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 1 []]
-      (cstate s0 (gb 2 g0) [ptP (tp 13), ptP (tp 25), bVal]))
-    (.hptr 0 [])
-    ([ptP (addL (tp 13) (tp 25)), ptP (tp 25), bVal] ++ (addCells (tp 13) (tp 25)).map elementValue)
     (gb 2 g0)
 
 set_option maxRecDepth 100000 in
@@ -486,6 +486,10 @@ theorem add_alias_left_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P
 
 /-! ### `Double`: `q.Double(p)`, `q.Double(q)` -/
 
+#guard runIs (realRun 0 "P256Point.Double" [.hptr 0 [], .hptr 1 []]
+      (cstate s0 (gb 2 g0) [ptP (tp 1), ptP (tp 13), bVal]))
+    (.hptr 0 []) ([ptP (doubleL (tp 13)), ptP (tp 13), bVal] ++ (doubleCells (tp 13)).map elementValue)
+    (gb 2 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.Double"
       [.hptr 0 [], .hptr 1 []] (cstate s0 (gb 2 g0) [ptP (etaP (tp 1)), ptP (etaP (tp 13)), bVal]))
@@ -493,10 +497,6 @@ theorem add_alias_left_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P
     ([ptP (doubleLF (eta2 fmul) (eta2 fadd) (eta2 fsub) (eta1 fsq) (etaP (tp 13))),
       ptP (etaP (tp 13)), bVal] ++
       (doubleCellsF (eta2 fmul) (eta2 fadd) (eta2 fsub) (eta1 fsq) (etaP (tp 13))).map elementValue)
-    (gb 2 g0)
-#guard runIs (realRun 0 "P256Point.Double" [.hptr 0 [], .hptr 1 []]
-      (cstate s0 (gb 2 g0) [ptP (tp 1), ptP (tp 13), bVal]))
-    (.hptr 0 []) ([ptP (doubleL (tp 13)), ptP (tp 13), bVal] ++ (doubleCells (tp 13)).map elementValue)
     (gb 2 g0)
 
 set_option maxRecDepth 100000 in
@@ -521,6 +521,9 @@ theorem double_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P : MPo
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P256Point.Double" [.hptr 0 [], .hptr 0 []]
+      (cstate s0 (gb 1 g0) [ptP (tp 13), bVal]))
+    (.hptr 0 []) ([ptP (doubleL (tp 13)), bVal] ++ (doubleCells (tp 13)).map elementValue) (gb 1 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.Double"
       [.hptr 0 [], .hptr 0 []] (cstate s0 (gb 1 g0) [ptP (etaP (tp 13)), bVal]))
@@ -528,9 +531,6 @@ theorem double_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P : MPo
     ([ptP (doubleLF (eta2 fmul) (eta2 fadd) (eta2 fsub) (eta1 fsq) (etaP (tp 13))), bVal] ++
       (doubleCellsF (eta2 fmul) (eta2 fadd) (eta2 fsub) (eta1 fsq) (etaP (tp 13))).map elementValue)
     (gb 1 g0)
-#guard runIs (realRun 0 "P256Point.Double" [.hptr 0 [], .hptr 0 []]
-      (cstate s0 (gb 1 g0) [ptP (tp 13), bVal]))
-    (.hptr 0 []) ([ptP (doubleL (tp 13)), bVal] ++ (doubleCells (tp 13)).map elementValue) (gb 1 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -558,17 +558,17 @@ theorem double_alias_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P :
   `Select` makes no cell. Its `Select` stub computes `modSelect c` itself,
   so each condition has its own check. -/
 
-#guard [(0 : Int64), 1].all fun c => [0, 4].all fun m =>
-  runIs (invoke p256Prog (stubbed p256Prog p256ElemStubs (m + 3)) "P256Point.Select"
-      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 c]
-      (cstate s0 (gb 3 g0) [ptP (etaP (tp 1)), ptP (etaP (tp 13)), ptP (etaP (tp 25)), bVal]))
-    (.hptr 0 [])
-    [ptP (selP c.toUInt64 (etaP (tp 13)) (etaP (tp 25))), ptP (etaP (tp 13)), ptP (etaP (tp 25)), bVal]
-    (gb 3 g0)
 #guard [(0 : Int64), 1].all fun c =>
   runIs (realRun 0 "P256Point.Select" [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 c]
       (cstate s0 (gb 3 g0) [ptP (tp 1), ptP (tp 13), ptP (tp 25), bVal]))
     (.hptr 0 []) [ptP (if c = 1 then tp 13 else tp 25), ptP (tp 13), ptP (tp 25), bVal] (gb 3 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p256Prog (stubbed p256Prog p256ElemStubs (m + 3)) "P256Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 0]
+      (cstate s0 (gb 3 g0) [ptP (etaP (tp 1)), ptP (etaP (tp 13)), ptP (etaP (tp 25)), bVal]))
+    (.hptr 0 [])
+    [ptP (selP 0 (etaP (tp 13)) (etaP (tp 25))), ptP (etaP (tp 13)), ptP (etaP (tp 25)), bVal]
+    (gb 3 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -578,6 +578,14 @@ kernel_rfl select0_canon_lit : ∀ (m : Nat) (s : Store) (g : List (String × Na
       (cstate s (gb 3 g) [ptP (etaP q), ptP (etaP P1), ptP (etaP P2), bVal]) =
     .ok (some (.hptr 0 []), cstate s (gb 3 g)
       [ptP (selP 0 (etaP P1) (etaP P2)), ptP (etaP P1), ptP (etaP P2), bVal])
+
+#guard [0, 4].all fun m =>
+  runIs (invoke p256Prog (stubbed p256Prog p256ElemStubs (m + 3)) "P256Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 1]
+      (cstate s0 (gb 3 g0) [ptP (etaP (tp 1)), ptP (etaP (tp 13)), ptP (etaP (tp 25)), bVal]))
+    (.hptr 0 [])
+    [ptP (selP 1 (etaP (tp 13)) (etaP (tp 25))), ptP (etaP (tp 13)), ptP (etaP (tp 25)), bVal]
+    (gb 3 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -610,16 +618,16 @@ theorem select_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P1 P2 :
     rw [ite_eq_left rfl]
     exact h
 
-#guard [(0 : Int64), 1].all fun c => [0, 4].all fun m =>
-  runIs (invoke p256Prog (stubbed p256Prog p256ElemStubs (m + 3)) "P256Point.Select"
-      [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 c]
-      (cstate s0 (gb 2 g0) [ptP (etaP (tp 25)), ptP (etaP (tp 13)), bVal]))
-    (.hptr 0 []) [ptP (selP c.toUInt64 (etaP (tp 13)) (etaP (tp 25))), ptP (etaP (tp 13)), bVal]
-    (gb 2 g0)
 #guard [(0 : Int64), 1].all fun c =>
   runIs (realRun 0 "P256Point.Select" [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 c]
       (cstate s0 (gb 2 g0) [ptP (tp 25), ptP (tp 13), bVal]))
     (.hptr 0 []) [ptP (if c = 1 then tp 13 else tp 25), ptP (tp 13), bVal] (gb 2 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p256Prog (stubbed p256Prog p256ElemStubs (m + 3)) "P256Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 0]
+      (cstate s0 (gb 2 g0) [ptP (etaP (tp 25)), ptP (etaP (tp 13)), bVal]))
+    (.hptr 0 []) [ptP (selP 0 (etaP (tp 13)) (etaP (tp 25))), ptP (etaP (tp 13)), bVal]
+    (gb 2 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -628,6 +636,13 @@ kernel_rfl select_alias0_canon_lit : ∀ (m : Nat) (s : Store) (g : List (String
       [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 0]
       (cstate s (gb 2 g) [ptP (etaP P2), ptP (etaP P1), bVal]) =
     .ok (some (.hptr 0 []), cstate s (gb 2 g) [ptP (selP 0 (etaP P1) (etaP P2)), ptP (etaP P1), bVal])
+
+#guard [0, 4].all fun m =>
+  runIs (invoke p256Prog (stubbed p256Prog p256ElemStubs (m + 3)) "P256Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 1]
+      (cstate s0 (gb 2 g0) [ptP (etaP (tp 25)), ptP (etaP (tp 13)), bVal]))
+    (.hptr 0 []) [ptP (selP 1 (etaP (tp 13)) (etaP (tp 25))), ptP (etaP (tp 13)), bVal]
+    (gb 2 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -660,17 +675,17 @@ theorem select_alias_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P1 
 
 /-! ### `Negate`: `p.Negate(c)` -/
 
-#guard [(0 : Int64), 1].all fun c => [0, 4].all fun m =>
-  runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.Negate" [.hptr 0 [], .i64 c]
-      (cstate s0 (gb 1 g0) [ptP (etaP (tp 1)), bVal]))
-    (.hptr 0 [])
-    ([ptP (negPF c.toUInt64 (eta2 fsub) (etaP (tp 1))), bVal] ++
-      (negateCellsF (eta2 fsub) (etaP (tp 1))).map elementValue) (gb 1 g0)
 #guard [(0 : Int64), 1].all fun c =>
   runIs (realRun 0 "P256Point.Negate" [.hptr 0 [], .i64 c] (cstate s0 (gb 1 g0) [ptP (tp 1), bVal]))
     (.hptr 0 [])
     ([ptP (if c = 1 then ⟨(tp 1).x, fsub c256.zeroLimbs (tp 1).y, (tp 1).z⟩ else tp 1), bVal] ++
       (negateCells (tp 1)).map elementValue) (gb 1 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.Negate" [.hptr 0 [], .i64 0]
+      (cstate s0 (gb 1 g0) [ptP (etaP (tp 1)), bVal]))
+    (.hptr 0 [])
+    ([ptP (negPF 0 (eta2 fsub) (etaP (tp 1))), bVal] ++
+      (negateCellsF (eta2 fsub) (etaP (tp 1))).map elementValue) (gb 1 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -680,6 +695,13 @@ kernel_rfl negate0_canon_lit : ∀ (Fm : V → V → V) (Fq : V → V) (Fa Fs : 
       "P256Point.Negate" [.hptr 0 [], .i64 0] (cstate s (gb 1 g) [ptP (etaP P), bVal]) =
     .ok (some (.hptr 0 []), cstate s (gb 1 g)
       ([ptP (negPF 0 (eta2 Fs) (etaP P)), bVal] ++ (negateCellsF (eta2 Fs) (etaP P)).map elementValue))
+
+#guard [0, 4].all fun m =>
+  runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.Negate" [.hptr 0 [], .i64 1]
+      (cstate s0 (gb 1 g0) [ptP (etaP (tp 1)), bVal]))
+    (.hptr 0 [])
+    ([ptP (negPF 1 (eta2 fsub) (etaP (tp 1))), bVal] ++
+      (negateCellsF (eta2 fsub) (etaP (tp 1))).map elementValue) (gb 1 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -744,23 +766,23 @@ theorem projective_canon (m : Nat) (s : Store) (g : List (String × Nat)) (A : M
 
 /-! ### `AddAffine`: `q.AddAffine(p1, a, inf)`, `p.AddAffine(p, a, inf)` -/
 
-#guard [(0 : Int64), 1].all fun c => [0, 4].all fun m =>
-  runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.AddAffine"
-      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 c]
-      (cstate s0 (gb 3 g0) [ptP (etaP (tp 1)), ptP (etaP (tp 13)), affA (etaA (ta 25)), bVal]))
-    (.hptr 0 [])
-    ([ptP (selP c.toUInt64 (etaP (tp 13))
-        (addMixedLF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaA (ta 25)))),
-      ptP (etaP (tp 13)), affA (etaA (ta 25)), bVal] ++
-      (addAffineCellsF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaA (ta 25))).map
-        elementValue)
-    (gb 3 g0)
 #guard [(0 : Int64), 1].all fun c =>
   runIs (realRun 0 "P256Point.AddAffine" [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 c]
       (cstate s0 (gb 3 g0) [ptP (tp 1), ptP (tp 13), affA (ta 25), bVal]))
     (.hptr 0 [])
     ([ptP (if c = 1 then tp 13 else addMixedL (tp 13) (ta 25)), ptP (tp 13), affA (ta 25), bVal] ++
       (addAffineCells (tp 13) (ta 25)).map elementValue) (gb 3 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.AddAffine"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 0]
+      (cstate s0 (gb 3 g0) [ptP (etaP (tp 1)), ptP (etaP (tp 13)), affA (etaA (ta 25)), bVal]))
+    (.hptr 0 [])
+    ([ptP (selP 0 (etaP (tp 13))
+        (addMixedLF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaA (ta 25)))),
+      ptP (etaP (tp 13)), affA (etaA (ta 25)), bVal] ++
+      (addAffineCellsF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaA (ta 25))).map
+        elementValue)
+    (gb 3 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -773,6 +795,18 @@ kernel_rfl addAffine0_canon_lit : ∀ (Fm : V → V → V) (Fq : V → V) (Fa Fs
       ([ptP (selP 0 (etaP P) (addMixedLF (eta2 Fm) (eta2 Fa) (eta2 Fs) (etaP P) (etaA A))),
         ptP (etaP P), affA (etaA A), bVal] ++
         (addAffineCellsF (eta2 Fm) (eta2 Fa) (eta2 Fs) (etaP P) (etaA A)).map elementValue))
+
+#guard [0, 4].all fun m =>
+  runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.AddAffine"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 1]
+      (cstate s0 (gb 3 g0) [ptP (etaP (tp 1)), ptP (etaP (tp 13)), affA (etaA (ta 25)), bVal]))
+    (.hptr 0 [])
+    ([ptP (selP 1 (etaP (tp 13))
+        (addMixedLF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaA (ta 25)))),
+      ptP (etaP (tp 13)), affA (etaA (ta 25)), bVal] ++
+      (addAffineCellsF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaA (ta 25))).map
+        elementValue)
+    (gb 3 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -810,23 +844,23 @@ theorem addAffine_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P : 
     rw [ite_eq_left rfl]
     exact h
 
-#guard [(0 : Int64), 1].all fun c => [0, 4].all fun m =>
-  runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.AddAffine"
-      [.hptr 0 [], .hptr 0 [], .hptr 1 [], .i64 c]
-      (cstate s0 (gb 2 g0) [ptP (etaP (tp 13)), affA (etaA (ta 25)), bVal]))
-    (.hptr 0 [])
-    ([ptP (selP c.toUInt64 (etaP (tp 13))
-        (addMixedLF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaA (ta 25)))),
-      affA (etaA (ta 25)), bVal] ++
-      (addAffineCellsF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaA (ta 25))).map
-        elementValue)
-    (gb 2 g0)
 #guard [(0 : Int64), 1].all fun c =>
   runIs (realRun 0 "P256Point.AddAffine" [.hptr 0 [], .hptr 0 [], .hptr 1 [], .i64 c]
       (cstate s0 (gb 2 g0) [ptP (tp 13), affA (ta 25), bVal]))
     (.hptr 0 [])
     ([ptP (if c = 1 then tp 13 else addMixedL (tp 13) (ta 25)), affA (ta 25), bVal] ++
       (addAffineCells (tp 13) (ta 25)).map elementValue) (gb 2 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.AddAffine"
+      [.hptr 0 [], .hptr 0 [], .hptr 1 [], .i64 0]
+      (cstate s0 (gb 2 g0) [ptP (etaP (tp 13)), affA (etaA (ta 25)), bVal]))
+    (.hptr 0 [])
+    ([ptP (selP 0 (etaP (tp 13))
+        (addMixedLF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaA (ta 25)))),
+      affA (etaA (ta 25)), bVal] ++
+      (addAffineCellsF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaA (ta 25))).map
+        elementValue)
+    (gb 2 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -839,6 +873,18 @@ kernel_rfl addAffine_alias0_canon_lit : ∀ (Fm : V → V → V) (Fq : V → V) 
       ([ptP (selP 0 (etaP P) (addMixedLF (eta2 Fm) (eta2 Fa) (eta2 Fs) (etaP P) (etaA A))),
         affA (etaA A), bVal] ++
         (addAffineCellsF (eta2 Fm) (eta2 Fa) (eta2 Fs) (etaP P) (etaA A)).map elementValue))
+
+#guard [0, 4].all fun m =>
+  runIs (invoke p256Prog (stubbed p256Prog sF (m + 3)) "P256Point.AddAffine"
+      [.hptr 0 [], .hptr 0 [], .hptr 1 [], .i64 1]
+      (cstate s0 (gb 2 g0) [ptP (etaP (tp 13)), affA (etaA (ta 25)), bVal]))
+    (.hptr 0 [])
+    ([ptP (selP 1 (etaP (tp 13))
+        (addMixedLF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaA (ta 25)))),
+      affA (etaA (ta 25)), bVal] ++
+      (addAffineCellsF (eta2 fmul) (eta2 fadd) (eta2 fsub) (etaP (tp 13)) (etaA (ta 25))).map
+        elementValue)
+    (gb 2 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -1178,8 +1224,14 @@ theorem pcProjective :
   exact projective_canon m s g A
 
 -- Each stub's key is among the functions checked by `p256_fragPtProg`
--- (used by `decide` below).
-#guard p256PointStubs.all fun (f, _) => p256PtNames.contains f
+-- (used by `decide` below, one claim per stub).
+#guard p256PtNames.contains "P256Point.Add"
+#guard p256PtNames.contains "P256Point.Double"
+#guard p256PtNames.contains "P256Point.Select"
+#guard p256PtNames.contains "P256Point.AddAffine"
+#guard p256PtNames.contains "P256Point.Negate"
+#guard p256PtNames.contains "p256AffinePoint.Projective"
+#guard p256PointStubs.map Prod.fst == ["P256Point.Add", "P256Point.Double", "P256Point.Select", "P256Point.AddAffine", "P256Point.Negate", "p256AffinePoint.Projective"]
 
 /-- **The P-256 point stubs are sound from any state**: every answer one of
     them gives is the run of the function's body, `invoke p256Prog

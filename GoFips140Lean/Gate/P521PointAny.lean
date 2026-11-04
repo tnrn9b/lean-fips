@@ -96,17 +96,15 @@ def p521PtParts : List (List String) :=
 -- With another curve's b the check fails.
 #guard ["_p224B", "_p256B", "_p384B"].all fun b => !fragPtProg p521Prog b p521PtNames
 
-#guard fragPtSub p521Prog "_p521B" p521PtNames (p521PtParts[0]!)
+#guard fragPtSub p521Prog "_p521B" p521PtNames
+    [ "P521Point.Add", "P521Point.Double", "P521Point.Select", "P521Element.Mul",
+      "P521Element.Add", "P521Element.Sub", "p521B", "P521Element.Set", "P521Element.Square",
+      "P521Element.Select" ]
 set_option maxRecDepth 100000 in
 kernel_rfl p521_fragPt_points : fragPtSub p521Prog "_p521B" p521PtNames
     [ "P521Point.Add", "P521Point.Double", "P521Point.Select", "P521Element.Mul",
       "P521Element.Add", "P521Element.Sub", "p521B", "P521Element.Set", "P521Element.Square",
       "P521Element.Select" ] = true
-
--- The field layer's names are among the point code's (used by `decide`
--- below), and `p521Mul` and `p521Square` are field-layer names.
-#guard p521FragNames.all p521PtNames.contains
-#guard ["p521Mul", "p521Square"].all p521FragNames.contains
 
 /-- The body the field layer's check of `f` covers, without reducing the
     lookup: the check is a match on it. -/
@@ -120,6 +118,10 @@ theorem fragOne_body {f : String}
   | none => intro h; simp at h
   | some fn => intro h; exact ⟨fn, rfl, h⟩
 
+-- `p521Mul` is a field-layer name, and the field layer's names are among
+-- the point code's (the two `decide`s below).
+#guard p521FragNames.contains "p521Mul"
+#guard p521FragNames.all p521PtNames.contains
 /-- `p521Mul` is point code: from the field layer's check of its body
     (`P521Any.p521_frag_mul`, checked there on the body's pieces), which
     the program here holds unchanged. The body (1510 statements) is never
@@ -132,6 +134,10 @@ theorem p521_fragPt_mul : fragPtSub p521Prog "_p521B" p521PtNames ["p521Mul"] = 
 set_option maxRecDepth 100000 in
 kernel_rfl p521_fragPt_addSub : fragPtSub p521Prog "_p521B" p521PtNames ["p521Add", "p521Sub"] = true
 
+-- `p521Square` is a field-layer name, and the field layer's names are among
+-- the point code's (the two `decide`s below).
+#guard p521FragNames.contains "p521Square"
+#guard p521FragNames.all p521PtNames.contains
 /-- `p521Square` is point code, as `p521Mul` is. -/
 theorem p521_fragPt_square : fragPtSub p521Prog "_p521B" p521PtNames ["p521Square"] = true :=
   fragPtSub_of_fragS (p521Prog_lookup "p521Square" (by decide)) (by decide)
@@ -223,14 +229,6 @@ private abbrev doubleLS (P : MPoint 9) : MPoint 9 :=
 /-! ### `Add`: `q.Add(p1, p2)`, `q.Add(q, q)`, `q.Add(q, p2)`, `q.Add(p1, q)` -/
 
 #guard [0, 4].all fun m =>
-  runIs (invoke p521Prog (stubbed p521Prog sF (m + 3)) "P521Point.Add"
-      [.hptr 0 [], .hptr 1 [], .hptr 2 []]
-      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 28), etaP (tp 55)] ++ [bVal])))
-    (.hptr 0 [])
-    (lay [addLS (tp 28) (tp 55), etaP (tp 28), etaP (tp 55)] ++ [bVal] ++
-      (addCellsS (tp 28) (tp 55)).map elementValue)
-    (gb 12 g0)
-#guard [0, 4].all fun m =>
   runIs (realRun m "P521Point.Add" [.hptr 0 [], .hptr 1 [], .hptr 2 []]
       (cstate s0 (gb 12 g0) (lay [tp 1, tp 28, tp 55] ++ [bVal])))
     (.hptr 0 [])
@@ -242,6 +240,14 @@ private abbrev doubleLS (P : MPoint 9) : MPoint 9 :=
       (cstate s0 (gb 12 g0) (lay [tp 1, tp 28, tp 55] ++ [bVal])))
     (.hptr 0 [])
     (lay [addL (tp 28) (tp 55), tp 28, tp 55] ++ [bVal] ++ (addCells (tp 28) (tp 55)).map elementValue)
+    (gb 12 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p521Prog (stubbed p521Prog sF (m + 3)) "P521Point.Add"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 []]
+      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 28), etaP (tp 55)] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [addLS (tp 28) (tp 55), etaP (tp 28), etaP (tp 55)] ++ [bVal] ++
+      (addCellsS (tp 28) (tp 55)).map elementValue)
     (gb 12 g0)
 
 set_option maxRecDepth 100000 in
@@ -272,15 +278,15 @@ theorem add_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P1 P2 : MP
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P521Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 0 []]
+      (cstate s0 (gb 4 g0) (lay [tp 28] ++ [bVal])))
+    (.hptr 0 []) (lay [addL (tp 28) (tp 28)] ++ [bVal] ++ (addCells (tp 28) (tp 28)).map elementValue)
+    (gb 4 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p521Prog (stubbed p521Prog sF (m + 3)) "P521Point.Add"
       [.hptr 0 [], .hptr 0 [], .hptr 0 []] (cstate s0 (gb 4 g0) (lay [etaP (tp 28)] ++ [bVal])))
     (.hptr 0 [])
     (lay [addLS (tp 28) (tp 28)] ++ [bVal] ++ (addCellsS (tp 28) (tp 28)).map elementValue)
-    (gb 4 g0)
-#guard runIs (realRun 0 "P521Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 0 []]
-      (cstate s0 (gb 4 g0) (lay [tp 28] ++ [bVal])))
-    (.hptr 0 []) (lay [addL (tp 28) (tp 28)] ++ [bVal] ++ (addCells (tp 28) (tp 28)).map elementValue)
     (gb 4 g0)
 
 set_option maxRecDepth 100000 in
@@ -305,17 +311,17 @@ theorem add_alias_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P : MP
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P521Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 1 []]
+      (cstate s0 (gb 8 g0) (lay [tp 28, tp 55] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [addL (tp 28) (tp 55), tp 55] ++ [bVal] ++ (addCells (tp 28) (tp 55)).map elementValue)
+    (gb 8 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p521Prog (stubbed p521Prog sF (m + 3)) "P521Point.Add"
       [.hptr 0 [], .hptr 0 [], .hptr 1 []]
       (cstate s0 (gb 8 g0) (lay [etaP (tp 28), etaP (tp 55)] ++ [bVal])))
     (.hptr 0 [])
     (lay [addLS (tp 28) (tp 55), etaP (tp 55)] ++ [bVal] ++ (addCellsS (tp 28) (tp 55)).map elementValue)
-    (gb 8 g0)
-#guard runIs (realRun 0 "P521Point.Add" [.hptr 0 [], .hptr 0 [], .hptr 1 []]
-      (cstate s0 (gb 8 g0) (lay [tp 28, tp 55] ++ [bVal])))
-    (.hptr 0 [])
-    (lay [addL (tp 28) (tp 55), tp 55] ++ [bVal] ++ (addCells (tp 28) (tp 55)).map elementValue)
     (gb 8 g0)
 
 set_option maxRecDepth 100000 in
@@ -340,17 +346,17 @@ theorem add_alias_left_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P521Point.Add" [.hptr 0 [], .hptr 1 [], .hptr 0 []]
+      (cstate s0 (gb 8 g0) (lay [tp 55, tp 28] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [addL (tp 28) (tp 55), tp 28] ++ [bVal] ++ (addCells (tp 28) (tp 55)).map elementValue)
+    (gb 8 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p521Prog (stubbed p521Prog sF (m + 3)) "P521Point.Add"
       [.hptr 0 [], .hptr 1 [], .hptr 0 []]
       (cstate s0 (gb 8 g0) (lay [etaP (tp 55), etaP (tp 28)] ++ [bVal])))
     (.hptr 0 [])
     (lay [addLS (tp 28) (tp 55), etaP (tp 28)] ++ [bVal] ++ (addCellsS (tp 28) (tp 55)).map elementValue)
-    (gb 8 g0)
-#guard runIs (realRun 0 "P521Point.Add" [.hptr 0 [], .hptr 1 [], .hptr 0 []]
-      (cstate s0 (gb 8 g0) (lay [tp 55, tp 28] ++ [bVal])))
-    (.hptr 0 [])
-    (lay [addL (tp 28) (tp 55), tp 28] ++ [bVal] ++ (addCells (tp 28) (tp 55)).map elementValue)
     (gb 8 g0)
 
 set_option maxRecDepth 100000 in
@@ -378,15 +384,15 @@ theorem add_alias_right_canon (m : Nat) (s : Store) (g : List (String × Nat)) (
 
 /-! ### `Double`: `q.Double(p)`, `q.Double(q)` -/
 
+#guard runIs (realRun 0 "P521Point.Double" [.hptr 0 [], .hptr 1 []]
+      (cstate s0 (gb 8 g0) (lay [tp 1, tp 28] ++ [bVal])))
+    (.hptr 0 []) (lay [doubleL (tp 28), tp 28] ++ [bVal] ++ (doubleCells (tp 28)).map elementValue)
+    (gb 8 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p521Prog (stubbed p521Prog sF (m + 3)) "P521Point.Double"
       [.hptr 0 [], .hptr 1 []] (cstate s0 (gb 8 g0) (lay [etaP (tp 1), etaP (tp 28)] ++ [bVal])))
     (.hptr 0 [])
     (lay [doubleLS (tp 28), etaP (tp 28)] ++ [bVal] ++ (doubleCellsS (tp 28)).map elementValue)
-    (gb 8 g0)
-#guard runIs (realRun 0 "P521Point.Double" [.hptr 0 [], .hptr 1 []]
-      (cstate s0 (gb 8 g0) (lay [tp 1, tp 28] ++ [bVal])))
-    (.hptr 0 []) (lay [doubleL (tp 28), tp 28] ++ [bVal] ++ (doubleCells (tp 28)).map elementValue)
     (gb 8 g0)
 
 set_option maxRecDepth 100000 in
@@ -411,15 +417,15 @@ theorem double_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P : MPo
   simp only [etaP_eq, eta2_eq, eta1_eq] at h
   exact h
 
+#guard runIs (realRun 0 "P521Point.Double" [.hptr 0 [], .hptr 0 []]
+      (cstate s0 (gb 4 g0) (lay [tp 28] ++ [bVal])))
+    (.hptr 0 []) (lay [doubleL (tp 28)] ++ [bVal] ++ (doubleCells (tp 28)).map elementValue) (gb 4 g0)
 #guard [0, 4].all fun m =>
   runIs (invoke p521Prog (stubbed p521Prog sF (m + 3)) "P521Point.Double"
       [.hptr 0 [], .hptr 0 []] (cstate s0 (gb 4 g0) (lay [etaP (tp 28)] ++ [bVal])))
     (.hptr 0 [])
     (lay [doubleLS (tp 28)] ++ [bVal] ++ (doubleCellsS (tp 28)).map elementValue)
     (gb 4 g0)
-#guard runIs (realRun 0 "P521Point.Double" [.hptr 0 [], .hptr 0 []]
-      (cstate s0 (gb 4 g0) (lay [tp 28] ++ [bVal])))
-    (.hptr 0 []) (lay [doubleL (tp 28)] ++ [bVal] ++ (doubleCells (tp 28)).map elementValue) (gb 4 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -447,17 +453,17 @@ theorem double_alias_canon (m : Nat) (s : Store) (g : List (String × Nat)) (P :
   `Select` makes no cell. Its `Select` stub computes `modSelect c` itself,
   so each condition has its own check. -/
 
-#guard [(0 : Int64), 1].all fun c => [0, 4].all fun m =>
-  runIs (invoke p521Prog (stubbed p521Prog p521ElemStubs (m + 3)) "P521Point.Select"
-      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 c]
-      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 28), etaP (tp 55)] ++ [bVal])))
-    (.hptr 0 [])
-    (lay [selP c.toUInt64 (etaP (tp 28)) (etaP (tp 55)), etaP (tp 28), etaP (tp 55)] ++ [bVal])
-    (gb 12 g0)
 #guard [(0 : Int64), 1].all fun c =>
   runIs (realRun 0 "P521Point.Select" [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 c]
       (cstate s0 (gb 12 g0) (lay [tp 1, tp 28, tp 55] ++ [bVal])))
     (.hptr 0 []) (lay [if c = 1 then tp 28 else tp 55, tp 28, tp 55] ++ [bVal]) (gb 12 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p521Prog (stubbed p521Prog p521ElemStubs (m + 3)) "P521Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 0]
+      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 28), etaP (tp 55)] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [selP 0 (etaP (tp 28)) (etaP (tp 55)), etaP (tp 28), etaP (tp 55)] ++ [bVal])
+    (gb 12 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -467,6 +473,14 @@ kernel_rfl select0_canon_lit : ∀ (m : Nat) (s : Store) (g : List (String × Na
       (cstate s (gb 12 g) (lay [etaP q, etaP P1, etaP P2] ++ [bVal])) =
     .ok (some (.hptr 0 []), cstate s (gb 12 g)
       (lay [selP 0 (etaP P1) (etaP P2), etaP P1, etaP P2] ++ [bVal]))
+
+#guard [0, 4].all fun m =>
+  runIs (invoke p521Prog (stubbed p521Prog p521ElemStubs (m + 3)) "P521Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 2 [], .i64 1]
+      (cstate s0 (gb 12 g0) (lay [etaP (tp 1), etaP (tp 28), etaP (tp 55)] ++ [bVal])))
+    (.hptr 0 [])
+    (lay [selP 1 (etaP (tp 28)) (etaP (tp 55)), etaP (tp 28), etaP (tp 55)] ++ [bVal])
+    (gb 12 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -499,16 +513,16 @@ theorem select_canon (m : Nat) (s : Store) (g : List (String × Nat)) (q P1 P2 :
     rw [ite_eq_left rfl]
     exact h
 
-#guard [(0 : Int64), 1].all fun c => [0, 4].all fun m =>
-  runIs (invoke p521Prog (stubbed p521Prog p521ElemStubs (m + 3)) "P521Point.Select"
-      [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 c]
-      (cstate s0 (gb 8 g0) (lay [etaP (tp 55), etaP (tp 28)] ++ [bVal])))
-    (.hptr 0 []) (lay [selP c.toUInt64 (etaP (tp 28)) (etaP (tp 55)), etaP (tp 28)] ++ [bVal])
-    (gb 8 g0)
 #guard [(0 : Int64), 1].all fun c =>
   runIs (realRun 0 "P521Point.Select" [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 c]
       (cstate s0 (gb 8 g0) (lay [tp 55, tp 28] ++ [bVal])))
     (.hptr 0 []) (lay [if c = 1 then tp 28 else tp 55, tp 28] ++ [bVal]) (gb 8 g0)
+#guard [0, 4].all fun m =>
+  runIs (invoke p521Prog (stubbed p521Prog p521ElemStubs (m + 3)) "P521Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 0]
+      (cstate s0 (gb 8 g0) (lay [etaP (tp 55), etaP (tp 28)] ++ [bVal])))
+    (.hptr 0 []) (lay [selP 0 (etaP (tp 28)) (etaP (tp 55)), etaP (tp 28)] ++ [bVal])
+    (gb 8 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -517,6 +531,13 @@ kernel_rfl select_alias0_canon_lit : ∀ (m : Nat) (s : Store) (g : List (String
       [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 0]
       (cstate s (gb 8 g) (lay [etaP P2, etaP P1] ++ [bVal])) =
     .ok (some (.hptr 0 []), cstate s (gb 8 g) (lay [selP 0 (etaP P1) (etaP P2), etaP P1] ++ [bVal]))
+
+#guard [0, 4].all fun m =>
+  runIs (invoke p521Prog (stubbed p521Prog p521ElemStubs (m + 3)) "P521Point.Select"
+      [.hptr 0 [], .hptr 1 [], .hptr 0 [], .i64 1]
+      (cstate s0 (gb 8 g0) (lay [etaP (tp 55), etaP (tp 28)] ++ [bVal])))
+    (.hptr 0 []) (lay [selP 1 (etaP (tp 28)) (etaP (tp 55)), etaP (tp 28)] ++ [bVal])
+    (gb 8 g0)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -706,6 +727,16 @@ private def qD : GoValue := .hptr 8 []
 #guard stubNo "P521Point.Select" 3 [.hptr 4 [], qB, qC, .i64 0] (rs H G)
 #guard stubNo "P521Point.Double" 3 [.hptr 4 [], qB] (rs H G)
 #guard stubNo "P521Point.Add" 3 [qA, qB, qC] (rs (hA (pS (4, []) (5, []) (9, [.idx 1]))) G)
+-- Each of the receiver's coordinates in turn is the b cell (x, y, z), for
+-- all three functions and both conditions.
+#guard [pS (4, []) (5, []) (9, [.idx 1]), pS (20, []) (4, []) (9, [.idx 1]),
+    pS (20, []) (5, []) (4, [])].all fun a =>
+  stubNo "P521Point.Add" 3 [qA, qB, qC] (rs (hA a) G) &&
+  stubNo "P521Point.Double" 3 [qA, qB] (rs (hA a) G) &&
+  [(0 : Int64), 1].all fun c => stubNo "P521Point.Select" 3 [qA, qB, qC, .i64 c] (rs (hA a) G)
+-- With A's coordinates restored the same calls are answered, so the
+-- declines above are the b cell's doing.
+#guard stubOk "P521Point.Double" 3 [qA, qB] (rs H G)
 -- An operand other than the receiver has a coordinate in the b cell: B's x
 -- (B a point inside the array cell 1), C's z.
 #guard stubNo "P521Point.Add" 3 [qA, qB, qC] (rs (H.set 1 (.arr [aCell, pS (4, []) (3, []) (11, [])])) G)
@@ -813,8 +844,11 @@ theorem pcSelect :
     exact select_alias_canon m s g P1 P2 c hc'
 
 -- Each stub's key is among the functions checked by `p521_fragPtProg`
--- (used by `decide` below).
-#guard p521PointStubs.all fun (f, _) => p521PtNames.contains f
+-- (used by `decide` below, one claim per stub).
+#guard p521PtNames.contains "P521Point.Add"
+#guard p521PtNames.contains "P521Point.Double"
+#guard p521PtNames.contains "P521Point.Select"
+#guard p521PointStubs.map Prod.fst == ["P521Point.Add", "P521Point.Double", "P521Point.Select"]
 
 /-- **The P-521 point stubs are sound from any state**: every answer one of
     them gives is the run of the function's body, `invoke p521Prog
