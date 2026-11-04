@@ -2198,10 +2198,49 @@ THEOREMS=(
   "Go.Gate.PointRun.selP_one"
   "Go.Gate.PointRun.selP_zero"
   # The P-256 point functions from any state (Gate/P256PointAny.lean): the
-  # canonical run of Add over a free store and free globals, by kernel_rfl
-  # with the field operations abstract, and with the field stubs.
+  # fragment check on the literal callee list, the canonical runs over a free
+  # store and free globals with the cells each run makes (kernel_rfl with the
+  # field operations abstract, then the program's run), each function's
+  # PointCanon, and the soundness of the six P-256 point stubs.
+  "Go.Gate.P256PointAny.p256_fragPtProg_eq"
+  "Go.Gate.P256PointAny.p256_fragPtProg"
   "Go.Gate.P256PointAny.add_canon"
   "Go.Gate.P256PointAny.add_canon_lit"
+  "Go.Gate.P256PointAny.add_alias_canon"
+  "Go.Gate.P256PointAny.add_alias_canon_lit"
+  "Go.Gate.P256PointAny.add_alias_left_canon"
+  "Go.Gate.P256PointAny.add_alias_left_canon_lit"
+  "Go.Gate.P256PointAny.double_canon"
+  "Go.Gate.P256PointAny.double_canon_lit"
+  "Go.Gate.P256PointAny.double_alias_canon"
+  "Go.Gate.P256PointAny.double_alias_canon_lit"
+  "Go.Gate.P256PointAny.select_canon"
+  "Go.Gate.P256PointAny.select0_canon_lit"
+  "Go.Gate.P256PointAny.select1_canon_lit"
+  "Go.Gate.P256PointAny.select_alias_canon"
+  "Go.Gate.P256PointAny.select_alias0_canon_lit"
+  "Go.Gate.P256PointAny.select_alias1_canon_lit"
+  "Go.Gate.P256PointAny.negate_canon"
+  "Go.Gate.P256PointAny.negate0_canon_lit"
+  "Go.Gate.P256PointAny.negate1_canon_lit"
+  "Go.Gate.P256PointAny.projective_canon"
+  "Go.Gate.P256PointAny.projective_canon_lit"
+  "Go.Gate.P256PointAny.addAffine_canon"
+  "Go.Gate.P256PointAny.addAffine0_canon_lit"
+  "Go.Gate.P256PointAny.addAffine1_canon_lit"
+  "Go.Gate.P256PointAny.addAffine_alias_canon"
+  "Go.Gate.P256PointAny.addAffine_alias0_canon_lit"
+  "Go.Gate.P256PointAny.addAffine_alias1_canon_lit"
+  "Go.Gate.P256PointAny.ops1"
+  "Go.Gate.P256PointAny.ops2"
+  "Go.Gate.P256PointAny.ops3"
+  "Go.Gate.P256PointAny.pcAdd"
+  "Go.Gate.P256PointAny.pcDouble"
+  "Go.Gate.P256PointAny.pcSelect"
+  "Go.Gate.P256PointAny.pcAddAffine"
+  "Go.Gate.P256PointAny.pcNegate"
+  "Go.Gate.P256PointAny.pcProjective"
+  "Go.Gate.P256PointAny.p256PointStubs_sound"
 )
 
 # ---------------------------------------------------------------------------
