@@ -930,6 +930,16 @@ THEOREMS=(
   "Go.Spec.Fp.pow_card_sub_one"
   "Go.Spec.Fp.three_ne_zero"
   "Go.Spec.Fp.two_ne_zero"
+  # Short Weierstrass curves with a = -3 (Spec/Weierstrass.lean): scaling a
+  # projective point does not change its affine image, the only point at
+  # infinity on the curve is (0 : Y : 0), and Z != 0 maps onto the affine
+  # curve; each ring step by grind in its own lemma.
+  "Go.Spec.ProjOnCurve.toAff_onCurve"
+  "Go.Spec.ProjOnCurve.z_eq_zero"
+  "Go.Spec.cube_of_z_zero"
+  "Go.Spec.onCurve_of_inv"
+  "Go.Spec.scale_inv_eq"
+  "Go.Spec.toAff_smul"
   # The P-384 field layer. The any-state theory shared by every curve
   # (Gate/ElemAny.lean): the stubs' soundness from a curve's canonical runs.
   # fiat's P-384 rows are the generic Montgomery rows (Gate/P384Rows.lean); the
