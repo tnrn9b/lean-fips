@@ -512,6 +512,17 @@ inductive GoStmt where
   /-- `for c { body }`: a condition loop, `c` tested before each iteration.
       It runs under loop fuel; see Go/Semantics.lean. -/
   | forCond (c : GoExpr) (body : List GoStmt)
+  /-- `lhs = append(s, x1, …, xn)` on a heap slice `s`, the elements listed;
+      `appendTo lhs s []` is `lhs = append(s)`. See Go/Semantics.lean. -/
+  | appendTo (lhs : GoPlace) (s : GoExpr) (xs : List GoExpr)
+  /-- `lhs = append(s, src...)`: the elements of the heap slice `src`. -/
+  | appendSpread (lhs : GoPlace) (s : GoExpr) (src : GoExpr)
+  /-- `p1, …, pn = e1, …, en`. Every place is resolved and every value
+      evaluated before any write; `store2` is the two-target case. -/
+  | storeN (ps : List GoPlace) (es : List GoExpr)
+  /-- `x1, …, xn := e1, …, en`, every value evaluated before any name is
+      bound. -/
+  | defineN (xs : List String) (es : List GoExpr)
   deriving Repr
 
 /-! ### `DecidableEq GoStmt`
@@ -688,6 +699,34 @@ def GoStmt.eqDec : (a b : GoStmt) → Decidable (a = b)
           | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
           | isFalse h, _ => isFalse (by intro q; injection q with q1 q2; exact h q1)
           | _, isFalse h => isFalse (by intro q; injection q with q1 q2; exact h q2)
+      all_goals exact isFalse nofun
+  | .appendTo lhs s xs, b => by
+      cases b
+      case appendTo lhs' s' xs' =>
+        exact decidable_of_iff (lhs = lhs' ∧ s = s' ∧ xs = xs')
+          ⟨fun ⟨h1, h2, h3⟩ => by subst h1 h2 h3; rfl,
+           fun h => by injection h with h1 h2 h3; exact ⟨h1, h2, h3⟩⟩
+      all_goals exact isFalse nofun
+  | .appendSpread lhs s src, b => by
+      cases b
+      case appendSpread lhs' s' src' =>
+        exact decidable_of_iff (lhs = lhs' ∧ s = s' ∧ src = src')
+          ⟨fun ⟨h1, h2, h3⟩ => by subst h1 h2 h3; rfl,
+           fun h => by injection h with h1 h2 h3; exact ⟨h1, h2, h3⟩⟩
+      all_goals exact isFalse nofun
+  | .storeN ps es, b => by
+      cases b
+      case storeN ps' es' =>
+        exact decidable_of_iff (ps = ps' ∧ es = es')
+          ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
+           fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
+      all_goals exact isFalse nofun
+  | .defineN xs es, b => by
+      cases b
+      case defineN xs' es' =>
+        exact decidable_of_iff (xs = xs' ∧ es = es')
+          ⟨fun ⟨h1, h2⟩ => by subst h1 h2; rfl,
+           fun h => by injection h with h1 h2; exact ⟨h1, h2⟩⟩
       all_goals exact isFalse nofun
 
 def GoStmt.eqDecList : (as bs : List GoStmt) → Decidable (as = bs)

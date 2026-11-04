@@ -1184,7 +1184,9 @@ theorem evalStmt_simG {RR : State → State → Prop} (hS : RelOps ρ RR) {P : S
   | .retVoid, hf, _, _, _, _ | .callTo _ _ _, hf, _, _, _, _ | .brk, hf, _, _, _, _ | .brkIf _, hf, _, _, _, _
   | .forRange _ _ _ _, hf, _, _, _, _ | .store2 _ _ _ _, hf, _, _, _, _ | .copyTo _ _ _, hf, _, _, _, _
   | .varDeclHeap _ _, hf, _, _, _, _ | .ifElse _ _ _, hf, _, _, _, _
-  | .forCond _ _, hf, _, _, _, _ => by simp [fragS] at hf
+  | .forCond _ _, hf, _, _, _, _ | .appendTo _ _ _, hf, _, _, _, _
+  | .appendSpread _ _ _, hf, _, _, _, _ | .storeN _ _, hf, _, _, _, _
+  | .defineN _ _, hf, _, _, _, _ => by simp [fragS] at hf
 
 theorem reqRet_mapV {sc sr : State} (hR : Rel ρ B H0 sc sr) {v w : GoValue}
     (h : reqRet sc v = .ok w) : reqRet sr (mapV ρ v) = .ok (mapV ρ w) :=
@@ -1461,7 +1463,9 @@ theorem evalStmt_congr {names : List String} {c1 c2 : Calls}
   | .ifReturn _ _, hf, _ | .ifPanic _ _, hf, _ | .forCount _ _ _, hf, _
   | .retVoid, hf, _ | .callTo _ _ _, hf, _ | .brk, hf, _ | .brkIf _, hf, _
   | .forRange _ _ _ _, hf, _ | .store2 _ _ _ _, hf, _ | .copyTo _ _ _, hf, _
-  | .varDeclHeap _ _, hf, _ | .ifElse _ _ _, hf, _ | .forCond _ _, hf, _ => by simp [fragS] at hf
+  | .varDeclHeap _ _, hf, _ | .ifElse _ _ _, hf, _ | .forCond _ _, hf, _
+  | .appendTo _ _ _, hf, _ | .appendSpread _ _ _, hf, _ | .storeN _ _, hf, _
+  | .defineN _ _, hf, _ => by simp [fragS] at hf
 
 theorem evalStmtList_congr {names : List String} {c1 c2 : Calls}
     (hc : ∀ f, names.contains f = true → c1 f = c2 f) :

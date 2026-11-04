@@ -2392,6 +2392,12 @@ def stmtReads : GoStmt → List GoExpr
   -- statements under them, which `stmtMentions` walks. Nothing lowers to
   -- either yet.
   | .ifElse c _ _ | .forCond c _ => [c]
+  -- `append` and the n-way forms: every place by its address and every
+  -- operand. Nothing lowers to them yet.
+  | .appendTo lhs s xs => [.addr lhs, s] ++ xs
+  | .appendSpread lhs s src => [.addr lhs, s, src]
+  | .storeN ps es => ps.map GoExpr.addr ++ es
+  | .defineN _ es => es
 
 /-- Is the statement a call? -/
 def isCallStmt : GoStmt → Bool
@@ -3143,6 +3149,10 @@ def promoteS (h : List String) : GoStmt → GoStmt
   | .varDeclHeap x t => .varDeclHeap x t
   | .ifElse c t e => .ifElse (promoteE h c) (promoteL h t) (promoteL h e)
   | .forCond c body => .forCond (promoteE h c) (promoteL h body)
+  | .appendTo lhs s xs => .appendTo (promoteP h lhs) (promoteE h s) (promoteEs h xs)
+  | .appendSpread lhs s src => .appendSpread (promoteP h lhs) (promoteE h s) (promoteE h src)
+  | .storeN ps es => .storeN (ps.map (promoteP h)) (promoteEs h es)
+  | .defineN xs es => .defineN xs (promoteEs h es)
 
 /-- `promoteS` over a statement list. -/
 def promoteL (h : List String) : List GoStmt → List GoStmt

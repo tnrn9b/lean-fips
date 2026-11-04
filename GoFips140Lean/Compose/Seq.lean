@@ -49,16 +49,18 @@ def stmtStraight : GoStmt → Bool
   | .ifElse _ _ _ | .forCond _ _ => false
   | .varDecl _ _ | .define _ _ | .assign _ _ | .assignIdx _ _ _ | .compound _ _ _
   | .ifPanic _ _ | .store _ _ | .tuple _ _ _ | .store2 _ _ _ _ | .copyTo _ _ _
-  | .varDeclHeap _ _ => true
+  | .varDeclHeap _ _ | .appendTo _ _ _ | .appendSpread _ _ _ | .storeN _ _
+  | .defineN _ _ => true
 
 /-- No statement is a return, a break or a loop, or makes a call.
 
     NECESSARY, NOT SUFFICIENT, for the frame lemma. `straightLine_frame`
     takes `blockOver R W s`, which implies this (`blockOver_straightLine`)
     and also excludes straight-line statements that write or read outside
-    the block's fresh names: `store`, `store2`, `assignIdx` and `copyTo`
-    (writes through a place or a slice), `assign` and `compound` (updates of
-    an existing name), `varDeclHeap` (a heap allocation), `ifPanic`, and a
+    the block's fresh names: `store`, `store2`, `storeN`, `assignIdx`,
+    `copyTo`, `appendTo` and `appendSpread` (writes through a place or a
+    slice), `assign` and `compound` (updates of an existing name),
+    `varDeclHeap` (a heap allocation), `ifPanic`, `defineN`, and a
     `define` whose right-hand side is `new(T)`, a package variable, `make`
     or a slice literal (an allocation or a read of the package variables,
     whose result depends on the heap or the globals). -/
@@ -548,6 +550,7 @@ theorem evalStmt_over {R : List GoExpr} {W : List String} {st st' : State}
   | .store _ _, h | .call _ _, h | .callTo _ _ _, h | .brk, h | .brkIf _, h
   | .forRange _ _ _ _, h | .store2 _ _ _ _, h | .copyTo _ _ _, h | .varDeclHeap _ _, h
   | .ifElse _ _ _, h | .forCond _ _, h
+  | .appendTo _ _ _, h | .appendSpread _ _ _, h | .storeN _ _, h | .defineN _ _, h
   | .tuple [] _ _, h | .tuple [_] _ _, h | .tuple (_ :: _ :: _ :: _) _ _, h =>
     simp [stmtOver] at h
 

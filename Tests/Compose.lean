@@ -337,5 +337,15 @@ def predicted : Option (Option GoValue × List GoValue) :=
   (.store (.fld (.deref (.var "e")) "x") (.load (.fld (.deref (.global "_tB")) "x")))
 #guard !fragPt "_tB" [] (.define "y" (.bin .add (.global "_tB") (.lit 1)))
 #guard !fragPt "_tB" ["Copy"] (.callTo (some (.var "t")) "Copy" [.newObj eT, .global "_tC"])
+-- `append` and the n-way forms have no simulation proof, so neither the
+-- field code's fragment nor the point code's admits them.
+#guard !fragS ["F"] (.appendTo (.var "t") (.var "s") [.var "x"])
+#guard !fragS ["F"] (.appendSpread (.var "t") (.var "s") (.var "u"))
+#guard !fragS ["F"] (.storeN [.var "a", .var "b"] [.var "b", .var "a"])
+#guard !fragS ["F"] (.defineN ["a", "b"] [.var "x", .var "y"])
+#guard !fragPt "_tB" ["F"] (.appendTo (.var "t") (.var "s") [.var "x"])
+#guard !fragPt "_tB" ["F"] (.appendSpread (.var "t") (.var "s") (.var "u"))
+#guard !fragPt "_tB" ["F"] (.storeN [.var "a", .var "b"] [.var "b", .var "a"])
+#guard !fragPt "_tB" ["F"] (.defineN ["a", "b"] [.var "x", .var "y"])
 
 end Tests.Compose

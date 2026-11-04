@@ -18,7 +18,11 @@
 //   - `break` inside a condition loop, as `if c { break }` and inside an
 //     `else` branch, and `return` inside one (brkCond, brkElse, retCond);
 //   - a condition false at the first test: no iteration (noIter);
-//   - a name the loop body declares is gone after each iteration (bodyScope).
+//   - a name the loop body declares is gone after each iteration (bodyScope);
+//   - a `break` in an inner loop inside a condition loop leaves the inner
+//     loop only, and the outer one runs on (brkInner);
+//   - a name shadowed inside a branch, and assigned there, is the outer
+//     variable again after the `if` (ifShadow).
 //
 // Loop fuel itself has no Go counterpart: Go runs a condition loop until its
 // condition fails. The model's out-of-fuel result says only that more fuel
@@ -41,6 +45,8 @@
 //	retCond 40
 //	noIter 0
 //	bodyScope t i 100 3
+//	brkInner i c 3 6
+//	ifShadow 1
 package main
 
 import "fmt"
@@ -150,6 +156,34 @@ func bodyScope() (int, int) {
 	return t, i
 }
 
+func brkInner() (int, int) {
+	i := 0
+	c := 0
+	for i < 3 {
+		j := 0
+		for j < 10 {
+			if j == 2 {
+				break
+			}
+			c++
+			j++
+		}
+		i++
+	}
+	return i, c
+}
+
+func ifShadow() int {
+	x := 1
+	if x == 1 {
+		x := 2
+		x = 3
+		_ = x
+	} else {
+	}
+	return x
+}
+
 func main() {
 	fmt.Println("ifElse(5)", ifElse(5))
 	fmt.Println("ifElse(1)", ifElse(1))
@@ -168,4 +202,7 @@ func main() {
 	fmt.Println("noIter", noIter())
 	t, i := bodyScope()
 	fmt.Println("bodyScope t i", t, i)
+	i, c := brkInner()
+	fmt.Println("brkInner i c", i, c)
+	fmt.Println("ifShadow", ifShadow())
 }

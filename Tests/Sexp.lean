@@ -78,3 +78,16 @@ open Go in
 open Go in
 #guard (GoStmt.forCond (.var "c") [.retVoid, .brk]).toSexp
   = "(forcond (var \"c\") ((retvoid) (break)))"
+-- `append`, in both forms, and the n-way assignment and definition
+open Go in
+#guard (GoStmt.appendTo (.var "t") (.var "s") [.lit 1, .var "x"]).toSexp
+  = "(appendto (pvar \"t\") (var \"s\") ((lit 1) (var \"x\")))"
+open Go in
+#guard (GoStmt.appendSpread (.var "t") (.var "s") (.var "u")).toSexp
+  = "(appendspread (pvar \"t\") (var \"s\") (var \"u\"))"
+open Go in
+#guard (GoStmt.storeN [.var "a", .var "b"] [.var "b", .var "a"]).toSexp
+  = "(storen ((pvar \"a\") (pvar \"b\")) ((var \"b\") (var \"a\")))"
+open Go in
+#guard (GoStmt.defineN ["a", "b"] [.var "b", .var "a"]).toSexp
+  = "(definen (\"a\" \"b\") ((var \"b\") (var \"a\")))"

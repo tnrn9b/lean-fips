@@ -234,6 +234,17 @@ def GoStmt.toSexp : GoStmt → String
         ++ GoStmt.listItems e ++ "))"
   | .forCond c body =>
       "(forcond " ++ c.toSexp ++ " (" ++ GoStmt.listItems body ++ "))"
+  | .appendTo lhs s xs =>
+      "(appendto " ++ lhs.toSexp ++ " " ++ s.toSexp ++ " ("
+        ++ " ".intercalate (xs.map GoExpr.toSexp) ++ "))"
+  | .appendSpread lhs s src =>
+      "(appendspread " ++ lhs.toSexp ++ " " ++ s.toSexp ++ " " ++ src.toSexp ++ ")"
+  | .storeN ps es =>
+      "(storen (" ++ " ".intercalate (ps.map GoPlace.toSexp) ++ ") ("
+        ++ " ".intercalate (es.map GoExpr.toSexp) ++ "))"
+  | .defineN xs es =>
+      "(definen (" ++ " ".intercalate (xs.map sexpQuote) ++ ") ("
+        ++ " ".intercalate (es.map GoExpr.toSexp) ++ "))"
 
 /-- The statements of a list, separated by single spaces, unparenthesised. -/
 def GoStmt.listItems : List GoStmt → String

@@ -84,6 +84,22 @@
     * how `range` fixes its count and what its second variable sees, and
       the order of a two-target assignment — `evalStmt`'s `forRange` and
       `store2` cases;
+    * what `append` does — "`append`" under "Heap slices", `appendVal`, and
+      `evalStmt`'s `appendTo` and `appendSpread` cases. It is TWO
+      statements, one per form of the Go call: `appendTo lhs s xs` is
+      `lhs = append(s, x1, …, xn)` with the elements listed, and
+      `appendSpread lhs s src` is `lhs = append(s, src...)`. Within
+      capacity it writes in place and extends the length; beyond it, it
+      takes a fresh heap cell holding the old elements and then the new,
+      with capacity EXACTLY the new length. Go's spec leaves that capacity
+      open and gc's growth policy picks a larger one, so `cap` of a grown
+      slice, and the aliasing of later appends onto it, differ from gc's;
+      the elements and length of every result agree. "`append` and
+      aliasing: where the model differs from gc" says exactly where;
+    * the order of an n-way assignment `p1, …, pn = e1, …, en` and
+      definition `x1, …, xn := e1, …, en`: every place resolved and every
+      value evaluated before any write or binding — `evalStmt`'s `storeN`
+      and `defineN` cases;
     * what `bool` is: the constants `true` and `false` (`evalExpr`'s
       `boolLit` case) and its zero value `false` (`zeroVal`). No operator
       but `==`, `!=` and `&&` takes a `bool`, and no conversion does —
@@ -921,8 +937,9 @@ end
 
   A heap slice `hslice cell path off len cap` is a view of the array held in
   heap cell `cell` at `path` (see `GoValue`). It is made only by slicing a
-  heap pointer to an array, by re-slicing a heap slice, by `make`, or by a
-  slice literal, so it always names a heap cell, which is never freed.
+  heap pointer to an array, by re-slicing a heap slice, by `make`, by a
+  slice literal, or by `append`, so it always names a heap cell, which is
+  never freed.
   Slicing a frame pointer is refused: a frame array whose address reaches
   a slice is declared on the heap (`varDeclHeap`), so a frame pointer here
   means the program was not set up that way, and evaluation stops rather
@@ -930,7 +947,8 @@ end
 
   Every element access checks the index against `len` (`i < len`), and the
   array access behind it checks `off + i` against the array's length.
-  Re-slicing checks `lo ≤ hi ≤ cap`, Go's rule. Nothing grows a slice. An
+  Re-slicing checks `lo ≤ hi ≤ cap`, Go's rule. Only `append` grows a
+  slice; see "`append`" below. An
   out-of-range index or bound is a Go run-time panic; here it stops
   evaluation with no result (`none`, then `.typeError`), as an out-of-range
   index on a byte slice does.
@@ -1008,6 +1026,105 @@ def copyVal (st : State) : GoValue → GoValue → Option (State × Nat)
       let vs ← readRange st sc sp soff n
       let st' ← writeRange dc dp st doff vs
       some (st', n)
+  | _, _ => none
+
+/-! ### `append`
+
+  Go's `append` is two statements here, one for each form of the call (a
+  decision of this file, which lowering follows): `appendTo lhs s xs` is
+  `lhs = append(s, x1, …, xn)`, the elements listed, and `appendSpread lhs
+  s src` is `lhs = append(s, src...)`. They are statements and not
+  expressions because an `append` may allocate, as `make` does, and writes
+  the heap. The left-hand side is written as a call's result is
+  (`writeResult`), so a plain local not yet bound is bound to the result.
+
+  Go's meaning, from the spec: with `n` values appended to `s`, if
+  `len(s) + n ≤ cap(s)` the values are written into `s`'s array after its
+  first `len(s)` elements and the result is `s` with its length extended by
+  `n`, sharing the array; otherwise a new array holds `s`'s elements and
+  then the values, and the result is a slice of it. `appendVal` does
+  exactly that, and the new array is a fresh heap cell, never freed.
+
+  Every appended value is evaluated, or read, before any is written. For
+  `appendSpread` the elements of `src` are all read first, so a `src` that
+  overlaps the part of `s`'s array being written behaves as if copied
+  through a temporary, as gc's `memmove` does. A value goes into a heap
+  cell, so it must hold no frame pointer, and it must have the kind of the
+  slice's elements (`sameKind` with an element of `s`'s array). A bare
+  untyped constant among `appendTo`'s elements takes the element type, as
+  Go gives it, from an element of the array; over an empty array (only
+  `make([]T, 0)` makes one) there is nothing to take it from, and it is
+  refused, while other values must then share one kind. An `s` or `src`
+  that is not a heap slice is refused.
+
+  ### `append` and aliasing: where the model differs from gc
+
+  The spec says only that a grown array is "sufficiently large"; gc's
+  runtime (`growslice`) chooses its capacity by a growth policy (double the
+  old capacity up to 256 elements, then about 1.25 times, the result
+  rounded up to an allocator size class), so it usually leaves room to
+  spare. The model leaves NONE: a grown result has `cap` equal to its
+  `len`. So:
+
+  * the ELEMENTS and the LENGTH of every `append` result agree with gc's,
+    within capacity and beyond it, and after a growth the old slice and its
+    array are unchanged in both (tools/goprobe-append);
+  * `cap` of a grown slice differs: the model gives its length, gc its
+    policy's capacity (the probe prints gc's);
+  * ALIASING AFTER A GROWTH differs: a later `append` onto a grown slice
+    grows again in the model, always into a fresh cell, where gc may write
+    into the spare capacity in place. Two appends onto the same grown slice
+    then share an array under gc and do not in the model, and a program
+    that writes through one result and reads through the other can see
+    different values (the probe's `afterGrowth` line shows one).
+
+  Within capacity, with no growth, the model shares exactly as gc does. The
+  model is a conforming implementation of the spec's `append`, not of gc's
+  growth policy, and nothing detects a program whose result depends on
+  that policy: its result here is the one exact growth gives. -/
+
+/-- The array a heap slice's view is into: the elements at heap cell `c`,
+    `path`. -/
+def sliceArray (st : State) (c : Nat) (path : List Step) : Option (List GoValue) := do
+  match ← readLoc st (.heap c path) with
+  | .arr es => some es
+  | _ => none
+
+/-- Do the values to append fit the slice: none holds a frame pointer, and
+    all have the kind of `ref`, an element of the slice's array, or when the
+    array is empty (`ref = none`) one kind among themselves. -/
+def appendKindOk (ref : Option GoValue) (vs : List GoValue) : Bool :=
+  !vs.any GoValue.hasPtr &&
+    match ref with
+    | some r => vs.all (sameKind r)
+    | none =>
+        match vs with
+        | [] => true
+        | v :: rest => rest.all (sameKind v)
+
+/-- An element of the array a heap slice views, to take the element kind
+    from: its first, or `none` when the array is empty. `none` (the outer
+    one) for a value that is not a heap slice. -/
+def sliceElemRef (st : State) : GoValue → Option (Option GoValue)
+  | .hslice c path _ _ _ => do some (← sliceArray st c path).head?
+  | _ => none
+
+/-- `append(s, vs…)`, with `s` an already-evaluated heap slice and `vs` the
+    values to append, already evaluated and checked (`appendKindOk`): the
+    result slice and the state after it. Within capacity the values are
+    written after `s`'s elements in its own array (`writeRange`, each write
+    keeping its location's type) and the result shares that array; beyond
+    it, a fresh cell holds `s`'s elements and then `vs`, and the result is
+    all of it, its capacity exactly its length. See "`append`". -/
+def appendVal (st : State) : GoValue → List GoValue → Option (GoValue × State)
+  | .hslice c path off len cap, vs =>
+      if len + vs.length ≤ cap then do
+        let st' ← writeRange c path st (off + len) vs
+        some (.hslice c path off (len + vs.length) cap, st')
+      else do
+        let old ← readRange st c path off len
+        some (.hslice st.heap.length [] 0 (len + vs.length) (len + vs.length),
+              { st with heap := st.heap ++ [.arr (old ++ vs)] })
   | _, _ => none
 
 /-- The number of iterations of `range` over an already-evaluated operand:
@@ -1476,14 +1593,19 @@ def scopeOut (outerLen : Nat) (env : List (String × GoValue)) :
   WHERE THE LOOP FUEL COMES FROM (a decision of this file): it is a
   PARAMETER, `fuel`, of `evalStmt`, `evalStmtList` and `evalStmts`, placed
   after `calls` and defaulting to `defaultLoopFuel` (2^32). It is passed
-  unchanged into every nested statement list, so each `forCond` that runs
-  is given the whole `fuel` afresh, nested ones included: it bounds the
-  iterations of each loop run, not a total over the run. It is not a field
-  of `State`, so no state changes when a loop runs and every statement but
-  `forCond` ignores it; and it is not the call fuel, which `Calls`
-  (Go/Program.lean) keeps to itself. A caller that names no fuel gets the
-  default, which is how `runFn` and the program runner of Go/Program.lean
-  run: they pass none. -/
+  unchanged into every nested statement list of the same function body, so
+  each `forCond` that runs there is given the whole `fuel` afresh, nested
+  ones included: it bounds the iterations of each loop run, not a total
+  over the run. It is not a field of `State`, so no state changes when a
+  loop runs and every statement but `forCond` ignores it; and it is not the
+  call fuel, which `Calls` (Go/Program.lean) keeps to itself. A caller that
+  names no fuel gets the default, which is how `runFn` and the program
+  runner of Go/Program.lean run: they pass none.
+
+  A CALL DOES NOT PASS IT ON. `Calls` takes no loop fuel, and Go/Program.lean
+  runs a callee's body with `evalStmts` naming none, so the condition loops
+  inside a called function get the default loop fuel, `defaultLoopFuel`,
+  whatever fuel the caller's statement list was given. -/
 
 /-- Run `step` `n` times from state `st`, threading the state and passing the
     iteration index, which starts at `k`. Stops early on a `return`; a panic
@@ -1595,7 +1717,15 @@ def iterCond (cond : State → Except GoPanic Bool)
   it, which route 1 sees. A write to a heap slice's element (a `sliceIdx`
   place, or `copy`) changes a heap cell and no variable, and is counted both
   as a store write and as an indirect write. `forRange` and `store2` are
-  walked like the statements they generalise. There is still no `append`.
+  walked like the statements they generalise.
+
+  `append` and the n-way forms were re-examined in the same way. An
+  `append` changes a slice's `len` only through the name its result is
+  written to, which route 1 sees (`appendTo` and `appendSpread` count their
+  left-hand side's root as assigned); its writes into an array, in place,
+  and its allocation change heap cells and no variable, and are counted as
+  store writes and indirect writes. `storeN` is walked like `store2`, each
+  target's root assigned, and `defineN`, like `define`, only declares.
 
   ### The counter's type is `int`
 
@@ -1725,6 +1855,51 @@ def writeResult (st : State) (lhs : Option GoPlace) (q : Option Loc)
       let v ← reqNoPtr (← reqVal r)
       reqVal (writeLoc st q v)
   | some _, none => .error .typeError
+
+/-- One listed element of `append(s, x, …)`: a bare untyped constant takes
+    the element type from `ref`, an element of `s`'s array, and is refused
+    when there is none; anything else is evaluated. See "`append`". -/
+def appendElem (st : State) (ref : Option GoValue) (e : GoExpr) : Option GoValue :=
+  match litLike e with
+  | some n => do coerceLit n (← ref)
+  | none => evalExpr st e
+
+/-- The listed elements of `append(s, x, …)`, left to right. -/
+def appendElems (st : State) (ref : Option GoValue) : List GoExpr → Option (List GoValue)
+  | [] => some []
+  | e :: es => do
+      let v ← appendElem st ref e
+      let vs ← appendElems st ref es
+      some (v :: vs)
+
+/-- Resolve places to locations, left to right, without reading them. -/
+def resolvePlaces (st : State) : List GoPlace → Option (List Loc)
+  | [] => some []
+  | p :: ps => do
+      let q ← resolvePlace st p
+      let qs ← resolvePlaces st ps
+      some (q :: qs)
+
+/-- Write each value to its location, left to right, each write keeping its
+    location's type (`writeLoc`); `none` if the two lists differ in length
+    or a write is refused. -/
+def writeLocs : State → List Loc → List GoValue → Option State
+  | st, [], [] => some st
+  | st, q :: qs, v :: vs => do writeLocs (← writeLoc st q v) qs vs
+  | _, _, _ => none
+
+/-- Bind each name to its value, left to right, each binding prepended as
+    `define` prepends one. The lists have the same length where it is
+    used. -/
+def bindNames : List String → List GoValue → List (String × GoValue) →
+    List (String × GoValue)
+  | x :: xs, v :: vs, env => bindNames xs vs ((x, v) :: env)
+  | _, _, env => env
+
+/-- Are these names pairwise distinct? Go refuses `a, a := …`. -/
+def namesDistinct : List String → Bool
+  | [] => true
+  | x :: rest => !rest.contains x && namesDistinct rest
 
 /-- Is this statement a loop, the statement a `break` leaves? -/
 def GoStmt.isLoop : GoStmt → Bool
@@ -1975,6 +2150,65 @@ def evalStmt (st : State) : GoStmt → (calls : Calls := Calls.none) →
           let (stOut, fl) ← evalStmtList stk body calls fuel
           .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl))
         fuel st
+  -- `lhs = append(s, x1, …, xn)`. Go's two phases: the left-hand side's
+  -- operands are resolved and `s` and every element evaluated in the state
+  -- BEFORE the statement (a bare constant element takes the slice's element
+  -- type, `appendElem`); then the append is made (`appendVal`: in place
+  -- within capacity, a fresh cell beyond it; see "`append`"), and the
+  -- result is written as a call's result is (`writeResult`).
+  | .appendTo lhs s xs, _, _ => do
+      let q ← reqVal (resolvePlace st lhs)
+      let sv ← reqVal (evalExpr st s)
+      let ref ← reqVal (sliceElemRef st sv)
+      let vs ← reqVal (appendElems st ref xs)
+      if !appendKindOk ref vs then .error .typeError else do
+        let (r, st1) ← reqVal (appendVal st sv vs)
+        let st2 ← writeResult st1 (some lhs) (some q) (some r)
+        .ok (st2, .fallthrough)
+  -- `lhs = append(s, src...)`. As `appendTo`, with the values the elements
+  -- of the heap slice `src`, ALL read before the append writes any, so an
+  -- overlapping `src` behaves as through a temporary.
+  | .appendSpread lhs s src, _, _ => do
+      let q ← reqVal (resolvePlace st lhs)
+      let sv ← reqVal (evalExpr st s)
+      let ref ← reqVal (sliceElemRef st sv)
+      let vs ← reqVal (match ← reqVal (evalExpr st src) with
+        | .hslice c path off len _ => readRange st c path off len
+        | _ => none)
+      if !appendKindOk ref vs then .error .typeError else do
+        let (r, st1) ← reqVal (appendVal st sv vs)
+        let st2 ← writeResult st1 (some lhs) (some q) (some r)
+        .ok (st2, .fallthrough)
+  -- `p1, …, pn = e1, …, en`, generalising `store2`: every place is resolved
+  -- and every value evaluated in the state BEFORE the statement, and only
+  -- then are the writes made, left to right (so a later write to the same
+  -- location wins, as in Go). The two lists must have the same, nonzero,
+  -- length. A value holding a frame pointer is refused, as for `store`.
+  | .storeN ps es, _, _ => do
+      let qs ← reqVal (resolvePlaces st ps)
+      let vs ← reqVal (evalArgs st es)
+      if ps.isEmpty || ps.length != es.length || vs.any GoValue.hasPtr then
+        .error .typeError
+      else do
+        let st' ← reqVal (writeLocs st qs vs)
+        .ok (st', .fallthrough)
+  -- `x1, …, xn := e1, …, en`: every value evaluated in the state BEFORE the
+  -- statement, then each name bound, as `define` binds one (a new binding,
+  -- shadowing). So `x, y := y, x` binds the old values crosswise. Go's `:=`
+  -- ASSIGNS a name already declared in the same block instead; the two
+  -- differ only to a pointer to the old variable, and `addrShadowFree`
+  -- refuses a body that takes the address of a name it declares twice
+  -- (`GoStmt.declared` counts `defineN`'s names). The names
+  -- must be distinct, as Go requires, and as many as the values, at least
+  -- one. Each value is a pure expression (`evalExpr`): unlike `define`, no
+  -- allocation. A value holding a frame pointer is refused.
+  | .defineN xs es, _, _ => do
+      let vs ← reqVal (evalArgs st es)
+      if xs.isEmpty || xs.length != es.length || !namesDistinct xs
+          || vs.any GoValue.hasPtr then
+        .error .typeError
+      else
+        .ok ({ st with env := bindNames xs vs st.env }, .fallthrough)
 
 /-- Execute statements in order, stopping at the first `return`. A panic
     propagates and nothing after it runs. -/

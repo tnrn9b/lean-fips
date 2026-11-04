@@ -2898,6 +2898,24 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  7fa69a26... 2026-11-04: `append`, as two statements
+#                   (`appendTo lhs s xs`, the elements listed;
+#                   `appendSpread lhs s src`, `append(s, src...)`), with the
+#                   spec's meaning on heap slices (`appendVal`): within
+#                   capacity, written in place after `len` and the length
+#                   extended; beyond it, a fresh heap cell holding the old
+#                   elements then the new, its capacity exactly its length.
+#                   Values read before any write; each of the element kind,
+#                   no frame pointer; a bare constant element takes the
+#                   element type. The header records the shape and where
+#                   aliasing after a growth differs from gc's growth policy
+#                   (`cap` of a grown slice, and later appends onto it). The
+#                   n-way assignment `storeN` and definition `defineN`: every
+#                   place resolved and value evaluated before any write or
+#                   binding; equal non-empty lengths, distinct names. Also the
+#                   "Termination" note: a called function's loops get the
+#                   default loop fuel, not the caller's. Every existing arm is
+#                   unchanged. Before that:
 #   Semantics.lean  3f10de86... 2026-11-04: the general `if c { t } else
 #                   { e }` (`ifElse`: the condition a `bool`, one branch
 #                   run as a block, cut back by `scopeOut`) and the
@@ -3014,6 +3032,14 @@ check_declared() {
 #                   Before that:
 #   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
 #                   `math/bits` stand-ins, as they stand.
+#   Analysis.lean   6a053ac9... 2026-11-04: arms for `appendTo`,
+#                   `appendSpread`, `storeN` and `defineN` in `assigned` (the
+#                   left-hand side's or each target's root), `writesStore`
+#                   (append and `storeN` write), `writesIndirect` (append,
+#                   and `storeN` through an indirect target), `addrRoots`,
+#                   `declared` (an append to a plain local, `defineN`'s
+#                   names) and `heapArrays`. `loopBoundSafe` is unchanged.
+#                   Before that:
 #   Analysis.lean   77688a09... 2026-11-04: arms for `ifElse` and `forCond`
 #                   in `assigned`, `writesStore`, `writesIndirect`,
 #                   `addrRoots`, `declared` and `heapArrays`: each walks
@@ -3076,6 +3102,12 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      e0c54d7f... 2026-11-04: arms for the new evaluated
+#                   forms `appendTo`, `appendSpread`, `storeN` and `defineN`:
+#                   `stmtReads` lists every place by its address and every
+#                   operand, and `promoteS` promotes through them. No new
+#                   form is lowered (`append` is still refused); every
+#                   function lowers to the same tree. Before that:
 #   Lower.lean      561d6012... 2026-11-04: arms for the new evaluated
 #                   forms `ifElse` and `forCond`: `stmtReads` lists the
 #                   condition, `stmtMentions` walks the condition and the
@@ -3206,12 +3238,12 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "33786b9f9622a535d9c6f6436ccb0c87e05faaee2cd2d0460ceb9ccc29d9cb01  GoFips140Lean/Go/Prelude.lean"
-  "3f10de8614fb87dbf4e5151adafe9cc252b41b6db0fab9b44bad87f7d63e881f  GoFips140Lean/Go/Semantics.lean"
+  "7fa69a2675055083233cbefb728b2d3381d8c1c8af5a07de3d1617dd36f9d0c5  GoFips140Lean/Go/Semantics.lean"
   "f7d8f01b951de49f129a50037879caa1e20a5d9621e4b7c43ba88134fabb4257  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
-  "77688a09fad65b97d061f46cccd88a00a5d406fb35622276780c2920abafcb8e  GoFips140Lean/Go/Analysis.lean"
+  "6a053ac9d37f974ae31fb4292c6c4ee09e4c50e703487d8f0b2c9add63b248e0  GoFips140Lean/Go/Analysis.lean"
   "2f8138648fe04d843bee86837cfc7b610e1e724b0ceba26591b134d31d67e17f  GoFips140Lean/Go/Program.lean"
-  "561d601249c0f9f0a2663ffd7f8e35ba27605b83281b1647b9a25847f271a1b3  GoFips140Lean/Go/Lower.lean"
+  "e0c54d7fe5cea1042fc50ef0e412398c198f63a7df24f0d4f573b30583862c54  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

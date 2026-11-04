@@ -232,6 +232,12 @@ def GoStmt.assigned : GoStmt → List String
   -- assign. The condition reads and writes nothing.
   | .ifElse _ t e => GoStmt.assignedList t ++ GoStmt.assignedList e
   | .forCond _ body => GoStmt.assignedList body
+  -- An `append` rebinds the root of the place its result goes to; an n-way
+  -- assignment every target's root. An n-way definition, like `x := e`,
+  -- rebinds nothing outside its scope.
+  | .appendTo lhs _ _ | .appendSpread lhs _ _ => lhs.root?.toList
+  | .storeN ps _ => ps.filterMap GoPlace.root?
+  | .defineN _ _ => []
 
 /-- `GoStmt.assigned` over a statement list. -/
 def GoStmt.assignedList : List GoStmt → List String
@@ -283,6 +289,11 @@ def GoStmt.writesStore : GoStmt → Bool
   -- Whatever either branch, or a condition loop's body, writes.
   | .ifElse _ t e => GoStmt.writesStoreList t || GoStmt.writesStoreList e
   | .forCond _ body => GoStmt.writesStoreList body
+  -- An `append` writes array elements in place or allocates a cell, and an
+  -- n-way assignment writes locations: store writes. An n-way definition
+  -- binds names only.
+  | .appendTo _ _ _ | .appendSpread _ _ _ | .storeN _ _ => true
+  | .defineN _ _ => false
 
 /-- `GoStmt.writesStore` over a statement list. -/
 def GoStmt.writesStoreList : List GoStmt → Bool
@@ -337,6 +348,12 @@ def GoStmt.writesIndirect : GoStmt → Bool
   -- Whatever either branch, or a condition loop's body, writes.
   | .ifElse _ t e => GoStmt.writesIndirectList t || GoStmt.writesIndirectList e
   | .forCond _ body => GoStmt.writesIndirectList body
+  -- An `append` writes heap elements through its slice, or a fresh cell:
+  -- indirect, conservatively, as `copy`. An n-way assignment writes through
+  -- whichever of its targets go through a pointer or a slice.
+  | .appendTo _ _ _ | .appendSpread _ _ _ => true
+  | .storeN ps _ => ps.any GoPlace.indirect
+  | .defineN _ _ => false
 
 /-- `GoStmt.writesIndirect` over a statement list. -/
 def GoStmt.writesIndirectList : List GoStmt → Bool
@@ -422,6 +439,12 @@ def GoStmt.addrRoots : GoStmt → List String
   | .copyTo lhs d s => GoPlace.addrRootsTargets [lhs] ++ d.addrRoots ++ s.addrRoots
   | .ifElse c t e => c.addrRoots ++ GoStmt.addrRootsList t ++ GoStmt.addrRootsList e
   | .forCond c body => c.addrRoots ++ GoStmt.addrRootsList body
+  | .appendTo lhs s xs =>
+      GoPlace.addrRootsTargets [some lhs] ++ s.addrRoots ++ GoExpr.addrRootsList xs
+  | .appendSpread lhs s src =>
+      GoPlace.addrRootsTargets [some lhs] ++ s.addrRoots ++ src.addrRoots
+  | .storeN ps es => GoPlace.addrRootsTargets (ps.map some) ++ GoExpr.addrRootsList es
+  | .defineN _ es => GoExpr.addrRootsList es
 
 /-- `GoStmt.addrRoots` over a statement list. -/
 def GoStmt.addrRootsList : List GoStmt → List String
@@ -451,9 +474,14 @@ def GoStmt.declared : GoStmt → List String
   -- though each is scoped to its block, as a loop body's are.
   | .ifElse _ t e => GoStmt.declaredList t ++ GoStmt.declaredList e
   | .forCond _ body => GoStmt.declaredList body
+  -- An `append` whose result goes to a plain local may declare it, as
+  -- `callTo` may; an n-way definition declares each of its names.
+  | .appendTo (.var x) _ _ | .appendSpread (.var x) _ _ => [x]
+  | .appendTo _ _ _ | .appendSpread _ _ _ => []
+  | .defineN xs _ => xs
   | .assign _ _ | .assignIdx _ _ _ | .compound _ _ _ | .ifReturn _ _
   | .ifPanic _ _ | .ret _ | .retVoid | .store _ _ | .tuple _ _ _ | .call _ _
-  | .brk | .brkIf _ | .store2 _ _ _ _ => []
+  | .brk | .brkIf _ | .store2 _ _ _ _ | .storeN _ _ => []
 
 /-- `GoStmt.declared` over a statement list. -/
 def GoStmt.declaredList : List GoStmt → List String
@@ -573,6 +601,16 @@ def GoStmt.heapArrays : GoStmt → List String
   | .ifElse c t e =>
       c.slicedRoots ++ c.addrRoots ++ GoStmt.heapArraysList t ++ GoStmt.heapArraysList e
   | .forCond c body => c.slicedRoots ++ c.addrRoots ++ GoStmt.heapArraysList body
+  | .appendTo lhs s xs =>
+      GoPlace.slicedRootsTargets [some lhs] ++ s.slicedRoots ++ GoExpr.slicedRootsList xs
+        ++ GoPlace.addrRootsTargets [some lhs] ++ s.addrRoots ++ GoExpr.addrRootsList xs
+  | .appendSpread lhs s src =>
+      GoPlace.slicedRootsTargets [some lhs] ++ s.slicedRoots ++ src.slicedRoots
+        ++ GoPlace.addrRootsTargets [some lhs] ++ s.addrRoots ++ src.addrRoots
+  | .storeN ps es =>
+      GoPlace.slicedRootsTargets (ps.map some) ++ GoExpr.slicedRootsList es
+        ++ GoPlace.addrRootsTargets (ps.map some) ++ GoExpr.addrRootsList es
+  | .defineN _ es => GoExpr.slicedRootsList es ++ GoExpr.addrRootsList es
 
 /-- `GoStmt.heapArrays` over a statement list. -/
 def GoStmt.heapArraysList : List GoStmt → List String

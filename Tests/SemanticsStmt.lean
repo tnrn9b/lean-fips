@@ -1135,3 +1135,354 @@ def nestedLoops : List GoStmt :=
   [.forCond (.boolLit false) [.assign "n" (iv 1)]] = false
 #guard GoStmt.isLoop (.forCond (.boolLit true) []) = true
 #guard GoStmt.isLoop (.ifElse (.boolLit true) [] []) = false
+
+/-! ### A `break` in an inner loop, and a name shadowed in a branch
+
+  `brkInner()`: a `break` inside an `if` inside an inner condition loop,
+  itself inside an outer condition loop, leaves the inner loop only; the
+  outer loop runs all its iterations. `ifShadow()`: `x := 2` inside a
+  branch shadows the outer `x`, and `x = 3` there assigns the inner one;
+  after the `if` the name is the outer variable again. Both are in
+  tools/goprobe-control. -/
+
+def brkInnerBody : List GoStmt :=
+  [ .define "i" (iv 0), .define "c" (iv 0)
+  , .forCond (.bin .lt (.var "i") (.lit 3))
+      [ .define "j" (iv 0)
+      , .forCond (.bin .lt (.var "j") (.lit 10))
+          [ .ifElse (.bin .eq (.var "j") (.lit 2)) [.brk] []
+          , .compound .add "c" (.lit 1), .compound .add "j" (.lit 1) ]
+      , .compound .add "i" (.lit 1) ] ]
+
+-- probe: `brkInner i c 3 6`.
+#guard sEnvOf (evalStmts est brkInnerBody)
+  = some [("c", GoValue.i64 6), ("i", GoValue.i64 3)]
+-- Each inner run is two full iterations and a breaking third, so fuel 3
+-- suffices for both loops; the outer loop did not stop at the first `break`.
+#guard sEnvOf (evalStmts est brkInnerBody Calls.none 3)
+  = some [("c", GoValue.i64 6), ("i", GoValue.i64 3)]
+
+def ifShadowBody : List GoStmt :=
+  [ .define "x" (iv 1)
+  , .ifElse (.bin .eq (.var "x") (.lit 1)) [.define "x" (iv 2), .assign "x" (iv 3)] []
+  , .ret (.var "x") ]
+
+-- probe: `ifShadow 1`.
+#guard sRetOf (evalStmts est ifShadowBody) = some (some (GoValue.i64 1))
+#guard sEnvOf (evalStmts est (ifShadowBody.take 2)) = some [("x", GoValue.i64 1)]
+
+/-! ## `append` and n-way assignment
+
+  `appendTo lhs s xs` is `lhs = append(s, x1, …, xn)` and `appendSpread lhs
+  s src` is `lhs = append(s, src...)`; `storeN ps es` is `p1, …, pn = e1,
+  …, en` and `defineN xs es` is `x1, …, xn := e1, …, en`. Each statement
+  list below is the Go function of the same name in
+  tools/goprobe-append/main.go, and every expected value is that program's
+  output on go1.24.7 (darwin/arm64), quoted beside its guard, except where
+  a guard says the model differs from gc: the `cap` of a grown slice (the
+  model's is its `len`) and the aliasing after a growth (`afterGrowth`).
+  See "`append` and aliasing: where the model differs from gc" in
+  Go/Semantics.lean. -/
+
+namespace AppendN
+
+/-- The variable `x` after `evalStmts`, or `none` if it stopped abnormally
+    or `x` is unbound. -/
+def varOf (r : Except GoPanic (State × Option GoValue)) (x : String) : Option GoValue :=
+  match r with
+  | .ok (st, _) => st.env.lookup x
+  | .error _ => none
+
+/-- Heap cell `c` after `evalStmts`. -/
+def cellOf (r : Except GoPanic (State × Option GoValue)) (c : Nat) : Option GoValue :=
+  match r with
+  | .ok (st, _) => nth? st.heap c
+  | .error _ => none
+
+/-- The elements of the heap slice bound to `x` after `evalStmts`. -/
+def elemsOf (r : Except GoPanic (State × Option GoValue)) (x : String) :
+    Option (List GoValue) :=
+  match r with
+  | .ok (st, _) =>
+      match st.env.lookup x with
+      | some (.hslice c path off len _) => readRange st c path off len
+      | _ => none
+  | .error _ => none
+
+/-- Did `evalStmts` stop with a refusal? -/
+def refused (r : Except GoPanic (State × Option GoValue)) : Bool :=
+  r matches .error .typeError
+
+def bv (n : Nat) : GoExpr := .conv .byte (.lit n)
+def uv (n : Nat) : GoExpr := .conv .uint64 (.lit n)
+def u8s (ns : List Nat) : List GoValue := ns.map fun n => .u8 (UInt8.ofNat n)
+def u64s (ns : List Nat) : List GoValue := ns.map fun n => .u64 (UInt64.ofNat n)
+def sAt (s : String) (i : Nat) : GoPlace := .sliceIdx (.var s) (.lit i)
+def pAt (p : String) (i : Nat) : GoPlace := .idx (.deref (.var p)) (.lit i)
+def sl (s : String) (lo hi : Nat) : GoExpr := .slice (.var s) (.lit lo) (.lit hi)
+
+/-- `a := new([8]byte)` holding `1, …, 8`: heap cell 0. -/
+def bytes8 : List GoStmt :=
+  .define "a" (.newObj (.array 8 .byte)) ::
+    (List.range 8).map fun i => GoStmt.store (pAt "a" i) (bv (i + 1))
+
+/-! ### Within capacity: in place, shared with the old slice -/
+
+def appendIn : List GoStmt :=
+  bytes8 ++ [ .define "s" (sl "a" 0 2), .appendTo (.var "t") (.var "s") [.lit 9, .lit 10] ]
+
+-- probe: `appendIn t [1 2 9 10] 4 8 a [1 2 9 10 5 6 7 8] s [1 2] 2 8
+-- s[0:4] [1 2 9 10]`. The constants 9 and 10 take the element type `byte`.
+#guard elemsOf (evalStmts est appendIn) "t" = some (u8s [1, 2, 9, 10])
+#guard varOf (evalStmts est appendIn) "t" = some (.hslice 0 [] 0 4 8)
+#guard cellOf (evalStmts est appendIn) 0 = some (.arr (u8s [1, 2, 9, 10, 5, 6, 7, 8]))
+#guard varOf (evalStmts est appendIn) "s" = some (.hslice 0 [] 0 2 8)
+#guard elemsOf (evalStmts est appendIn) "s" = some (u8s [1, 2])
+#guard elemsOf (evalStmts est (appendIn ++ [.define "u" (sl "s" 0 4)])) "u"
+  = some (u8s [1, 2, 9, 10])
+-- probe: `appendIn after t[0]=77 s[0] 77 a[0] 77`: one array.
+#guard varOf (evalStmts est (appendIn ++
+    [ .store (sAt "t" 0) (bv 77), .define "r" (.index (.var "s") (.lit 0))
+    , .define "q" (.load (pAt "a" 0)) ])) "r" = some (.u8 77)
+#guard varOf (evalStmts est (appendIn ++
+    [ .store (sAt "t" 0) (bv 77), .define "r" (.index (.var "s") (.lit 0))
+    , .define "q" (.load (pAt "a" 0)) ])) "q" = some (.u8 77)
+
+/-! ### Beyond capacity: a fresh cell; the old slice and array unchanged -/
+
+def appendOut : List GoStmt :=
+  bytes8 ++ [ .define "s" (sl "a" 6 8), .appendTo (.var "t") (.var "s") [.lit 9] ]
+
+-- probe: `appendOut t [7 8 9] 3 gc cap 8 a [1 2 3 4 5 6 7 8] s [7 8] 2 2`.
+-- The result is all of heap cell 1, its `cap` its `len`, 3, where gc's
+-- growth policy gives 8.
+#guard elemsOf (evalStmts est appendOut) "t" = some (u8s [7, 8, 9])
+#guard varOf (evalStmts est appendOut) "t" = some (.hslice 1 [] 0 3 3)
+#guard cellOf (evalStmts est appendOut) 0 = some (.arr (u8s [1, 2, 3, 4, 5, 6, 7, 8]))
+#guard varOf (evalStmts est appendOut) "s" = some (.hslice 0 [] 6 2 2)
+-- probe: `appendOut after t[0]=77 s[0] 7 a[6] 7`: two arrays.
+#guard varOf (evalStmts est (appendOut ++
+    [.store (sAt "t" 0) (bv 77), .define "r" (.index (.var "s") (.lit 0))])) "r"
+  = some (.u8 7)
+#guard cellOf (evalStmts est (appendOut ++ [.store (sAt "t" 0) (bv 77)])) 0
+  = some (.arr (u8s [1, 2, 3, 4, 5, 6, 7, 8]))
+#guard cellOf (evalStmts est (appendOut ++ [.store (sAt "t" 0) (bv 77)])) 1
+  = some (.arr (u8s [77, 8, 9]))
+
+/-! ### Spread append of a sub-slice of the same array
+
+  Within capacity, `append(a[0:2], a[1:4]...)` writes `a[2:5]` from `a[1:4]`,
+  which overlap: the source is read whole before any write, so the result
+  is `1 2 2 3 4`, as gc's `memmove` gives, not `1 2 2 2 2`. -/
+
+def spreadIn : List GoStmt :=
+  bytes8 ++ [ .define "s" (sl "a" 0 2), .appendSpread (.var "t") (.var "s") (sl "a" 1 4) ]
+
+-- probe: `spreadIn t [1 2 2 3 4] 5 8 a [1 2 2 3 4 6 7 8]`.
+#guard elemsOf (evalStmts est spreadIn) "t" = some (u8s [1, 2, 2, 3, 4])
+#guard varOf (evalStmts est spreadIn) "t" = some (.hslice 0 [] 0 5 8)
+#guard cellOf (evalStmts est spreadIn) 0 = some (.arr (u8s [1, 2, 2, 3, 4, 6, 7, 8]))
+
+def spreadOut : List GoStmt :=
+  bytes8 ++ [ .define "s" (sl "a" 6 8), .appendSpread (.var "t") (.var "s") (sl "a" 0 3) ]
+
+-- probe: `spreadOut t [7 8 1 2 3] 5 gc cap 8 a [1 2 3 4 5 6 7 8]`; the
+-- model's `cap` is 5.
+#guard elemsOf (evalStmts est spreadOut) "t" = some (u8s [7, 8, 1, 2, 3])
+#guard varOf (evalStmts est spreadOut) "t" = some (.hslice 1 [] 0 5 5)
+#guard cellOf (evalStmts est spreadOut) 0 = some (.arr (u8s [1, 2, 3, 4, 5, 6, 7, 8]))
+
+/-! ### Appending nothing gives the slice itself -/
+
+def appendNone : List GoStmt :=
+  bytes8 ++
+  [ .define "s" (sl "a" 2 5), .appendSpread (.var "t") (.var "s") (sl "a" 0 0)
+  , .store (sAt "t" 0) (bv 99), .define "r" (.index (.var "s") (.lit 0)) ]
+
+-- probe: `appendNone t [99 4 5] 3 6 s[0] 99`.
+#guard elemsOf (evalStmts est appendNone) "t" = some (u8s [99, 4, 5])
+#guard varOf (evalStmts est appendNone) "t" = some (.hslice 0 [] 2 3 6)
+#guard varOf (evalStmts est appendNone) "r" = some (.u8 99)
+-- `append(s)`, with no values listed, means the same (not in the probe: `go
+-- vet` flags that call).
+#guard varOf (evalStmts est (bytes8 ++
+    [.define "s" (sl "a" 2 5), .appendTo (.var "t") (.var "s") []])) "t"
+  = some (.hslice 0 [] 2 3 6)
+
+/-! ### A `[]uint64` -/
+
+def appendU64 : List GoStmt :=
+  [ .define "b" (.newObj (.array 3 .uint64))
+  , .storeN [pAt "b" 0, pAt "b" 1, pAt "b" 2] [uv 5, uv 6, uv 7]
+  , .define "s" (sl "b" 0 1)
+  , .appendTo (.var "t") (.var "s") [.lit 100, .lit 200] ]
+
+-- probe: `appendU64 t [5 100 200] 3 3 b [5 100 200]`.
+#guard elemsOf (evalStmts est appendU64) "t" = some (u64s [5, 100, 200])
+#guard varOf (evalStmts est appendU64) "t" = some (.hslice 0 [] 0 3 3)
+#guard cellOf (evalStmts est appendU64) 0 = some (.arr (u64s [5, 100, 200]))
+
+/-! ### Two appends onto one grown slice: where the model differs from gc
+
+  `g := append(s, 3)` grows. gc gives `g` capacity 8, so `x := append(g, 4)`
+  and `y := append(g, 5)` both write `g`'s spare element in place, into one
+  array, and `x[3]` reads the later write, 5. The model gives `g` capacity
+  3, so each of `x` and `y` grows into a cell of its own and `x[3]` is 4.
+  The elements of `g`, and of `y`, agree with gc's. -/
+
+def afterGrowth : List GoStmt :=
+  [ .define "a" (.newObj (.array 2 .byte))
+  , .storeN [pAt "a" 0, pAt "a" 1] [bv 1, bv 2]
+  , .define "s" (sl "a" 0 2)
+  , .appendTo (.var "g") (.var "s") [.lit 3]
+  , .appendTo (.var "x") (.var "g") [.lit 4]
+  , .appendTo (.var "y") (.var "g") [.lit 5]
+  , .define "x3" (.index (.var "x") (.lit 3))
+  , .define "y3" (.index (.var "y") (.lit 3)) ]
+
+-- probe: `afterGrowth g [1 2 3] 3 gc cap 8 x[3] y[3] 5 5`.
+#guard elemsOf (evalStmts est afterGrowth) "g" = some (u8s [1, 2, 3])
+#guard varOf (evalStmts est afterGrowth) "g" = some (.hslice 1 [] 0 3 3)
+#guard varOf (evalStmts est afterGrowth) "y3" = some (.u8 5)
+-- THE MODEL DIFFERS HERE: gc prints 5, the model gives 4.
+#guard varOf (evalStmts est afterGrowth) "x3" = some (.u8 4)
+
+/-! ### Eight targets at once: a rotation, and swaps
+
+  `rot8`: `a, b, c, d, e, f, g, h = h, a, b, c, d, e, f, g` reads all eight
+  old values before any write, as SHA-512's round does; written one at a
+  time it would give all 8s. -/
+
+def abcdefgh : List String := ["a", "b", "c", "d", "e", "f", "g", "h"]
+
+def rot8 : List GoStmt :=
+  [ .defineN abcdefgh ((List.range 8).map fun i => uv (i + 1))
+  , .storeN (abcdefgh.map GoPlace.var)
+      (["h", "a", "b", "c", "d", "e", "f", "g"].map GoExpr.var) ]
+
+-- probe: `rot8 8 1 2 3 4 5 6 7`.
+#guard (abcdefgh.map fun x => varOf (evalStmts est rot8) x)
+  = (u64s [8, 1, 2, 3, 4, 5, 6, 7]).map some
+
+/-- `mixed8`: four slice elements reversed (two swaps), two locals swapped,
+    a sum of two old values, and an old element, all in one assignment. -/
+def mixed8 : List GoStmt :=
+  [ .define "arr" (.newObj (.array 4 .byte))
+  , .define "s" (sl "arr" 0 4)
+  , .storeN [sAt "s" 0, sAt "s" 1, sAt "s" 2, sAt "s" 3] [bv 1, bv 2, bv 3, bv 4]
+  , .defineN ["x", "y"] [iv 10, iv 20]
+  , .define "z" (iv 0)
+  , .varDecl "w" .byte
+  , .storeN [sAt "s" 0, sAt "s" 1, sAt "s" 2, sAt "s" 3, .var "x", .var "y", .var "z", .var "w"]
+      [ .index (.var "s") (.lit 3), .index (.var "s") (.lit 2), .index (.var "s") (.lit 1)
+      , .index (.var "s") (.lit 0), .var "y", .var "x", .bin .add (.var "x") (.var "y")
+      , .index (.var "s") (.lit 0) ] ]
+
+-- probe: `mixed8 s [4 3 2 1] x y z w 20 10 30 1`.
+#guard elemsOf (evalStmts est mixed8) "s" = some (u8s [4, 3, 2, 1])
+#guard (["x", "y", "z", "w"].map fun x => varOf (evalStmts est mixed8) x)
+  = [some (.i64 20), some (.i64 10), some (.i64 30), some (.u8 1)]
+-- probe: `mixed8 repeated x 2`: the writes are left to right, so the last
+-- one to a location wins.
+#guard varOf (evalStmts est (mixed8 ++ [.storeN [.var "x", .var "x"] [iv 1, iv 2]])) "x"
+  = some (.i64 2)
+
+-- `storeN` with two targets is `store2`: the same states.
+#guard (evalStmts est (mixed8 ++ [.storeN [sAt "s" 0, .var "x"] [.var "w", iv 7]])
+    matches .ok _)
+#guard elemsOf (evalStmts est (mixed8 ++ [.storeN [sAt "s" 0, sAt "s" 3]
+    [.index (.var "s") (.lit 3), .index (.var "s") (.lit 0)]])) "s"
+  = elemsOf (evalStmts est (mixed8 ++ [.store2 (sAt "s" 0) (sAt "s" 3)
+    (.index (.var "s") (.lit 3)) (.index (.var "s") (.lit 0))])) "s"
+#guard sEnvOf (evalStmts est (mixed8 ++ [.storeN [.var "x", .var "y"] [.var "y", .var "x"]]))
+  = sEnvOf (evalStmts est (mixed8 ++ [.store2 (.var "x") (.var "y") (.var "y") (.var "x")]))
+
+/-! ### Eight names at once, and `x, y := y, x` -/
+
+def def8 : List GoStmt :=
+  GoStmt.define "dig" (.newObj (.array 8 .uint64)) ::
+    ((List.range 8).map fun i => GoStmt.store (pAt "dig" i) (uv (10 * (i + 1)))) ++
+  [ .defineN abcdefgh ((List.range 8).map fun i => GoExpr.load (pAt "dig" i)) ]
+
+-- probe: `def8 10 20 30 40 50 60 70 80`.
+#guard (abcdefgh.map fun x => varOf (evalStmts est def8) x)
+  = (u64s [10, 20, 30, 40, 50, 60, 70, 80]).map some
+
+/-- `defSwap()`: in a branch, `x, y := y, x` declares new `x` and `y` from
+    the OLD values, crosswise; after the `if` the outer ones are back. -/
+def defSwap : List GoStmt :=
+  [ .defineN ["x", "y"] [iv 1, iv 2]
+  , .defineN ["rx", "ry"] [iv 0, iv 0]
+  , .ifElse (.bin .eq (.var "x") (.lit 1))
+      [ .defineN ["x", "y"] [.var "y", .var "x"]
+      , .storeN [.var "rx", .var "ry"] [.var "x", .var "y"] ] [] ]
+
+-- probe: `defSwap rx ry x y 2 1 1 2`.
+#guard sEnvOf (evalStmts est defSwap)
+  = some [("ry", .i64 1), ("rx", .i64 2), ("y", .i64 2), ("x", .i64 1)]
+
+/-! ### Refusals
+
+  Out of the fragment, or ill-typed: refused, never approximated. -/
+
+-- n-way assignment: lists of different lengths, no targets, an unbound
+-- target, a value of the wrong type, a bare constant, a frame pointer.
+#guard refused (evalStmts est (mixed8 ++ [.storeN [.var "x"] [iv 1, iv 2]]))
+#guard refused (evalStmts est (mixed8 ++ [.storeN [.var "x", .var "y"] [iv 1]]))
+#guard refused (evalStmts est [.storeN [] []])
+#guard refused (evalStmts est (mixed8 ++ [.storeN [.var "x", .var "nope"] [iv 1, iv 2]]))
+#guard refused (evalStmts est (mixed8 ++ [.storeN [.var "x", .var "w"] [iv 1, iv 2]]))
+#guard refused (evalStmts est (mixed8 ++ [.storeN [.var "x", .var "y"] [.lit 1, iv 2]]))
+#guard refused (evalStmts est (mixed8 ++ [.storeN [.var "x", .var "y"] [iv 1, .addr (.var "z")]]))
+-- n-way definition: a repeated name (Go: "repeated on left side of :="),
+-- lists of different lengths, no names, a bare constant, a frame pointer.
+#guard refused (evalStmts est [.defineN ["x", "x"] [iv 1, iv 2]])
+#guard refused (evalStmts est [.defineN ["x", "y"] [iv 1]])
+#guard refused (evalStmts est [.defineN [] []])
+#guard refused (evalStmts est [.defineN ["x", "y"] [.lit 1, iv 2]])
+#guard refused (evalStmts est (mixed8 ++ [.defineN ["p", "q"] [.addr (.var "z"), iv 1]]))
+-- `append` onto something that is not a heap slice, or spreading one.
+#guard refused (evalStmts est [.define "n" (iv 1), .appendTo (.var "t") (.var "n") []])
+#guard refused (evalStmts est (appendIn ++ [.appendSpread (.var "u") (.var "s") (.var "a")]))
+#guard refused (evalStmts { est with env := [("s", .sl ⟨0, 0, 2⟩)] }
+  [.appendTo (.var "t") (.var "s") [bv 1]])
+-- A value of the wrong type, a constant out of the element type's range,
+-- a frame pointer, a spread slice of another element type.
+#guard refused (evalStmts est (appendIn ++ [.appendTo (.var "u") (.var "s") [uv 1]]))
+#guard refused (evalStmts est (appendIn ++ [.appendTo (.var "u") (.var "s") [.lit 300]]))
+#guard refused (evalStmts est (appendIn ++ [.define "k" (iv 1),
+  .appendTo (.var "u") (.var "s") [.addr (.var "k")]]))
+#guard refused (evalStmts est (appendIn ++
+  [ .define "b" (.newObj (.array 3 .uint64)), .define "v" (sl "b" 0 3)
+  , .appendSpread (.var "u") (.var "s") (.var "v") ]))
+-- Over the empty array of `make([]byte, 0)` a bare constant has no element
+-- type to take, and is refused; a typed value is appended into a fresh cell.
+#guard refused (evalStmts est [.define "s" (.makeSlice .byte 0),
+  .appendTo (.var "t") (.var "s") [.lit 1]])
+#guard elemsOf (evalStmts est [.define "s" (.makeSlice .byte 0),
+  .appendTo (.var "t") (.var "s") [bv 1]]) "t" = some (u8s [1])
+-- The result written to a bound name of another type is refused.
+#guard refused (evalStmts est (appendIn ++ [.define "m" (iv 0),
+  .appendTo (.var "m") (.var "s") [bv 1]]))
+
+/-! ### Syntax and analysis -/
+
+#guard (GoStmt.appendTo (.var "t") (.var "s") [] == .appendSpread (.var "t") (.var "s") (.var "s"))
+  = false
+#guard (GoStmt.storeN [.var "a"] [.var "b"] == .storeN [.var "a"] [.var "b"]) = true
+#guard (GoStmt.storeN [.var "a"] [.var "b"] == .defineN ["a"] [.var "b"]) = false
+#guard GoStmt.assigned (.appendTo (.var "t") (.var "s") []) = ["t"]
+#guard GoStmt.assigned (.storeN [.var "a", sAt "s" 0, .var "b"] [iv 1, iv 2, iv 3]) = ["a", "b"]
+#guard GoStmt.assigned (.defineN ["a", "b"] [iv 1, iv 2]) = []
+#guard GoStmt.declared (.defineN ["a", "b"] [iv 1, iv 2]) = ["a", "b"]
+#guard GoStmt.declared (.appendSpread (.var "t") (.var "s") (.var "u")) = ["t"]
+#guard GoStmt.writesStore (.appendTo (sAt "s" 0) (.var "s") []) = true
+#guard GoStmt.writesIndirect (.storeN [.var "a", sAt "s" 0] [iv 1, iv 2]) = true
+#guard GoStmt.writesIndirect (.storeN [.var "a", .var "b"] [iv 1, iv 2]) = false
+-- A counted loop bounded by `len(s)` whose body appends to `s` is refused:
+-- the append rebinds `s`, so `len(s)` could move.
+#guard loopBoundSafe "i" (.len (.var "s")) [.appendTo (.var "s") (.var "s") [.lit 1]] = false
+#guard loopBoundSafe "i" (.var "n") [.storeN [.var "a", .var "n"] [iv 1, iv 2]] = false
+#guard GoStmt.isLoop (.storeN [] []) = false
+
+end AppendN
