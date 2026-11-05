@@ -634,6 +634,28 @@ THEOREMS=(
   "Go.Gate.Sha512Lower.mix_lower_eq"
   "Go.Gate.Sha512Lower.sumFrom_lower_eq"
   "Go.Gate.Sha512Lower.use_lower_eq"
+  # The SHA-512 word functions (Gate/Sha512Words.lean): the evaluator's
+  # bits.RotateLeft64(x, -n) is FIPS 180-4's ROTR n x for every word at each
+  # of the ten counts the block uses (one lemma for every count whose closed
+  # facts hold), and the block's Σ0, Σ1, σ0, σ1, Ch and Maj expressions are
+  # the reference's (Spec/SHA512.lean).
+  "Go.Gate.Sha512Words.rotR_of_countOk"
+  "Go.Gate.Sha512Words.rotR_eq_ROTR_1"
+  "Go.Gate.Sha512Words.rotR_eq_ROTR_8"
+  "Go.Gate.Sha512Words.rotR_eq_ROTR_14"
+  "Go.Gate.Sha512Words.rotR_eq_ROTR_18"
+  "Go.Gate.Sha512Words.rotR_eq_ROTR_19"
+  "Go.Gate.Sha512Words.rotR_eq_ROTR_28"
+  "Go.Gate.Sha512Words.rotR_eq_ROTR_34"
+  "Go.Gate.Sha512Words.rotR_eq_ROTR_39"
+  "Go.Gate.Sha512Words.rotR_eq_ROTR_41"
+  "Go.Gate.Sha512Words.rotR_eq_ROTR_61"
+  "Go.Gate.Sha512Words.bigSigma1_go"
+  "Go.Gate.Sha512Words.bigSigma0_go"
+  "Go.Gate.Sha512Words.sigma1_go"
+  "Go.Gate.Sha512Words.sigma0_go"
+  "Go.Gate.Sha512Words.ch_go"
+  "Go.Gate.Sha512Words.maj_go"
   # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
   # at every fuel. Paths, relocation and the fiat fragment (Compose/Paths.lean,
   # Compose/Reloc.lean): a fiat call from any state is the call from a small
