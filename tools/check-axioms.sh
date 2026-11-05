@@ -611,12 +611,18 @@ THEOREMS=(
   "Go.Gate.Bits.bitsMul64_source"
   # The calls SHA-512 makes outside its package (Gate/Sha512Deps.lean):
   # bits.RotateLeft64 and byteorder.BEPutUint64, lowered from the pinned
-  # sources and run by the evaluator as link functions (no built-in), give
-  # Go's formula for every input; a caller calling RotateLeft64 as a value
-  # with negative constant counts, and BEPutUint64 and the declared
-  # RecordApproved, lowers to the pinned trees.
+  # sources and run by the evaluator as link functions (no built-in).
+  # RotateLeft64 gives Go's formula (`rotateLeft64Go`) for every word and
+  # count. BEPutUint64 writes the eight big-endian bytes of every word into
+  # an eight-byte array of any contents (slice a[0:8]), and into a[1..9) of
+  # a ten-byte array of any contents (slice a[1:10]) leaving a[0] and a[9]
+  # unchanged; the lengths and offsets are fixed, the bytes arbitrary. A
+  # caller calling RotateLeft64 as a value with negative constant counts,
+  # and BEPutUint64 and the declared RecordApproved, lowers to the pinned
+  # trees.
   "Go.Gate.Sha512Deps.rotateLeft64_source"
   "Go.Gate.Sha512Deps.bePutUint64_source"
+  "Go.Gate.Sha512Deps.bePutUint64_window"
   "Go.Gate.Sha512Deps.sigma1_lower_eq"
   "Go.Gate.Sha512Deps.put_lower_eq"
   # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
