@@ -656,6 +656,24 @@ THEOREMS=(
   "Go.Gate.Sha512Words.sigma0_go"
   "Go.Gate.Sha512Words.ch_go"
   "Go.Gate.Sha512Words.maj_go"
+  # Loops with calls and loop fuel (Compose/LoopFold.lean): a counted loop
+  # under any `calls` and loop fuel is `iterate` of its step and, for a pure
+  # step, a fold; a condition loop is `iterCond` and, given a measure that the
+  # step lowers by one, the step applied `μ st` times when `μ st ≤ fuel` and
+  # `.outOfFuel` when `fuel < μ st`; the countdown loop is an instance of both.
+  "Go.Compose.forCount_iterate_calls"
+  "Go.Compose.forCount_pure_eq_foldl_calls"
+  "Go.Compose.forCond_iterCond"
+  "Go.Compose.repeat_succ_inner"
+  "Go.Compose.iterCond_zero"
+  "Go.Compose.iterCond_succ"
+  "Go.Compose.iterCond_pure_eq"
+  "Go.Compose.iterCond_pure_outOfFuel"
+  "Go.Compose.forCond_pure_eq"
+  "Go.Compose.cd_cond"
+  "Go.Compose.cd_step"
+  "Go.Compose.countdown_fold"
+  "Go.Compose.countdown_outOfFuel"
   # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
   # at every fuel. Paths, relocation and the fiat fragment (Compose/Paths.lean,
   # Compose/Reloc.lean): a fiat call from any state is the call from a small
