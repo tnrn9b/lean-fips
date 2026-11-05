@@ -172,6 +172,10 @@ inductive SExpr where
   /-- A string constant, as in `errors.New("…")`. The `go` grammar has no rule
       for one (DSLean has no string leaf); it is built directly. -/
   | str (s : String)
+  /-- A call whose last argument is spread, `f(a, xs...)`, as go/parser
+      reads a `CallExpr` with its `Ellipsis` set. Only `append(s, xs...)`
+      is lowered (`Go.lowerProgFn`); every other spread call is refused. -/
+  | callSpread (f : SExpr) (args : List SExpr)
   deriving Repr
 
 /-- A Go statement. `forCount` is `for i := 0; i < bound; i++ { body }`;
@@ -213,9 +217,28 @@ inductive SStmt where
   | brk (label : Option String)
   /-- `continue`, or `continue L` with a label. -/
   | cont (label : Option String)
-  /-- `if c { body }` with no `else`. The grammar produces it only for
-      `if c { break }`; `lower` refuses every other body. -/
+  /-- `if c { body }` with no `else`, for any body that is not a single
+      `return` with results (`ifReturn`) or a single `panic("msg")`
+      (`ifPanic`). Until the general `if` it was produced only for
+      `if c { break }`. -/
   | ifThen (c : SExpr) (body : List SStmt)
+  /-- `if c { t } else { e }`. An `else if` is the `else` block holding the
+      one inner `if` statement, as go/parser's `IfStmt.Else` holds it. -/
+  | ifElse (c : SExpr) (t e : List SStmt)
+  /-- `for c { body }`, the condition loop. -/
+  | forCond (c : SExpr) (body : List SStmt)
+  /-- `switch tag { clauses }` with no init statement. Each clause is a
+      `caseOf` or a `dflt`, in source order, as go/parser's `CaseClause`s.
+      `lower` refuses two `dflt`s and any other statement among them. -/
+  | switch (tag : SExpr) (clauses : List SStmt)
+  /-- A `case e1, e2, …: body` clause, inside a `switch` only. The grammar
+      first builds the head alone, with no body, and `mkSwitch` gathers each
+      clause's statements under it. -/
+  | caseOf (es : List SExpr) (body : List SStmt)
+  /-- A `default: body` clause, inside a `switch` only. -/
+  | dflt (body : List SStmt)
+  /-- `panic("msg")` as a statement, the message a string literal. -/
+  | panic (msg : String)
   deriving Repr
 
 /-! ### `DecidableEq SExpr`
@@ -343,6 +366,15 @@ def SExpr.eqDec : (a b : SExpr) → Decidable (a = b)
       case str s' =>
         exact decidable_of_iff (s = s')
           ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .callSpread f args, b => by
+      cases b
+      case callSpread f' args' =>
+        exact
+          match SExpr.eqDec f f', SExpr.eqDecList args args' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
+          | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
       all_goals exact isFalse nofun
 termination_by structural a => a
 
@@ -546,6 +578,57 @@ def SStmt.eqDec : (a b : SStmt) → Decidable (a = b)
           | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
           | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
           | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+      all_goals exact isFalse nofun
+  | .ifElse c t e, b => by
+      cases b
+      case ifElse c' t' e' =>
+        exact
+          match decEq c c', SStmt.eqDecList t t', SStmt.eqDecList e e' with
+          | isTrue h1, isTrue h2, isTrue h3 => isTrue (by subst h1 h2 h3; rfl)
+          | isFalse h, _, _ => isFalse (by intro e; injection e with e1 e2 e3; exact h e1)
+          | _, isFalse h, _ => isFalse (by intro e; injection e with e1 e2 e3; exact h e2)
+          | _, _, isFalse h => isFalse (by intro e; injection e with e1 e2 e3; exact h e3)
+      all_goals exact isFalse nofun
+  | .forCond c body, b => by
+      cases b
+      case forCond c' body' =>
+        exact
+          match decEq c c', SStmt.eqDecList body body' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
+          | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+      all_goals exact isFalse nofun
+  | .switch tag body, b => by
+      cases b
+      case switch tag' body' =>
+        exact
+          match decEq tag tag', SStmt.eqDecList body body' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
+          | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+      all_goals exact isFalse nofun
+  | .caseOf es body, b => by
+      cases b
+      case caseOf es' body' =>
+        exact
+          match decEq es es', SStmt.eqDecList body body' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
+          | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+      all_goals exact isFalse nofun
+  | .dflt body, b => by
+      cases b
+      case dflt body' =>
+        exact
+          match SStmt.eqDecList body body' with
+          | isTrue h => isTrue (by subst h; rfl)
+          | isFalse h => isFalse (by intro e; injection e with e1; exact h e1)
+      all_goals exact isFalse nofun
+  | .panic m, b => by
+      cases b
+      case panic m' =>
+        exact decidable_of_iff (m = m')
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
       all_goals exact isFalse nofun
 termination_by structural a => a
 

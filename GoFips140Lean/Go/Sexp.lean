@@ -23,7 +23,7 @@ import GoFips140Lean.Go.Surface
       expr ::= (lit N) | (ident "x") | (sel expr "f") | (call expr (expr ...))
              | (index expr expr) | (unop "op" expr) | (binop "op" expr expr)
              | (composite type-or-nil (elem ...)) | (addr expr) | (type type)
-             | (deref expr)
+             | (deref expr) | (callspread expr (expr ...))
       elem ::= (nil expr) | (expr expr)
       stmt ::= (vardecl "x" type) | (varspec ("x" ...) type (expr ...))
              | (const "x" expr) | (varinit "x" expr) | (tconst "x" type expr)
@@ -33,6 +33,10 @@ import GoFips140Lean.Go.Surface
              | (ifreturn expr (expr ...)) | (ifpanic expr "msg")
              | (forcount "i" expr (stmt ...)) | (forfrom "i" N expr (stmt ...))
              | (ret (expr ...))
+             | (ifthen expr (stmt ...)) | (ifelse expr (stmt ...) (stmt ...))
+             | (forcond expr (stmt ...)) | (panic "msg")
+             | (switch expr (clause ...))
+    clause ::= (case (expr ...) (stmt ...)) | (default (stmt ...))
 
   The declaration trees (`SSig`, `STypeDecl`) print in the same style, for
   the `#sig` and `#types` lines of the oracle:
@@ -317,6 +321,7 @@ def SExpr.toSexp : SExpr → String
       "(sliceexpr " ++ s.toSexp ++ " " ++ SExpr.keyToSexp lo ++ " " ++ SExpr.keyToSexp hi ++ ")"
   | .rangeOf e => "(range " ++ e.toSexp ++ ")"
   | .str s => "(str " ++ sexpQuote s ++ ")"
+  | .callSpread f args => "(callspread " ++ f.toSexp ++ " (" ++ SExpr.listItems args ++ "))"
 
 /-- Expressions separated by single spaces, unparenthesised. -/
 def SExpr.listItems : List SExpr → String
@@ -376,6 +381,14 @@ def SStmt.toSexp : SStmt → String
   | .brk l => "(break " ++ (match l with | none => "nil" | some l => sexpQuote l) ++ ")"
   | .cont l => "(continue " ++ (match l with | none => "nil" | some l => sexpQuote l) ++ ")"
   | .ifThen c body => "(ifthen " ++ c.toSexp ++ " (" ++ SStmt.listItems body ++ "))"
+  | .ifElse c t e =>
+      "(ifelse " ++ c.toSexp ++ " (" ++ SStmt.listItems t ++ ") (" ++ SStmt.listItems e ++ "))"
+  | .forCond c body => "(forcond " ++ c.toSexp ++ " (" ++ SStmt.listItems body ++ "))"
+  | .switch tag body => "(switch " ++ tag.toSexp ++ " (" ++ SStmt.listItems body ++ "))"
+  | .caseOf es body =>
+      "(case (" ++ SExpr.listItems es ++ ") (" ++ SStmt.listItems body ++ "))"
+  | .dflt body => "(default (" ++ SStmt.listItems body ++ "))"
+  | .panic m => "(panic " ++ sexpQuote m ++ ")"
 
 /-- The statements of a list, separated by single spaces, unparenthesised. -/
 def SStmt.listItems : List SStmt → String

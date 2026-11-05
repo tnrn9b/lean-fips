@@ -46,6 +46,20 @@ structure ExternalEquivalenceOptions where
   -- takes a node below the delimited floor of 60 when the closing `}`
   -- follows. Go's `for` body needs it, for a `;`-separated statement list.
   blockBody : Bool := false
+  -- GOFIPS: with `caseHead := true`, every category slot before the
+  -- pattern's first `":"` atom that is not inside a bracket pair is parsed
+  -- with `:` as a forbidden token (every token in force is cleared first,
+  -- as for a bracket-pair slot of a `bracketForbids := ":"` rule). Go's
+  -- `case e1, e2:` needs it: without it the keyed-element rule `k ":" v`
+  -- reads `e2: s` inside the case list and the rule then misses its `:`.
+  caseHead : Bool := false
+  -- GOFIPS: with `elseTail := true`, the pattern's last category slot must
+  -- not begin with `{` (Lean's `notFollowedBy`, then the slot as it was).
+  -- Go's `if c { t } else s` needs it: `s` is an `if` statement there, and a
+  -- block after `else` is the rule `… "else" "{" e "}"`; without it the slot
+  -- also reads the block `{ y = 2 }` as an elided composite literal, and
+  -- the two rules give an ambiguous (`choice`) parse.
+  elseTail : Bool := false
 deriving Inhabited, Repr
 declare_command_config_elab elabExternalEquivalenceOptions ExternalEquivalenceOptions
 

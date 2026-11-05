@@ -844,7 +844,13 @@ open Go.Surface
 #guard (fromExternal go "if x == y { return T{} }" : List SStmt)
   = [.ifReturn (.binop "==" (.ident "x") (.ident "y")) [.composite (some (.named none "T")) []]]
 
-/-- error: Syntax error in input: some (expected 'break', 'panic' or 'return') -/
+-- RE-PINNED with the general `if` (the three refusals below that name an
+-- `if`). Before: "some (expected 'break', 'panic' or 'return')", the old
+-- guard rules wanting their keyword after the `{`. Now the one `if` rule
+-- reads `if x == T` as the header and `{` as its block, which holds `}`
+-- where a statement is wanted: "some (expected go)". Still a parse failure,
+-- as go/parser's.
+/-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
 #check (fromExternal go "if x == T{} { return 1 }" : List SStmt)
 
@@ -852,11 +858,11 @@ open Go.Surface
 #guard_msgs(error) in
 #check (fromExternal go "for i := 0; i < T{}; i++ { n = n }" : List SStmt)
 
-/-- error: Syntax error in input: some (expected 'break', 'panic' or 'return') -/
+/-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
 #check (fromExternal go "if p == &T{} { return 1 }" : List SStmt)
 
-/-- error: Syntax error in input: some (expected 'break', 'panic' or 'return') -/
+/-- error: Syntax error in input: some (expected go) -/
 #guard_msgs(error) in
 #check (fromExternal go "if x == fiat.P256Element{} { return 1 }" : List SStmt)
 

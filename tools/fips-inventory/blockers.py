@@ -35,12 +35,18 @@ elements); assignment and `:=` with any number of targets; compound
 assignment; `x++` and `x--`; call statements; `var` with a type, a name list
 and values; `if c { return e... }` and `ConstantTimeCopy`'s one panic; the
 counted `for` with any number of statements; `return` with any number of
-results. It has no rule for `else`, an `if` init, any other `if` body, any
-other `for` form, `switch`/`select`, `range`, labels and branches, `defer`,
-`go`, closures, slicing, string and rune literals (but that one panic
-message), type assertions, local `const`, a type as a call argument (so
-`make([]byte, n)` and `[]byte(s)`), or an identifier that is a Lean keyword
-(`unsafe`). The grammar is the authority; update this copy when it grows.
+results. With the SHA-384/512 run it also parses the general `if` with any
+body, `else` and `else if`; `switch` with a tag, case lists and `default`;
+the condition loop `for c { … }`; `panic("msg")` as a statement; and the
+spread call `f(a, xs...)` (so `append(s, xs...)`). It has no rule for an
+`if` or `switch` init statement, a tagless or type `switch`, `fallthrough`,
+`select`, `for { }`, any other `for` form, labels, `goto`, `defer`, `go`,
+closures, string and rune literals (but panic messages), type assertions, a
+type as a call argument (so `make([]byte, n)` and `[]byte(s)`), or an
+identifier that is a Lean keyword (`unsafe`). The grammar is the authority;
+update this copy when it grows. (`range`, slicing, `break`/`continue` and
+local `const` parse since Phase 1; the copy below still counts them as gaps,
+and the measurement in the next paragraph predates both changes.)
 
 The copy is an approximation from the scanner's per-function features, not a
 parse. Measured on go1.24.7 against the real grammar (every purego body
@@ -122,8 +128,10 @@ def cats(f):
 R=[(f,cats(f)) for f in P]
 
 # The grammar's reach: see "THE PARSE GAPS" in the module docstring.
-PARSE_GAP_FEATURES={'else','else-if','if-init','if-general-body','switch','type-switch','select',
-                    'for-range','for-cond-only','for-infinite','for-3clause-noncounted','label',
+# `else`, `else-if`, `if-general-body`, `switch` and `for-cond-only` parse
+# since the SHA-384/512 run, and are no longer gaps.
+PARSE_GAP_FEATURES={'if-init','type-switch','select',
+                    'for-range','for-infinite','for-3clause-noncounted','label',
                     'defer','go-stmt','closure','slice-expr','rune-lit','type-assert','local-const'}
 PARSE_GAP_CALLS={'conv:slice-or-array-type','call:immediate-closure','builtin:make'}
 def parse_gaps(f):

@@ -3125,6 +3125,32 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      af6f2f69... 2026-11-04: the general `if`, `switch`, the
+#                   condition loop, n-way assignment and `append` lowered.
+#                   `lowerProgFn`/`lowerFn`: any `if` block but `if c {
+#                   break }` (still `brkIf`), with or without `else`, is
+#                   `ifElse`, the condition's calls lifted first; `for c`
+#                   is `forCond`, nothing lifted from its condition (a
+#                   condition that would need it is refused); `switch` is
+#                   an `ifElse` chain, cases in order, `default` last, clause
+#                   bodies outside any loop (a `break` there refused), a case
+#                   expression needing a lift refused, no case clause or two
+#                   `default`s refused; `panic("msg")` is `ifPanic` on
+#                   `true`; three or more targets are `storeN`; in a
+#                   program `x = append(…)`, `x := append(…)` (into a fresh
+#                   temporary, then declared) and `return append(…)` are
+#                   `appendTo`/`appendSpread`; `l = copy(…)` is `copyTo`
+#                   into `l`; a field or element is an assignment target
+#                   (`target` follows `splace`) and is sliced
+#                   (`d.x[n:]`); a bare `return` with a named result
+#                   redeclared is refused. `lower` refuses each new surface
+#                   form by name. The `x := e`, `l = e`, `return e` and
+#                   multi-name arms moved, unchanged, into functions of their
+#                   own (`defineOne`, `defineRest`, `assignOne`,
+#                   `assignRest`, `retOne`) so that `fstmt` stays as cheap to
+#                   unfold as before. Every function that lowered before
+#                   lowers to the same tree; every previously accepted text
+#                   has the tree it had. Before that:
 #   Lower.lean      e0c54d7f... 2026-11-04: arms for the new evaluated
 #                   forms `appendTo`, `appendSpread`, `storeN` and `defineN`:
 #                   `stmtReads` lists every place by its address and every
@@ -3266,7 +3292,7 @@ TRUSTED_SHA256=(
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "6a053ac9d37f974ae31fb4292c6c4ee09e4c50e703487d8f0b2c9add63b248e0  GoFips140Lean/Go/Analysis.lean"
   "2f8138648fe04d843bee86837cfc7b610e1e724b0ceba26591b134d31d67e17f  GoFips140Lean/Go/Program.lean"
-  "e0c54d7fe5cea1042fc50ef0e412398c198f63a7df24f0d4f573b30583862c54  GoFips140Lean/Go/Lower.lean"
+  "af6f2f6958759170e8bd182a364749e3023c6edcf20b5a5fc6042f87b980c467  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

@@ -131,7 +131,20 @@ def withForbiddenLBrace (p : Parser.Parser) : Parser.Parser := Parser.withForbid
 def withForbiddenColon (p : Parser.Parser) : Parser.Parser :=
   Parser.withoutForbidden (Parser.withForbidden ":" p)
 
+/-- GOFIPS (DSLean change 14): `notFollowedBy "{"`, then `p`, as a unary
+    parser for the alias table: a slot that must not begin with `{`. It
+    reads no token of its own and adds no node, so the slot's tree is
+    unchanged. -/
+def withoutLBraceStart (p : Parser.Parser) : Parser.Parser :=
+  Parser.notSymbol "{" >> p
+
 initialize
+  Parser.registerAlias `withoutLBraceStart ``withoutLBraceStart
+    (Parser.AliasValue.unary withoutLBraceStart) (info := { stackSz? := none })
+  PrettyPrinter.Formatter.registerAlias `withoutLBraceStart
+    (Parser.AliasValue.unary fun p => p)
+  PrettyPrinter.Parenthesizer.registerAlias `withoutLBraceStart
+    (Parser.AliasValue.unary fun p => p)
   Parser.registerAlias `withForbiddenLBrace ``withForbiddenLBrace
     (Parser.AliasValue.unary withForbiddenLBrace) (info := { stackSz? := none })
   PrettyPrinter.Formatter.registerAlias `withForbiddenLBrace
@@ -203,6 +216,12 @@ def insideBracketPair (syntaxPatterns : Array Syntax) (i : Nat) (colon : Bool :=
       `withoutForbidden`, or in `withForbiddenColon` when
       `options.bracketForbids` is `":"`. This is Go's rule that parentheses,
       brackets, argument lists and braces lift the header restriction;
+    * otherwise, with `options.elseTail`, the last category slot: wrapped in
+      `withoutLBraceStart` (GOFIPS, DSLean change 14: Go's `else s`, where
+      a `{` starts the other rule's block);
+    * otherwise, with `options.caseHead`, before the first `":"` atom:
+      wrapped in `withForbiddenColon` (GOFIPS, DSLean change 13: Go's
+      `case e1, e2:` list, which must not read the keyed element `e2: s`);
     * otherwise, with `options.header`, before the first `"{"` atom: wrapped
       in `withForbiddenLBrace`;
     * otherwise: unchanged, so the slot inherits whatever its context
@@ -218,6 +237,14 @@ def addForbiddenScopes (syntaxPatterns : Array Syntax) (options : ExternalEquiva
     | .node _ `Lean.Parser.Syntax.atom args => (args[0]?.bind (·.isStrLit?)) == some "{"
     | _ => false
   let firstBrace := (syntaxPatterns.findIdx? isLBrace).getD syntaxPatterns.size
+  let isColon : Syntax → Bool := fun
+    | .node _ `Lean.Parser.Syntax.atom args => (args[0]?.bind (·.isStrLit?)) == some ":"
+    | _ => false
+  let firstColon := (syntaxPatterns.findIdx? isColon).getD syntaxPatterns.size
+  let isCat : Syntax → Bool := fun
+    | .node _ `Lean.Parser.Syntax.cat _ => true
+    | _ => false
+  let lastCat := (syntaxPatterns.zipIdx.toList.filter (fun (p, _) => isCat p)).getLast?.map (·.2)
   let bracketAlias : Name := if options.bracketForbids == ":" then `withForbiddenColon else `withoutForbidden
   syntaxPatterns.zipIdx.map fun (p, i) =>
     match p with
@@ -226,6 +253,8 @@ def addForbiddenScopes (syntaxPatterns : Array Syntax) (options : ExternalEquiva
       if i == 0 || [.anonymous, `ident, `num, `str].contains catDecl.getId then p
       else if insideBracketPair syntaxPatterns i (options.bracketForbids == ":") then
         wrapInAlias bracketAlias p
+      else if options.elseTail && lastCat == some i then wrapInAlias `withoutLBraceStart p
+      else if options.caseHead && i < firstColon then wrapInAlias `withForbiddenColon p
       else if options.header && i < firstBrace then wrapInAlias `withForbiddenLBrace p
       else p
     | _ => p

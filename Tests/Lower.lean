@@ -1607,12 +1607,19 @@ def sliceVals : Except GoPanic (Option GoValue × State) → Option (List GoValu
 #guard lpRefusal sigInv (fromExternal go "for i := range v { continue }")
   = some ("cont", "continue (only break leaves a loop early)")
 -- An `if` block holding `break` beside another statement, and any other
--- `if` block (the grammar produces neither; built directly).
-#guard lpRefusal sigInv [.forRange "i" none (.ident "v")
-    [.ifThen (.binop "<" (.ident "i") (.lit 1)) [.assign [.ident "i"] [.lit 0], .brk none]]]
-  = some ("ifThen", "an `if` block that holds `break` beside other statements")
-#guard lpRefusal sigInv [.ifThen (.binop "<" (.lit 0) (.lit 1)) [.ret []]]
-  = some ("ifThen", "an `if` block other than `if c { break }`")
+-- `if` block. RE-PINNED with the general `if`. Before: both refused,
+-- "an `if` block that holds `break` beside other statements" and "an `if`
+-- block other than `if c { break }`". Now both are `ifElse` with no `else`,
+-- the `break` leaving the enclosing loop as in Go (the general `if`, the
+-- condition loop, … below).
+#guard (match lp sigInv [.forRange "i" none (.ident "v")
+    [.ifThen (.binop "<" (.ident "i") (.lit 1)) [.assign [.ident "i"] [.lit 0], .brk none]]] with
+  | .ok f => f.body == [.forRange "i" none (.var "v")
+      [.ifElse (.bin .lt (.var "i") (.lit 1)) [.assign "i" (.conv .int (.lit 0)), .brk] []]]
+  | .error _ => false)
+#guard (match lp sigInv [.ifThen (.binop "<" (.lit 0) (.lit 1)) [.ret []]] with
+  | .ok f => f.body == [.ifElse (.bin .lt (.lit 0) (.lit 1)) [.retVoid] []]
+  | .error _ => false)
 -- A loop bound whose name the body assigns (here by re-slicing it).
 #guard lpRefusal sigInv (fromExternal go "for i := 0; i < len(v)/2; i++ {\n    v = v[1:]\n}")
   = some ("forCount", "a loop body that assigns its counter or a variable its bound reads")
@@ -1629,8 +1636,13 @@ def sliceVals : Except GoPanic (Option GoValue × State) → Option (List GoValu
 #guard lpRefusal sigLow [.define ["s"] [.call (.ident "make") [.typeExpr (.slice (.basic "byte"))]],
     .ret [.lit 0]]
   = some ("call", "make other than make([]T, k)")
--- `append`.
-#guard lpRefusal sigInv (fromExternal go "v = append(v, 1)")
+-- `append`. RE-PINNED with `append`. Before: refused, "append (a slice
+-- that grows is not modelled)". Now `appendTo`, the constant given the
+-- element type; `append` used as a value is still refused with that detail.
+#guard (match lp sigInv (fromExternal go "v = append(v, 1)") with
+  | .ok f => f.body == [.appendTo (.var "v") (.var "v") [.conv .byte (.lit 1)]]
+  | .error _ => false)
+#guard lpRefusal sigInv (fromExternal go "takeB(append(v, 1))")
   = some ("call", "append (a slice that grows is not modelled)")
 -- `errors.New` with an argument that is not a constant string, and with one.
 #guard lpRefusal sigLow (fromExternal go "e := errors.New(c); return 0")
@@ -2497,5 +2509,370 @@ theorem p256AffinePointProjective_lower_eq :
   decide +kernel
 
 end Nistec
+
+/-! ## The general `if`, `switch`, the condition loop, n-way assignment and `append`
+
+`Go.lowerProgFn` on the forms the grammar gained for SHA-384/512's hashing
+path, in a miniature package `sh` shaped like crypto/internal/fips140/sha512
+(a digest with a buffer; `Reset` by a `switch` on the size, whose `default`
+panics; `Write` through the buffer, with named results and bare `return`s;
+`blk` consuming whole blocks in a condition loop, with n-way `:=` and `=`;
+`check` padding with an `if`/`else if`/`else`; `Sum` appending a copy's
+checksum with a spread `append`). It computes no hash. Each function is the
+Go text of the same function in tools/goprobe-lowering/main.go, and every
+expected value below is that program's output on go1.24.7, quoted beside it.
+The package is lowered, linked (`runPkgs`) and run, so the checks run the
+translations as well as pin them.
+
+`Sum` declares its checksum with `var hash [4]byte; hash = d0.check()`:
+the pinned `sha512.Digest.Sum` writes `hash := d0.checkSum()`, an array
+bound by `:=` and then sliced, which lowering does not move to the heap
+(only a `var`-declared array is), so that spelling is not translated yet. -/
+
+namespace Sh
+
+/-- `sh`'s one type, `D`, as declared. -/
+def declsSh : List STypeDecl :=
+  [fromExternal go_typedecl "type D struct { h [4]uint64; x [8]byte; nx int; len uint64; size int }"]
+def ttSh : TypeTable := typeTabled declsSh (by decide)
+
+def sigReset : SSig := fromExternal go_sig "func (d *D) Reset()"
+def sigNew : SSig := fromExternal go_sig "func New(size int) *D"
+def sigBlk : SSig := fromExternal go_sig "func (d *D) blk(p []byte)"
+def sigWrite : SSig := fromExternal go_sig "func (d *D) Write(p []byte) (nn int, err error)"
+def sigCheck : SSig := fromExternal go_sig "func (d *D) check() [4]byte"
+def sigSum : SSig := fromExternal go_sig "func (d *D) Sum(in []byte) []byte"
+def sigR1 : SSig := fromExternal go_sig "func r1() []byte"
+def sigR2a : SSig := fromExternal go_sig "func r2a() []byte"
+def sigR2b : SSig := fromExternal go_sig "func r2b() []byte"
+def sigR2len : SSig := fromExternal go_sig "func r2len() uint64"
+def sigR3 : SSig := fromExternal go_sig "func r3() uint64"
+def sigGrow : SSig := fromExternal go_sig "func grow() []byte"
+def sigSw : SSig := fromExternal go_sig "func sw() uint64"
+def sigWr0 : SSig := fromExternal go_sig "func wr0() int"
+def sigMix : SSig := fromExternal go_sig "func mix(a []byte, b []uint64) int"
+
+/-- `sh`'s signatures. -/
+def sigsSh : List SSig :=
+  [sigReset, sigNew, sigBlk, sigWrite, sigCheck, sigSum, sigR1, sigR2a, sigR2b, sigR2len, sigR3,
+   sigGrow, sigSw, sigWr0, sigMix]
+def stSh : SigTable := sigTabled ttSh sigsSh (by decide)
+/-- `sh`, its fields followed by name (`withTypes`). -/
+def pkSh : Pkg := ((pkgOfd ttSh sigsSh [] (by decide)).withTypes declsSh).withName "sh"
+
+/-- `lowerProgFn` in `sh`. -/
+def lp (sig : SSig) (body : List SStmt) : Except Refusal GoFunc := Go.lowerProgFn pkSh ttSh stSh sig body
+
+/-- `lp sig body` refuses with exactly this construct and detail. -/
+def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match lp sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+/-- `x := make([]T, k)`, built directly: the grammar does not parse a type
+    as a call argument. -/
+def mkMake (x t : String) (k : Nat) : SStmt :=
+  .define [x] [.call (.ident "make") [.typeExpr (.slice (.basic t)), .lit k]]
+
+def resetBody : List SStmt := fromExternal go "switch d.size {
+case 1:
+    d.h[0] = 10;
+    d.h[1] = 11;
+    d.h[2] = 12;
+    d.h[3] = 13;
+case 2, 3:
+    d.h[0] = 20;
+    d.h[1] = 21;
+    d.h[2] = 22;
+    d.h[3] = 23;
+default:
+    panic(\"unknown size\")
+};
+d.nx = 0;
+d.len = 0"
+def newBody : List SStmt := fromExternal go "d := &D{size: size};\nd.Reset();\nreturn d"
+def blkBody : List SStmt := fromExternal go "h0, h1, h2, h3 := d.h[0], d.h[1], d.h[2], d.h[3];
+for len(p) >= 8 {
+    a, b, c, e := h0, h1, h2, h3;
+    for i := 0; i < 8; i++ {
+        t := a*3 + uint64(p[i]);
+        a = b;
+        b = c;
+        c = e;
+        e = t
+    };
+    h0 += a;
+    h1 += b;
+    h2 += c;
+    h3 += e;
+    p = p[8:]
+};
+d.h[0], d.h[1], d.h[2], d.h[3] = h0, h1, h2, h3"
+def writeBody : List SStmt := fromExternal go "nn = len(p);
+if nn == 0 {
+    return
+};
+d.len += uint64(nn);
+if d.nx > 0 {
+    n := copy(d.x[d.nx:], p);
+    d.nx += n;
+    if d.nx == 8 {
+        d.blk(d.x[:]);
+        d.nx = 0
+    };
+    p = p[n:]
+};
+if len(p) >= 8 {
+    n := len(p) &^ 7;
+    d.blk(p[:n]);
+    p = p[n:]
+};
+if len(p) > 0 {
+    d.nx = copy(d.x[:], p)
+};
+return"
+def checkBody : List SStmt := fromExternal go "var t uint64;
+if d.len%8 < 4 {
+    t = 4 - d.len%8
+} else if d.len%8 == 4 {
+    t = 8
+} else {
+    t = 12 - d.len%8
+};
+var pad [16]byte;
+pad[0] = 0x80;
+d.Write(pad[:t]);
+var out [4]byte;
+out[0] = byte(d.h[0]);
+out[1] = byte(d.h[1]);
+out[2] = byte(d.h[2]);
+out[3] = byte(d.h[3]);
+return out"
+def sumBody : List SStmt := fromExternal go "d0 := new(D);
+*d0 = *d;
+var hash [4]byte;
+hash = d0.check();
+return append(in, hash[:d.size]...)"
+def r1Body : List SStmt :=
+  fromExternal go "d := New(1)" ++ [mkMake "p" "byte" 13] ++
+  fromExternal go "for i := 0; i < 13; i++ {
+    p[i] = byte(i * 7)
+};
+d.Write(p[:3]);
+d.Write(p[3:])" ++ [mkMake "out" "byte" 0] ++ fromExternal go "return d.Sum(out)"
+/-- The digest of size 3, sixteen bytes `1 … 16` written to it. -/
+def fill16 : List SStmt :=
+  fromExternal go "d := New(3)" ++ [mkMake "p" "byte" 16] ++
+  fromExternal go "for i := 0; i < 16; i++ {
+    p[i] = byte(i + 1)
+};
+d.Write(p)"
+def r2aBody : List SStmt := fill16 ++ [mkMake "out" "byte" 0] ++ fromExternal go "return d.Sum(out)"
+def r2bBody : List SStmt :=
+  fill16 ++ [mkMake "o1" "byte" 0] ++ (fromExternal go "d.Sum(o1)" : List SStmt) ++
+    [mkMake "o2" "byte" 0] ++ fromExternal go "return d.Sum(o2)"
+def r2lenBody : List SStmt :=
+  fill16 ++ [mkMake "out" "byte" 0] ++ fromExternal go "d.Sum(out);\nreturn d.len*100 + uint64(d.nx)"
+def r3Body : List SStmt := fromExternal go "New(9);\nreturn 1"
+def growBody : List SStmt :=
+  [mkMake "s" "byte" 4] ++ fromExternal go "x := s[:];
+if len(x) > 0 {
+    x := append(x[:1], 7, 8);
+    x[0] = 9
+};
+return append(x, 5)"
+def swBody : List SStmt := fromExternal go "a, b, c := uint64(1), uint64(2), uint64(3);
+a, b, c = b, c, a;
+return a*100 + b*10 + c"
+def wr0Body : List SStmt :=
+  fromExternal go "d := New(1)" ++ [mkMake "p" "byte" 0] ++ fromExternal go "nn, err := d.Write(p);
+if err != nil {
+    return 100
+};
+return nn"
+
+/-- Each function of `sh`: its key, signature and body. -/
+def fnsSh : List (String × SSig × List SStmt) :=
+  [("D.Reset", sigReset, resetBody), ("New", sigNew, newBody), ("D.blk", sigBlk, blkBody),
+   ("D.Write", sigWrite, writeBody), ("D.check", sigCheck, checkBody), ("D.Sum", sigSum, sumBody),
+   ("r1", sigR1, r1Body), ("r2a", sigR2a, r2aBody), ("r2b", sigR2b, r2bBody),
+   ("r2len", sigR2len, r2lenBody), ("r3", sigR3, r3Body), ("grow", sigGrow, growBody),
+   ("sw", sigSw, swBody), ("wr0", sigWr0, wr0Body)]
+
+-- Every function translates.
+#guard fnsSh.all fun (_, s, b) => (lp s b).isOk
+
+/-- `d.h[i]`, through the pointer `d`. -/
+def hAt (i : Nat) : GoPlace := .idx (.fld (.deref (.var "d")) "h") (.lit i)
+/-- `d.f` as a value. -/
+def dF (f : String) : GoExpr := .load (.fld (.deref (.var "d")) f)
+/-- The four stores of `Reset`'s case clause `k`. -/
+def resetStores (k : Nat) : List GoStmt :=
+  (List.range 4).map fun i => .store (hAt i) (.conv .uint64 (.lit (k + i)))
+
+-- `switch d.size { case 1: …; case 2, 3: …; default: panic(…) }` is an
+-- `ifElse` chain: the cases compared in order, the list `2, 3` one
+-- comparison each with the clause body repeated, the default last, its
+-- panic `ifPanic` on `true`.
+#guard (match lp sigReset resetBody with
+  | .ok f => f.body ==
+      [ .ifElse (.bin .eq (dF "size") (.lit 1)) (resetStores 10)
+          [ .ifElse (.bin .eq (dF "size") (.lit 2)) (resetStores 20)
+              [ .ifElse (.bin .eq (dF "size") (.lit 3)) (resetStores 20)
+                  [.ifPanic (.boolLit true) "unknown size"] ] ]
+      , .store (.fld (.deref (.var "d")) "nx") (.conv .int (.lit 0))
+      , .store (.fld (.deref (.var "d")) "len") (.conv .uint64 (.lit 0)) ]
+  | .error _ => false)
+
+-- `x := append(x[:1], 7, 8)` in an inner block appends into a fresh
+-- temporary and then declares `x` from it, shadowing the outer `x` rather
+-- than writing it; `return append(x, 5)` appends into another temporary.
+#guard (match lp sigGrow growBody with
+  | .ok f => f.body ==
+      [ .define "s" (.makeSlice .byte 4)
+      , .define "x" (.slice (.var "s") (.lit 0) (.len (.var "s")))
+      , .ifElse (.bin .gt (.len (.var "x")) (.lit 0))
+          [ .appendTo (.var "%t0") (.slice (.var "x") (.lit 0) (.lit 1))
+              [.conv .byte (.lit 7), .conv .byte (.lit 8)]
+          , .define "x" (.var "%t0")
+          , .store (.sliceIdx (.var "x") (.lit 0)) (.conv .byte (.lit 9)) ]
+          []
+      , .appendTo (.var "%t1") (.var "x") [.conv .byte (.lit 5)]
+      , .ret (.var "%t1") ]
+  | .error _ => false)
+
+-- `a, b, c = b, c, a` is one `storeN`, every value read before any write.
+#guard (match lp sigSw swBody with
+  | .ok f => (f.body.drop 3).take 1 ==
+      [.storeN [.var "a", .var "b", .var "c"] [.var "b", .var "c", .var "a"]]
+  | .error _ => false)
+
+-- `blk`: the condition loop keeps its condition whole, and the eight-way
+-- (here four-way) store into `d.h[i]` is one `storeN`.
+#guard (match lp sigBlk blkBody with
+  | .ok f =>
+      (match f.body.drop 4 with
+        | .forCond c _ :: _ => c == .bin .ge (.len (.var "p")) (.lit 8)
+        | _ => false) &&
+      f.body.getLast? == some (.storeN [hAt 0, hAt 1, hAt 2, hAt 3]
+        [.var "h0", .var "h1", .var "h2", .var "h3"])
+  | .error _ => false)
+
+-- `Write`: a bare `return` inside an `if` returns the named results; `d.nx =
+-- copy(d.x[:], p)` writes the count to the field; `d.x[d.nx:]` slices the
+-- buffer through the pointer.
+#guard (match lp sigWrite writeBody with
+  | .ok f =>
+      f.body.take 4 ==
+        [ .varDecl "nn" .int, .varDecl "err" .error, .assign "nn" (.len (.var "p"))
+        , .ifElse (.bin .eq (.var "nn") (.lit 0))
+            [.ret (.strctLit [("%r0", .var "nn"), ("%r1", .var "err")])] [] ] &&
+      (f.body.drop 7).take 1 ==
+        [ .ifElse (.bin .gt (.len (.var "p")) (.lit 0))
+            [.copyTo (some (.fld (.deref (.var "d")) "nx"))
+              (.slice (.addr (.fld (.deref (.var "d")) "x")) (.lit 0) (.lit 8)) (.var "p")] [] ]
+  | .error _ => false)
+
+/-! ### `sh`, linked and run -/
+
+/-- A translation's function, or the empty function when it refuses (each
+    is checked above to translate). -/
+def fnOf : Except Refusal GoFunc → GoFunc
+  | .ok f => f
+  | .error _ => { params := [], body := [] }
+
+/-- The program: `sh`. -/
+def pkgsSh : List GoPackage :=
+  [{ name := "sh", funcs := fnsSh.map fun (n, s, b) => (n, fnOf (lp s b)) }]
+
+/-- Run a function of `sh` from an empty state. -/
+def runF (f : String) : Except GoPanic (Option GoValue × State) :=
+  runPkgs pkgsSh 40 f [] { env := [], store := { arrays := fun _ => #[] } }
+
+/-- The value a run returned, if it returned. -/
+def resOf : Except GoPanic (Option GoValue × State) → Option GoValue
+  | .ok (v, _) => v
+  | .error _ => none
+
+/-- The elements of the heap slice a run returned. -/
+def sliceVals : Except GoPanic (Option GoValue × State) → Option (List GoValue)
+  | .ok (some (.hslice c path off len _), st) => readRange st c path off len
+  | _ => none
+
+-- probe: `r1 [252]` (size 1, thirteen bytes in two writes, through the
+-- buffer; `Sum` appends one byte onto an empty slice).
+#guard sliceVals (runF "sh.r1") == some [.u8 252]
+-- probe: `r2a [72 216 104]` (size 3, two whole blocks in one write).
+#guard sliceVals (runF "sh.r2a") == some [.u8 72, .u8 216, .u8 104]
+-- probe: `r2b [72 216 104]`: `Sum` twice on one digest gives the same.
+#guard sliceVals (runF "sh.r2b") == some [.u8 72, .u8 216, .u8 104]
+-- probe: `r2len 1600`: `Sum` leaves the digest as it was (len 16, nx 0).
+#guard resOf (runF "sh.r2len") == some (.u64 1600)
+-- probe: `r3 panic: unknown size`: the `default` clause's panic.
+#guard (match runF "sh.r3" with
+  | .error (.msg m) => m == "unknown size"
+  | _ => false)
+-- probe: `grow [9 7 8 0 5] 5`: the inner `x :=` shadows, writes through the
+-- shared array, and the outer `x` grows by one.
+#guard sliceVals (runF "sh.grow") == some [.u8 9, .u8 7, .u8 8, .u8 0, .u8 5]
+-- probe: `sw 231`.
+#guard resOf (runF "sh.sw") == some (.u64 231)
+-- probe: `wr0 0`: an empty write returns at once, `nn` 0 and `err` nil.
+#guard resOf (runF "sh.wr0") == some (.i64 0)
+
+/-! ### Refusals, one per reason -/
+
+-- A condition loop whose condition would need a call lifted: Go evaluates
+-- it before every iteration, so it is never lifted.
+#guard lpRefusal sigBlk (fromExternal go "for r3() > 0 {\n    p = p[1:]\n}")
+  = some ("forCond", "a call, new(T) or package variable in a loop condition (Go evaluates it before every iteration)")
+-- A case expression that would need a call lifted.
+#guard lpRefusal sigReset (fromExternal go "switch d.size {\ncase int(r3()):\n    d.nx = 1\n}")
+  = some ("switch", "a call, new(T) or package variable in a case expression (Go evaluates it only when no earlier case matched)")
+-- A switch with only a `default`, and one with two (built directly: the
+-- grammar parses them, and Go's type checker refuses the second).
+#guard lpRefusal sigReset (fromExternal go "switch d.size {\ndefault:\n    d.nx = 1\n}")
+  = some ("switch", "a switch with no case clause")
+#guard lpRefusal sigReset [.switch (.ident "x") [.caseOf [.lit 1] [], .dflt [], .dflt []]]
+  = some ("switch", "two default clauses")
+-- `break` in a case clause leaves the switch in Go, not the loop around it,
+-- so it is refused there, inside a loop too.
+#guard lpRefusal sigBlk (fromExternal go "for len(p) > 0 {\n    switch len(p) {\n    case 1:\n        break\n    };\n    p = p[1:]\n}")
+  = some ("brk", "break outside a loop")
+-- `fallthrough` is an identifier standing as a statement.
+#guard lpRefusal sigReset (fromExternal go "switch d.size {\ncase 1:\n    d.nx = 1;\n    fallthrough;\ncase 2:\n    d.nx = 2\n}")
+  = some ("rejectStmt", "a statement the grammar's builders refused: a `for` header that is not the counted loop, an expression statement that is not a call, a `:=` name that is not an identifier, a `var` type that is not a basic type name, or a `const` that is not `const x = e`")
+-- A clause head outside a switch (built directly; the grammar makes one
+-- from a stray `case`).
+#guard lpRefusal sigReset [.caseOf [.lit 1] []] = some ("caseOf", "a `case` clause outside a `switch`")
+#guard lpRefusal sigReset (fromExternal go "case 1:\nd.nx = 1")
+  = some ("caseOf", "a `case` clause outside a `switch`")
+-- A bare `return` where a named result is redeclared (Go: "result
+-- parameter nn not in scope at return").
+#guard lpRefusal sigWrite (fromExternal go "if len(p) > 0 {\n    nn := 1;\n    return\n};\nreturn")
+  = some ("ret", "a bare return where a named result is redeclared (Go refuses it: the result is not in scope)")
+-- `append` outside a program, and onto `make(…)` (which the evaluator would
+-- refuse for a listed element over an empty array): `make` is no value
+-- inside an expression, its type argument refused first.
+#guard (match Go.lowerFn ttSh stSh sigGrow growBody with
+  | .error r => r.construct == "define" && r.detail == "append outside a program (only a heap slice grows)"
+  | .ok _ => false)
+#guard lpRefusal sigGrow [.define ["x"] [.call (.ident "append")
+    [.call (.ident "make") [.typeExpr (.slice (.basic "byte")), .lit 0], .lit 1]], .ret [.ident "x"]]
+  = some ("typeExpr", "type in expression position")
+-- Spreading a slice of another element type, and a spread call of anything
+-- but `append`.
+#guard lpRefusal sigMix (fromExternal go "a = append(a, b...);\nreturn 0")
+  = some ("assign", "a slice of one element type where a slice of another is wanted")
+#guard lpRefusal sigMix (fromExternal go "a = mix2(a, b...);\nreturn 0")
+  = some ("callSpread", "a call with a spread argument (want `x = append(s, xs...)`, `x := append(s, xs...)` or `return append(s, xs...)`)")
+-- The blank identifier as a target of an n-way assignment.
+#guard lpRefusal sigSw (fromExternal go "a, b, c := uint64(1), uint64(2), uint64(3);\na, _, c = b, c, a;\nreturn a")
+  = some ("assign", "_ is not a parameter or a local")
+-- `l = copy(…)` into a target that is not an `int`.
+#guard lpRefusal sigMix (fromExternal go "var u uint64;\nu = copy(a, a);\nreturn 0")
+  = some ("assign", "copy's count assigned to a target that is not an int")
+
+end Sh
 
 end Tests.Lower

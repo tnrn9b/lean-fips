@@ -770,3 +770,110 @@ def t8Err (r : Option (Except GoPanic (Option GoValue))) : Option GoPanic :=
   = some (.u32 12)
 
 end LoopBlockBodies
+
+/-! ## The general `if`, `switch`, the condition loop, n-way assignment and `append`
+
+  The surface trees of the forms the grammar gained for SHA-384/512's
+  hashing path, each as go/parser reads it (the same texts are fixtures of
+  `tools/oracle-check.sh asts`, tools/oracle-fixtures/asts-fixtures.json).
+  `Tests/Lower.lean` ("The general `if`, `switch`, …") lowers and runs
+  them; `Tests/Rejection.lean` pins the near misses that stay refused. -/
+
+section GeneralControl
+open Go.Surface
+
+-- The guard bodies keep the trees they had before the general `if`: one
+-- `return` with results is `ifReturn`, one `panic("msg")` is `ifPanic`,
+-- `break` is `ifThen`.
+#guard (fromExternal go "if a < b { return x, y }" : List SStmt)
+  = [.ifReturn (.binop "<" (.ident "a") (.ident "b")) [.ident "x", .ident "y"]]
+#guard (fromExternal go "if a < b { panic(\"m\") }" : List SStmt)
+  = [.ifPanic (.binop "<" (.ident "a") (.ident "b")) "m"]
+#guard (fromExternal go "if a < b { break }" : List SStmt)
+  = [.ifThen (.binop "<" (.ident "a") (.ident "b")) [.brk none]]
+-- Any other body is `ifThen`, a bare `return` included.
+#guard (fromExternal go "if a { x = 1; y = 2 }" : List SStmt)
+  = [.ifThen (.ident "a") [.assign [.ident "x"] [.lit 1], .assign [.ident "y"] [.lit 2]]]
+#guard (fromExternal go "if a { return }" : List SStmt) = [.ifThen (.ident "a") [.ret []]]
+#guard (fromExternal go "if a { f(x) }" : List SStmt)
+  = [.ifThen (.ident "a") [.exprStmt (.call (.ident "f") [.ident "x"])]]
+-- `else` and `else if`, and a statement after the `if`.
+#guard (fromExternal go "if a < b {\n    x = 1\n} else {\n    y = 2\n};\nz = 3" : List SStmt)
+  = [.ifElse (.binop "<" (.ident "a") (.ident "b")) [.assign [.ident "x"] [.lit 1]]
+      [.assign [.ident "y"] [.lit 2]],
+     .assign [.ident "z"] [.lit 3]]
+#guard (fromExternal go "if a { x = 1 } else if b { return d } else { y = 2; z = 3 }" : List SStmt)
+  = [.ifElse (.ident "a") [.assign [.ident "x"] [.lit 1]]
+      [.ifElse (.ident "b") [.ret [.ident "d"]]
+        [.assign [.ident "y"] [.lit 2], .assign [.ident "z"] [.lit 3]]]]
+#guard (fromExternal go "if a { x = 1 } else if b { return d }" : List SStmt)
+  = [.ifElse (.ident "a") [.assign [.ident "x"] [.lit 1]] [.ifReturn (.ident "b") [.ident "d"]]]
+-- A one-statement `else` block is the block, not an elided composite
+-- (DSLean change 14).
+#guard (fromExternal go "if a { x = 1 } else { x = 2 }" : List SStmt)
+  = [.ifElse (.ident "a") [.assign [.ident "x"] [.lit 1]] [.assign [.ident "x"] [.lit 2]]]
+-- After `else`, a statement that is not an `if` gives `rejectStmt`.
+#guard (fromExternal go "if a { x = 1 } else return" : List SStmt) = [Go.Surface.rejectStmt]
+
+-- `for c { body }`.
+#guard (fromExternal go "for len(p) >= chunk { p = p[chunk:] }" : List SStmt)
+  = [.forCond (.binop ">=" (.call (.ident "len") [.ident "p"]) (.ident "chunk"))
+      [.assign [.ident "p"] [.sliceExpr (.ident "p") (some (.ident "chunk")) none]]]
+-- The range and counted loops are as before.
+#guard (fromExternal go "for i := range x { y = i }" : List SStmt)
+  = [.forRange "i" none (.ident "x") [.assign [.ident "y"] [.ident "i"]]]
+
+-- `switch`: the clauses in order, each its expressions and statements; a
+-- clause with no statement; `default` anywhere.
+#guard (fromExternal go "switch d.size {\ncase 1:\n    x = 1;\n    y = 2;\ncase 2, 3:\n    x = 3;\ndefault:\n    panic(\"unknown size\")\n};\nd.nx = 0" : List SStmt)
+  = [.switch (.sel (.ident "d") "size")
+      [.caseOf [.lit 1] [.assign [.ident "x"] [.lit 1], .assign [.ident "y"] [.lit 2]],
+       .caseOf [.lit 2, .lit 3] [.assign [.ident "x"] [.lit 3]],
+       .dflt [.panic "unknown size"]],
+     .assign [.sel (.ident "d") "nx"] [.lit 0]]
+#guard (fromExternal go "switch x {\ncase 1:\ncase 2:\n    y = 1\n}" : List SStmt)
+  = [.switch (.ident "x") [.caseOf [.lit 1] [], .caseOf [.lit 2] [.assign [.ident "y"] [.lit 1]]]]
+#guard (fromExternal go "switch x {\ndefault:\n    y = 0;\ncase 1:\n    y = 1\n}" : List SStmt)
+  = [.switch (.ident "x") [.dflt [.assign [.ident "y"] [.lit 0]], .caseOf [.lit 1] [.assign [.ident "y"] [.lit 1]]]]
+#guard (fromExternal go "switch x {\ncase 1:\n    y = 1;\ndefault:\n}" : List SStmt)
+  = [.switch (.ident "x") [.caseOf [.lit 1] [.assign [.ident "y"] [.lit 1]], .dflt []]]
+-- A statement before the first clause gives `rejectStmt`.
+#guard (fromExternal go "switch x {\ny = 0;\ncase 1:\n    y = 1\n}" : List SStmt) = [Go.Surface.rejectStmt]
+-- `panic("msg")` alone.
+#guard (fromExternal go "panic(\"boom\")" : List SStmt) = [.panic "boom"]
+
+-- n-way `:=` and `=`, and the keyed `&T{f: v}`.
+#guard (fromExternal go "a, b, c := e1, e2, e3" : List SStmt)
+  = [.define ["a", "b", "c"] [.ident "e1", .ident "e2", .ident "e3"]]
+#guard (fromExternal go "a, b, c = e1, e2, e3" : List SStmt)
+  = [.assign [.ident "a", .ident "b", .ident "c"] [.ident "e1", .ident "e2", .ident "e3"]]
+#guard (fromExternal go "d := &Digest{size: size512}" : List SStmt)
+  = [.define ["d"] [.addrOf (.composite (some (.named none "Digest")) [(some (.ident "size"), .ident "size512")])]]
+
+-- `append`, listed and spread.
+#guard (fromExternal go "x = append(s, x, y)" : List SStmt)
+  = [.assign [.ident "x"] [.call (.ident "append") [.ident "s", .ident "x", .ident "y"]]]
+#guard (fromExternal go "return append(in, hash[:d.size]...)" : List SStmt)
+  = [.ret [.callSpread (.ident "append")
+      [.ident "in", .sliceExpr (.ident "hash") none (some (.sel (.ident "d") "size"))]]]
+#guard (fromExternal go "f(a, xs...)" : List SStmt)
+  = [SStmt.exprStmt (.callSpread (.ident "f") [.ident "a", .ident "xs"])]
+
+-- Named results with a bare `return`: the signature and the body.
+#guard (fromExternal go_sig "func (d *Digest) Write(p []byte) (nn int, err error)" : SSig).namedResults
+  = [{ names := ["nn"], ty := .basic "int" }, { names := ["err"], ty := .named none "error" }]
+#guard (fromExternal go "nn = len(p);\nif nn == 0 {\n    return\n};\nreturn" : List SStmt)
+  = [.assign [.ident "nn"] [.call (.ident "len") [.ident "p"]],
+     .ifThen (.binop "==" (.ident "nn") (.lit 0)) [.ret []], .ret []]
+-- `in` as a parameter name, as `Sum(in []byte)` declares it.
+#guard (fromExternal go_sig "func (d *Digest) Sum(in []byte) []byte" : SSig).params
+  = [{ names := ["in"], ty := .slice (.basic "byte") }]
+
+-- `lower`, which knows no names in scope, refuses each new form by name;
+-- `lowerFn` and `lowerProgFn` translate them (Tests/Lower.lean).
+#guard GoTest.ls (fromExternal go "if a { x = 1 } else { x = 2 }") = [Go.rejectStmt]
+#guard GoTest.ls (fromExternal go "for a { x = 1 }") = [Go.rejectStmt]
+#guard GoTest.ls (fromExternal go "switch x {\ncase 1:\n    y = 1\n}") = [Go.rejectStmt]
+#guard GoTest.ls (fromExternal go "panic(\"boom\")") = [Go.rejectStmt]
+
+end GeneralControl

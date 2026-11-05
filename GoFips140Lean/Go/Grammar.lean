@@ -898,19 +898,78 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- (`y { return 1 }` read as a literal of type `y`), which breaks the
   -- derived `constant_time.go` guards. See NOTES.md, "Forbidden-token
   -- scopes".
-  "if" c "{" "return" e "}" <==> Go.Surface.mkIfReturn c e
-    ; (precedence := stmtLevel) (header := true)
+  --
+  -- **The general `if`.** The two guard rules above, `"if" c "{" "return" e
+  -- "}"` and `"if" c "{" "panic" "(" m ")" "}"`, and `if c { break }` below
+  -- were replaced by ONE rule whose body is a statement list, with a
+  -- block-body slot as the `for` rule's. They could not stay beside it: on
+  -- `if c { return e }` both would succeed over the same text, an ambiguous
+  -- (`choice`) parse. Its builder, `Go.Surface.mkIf`, gives each body the
+  -- tree the old rule gave it (a single `return` with results is `ifReturn`,
+  -- a single `panic("msg")` is `ifPanic`, `break` and every other body
+  -- `ifThen`), so no previously accepted text has a new tree. An `else`
+  -- block is `ifElse`; `else if` is the `else` rule whose last slot takes
+  -- one `if` statement (`Go.Surface.mkElseIf`, which gives `rejectStmt` for
+  -- any other statement there). That slot may not begin with `{`
+  -- (`elseTail := true`, DSLean change 14, `-- GOFIPS`): without it the slot
+  -- also reads a one-statement block `{ y = 2 }` as an elided composite
+  -- literal, beside the block rule, an ambiguous (`choice`) parse
+  -- (measured). `header` as before: the condition is parsed
+  -- with `{` forbidden. An `if` with an init statement, `if x := f(); c {`,
+  -- fails to parse: the condition slot is delimited and takes no sequencing
+  -- node (59), so the rule stops at the `;` wanting `{`. An empty block
+  -- `{ }` has no rule, as for the loops. `lower` refuses `ifThen` and
+  -- `ifElse`; `lowerFn` translates them (`GoStmt.ifElse`).
+  "if" c "{" body "}" <==> Go.Surface.mkIf c body
+    ; (precedence := stmtLevel) (header := true) (blockBody := true)
+  "if" c "{" t "}" "else" "{" e "}" <==> Go.Surface.mkIfElse c t e
+    ; (precedence := stmtLevel) (header := true) (blockBody := true)
+  "if" c "{" t "}" "else" s <==> Go.Surface.mkElseIf c t s
+    ; (precedence := stmtLevel) (header := true) (blockBody := true) (elseTail := true)
 
-  -- The panic message is a string literal, read by DSLean's string-literal
-  -- leaf (`stringCast`, DSLean change 12) as a `Go.Surface.PanicMsg`, which
-  -- only this slot accepts: a string anywhere else fails to elaborate, since
-  -- `GoExpr` has no string. A literal with a backslash escape is refused
-  -- (Lean's escapes and Go's differ). Until DSLean change 12 each admitted
-  -- message was spelled out as atoms (`"(\"subtle:" "slices" …`), which made
-  -- every word of it a keyword of this category; no word is reserved now.
-  -- See NOTES.md.
-  "if" c "{" "panic" "(" m ")" "}" <==> Go.Surface.mkIfPanic c m
-    ; (precedence := stmtLevel) (header := true)
+  -- `panic("msg")` as a statement, which `mkIf` makes the guard `ifPanic`
+  -- when it is an `if` body's one statement. The message is a string
+  -- literal, read by DSLean's string-literal leaf (`stringCast`, DSLean
+  -- change 12) as a `Go.Surface.PanicMsg`, which only this slot accepts: a
+  -- string anywhere else fails to elaborate, since `GoExpr` has no string. A
+  -- literal with a backslash escape is refused (Lean's escapes and Go's
+  -- differ). Until DSLean change 12 each admitted message was spelled out as
+  -- atoms (`"(\"subtle:" "slices" …`), which made every word of it a keyword
+  -- of this category; no word is reserved now. See NOTES.md. `panic` is an
+  -- atom, so `panic(x)` is never a call.
+  "panic" "(" m ")" <==> Go.Surface.mkPanic m ; (precedence := stmtLevel)
+
+  -- `switch tag { case e1, e2: …; default: … }`. The clauses are statements
+  -- of their own: `case es: s` is the clause head followed by its first
+  -- statement, and the clause's later statements follow in the switch body,
+  -- `;`-separated as Go's semicolon rule writes them, so the body parses as
+  -- a flat list of heads and statements, and `Go.Surface.mkSwitch` gathers
+  -- each clause's statements under its head (`mkCase`, `mkDefault`,
+  -- `splitClauses`), giving go/parser's clauses. A clause with no statement is
+  -- the rule without `s`. The case list is parsed with `:` forbidden
+  -- (`caseHead := true`, DSLean change 13, `-- GOFIPS`), so the
+  -- keyed-element rule is not tried there; a slice expression `x[a:b]` in a
+  -- case list fails to parse for the same reason. The tag slot is delimited:
+  -- `switch x := f(); x {`, an init statement, fails to parse at the `;`,
+  -- and `switch x := f() {` fails to elaborate (the tag must be an
+  -- expression). A switch with no tag has no rule. `fallthrough` has no rule:
+  -- it is an identifier standing as a statement, `rejectStmt`. `header` and
+  -- `blockBody` as on the `for` rule.
+  "switch" x "{" body "}" <==> Go.Surface.mkSwitch x body
+    ; (precedence := stmtLevel) (header := true) (blockBody := true)
+  "case" es ":" s <==> Go.Surface.mkCase es s ; (precedence := stmtLevel) (caseHead := true)
+  "case" es ":" <==> Go.Surface.mkCase0 es ; (precedence := stmtLevel) (caseHead := true)
+  "default" ":" s <==> Go.Surface.mkDefault s ; (precedence := stmtLevel)
+  "default" ":" <==> [Go.Surface.SStmt.dflt []] ; (precedence := stmtLevel)
+
+  -- `f(a, xs...)`, a call whose last argument is spread
+  -- (`Go.Surface.SExpr.callSpread`), for `append(s, xs...)`. The argument
+  -- slot is not a bracket pair (`...` closes it, not `)`), so it does not
+  -- lift a header's `{` restriction. The target is the constructor itself,
+  -- as the call rule's is, so a spread call standing alone is a statement
+  -- (`CoeDep`, `Go/StmtBuilders.lean`).
+  f "(" args "..." ")" <==> Go.Surface.SExpr.callSpread f (Go.Surface.CallArgs.callArgs args)
+    ; (precedence := primaryLevel)
 
   -- `for init ; cond ; post { body }`. The three clauses are parsed
   -- generically and checked by `Go.Surface.mkForCount`, because DSLean rejects a
@@ -954,7 +1013,13 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- `;` (the sequencing node, 59, is below the slot's floor of 60) and the
   -- rule then fails wanting `{`, and on a range header the rule above fails
   -- wanting `;`. `header` and `blockBody` as on the rule above.
-  "for" h "{" body "}" <==> Go.Surface.mkForRange h body
+  --
+  -- Since the condition loop, the rule's target is `Go.Surface.mkFor`: a
+  -- header that is a statement list is read by `mkForRange` as before, and
+  -- a header that is an expression is the condition of `for c { body }`
+  -- (`SStmt.forCond`), which until then gave `rejectStmt`. `for { }` has no
+  -- rule (the header slot cannot be empty).
+  "for" h "{" body "}" <==> Go.Surface.mkFor h body
     ; (precedence := stmtLevel) (header := true) (blockBody := true)
 
   -- `break` and `continue`, each with an optional label, and the
@@ -969,8 +1034,8 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   "break" l <==> Go.Surface.mkBreakLabel l ; (precedence := stmtLevel)
   "continue" <==> [Go.Surface.SStmt.cont none] ; (precedence := stmtLevel)
   "continue" l <==> Go.Surface.mkContLabel l ; (precedence := stmtLevel)
-  "if" c "{" "break" "}" <==> [Go.Surface.SStmt.ifThen c [Go.Surface.SStmt.brk none]]
-    ; (precedence := stmtLevel) (header := true)
+  -- `if c { break }` had a rule of its own here until the general `if`
+  -- above, which gives it the same tree, `ifThen c [brk none]`.
 
   -- Sequencing: the LOOSEST rule in the table, which is what makes a
   -- statement list flat rather than right-nested.
@@ -1065,6 +1130,11 @@ external go_sig (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SE
 
   -- `x T`: a parameter or the receiver (`Go.Surface.nameType`).
   x t <==> Go.Surface.nameType x t ; (precedence := paramLevel)
+
+  -- `in` as a parameter name, as in `go`: `sha512.Digest.Sum(in []byte)`
+  -- names its parameter `in`, a keyword to Lean's tokenizer, which never
+  -- hands it to `identCast`.
+  "in" <==> Go.Surface.SExpr.ident "in"
 
   -- `x ...T`: a variadic parameter, as `checkInitialized(points ...*Point)`
   -- declares (`Go.Surface.varParam`). It has no `ParamLeft` instance, so

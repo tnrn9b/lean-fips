@@ -1186,46 +1186,80 @@ func (c *converter) stmt(s ast.Stmt) string {
 				c.expr(s.Rhs[0]) + ")"
 		}
 	case *ast.IfStmt:
-		if s.Init != nil || s.Else != nil {
-			c.refuse(s, "if with an init or an else")
+		// The general `if`, as Go.Surface.mkIf, mkIfElse and mkElseIf build
+		// it: with no `else`, a body that is one `return` with results is
+		// (ifreturn ...), one `panic("msg")` is (ifpanic ...), and any other
+		// body is (ifthen c (stmts)); with an `else` block or an `else if`,
+		// (ifelse c (stmts) (stmts)), the `else if` being the one inner `if`.
+		// An init statement and an empty block are refused, as the grammar
+		// has no rule for them.
+		if s.Init != nil {
+			c.refuse(s, "if with an init statement")
 		}
-		if len(s.Body.List) != 1 {
-			c.refuse(s, "if body (want exactly one statement)")
+		if len(s.Body.List) == 0 {
+			c.refuse(s, "if with an empty block")
 		}
 		cond := c.expr(s.Cond)
-		switch b := s.Body.List[0].(type) {
-		case *ast.BranchStmt:
-			// `if c { break }`, as Go.Surface.SStmt.ifThen holds it; a label,
-			// `continue` and any other branch are refused, as the grammar
-			// has no rule for them in an if.
-			if b.Tok != token.BREAK || b.Label != nil {
-				c.refuse(b, "branch in an if (want `if c { break }`)")
+		if s.Else != nil {
+			switch e := s.Else.(type) {
+			case *ast.BlockStmt:
+				if len(e.List) == 0 {
+					c.refuse(e, "else with an empty block")
+				}
+				return "(ifelse " + cond + " " + c.stmts(s.Body.List) + " " + c.stmts(e.List) + ")"
+			case *ast.IfStmt:
+				return "(ifelse " + cond + " " + c.stmts(s.Body.List) + " (" + c.stmt(e) + "))"
+			default:
+				c.refuse(s.Else, fmt.Sprintf("else %T", s.Else))
 			}
-			return "(ifthen " + cond + " ((break nil)))"
-		case *ast.ReturnStmt:
-			if len(b.Results) == 0 {
-				c.refuse(b, "return in an if (want at least one result)")
-			}
-			return "(ifreturn " + cond + " " + c.exprs(b.Results) + ")"
-		case *ast.ExprStmt:
-			call, ok := b.X.(*ast.CallExpr)
-			if ok {
-				if id, isId := call.Fun.(*ast.Ident); isId && id.Name == "panic" &&
-					len(call.Args) == 1 && !call.Ellipsis.IsValid() {
-					if lit, isLit := call.Args[0].(*ast.BasicLit); isLit && lit.Kind == token.STRING {
-						msg, err := strconv.Unquote(lit.Value)
-						if err != nil {
-							c.refuse(lit, "string literal: "+err.Error())
-						}
-						return "(ifpanic " + cond + " " + quote(msg) + ")"
-					}
+		}
+		if len(s.Body.List) == 1 {
+			switch b := s.Body.List[0].(type) {
+			case *ast.ReturnStmt:
+				if len(b.Results) > 0 {
+					return "(ifreturn " + cond + " " + c.exprs(b.Results) + ")"
+				}
+			case *ast.ExprStmt:
+				if msg, ok := c.panicMsg(b); ok {
+					return "(ifpanic " + cond + " " + quote(msg) + ")"
 				}
 			}
-			c.refuse(b, "statement in an if (want return or panic(\"msg\"))")
-		default:
-			c.refuse(b, fmt.Sprintf("statement %T in an if", b))
 		}
+		return "(ifthen " + cond + " " + c.stmts(s.Body.List) + ")"
+	case *ast.SwitchStmt:
+		// `switch tag { case …: …; default: … }`, as Go.Surface.mkSwitch
+		// builds it: each clause (case (exprs) (stmts)) or (default (stmts)),
+		// in source order. An init statement and a switch with no tag are
+		// refused, as the grammar has no rule for them; `fallthrough` is
+		// refused by the branch case below.
+		if s.Init != nil {
+			c.refuse(s, "switch with an init statement")
+		}
+		if s.Tag == nil {
+			c.refuse(s, "switch with no tag")
+		}
+		parts := make([]string, 0, len(s.Body.List))
+		for _, cl := range s.Body.List {
+			cc := cl.(*ast.CaseClause)
+			if cc.List == nil {
+				parts = append(parts, "(default "+c.stmts(cc.Body)+")")
+			} else {
+				parts = append(parts, "(case "+c.exprs(cc.List)+" "+c.stmts(cc.Body)+")")
+			}
+		}
+		return "(switch " + c.expr(s.Tag) + " (" + strings.Join(parts, " ") + "))"
 	case *ast.ForStmt:
+		// `for c { body }`, the condition loop (Go.Surface.SStmt.forCond).
+		// `for { }` is refused, as the grammar has no rule for it.
+		if s.Init == nil && s.Post == nil {
+			if s.Cond == nil {
+				c.refuse(s, "for with no condition")
+			}
+			if len(s.Body.List) == 0 {
+				c.refuse(s, "for with an empty block")
+			}
+			return "(forcond " + c.expr(s.Cond) + " " + c.stmts(s.Body.List) + ")"
+		}
 		init, ok := s.Init.(*ast.AssignStmt)
 		if !ok || init.Tok != token.DEFINE || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
 			c.refuse(s, "for (want `for i := 0; i < b; i++`)")
@@ -1284,6 +1318,10 @@ func (c *converter) stmt(s ast.Stmt) string {
 	case *ast.IncDecStmt:
 		return "(incdec " + c.expr(s.X) + " " + quote(s.Tok.String()) + ")"
 	case *ast.ExprStmt:
+		// `panic("msg")` is (panic "msg"), as Go.Surface.mkPanic builds it.
+		if msg, ok := c.panicMsg(s); ok {
+			return "(panic " + quote(msg) + ")"
+		}
 		// go/parser accepts any expression as a statement; the type checker
 		// refuses all but calls and receives, and the grammar admits a call
 		// only (Go.Surface.exprStmts).
@@ -1294,6 +1332,29 @@ func (c *converter) stmt(s ast.Stmt) string {
 	}
 	c.refuse(s, fmt.Sprintf("statement %T", s))
 	return ""
+}
+
+// panicMsg reports whether the statement is `panic("msg")` with a string
+// literal, and its message. `panic` is an atom of the grammar, so a call of
+// it with any other argument has no rule.
+func (c *converter) panicMsg(s *ast.ExprStmt) (string, bool) {
+	call, ok := s.X.(*ast.CallExpr)
+	if !ok {
+		return "", false
+	}
+	id, isId := call.Fun.(*ast.Ident)
+	if !isId || id.Name != "panic" || len(call.Args) != 1 || call.Ellipsis.IsValid() {
+		return "", false
+	}
+	lit, isLit := call.Args[0].(*ast.BasicLit)
+	if !isLit || lit.Kind != token.STRING {
+		c.refuse(call, "panic with an argument that is not a string literal")
+	}
+	msg, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		c.refuse(lit, "string literal: "+err.Error())
+	}
+	return msg, true
 }
 
 // isTypeE reports whether e is a type with no expression reading, as
@@ -1359,10 +1420,11 @@ func (c *converter) expr(e ast.Expr) string {
 		return "(binop " + quote(e.Op.String()) + " " + c.expr(e.X) + " " + c.expr(e.Y) + ")"
 	case *ast.CallExpr:
 		// A call of any function expression and any arity, as the grammar
-		// parses it; a conversion is a call, as go/parser reads it. Only the
-		// variadic spread `f(xs...)` has no rule.
+		// parses it; a conversion is a call, as go/parser reads it. A call
+		// whose last argument is spread, `f(a, xs...)`, is (callspread ...),
+		// as Go.Surface.mkCallSpread builds it.
 		if e.Ellipsis.IsValid() {
-			c.refuse(e, "call with a ... argument")
+			return "(callspread " + c.expr(e.Fun) + " " + c.exprs(e.Args) + ")"
 		}
 		if id, ok := e.Fun.(*ast.Ident); ok {
 			if nw, ok := c.renames[id.Name]; ok {

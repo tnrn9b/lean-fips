@@ -177,6 +177,7 @@ instance (e : SExpr) : NotSelector (SExpr.deref e) := ⟨⟩
 instance (s : SExpr) (lo hi : Option SExpr) : NotSelector (SExpr.sliceExpr s lo hi) := ⟨⟩
 instance (e : SExpr) : NotSelector (SExpr.rangeOf e) := ⟨⟩
 instance (s : String) : NotSelector (SExpr.str s) := ⟨⟩
+instance (f : SExpr) (args : List SExpr) : NotSelector (SExpr.callSpread f args) := ⟨⟩
 
 /-! ## Slice expressions, `range`, `break` and `continue`
 
@@ -855,6 +856,7 @@ class ToStmts (α : Type) where
 /-- An expression standing as a statement: a call, or `rejectStmt`. -/
 def exprStmts : SExpr → List SStmt
   | .call f args => [.exprStmt (.call f args)]
+  | .callSpread f args => [.exprStmt (.callSpread f args)]
   | _ => [rejectStmt]
 
 instance : ToStmts (List SStmt) := ⟨id⟩
@@ -863,6 +865,10 @@ instance : ToStmts SExpr := ⟨exprStmts⟩
 /-- A call used where a statement list is expected, as a whole input. -/
 instance (f : SExpr) (args : List SExpr) : CoeDep SExpr (.call f args) (List SStmt) :=
   ⟨[.exprStmt (.call f args)]⟩
+
+/-- A spread call, `f(a, xs...)`, used as a whole input, as a call is. -/
+instance (f : SExpr) (args : List SExpr) : CoeDep SExpr (.callSpread f args) (List SStmt) :=
+  ⟨[.exprStmt (.callSpread f args)]⟩
 
 /-- Through the parenthesis marker (Phase 1): `(f())` alone is the
     call statement it was before the marker existed. -/
@@ -885,6 +891,105 @@ def mkForRange {α β : Type} [ha : ToStmts α] (h : α) (body : β) [hb : ToStm
   | [.define [k] [.rangeOf e]] => [.forRange k none e (hb.toStmts body)]
   | [.define [k, v] [.rangeOf e]] => [.forRange k (some v) e (hb.toStmts body)]
   | _ => [rejectStmt]
+
+/-! ## The general `if`, the condition loop, `switch` and `panic`
+
+  **`if`.** One rule reads `if c { body }` for every body, and `mkIf` gives
+  the tree each body had before the general `if`: a single `return` with
+  results is `ifReturn`, a single `panic("msg")` is `ifPanic`, and anything
+  else, `if c { break }` among it, is `ifThen`. Until the general `if` the
+  grammar had a rule per body (`return e`, `panic(m)`, `break`); those rules
+  and a general one cannot coexist, since on `if c { return e }` both would
+  succeed over the same text and Lean would give an ambiguous (`choice`)
+  parse. So the three rules were replaced by the one, and the trees they
+  produced are produced here, unchanged. `if c { return }`, which had no
+  rule, is now `ifThen c [ret []]`.
+
+  **`else`.** `if c { t } else { e }` is `ifElse c t e`. `if c { t } else s`
+  takes a statement `s` that must be one `if` statement (an `else if`),
+  whatever tree `mkIf` gave it; any other statement after `else` gives
+  `rejectStmt`, as Go's parser accepts only a block or an `if` there.
+
+  **The condition loop.** The `for h { body }` rule's header is a statement
+  list for a range loop, which `mkForRange` reads, or an expression, which is
+  the condition of `for c { body }` (`SStmt.forCond`). `ForHead` tells the
+  two apart by type: until the condition loop, an expression header went
+  through `ToStmts` and gave `rejectStmt`.
+
+  **`switch`.** The case clauses are statements of their own: `case es: s`
+  gives the head `caseOf es []` followed by `s`, and the clause's further
+  statements follow it in the switch body, separated by `;`, as Go's
+  semicolon rule writes them. So the body the grammar parses is a flat list
+  of heads and statements; `mkSwitch` gathers each clause's statements under
+  its head (`splitClauses`), giving the clauses go/parser gives, and a body
+  with a statement before its first head gives `rejectStmt`. A head outside
+  a switch body is refused by `lower`. -/
+
+/-- `if c { body }`: see the note above. -/
+def mkIf {β : Type} (c : SExpr) (body : β) [hb : ToStmts β] : List SStmt :=
+  match hb.toStmts body with
+  | [.ret (e :: es)] => [.ifReturn c (e :: es)]
+  | [.panic m] => [.ifPanic c m]
+  | b => [.ifThen c b]
+
+/-- `if c { t } else { e }`. -/
+def mkIfElse {β γ : Type} (c : SExpr) (t : β) [ht : ToStmts β] (e : γ) [he : ToStmts γ] :
+    List SStmt :=
+  [.ifElse c (ht.toStmts t) (he.toStmts e)]
+
+/-- `if c { t } else s` for an `if` statement `s` (an `else if`); any other
+    statement after `else` gives `rejectStmt`. -/
+def mkElseIf {β : Type} (c : SExpr) (t : β) [ht : ToStmts β] (s : List SStmt) : List SStmt :=
+  match s with
+  | [.ifThen c' b] => [.ifElse c (ht.toStmts t) [.ifThen c' b]]
+  | [.ifElse c' b e] => [.ifElse c (ht.toStmts t) [.ifElse c' b e]]
+  | [.ifReturn c' es] => [.ifElse c (ht.toStmts t) [.ifReturn c' es]]
+  | [.ifPanic c' m] => [.ifElse c (ht.toStmts t) [.ifPanic c' m]]
+  | _ => [rejectStmt]
+
+/-- `panic("msg")` as a statement. -/
+def mkPanic (m : PanicMsg) : List SStmt := [.panic m.msg]
+
+/-- What a `for h { body }` header is: a statement list, read by
+    `mkForRange`, or an expression, the condition of a condition loop. -/
+class ForHead (α : Type) where
+  loop : α → List SStmt → List SStmt
+
+instance : ForHead (List SStmt) := ⟨fun h body => mkForRange h body⟩
+instance : ForHead SExpr := ⟨fun c body => [.forCond c body]⟩
+
+/-- `for h { body }`: a range loop or a condition loop (`ForHead`). -/
+def mkFor {α β : Type} [ha : ForHead α] (h : α) (body : β) [hb : ToStmts β] : List SStmt :=
+  ha.loop h (hb.toStmts body)
+
+/-- A flat switch body taken apart: the statements before the first clause
+    head, and the clauses, each head (`caseOf es []` or `dflt []`, as the
+    case rules build it) given the statements up to the next head. -/
+def splitClauses : List SStmt → List SStmt × List SStmt
+  | [] => ([], [])
+  | s :: rest =>
+      let (pre, cls) := splitClauses rest
+      match s with
+      | .caseOf es [] => ([], .caseOf es pre :: cls)
+      | .dflt [] => ([], .dflt pre :: cls)
+      | s => (s :: pre, cls)
+
+/-- `switch tag { body }`: the clauses of the flat body (`splitClauses`),
+    or `rejectStmt` when a statement comes before the first clause head. -/
+def mkSwitch {β : Type} (tag : SExpr) (body : β) [hb : ToStmts β] : List SStmt :=
+  match splitClauses (hb.toStmts body) with
+  | ([], cls) => [.switch tag cls]
+  | _ => [rejectStmt]
+
+/-- `case es: s`, the head followed by the clause's first statement. -/
+def mkCase {α β : Type} [ValueArgs α] (es : α) (s : β) [hs : ToStmts β] : List SStmt :=
+  .caseOf (ValueArgs.values es) [] :: hs.toStmts s
+
+/-- `case es:` with no statement after it. -/
+def mkCase0 {α : Type} [ValueArgs α] (es : α) : List SStmt := [.caseOf (ValueArgs.values es) []]
+
+/-- `default: s`, the head followed by the clause's first statement. -/
+def mkDefault {β : Type} (s : β) [hs : ToStmts β] : List SStmt := .dflt [] :: hs.toStmts s
 
 /-! # Declaration builders: signatures, type declarations, the package clause
 

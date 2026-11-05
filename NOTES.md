@@ -2303,6 +2303,32 @@ leaf, so every other DSL, and `go_sig`, `go_typedecl` and `go_package`, parse
 as before. The `go` category uses it for the panic guard's message (see "The
 edwards25519 points"). Change 12 is opt-in; with it the count is twelve.
 
+### 13. A case list with `:` forbidden, opt-in (`caseHead`)
+
+Added with `switch`, for SHA-384/512's `Reset`. A rule declared with
+`(caseHead := true)` has every category slot before its first `":"` atom
+that is not inside a bracket pair wrapped in `withForbiddenColon` (the
+alias of change 11: every token in force cleared, then `:` forbidden), in
+`addForbiddenScopes`. Go's `"case" es ":" s` needs it: the case list `es` is
+delimited, and without the option the keyed-element rule `k ":" v` reads
+`size384: d.h[0]` inside it and the rule then misses its `:`. The price,
+recorded beside the rule in `Go/Grammar.lean`: a slice expression `x[a:b]`
+in a case list fails to parse (its own `:` is forbidden there). Only the two
+`case` rules declare it; every other rule is read as before.
+
+### 14. A slot that may not begin with `{`, opt-in (`elseTail`)
+
+Added with `else if`. A rule declared with `(elseTail := true)` has its last
+category slot wrapped in a new unary alias, `withoutLBraceStart` (Lean's
+`notSymbol "{"`, then the slot as it was; it reads no token and adds no
+node). Go's `"if" c "{" t "}" "else" s` needs it: `s` is an `if` statement
+there, and a block after `else` is the other rule, `… "else" "{" e "}"`.
+Without the option the slot also reads a one-statement block `{ y = 2 }`
+as an elided composite literal, both rules succeed over the same text, and
+the parse is ambiguous (measured: "no elaborator found for external syntax
+of kind 'choice'"). Only that rule declares it. With changes 13 and 14 the
+count is fourteen.
+
 ## The expression grammar
 
 `GoFips140Lean/Go/Grammar.lean` holds the rule table; `Tests/GrammarExpr.lean`

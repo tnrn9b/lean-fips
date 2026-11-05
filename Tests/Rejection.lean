@@ -465,11 +465,19 @@ Hint: Additional diagnostic information may be available using the `set_option d
   One was asked for; there are several, and each is a shape a careless
   grammar would have swallowed. -/
 
-/-! ### `switch` — no constructor at all -/
+/-! ### `switch`
 
-/-- error: Syntax error in input: unexpected trailing characters v { case 1: return int(0) } -/
-#guard_msgs(error) in
-#check (fromExternal go "switch v { case 1: return int(0) }" : List Go.Surface.SStmt)
+  RE-PINNED with the general control flow. Before: a parse failure,
+  "unexpected trailing characters v { case 1: return int(0) }", since there
+  was no constructor at all. Now it parses to `SStmt.switch`, which `lower`
+  refuses by name; `lowerProgFn` translates it into an `ifElse` chain
+  (Tests/Lower.lean, "The general `if`, `switch`, …"). The near misses
+  that stay refused are pinned below, under "Control flow that stays
+  refused". -/
+
+#guard (fromExternal go "switch v { case 1: return int(0) }" : List Go.Surface.SStmt)
+  = [.switch (.ident "v") [.caseOf [.lit 1] [.ret [.call (.ident "int") [.lit 0]]]]]
+#guard refusedAs (fromExternal go "switch v { case 1: return int(0) }") "switch"
 
 /-! ### A plain `if` whose body is neither a return nor a panic
 
@@ -483,30 +491,40 @@ Hint: Additional diagnostic information may be available using the `set_option d
   break }` is a third form (`SStmt.ifThen`, which `lowerFn` translates
   inside a loop), so the message now names `break` too. -/
 
-/-- error: Syntax error in input: some (expected 'break', 'panic' or 'return') -/
-#guard_msgs(error) in
-#check (fromExternal go "if a < b { v = q }" : List Go.Surface.SStmt)
+-- RE-PINNED with the general control flow. Before: a parse failure,
+-- "some (expected 'break', 'panic' or 'return')". Now the evaluated tree
+-- has a general conditional (`GoStmt.ifElse`), the grammar has one `if`
+-- rule for every body, and this parses to `SStmt.ifThen`, which `lower`
+-- refuses by name and `lowerFn` translates. It is never turned into a guard:
+-- only a body that IS one `return` with results or one `panic("msg")` gives
+-- `ifReturn` or `ifPanic`.
+#guard (fromExternal go "if a < b { v = q }" : List Go.Surface.SStmt)
+  = [.ifThen (.binop "<" (.ident "a") (.ident "b")) [.assign [.ident "v"] [.ident "q"]]]
+#guard refusedAs (fromExternal go "if a < b { v = q }") "ifThen"
 
-/-! ### `else` and `else if` — no alternative branch
+/-! ### `else` and `else if`
 
-  `ifReturn` is a guard: control either returns or falls through. There is no
-  second arm, so an `else` cannot be represented. The guarded return itself
-  parses, so the refusal is specifically about the `else` — which the trailing
-  tail in the message shows. -/
+  RE-PINNED with the general control flow. Before: a parse failure,
+  "unexpected trailing characters else { return int(1) }", since `ifReturn`
+  is a guard with no second arm. Now `else` is `SStmt.ifElse`, which `lower`
+  refuses by name and `lowerFn` translates (`GoStmt.ifElse`). -/
 
-/-- error: Syntax error in input: unexpected trailing characters else { return int(1) } -/
-#guard_msgs(error) in
-#check (fromExternal go "if a < b { return int(0) } else { return int(1) }" : List Go.Surface.SStmt)
+#guard (fromExternal go "if a < b { return int(0) } else { return int(1) }" : List Go.Surface.SStmt)
+  = [.ifElse (.binop "<" (.ident "a") (.ident "b")) [.ret [.call (.ident "int") [.lit 0]]]
+      [.ret [.call (.ident "int") [.lit 1]]]]
+#guard refusedAs (fromExternal go "if a < b { return int(0) } else { return int(1) }") "ifElse"
 
 /-! ### `if c { return }` — a VOID guarded return
 
   `GoStmt.ifReturn` is `(c e : GoExpr)`: it carries a returned value and has
-  no void form. A void early return in a void function is legal Go and is
-  outside this fragment. -/
+  no void form. RE-PINNED with the general control flow. Before: a parse
+  failure, "some (expected go)". Now it is `ifThen c [ret []]`, never an
+  `ifReturn`; `lower` refuses it and `lowerFn` translates it to `ifElse`
+  with a `return` in its branch. -/
 
-/-- error: Syntax error in input: some (expected go) -/
-#guard_msgs(error) in
-#check (fromExternal go "if a < b { return }" : List Go.Surface.SStmt)
+#guard (fromExternal go "if a < b { return }" : List Go.Surface.SStmt)
+  = [.ifThen (.binop "<" (.ident "a") (.ident "b")) [.ret []]]
+#guard refusedAs (fromExternal go "if a < b { return }") "ifThen"
 
 /-! ### The unbounded and condition-only loops
 
@@ -527,10 +545,15 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #check (fromExternal go "for { v = q }" : List Go.Surface.SStmt)
 
 -- RE-PINNED with fixed slices. Before: a parse failure, "some (expected
--- ';')". Now the range loop's rule reads the header as an expression and
--- gives the builders' refusal, `rejectStmt`, which `lower` refuses.
-#guard (fromExternal go "for a < b { v = q }" : List Go.Surface.SStmt) = [Go.Surface.rejectStmt]
-#guard refusedAs (fromExternal go "for a < b { v = q }") "rejectStmt"
+-- ';')". Then the range loop's rule read the header as an expression and
+-- gave the builders' refusal, `rejectStmt`. RE-PINNED with the condition
+-- loop: the evaluated tree has `GoStmt.forCond`, run under loop fuel (out
+-- of fuel, no result), and the header is its condition, `SStmt.forCond`,
+-- which `lower` refuses by name and `lowerFn` translates. `for { }` stays a
+-- parse failure, above.
+#guard (fromExternal go "for a < b { v = q }" : List Go.Surface.SStmt)
+  = [.forCond (.binop "<" (.ident "a") (.ident "b")) [.assign [.ident "v"] [.ident "q"]]]
+#guard refusedAs (fromExternal go "for a < b { v = q }") "forCond"
 
 /-! ### `break` and `continue`
 
@@ -714,7 +737,11 @@ but is expected to have type
 #guard_msgs(error) in
 #check (fromExternal go "\"hello\"" : Go.Surface.SExpr)
 
-/-- error: Type mismatch when filling in blank 'm': string literal "a\tb": a backslash escape is not accepted -/
+-- RE-PINNED with the general `if`. Before: "Type mismatch when filling in
+-- blank 'm': …", the panic guard's own slot. Now `panic(m)` is a statement
+-- rule inside the `if` rule's body slot, so the same refusal is reported
+-- one level in, through the blank 'body'.
+/-- error: Type mismatch when filling in blank 'body': Type mismatch when filling in blank 'm': string literal "a\tb": a backslash escape is not accepted -/
 #guard_msgs(error) in
 #check (fromExternal go "if a { panic(\"a\\tb\") }" : List Go.Surface.SStmt)
 
@@ -1875,3 +1902,90 @@ open Go.Phase1.Nistec.Src Go.Phase1.NistecFiat.Src in
     fromExternal go_sig "func M(e *E) uint64"]).isOk
 
 end GoTest.NistecRefusals
+
+/-! ## Control flow that stays refused (the SHA-384/512 run)
+
+  The general `if` with `else` and `else if`, `switch` with case lists and
+  `default`, the condition loop, n-way assignment and `append` parse, and
+  `lowerProgFn` translates them (Tests/Lower.lean, "The general `if`,
+  `switch`, …"). These near misses stay refused, each by the grammar or by
+  the translation, with its reason. -/
+
+namespace GoTest.ControlRefusals
+
+open Go Go.Surface Tests.Lower.Sh
+
+/-! ### `fallthrough`
+
+  No rule: `fallthrough` is an identifier standing as a statement, which the
+  builders make `rejectStmt`, so the clause holding it is refused, never
+  read as falling into the next clause or as ending this one. -/
+
+#guard (fromExternal go "switch x {\ncase 1:\n    fallthrough;\ncase 2:\n    y = 1\n}" : List SStmt)
+  = [.switch (.ident "x") [.caseOf [.lit 1] [Go.Surface.rejectStmt], .caseOf [.lit 2] [.assign [.ident "y"] [.lit 1]]]]
+#guard (lpRefusal sigReset (fromExternal go "switch d.size {\ncase 1:\n    d.nx = 1;\n    fallthrough;\ncase 2:\n    d.nx = 2\n}")).map (·.1)
+  = some "rejectStmt"
+
+/-! ### Labelled `break` and `continue`, and a label
+
+  Both parse with their label (`SStmt.brk`, `SStmt.cont`) and the
+  translation refuses them by name, inside a condition loop and inside an
+  `if` there too. A labelled statement `L: …` has no rule: the keyed-element
+  rule reads `L: for …` as a key and a value, and a statement is no element
+  value, so it fails to elaborate. -/
+
+#guard lpRefusal sigBlk (fromExternal go "for len(p) > 0 {\n    break L\n}")
+  = some ("brk", "the labelled break L")
+#guard lpRefusal sigBlk (fromExternal go "for len(p) > 0 {\n    if len(p) > 1 {\n        break L\n    };\n    p = p[1:]\n}")
+  = some ("brk", "the labelled break L")
+#guard lpRefusal sigBlk (fromExternal go "for len(p) > 0 {\n    continue L\n}")
+  = some ("cont", "continue (only break leaves a loop early)")
+
+/-- error: failed to synthesize
+  ElemValue (List SStmt)
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go "L:\nfor len(p) > 0 {\n    p = p[1:]\n}" : List SStmt)
+
+/-! ### `goto`
+
+  `goto L` is two identifiers with nothing between them, as above
+  ("`goto` and `select`"); inside a condition loop too. -/
+
+/-- error: Syntax error in input: unexpected trailing characters L -/
+#guard_msgs(error) in
+#check (fromExternal go "goto L" : List SStmt)
+
+/-! ### A `switch` or an `if` with an init statement, and a tagless `switch`
+
+  The tag and the condition slots are delimited, so they take no sequencing
+  node: the rule stops at the `;` wanting `{`. An init statement without a
+  tag, `switch x := f() {`, parses the statement into the tag slot, which
+  must be an expression, and fails to elaborate. A `switch` with no tag has
+  no rule: its tag slot, a header slot, meets the forbidden `{`. -/
+
+/-- error: Syntax error in input: some (expected '{') -/
+#guard_msgs(error) in
+#check (fromExternal go "switch x := d.size; x {\ncase 1:\n    y = 1\n}" : List SStmt)
+
+/-- error: Syntax error in input: some (expected '{') -/
+#guard_msgs(error) in
+#check (fromExternal go "if x := f(); x > 0 {\n    y = 1\n}" : List SStmt)
+
+/-- error: Syntax error in input: some (expected forbidden token) -/
+#guard_msgs(error) in
+#check (fromExternal go "switch {\ncase a:\n    y = 1\n}" : List SStmt)
+
+/-! ### `select`
+
+  `select { … }` reads as a composite literal of the type `select`, which
+  `Go.Surface.TypeOf` refuses as a keyword (above, "`goto` and `select`");
+  with a communication clause it fails to parse (the case list, parsed with
+  `:` forbidden, stops at `<-`, which no rule continues). -/
+
+/-- error: Syntax error in input: some (expected ':') -/
+#guard_msgs(error) in
+#check (fromExternal go "select {\ncase c <- 1:\n}" : List SStmt)
+
+end GoTest.ControlRefusals
