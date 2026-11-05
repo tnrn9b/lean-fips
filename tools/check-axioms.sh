@@ -2925,6 +2925,10 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  88881300... 2026-11-05: comment-only. The loop-fuel
+#                   note says a `forCond` nested in a counted loop can run
+#                   out of fuel; the `append` note lists every source of an
+#                   empty array. No definition changes. Before that:
 #   Semantics.lean  d5d278b9... 2026-11-04: the n-way definition `defineN`
 #                   refuses when any of its names is already bound in the
 #                   environment (Go's `:=` assigns a same-block name and
@@ -3082,6 +3086,9 @@ check_declared() {
 #                   Before that:
 #   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
 #                   `math/bits` stand-ins, as they stand.
+#   Analysis.lean   3a139c08... 2026-11-05: comment-only. `addrShadowFree`'s
+#                   docstring says lowering's heap move of a sliced `:=`
+#                   array relies on it. No definition changes. Before that:
 #   Analysis.lean   6a053ac9... 2026-11-04: arms for `appendTo`,
 #                   `appendSpread`, `storeN` and `defineN` in `assigned` (the
 #                   left-hand side's or each target's root), `writesStore`
@@ -3162,6 +3169,11 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      85a4e2db... 2026-11-05: comment-only. `stmtReads`' notes
+#                   say which new forms lowering emits (`defineN` never);
+#                   `splitDef`'s docstring says its rewrite relies on
+#                   `addrShadowFree`; `pkgTable`'s docstring rewrapped. No
+#                   definition changes. Before that:
 #   Lower.lean      4b6c0881... 2026-11-05: `pkgTable` refuses a package
 #                   table of length 0 (`var x = [0]T{}`, or `[...]T{}`),
 #                   which `allocGlobals` would refuse at load time; no
@@ -3389,12 +3401,12 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "33786b9f9622a535d9c6f6436ccb0c87e05faaee2cd2d0460ceb9ccc29d9cb01  GoFips140Lean/Go/Prelude.lean"
-  "d5d278b987e95e6ac55c7c49716f5ffa1f2ec4e35cc07a6df7183de6cdd0fe73  GoFips140Lean/Go/Semantics.lean"
+  "8888130001ed65493595d441deb3bd0d614fa8443964b09f66d676039c3e6495  GoFips140Lean/Go/Semantics.lean"
   "f7d8f01b951de49f129a50037879caa1e20a5d9621e4b7c43ba88134fabb4257  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
-  "6a053ac9d37f974ae31fb4292c6c4ee09e4c50e703487d8f0b2c9add63b248e0  GoFips140Lean/Go/Analysis.lean"
+  "3a139c08106c0e20ba7c3ff92727237873500c99ae23c7f16989f9b18fc0ed88  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "4b6c088159b9ef74f6e6eeca3f6f14ab01ca659cf14c6265a80b220196d3f315  GoFips140Lean/Go/Lower.lean"
+  "85a4e2db65587957cce30758647359e0e4b6176e16985d7c6e3ed80502bae909  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

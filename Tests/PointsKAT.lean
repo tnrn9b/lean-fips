@@ -13,7 +13,7 @@
   (tools/kat/zz_points_kat_gen_test.go), built with the `purego` tag.
 
   Provenance
-    go version   go1.24.13
+    go version   go1.24.7
     GOARCH       arm64
     build tags   purego
     sources      sha256 of each file the generator runs:

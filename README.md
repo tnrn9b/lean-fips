@@ -20,7 +20,10 @@ checked in the kernel**, because a kernel check of even the one-block
 SHA-384/512 is proved** yet. The translated `bits.RotateLeft64` is proved
 to give the source's rotation formula for every word and count, and
 `byteorder.BEPutUint64` the big-endian bytes, at two fixed slice shapes
-only (NOTES.md, "The SHA-384/512 hashing path").
+only (NOTES.md, "The SHA-384/512 hashing path"). The SHA-384/512 vectors
+were generated on arm64 with the `purego` tag, which compiles the generic
+block function on every architecture, so their values do not depend on
+it.
 
 Proved for all inputs:
 

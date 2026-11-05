@@ -491,9 +491,12 @@ def GoStmt.declaredList : List GoStmt → List String
 end
 
 /-- Every name whose address the body takes is declared at most once,
-    parameters included, so the name means one variable throughout. This is
-    a defensive check, redundant given the other two pointer restrictions
-    (see the section comment above); it is not what makes pointers sound. A
+    parameters included, so the name means one variable throughout. For
+    pointers it is a defensive check, redundant given the other two pointer
+    restrictions (see the section comment above); it is not what makes
+    pointers sound. It is no longer only defensive, though: lowering's move
+    of a sliced `:=` array to the heap (`splitDef` in Go/Lower.lean) relies
+    on it, so it must not be relaxed without changing that rewrite. A
     declaration inside a loop body counts once: each iteration's binding is
     discarded before the next, and a pointer cannot outlive the call it is
     passed to. -/

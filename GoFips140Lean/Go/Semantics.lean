@@ -1056,8 +1056,9 @@ def copyVal (st : State) : GoValue → GoValue → Option (State × Nat)
   cell, so it must hold no frame pointer, and it must have the kind of the
   slice's elements (`sameKind` with an element of `s`'s array). A bare
   untyped constant among `appendTo`'s elements takes the element type, as
-  Go gives it, from an element of the array. Over an empty array (only
-  `make([]T, 0)` makes one) the array carries no element type, so nothing
+  Go gives it, from an element of the array. Over an empty array (from
+  `make([]T, 0)`, an empty slice literal or a harness's empty cell) the
+  array carries no element type, so nothing
   ties a listed element to it: `appendTo` with any element there is
   refused. `appendSpread` there is allowed, its values all of one kind,
   the kind of its source slice's elements (what `Sum` does: `append(in,
@@ -1618,7 +1619,8 @@ def scopeOut (outerLen : Nat) (env : List (String × GoValue)) :
   or a fuel argument that could run out.
 
   For the counted loop the fuel is exactly the bound, so it never runs out:
-  a `forCount` or `forRange` never gives an "out of fuel" result.
+  a `forCount` or `forRange` never gives an "out of fuel" result of its
+  own (a `forCond` in its body may, from the loop fuel below).
 
   ### The condition loop and its loop fuel
 

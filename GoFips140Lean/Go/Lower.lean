@@ -2572,11 +2572,12 @@ def stmtReads : GoStmt → List GoExpr
   | .brkIf c => [c]
   | .brk | .varDeclHeap _ _ => []
   -- A general `if` and a condition loop: the condition, and not the
-  -- statements under them, which `stmtMentions` walks. Nothing lowers to
-  -- either yet.
+  -- statements under them, which `stmtMentions` walks. Lowering emits both
+  -- (the general `if`, `switch` and the condition loop).
   | .ifElse c _ _ | .forCond c _ => [c]
   -- `append` and the n-way forms: every place by its address and every
-  -- operand. Nothing lowers to them yet.
+  -- operand. Lowering emits `appendTo`, `appendSpread` and `storeN`;
+  -- `defineN` is never emitted.
   | .appendTo lhs s xs => [.addr lhs, s] ++ xs
   | .appendSpread lhs s src => [.addr lhs, s, src]
   | .storeN ps es => ps.map GoExpr.addr ++ es
@@ -3761,7 +3762,14 @@ mutual
     written `var x T; x = e`, the same variable with the same value in Go,
     so that `promoteLocals` can move it to the heap as it moves a `var`
     array (`hash := d0.checkSum()` sliced as `hash[:d.size]`). Recurses into
-    the blocks of `if` and of loops. -/
+    the blocks of `if` and of loops.
+
+    The rewrite is right only because `e` cannot read an outer `x`: every
+    name `ds` gives is an address root of the body, and `addrShadowFree`
+    (checked before this runs) refuses a body that declares such a name
+    more than once, so the one `x := e` is the only `x` in scope. Relaxing
+    `addrShadowFree` would make this rewrite read the zero array where Go
+    reads an outer `x`. -/
 def splitDef (ds : List (String × GoType)) : GoStmt → List GoStmt
   | .define x e =>
       match ds.lookup x with
@@ -3983,9 +3991,9 @@ def returnsValue : SStmt → Bool
   refused. A constant may use the constants declared before it. -/
 
 /-- `pk` with the package table `var x = [N]T{e1, …, eN}` added
-    (`Pkg.tables`): `T` an integer type, `N` not 0, exactly `N` elements, none keyed,
-    each a constant that fits `T`. Its initialiser is the slice literal of
-    the elements, which `allocGlobals` stores as the array. -/
+    (`Pkg.tables`): `T` an integer type, `N` not 0, exactly `N` elements,
+    none keyed, each a constant that fits `T`. Its initialiser is the slice
+    literal of the elements, which `allocGlobals` stores as the array. -/
 def pkgTable (tt : TypeTable) (sc : Scope) (pk : Pkg) (x : String) (t : SType)
     (elems : List (Option SExpr × SExpr)) : Except Refusal Pkg := do
   match ← resolve tt t with

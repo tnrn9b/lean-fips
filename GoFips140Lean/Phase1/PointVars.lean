@@ -24,7 +24,7 @@
   and t). NOTES.md records what is left assumed.
 
   Provenance
-    go version   go1.24.13
+    go version   go1.24.7
     GOARCH       arm64
     build tags   purego
     sources      sha256 of each file the initialisers run:

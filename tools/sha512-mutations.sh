@@ -10,7 +10,8 @@
 # build directory (copy-on-write where the file system allows it); the
 # repository itself is never written. In the copy the script rebuilds, with
 # `lake build`, the modules SHA512Prog.lean imports (only what the bug
-# changed and what imports it is rebuilt), then elaborates each catching
+# changed and what imports it is rebuilt, each module under `-M 6000`, set
+# in the copy's lakefile only), then elaborates each catching
 # test file with `lake env lean -M 6000`. A test file catches the bug when
 # its run ends in errors (exit 1), every error is a failing `#guard` (Lean's
 # "did not evaluate to `true`"), and the output shows no sign of the memory
@@ -32,9 +33,10 @@
 #   append-past-cap  the evaluator (`appendVal`): `append` always writes in
 #                    place, also beyond the slice's capacity, where it must
 #                    grow into a fresh array
-#   switch-default   lowering (GoFips140Lean/Go/Lower.lean, `switchOf`): a
-#                    switch's `default` clause is taken first, before the
-#                    case clauses are compared
+#   switch-default   lowering (GoFips140Lean/Go/Lower.lean, `switchOf`): the
+#                    `default` body is run unconditionally before the case
+#                    chain (which still runs after it unless the default
+#                    returns or panics)
 #   rotate-amount    the translated blockGeneric: in the copy, one rotation
 #                    amount in the pinned sha512block.go is changed
 #                    (`bits.RotateLeft64(e, -14)` to `-15`), the copy's
@@ -87,10 +89,29 @@ incopy() {
   local out="$1"; shift
   set +e; (cd "$COPY" && ${TIMEL[@]+"${TIMEL[@]}"} "$@") > "$out" 2>&1; RC=$?; set -e
 }
+# A fresh copy. Each way of copying starts from an empty $COPY, so a copy
+# that fails part-way is removed rather than copied into (which would nest
+# the next copy inside it). The copy's lakefile then gives every module of
+# the library `-M 6000` (`weakLeanArgs`, which Lake leaves out of its build
+# traces, so nothing is rebuilt for it): a build of a module the bug breaks
+# runs its false checks under the same 6 GB cap as the test files.
 fresh() {
-  rm -rf "$COPY"
-  cp -cR "$ROOT" "$COPY" 2>/dev/null || cp -R --reflink=auto "$ROOT" "$COPY" 2>/dev/null \
-    || cp -R "$ROOT" "$COPY"
+  local how
+  for how in "cp -cR" "cp -R --reflink=auto" "cp -R"; do
+    rm -rf "$COPY"
+    # $how is split into the command and its flags on purpose.
+    if $how "$ROOT" "$COPY" 2>/dev/null; then break; fi
+    rm -rf "$COPY"
+  done
+  [[ -d "$COPY" ]] || { echo "sha512-mutations: the repository could not be copied" >&2; exit 1; }
+  python3 - "$COPY/lakefile.toml" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = 'globs = ["GoFips140Lean", "GoFips140Lean.+"]\n'
+assert s.count(old) == 1, "the library's globs line is not in lakefile.toml exactly once"
+open(p, "w").write(s.replace(old, old + 'weakLeanArgs = ["-M", "6000"]\n'))
+PY
 }
 
 for m in GoFips140Lean.Go.Semantics GoFips140Lean.Phase2.SHA512Prog; do
@@ -157,8 +178,16 @@ runtest() {
 }
 
 buildmod() {
-  incopy "$TMP/$1.build" lake build "$2"
+  incopy "$TMP/$1.build" lake build -v "$2"
   echo "sha512-mutations: $1: lake build $2 exit $RC$(peak "$TMP/$1.build")"
+  # Every library module compiled ran under the cap (`-v` prints each
+  # compile command).
+  local nb nm
+  nb="$(grep -c 'Built GoFips140Lean\.' "$TMP/$1.build" || true)"
+  nm="$(grep -c -- '-M 6000' "$TMP/$1.build" || true)"
+  if [[ "$nm" -lt "$nb" ]]; then
+    echo "sha512-mutations: $1: $nb modules built but only $nm compiled with -M 6000" >&2; exit 1
+  fi
   if [[ "$RC" != 0 ]]; then
     grep -E 'error' "$TMP/$1.build" | head -n 20 >&2
     return 1

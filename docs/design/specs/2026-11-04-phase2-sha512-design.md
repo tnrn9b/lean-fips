@@ -14,7 +14,8 @@ from the pinned go1.24.7 source, linked with `bits.RotateLeft64`,
 writes, `Sum` twice and `Write` after `Sum`, for all four variants). The
 evaluator gained `ifElse`, `forCond` (per-loop fuel, 2^32 by default),
 `appendTo`/`appendSpread` and `storeN`/`defineN`, each with a go1.24.7
-probe; lowering gained the forms NOTES.md lists under "The lowering forms
+probe (for `defineN`, the fresh-name cases only; with a name already
+bound it refuses); lowering gained the forms NOTES.md lists under "The lowering forms
 added for it". Planted bugs (tools/sha512-mutations.sh) are each caught.
 
 Amendments to the design as written:
@@ -23,8 +24,11 @@ Amendments to the design as written:
    kernel-checked in plan 1.** The design's "some checked again by
    `decide +kernel`" (and the plan's re-check of "abc" and a two-block
    message) is not delivered: `decide +kernel` of SHA-384("abc") alone
-   measured 4.91 GB peak and 14.3 s, over the 4 GB cap, and neither a
-   rotation built-in nor inline shifts bring it under (4.19 GB at best).
+   measured 4.91 GB peak and 14.3 s, over the 4 GB cap. Two things were
+   measured: the evaluator as it is, and a measurement-only variant of the
+   lowered `blockGeneric` with each rotation written as inline shifts (the
+   saving a rotation built-in could give at most), which still peaks at
+   4.19 GB. No rotation built-in was built.
    The cap was not raised. Every hash is checked by `#guard` (evaluation)
    only. Kernel checks of the hashing path move to plan 2, as per-round and
    per-schedule-step lemmas.
@@ -154,7 +158,8 @@ and `blockGeneric` (the compression function) is not pinned at all.
 SHA-384, SHA-512, SHA-512/224 and SHA-512/256 on: the empty message;
 "abc"; every length 0 to 300 bytes; messages written in several pieces;
 `Sum` called twice on one digest; messages whose length is 111, 112, 127
-and 128 mod 128. Some checked again by `decide +kernel`.
+and 128 mod 128. Some checked again by `decide +kernel` (dropped: see
+amendment 1; no hash is kernel-checked in plan 1).
 
 ## Plan 2: proved against FIPS 180-4
 

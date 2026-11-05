@@ -7985,7 +7985,10 @@ the Phase 1 set; `--check-scope` accepts them by name, whole
 Four forms were added to `GoStmt` (GoFips140Lean/Go/Syntax.lean) and given
 a meaning in the trusted Go/Semantics.lean. Each is checked against
 go1.24.7 by a probe whose output is quoted beside the guards that pin it
-(`GOTOOLCHAIN=local ~/sdk/go1.24.7/bin/go run .` in the probe's directory).
+(`GOTOOLCHAIN=local ~/sdk/go1.24.7/bin/go run .` in the probe's
+directory). For `defineN` only the fresh-name cases are probed as values:
+where a name is already bound the model refuses, so the probe's line
+there pins a refusal.
 
 * **`ifElse c t e`** (`if c { t } else { e }`, no `else` being `[]`):
   `c` is evaluated once and must be a `bool`; each branch is a block (its
@@ -8137,7 +8140,12 @@ purego): 1428 vectors, 357 operation sequences per variant: "abc", every
 length 0 to 300, empty writes and 13-byte pieces straddling a block, `Sum`
 twice and `Write` after `Sum`. Every vector passes, each 64-vector block
 under a `#guard` (107 s for the module). The table's record type is
-`KatVector` (core Lean defines `Vector`).
+`KatVector` (core Lean defines `Vector`). The vectors were generated on
+darwin/arm64 (the file's provenance says `GOARCH arm64`), not on the
+version of record's linux/amd64. With the `purego` tag the block function
+compiled is the generic one of the pinned sha512block.go on every
+architecture, and `int` is 64-bit on both, so the digests do not depend
+on the architecture; they were not regenerated on amd64.
 
 ### Kernel re-checks: dropped, over budget
 
@@ -8153,8 +8161,9 @@ bring it under: with the rotations replaced by inline shifts in the lowered
 `blockGeneric` (a measurement only), the same check peaks at 4.19 GB. Most
 of the cost is the evaluator's statements themselves, about 2300 per block.
 The budget was not raised, and the evaluator was not reworked for the
-kernel's speed. Kernel checks of the hashing path come with its proofs, as
-lemmas over one schedule step and one round each, small enough to fit.
+kernel's speed. Kernel checks of the hashing path are planned with its
+proofs, as lemmas over one schedule step and one round each; that these
+fit the budget is expected, not measured.
 
 ### `bits.RotateLeft64` and `byteorder.BEPutUint64`
 
@@ -8186,7 +8195,8 @@ which panic).
 
 tools/sha512-mutations.sh plants each bug alone in a copy of the
 repository with its build directory, never in the repository, rebuilds
-what SHA512Prog.lean imports there, and elaborates the catching files
+what SHA512Prog.lean imports there (each module under `-M 6000`, given by
+`weakLeanArgs` in the copy's lakefile only), and elaborates the catching files
 with `lake env lean -M 6000`. A bug is caught when every error of a run
 is a failing `#guard`. The unchanged copy passes all of them first.
 
@@ -8194,16 +8204,20 @@ is a failing `#guard`. The unchanged copy passes all of them first.
   its body once more after its condition turns false.
 * `append-past-cap` (`appendVal`): `append` writes in place even beyond
   the capacity, where it must grow into a fresh cell.
-* `switch-default` (Go/Lower.lean, `switchOf`): a switch's `default`
-  clause comes first in the `if` chain, so it is always taken.
+* `switch-default` (Go/Lower.lean, `switchOf`): the `default` body is run
+  unconditionally before the case chain (the chain still runs after it
+  unless the default returns or panics).
 * `rotate-amount`: in the copy, `bits.RotateLeft64(e, -14)` in the pinned
   sha512block.go becomes `-15`, the copy's manifest pin is set to the
   changed file, `tools/normalize-go.py --emit` writes
   GoFips140Lean/Phase1/Sha512Src.lean from it, and the lowering and the
   program are rebuilt from that text.
 
-Measured (failing `#guard`s per file; SHA512Prog.lean is the module's own
-checks: `_K`, `Size`, `BlockSize`, the "abc" digests and the call fuel;
+Measured (failing `#guard`s per file; SHA512Prog.lean has 11 guards: 4
+structural ones (the program's function names, the one package variable
+`_K` and its 80 elements, no package initialisers), which pass under
+every bug, and the 7 counted below, which run the program: `_K`, `Size`,
+`BlockSize`, the "abc" digests and the call fuel;
 Tests/SHA512KAT.lean has 26 guards that run the program, 23 over the
 64-vector blocks and 3 over the focus sets, and 5 that only count the
 table's vectors):
@@ -8215,7 +8229,7 @@ table's vectors):
 | `switch-default` | 6 of 7 | 26 of 26 | not run |
 | `rotate-amount` | 2 of 7 (the "abc" digests) | 26 of 26 | not run |
 
-Every run peaked under 1.8 GB; the script took about 16 minutes. The
+Every run peaked under 1.8 GB; the script took 8 to 16 minutes. The
 copies are deleted afterwards and nothing in the repository changes.
 
 ### The gate at the end of the piece
@@ -8225,18 +8239,19 @@ From the warm build, every Lean step under the watchdog, one at a time:
 - `SERIAL_BUILD=1 tools/check-axioms.sh`: PASS, 1992 library and 118
   `Tests/` theorems, `ALLOW_NATIVE` empty, the seven trusted files at their
   recorded sha256, 113 modules on disk and loaded, 2 declared definitions
-  named by no theorem statement; 675 s, peak 1.47 GB.
+  named by no theorem statement; 637 s, peak 1.47 GB.
 - `normalize-go.py --check`, `--selftest` and `--check-scope
   tools/phase1-set.tsv`, `shallow-go.py`, `gen-elem-any.py`,
   `gen-p521-rows.py`, `gen-formula-kat.py` and `gen-certs.py --check`,
   and with go1.24.7 `gen-sha512-deps-kat.sh`, `gen-nistec-kat.sh`,
-  `gen-nistec-lower.sh` and `gen-nistec-vars.sh --check`: pass;
-  `gen-sha512-kat.sh` reproduces Tests/SHA512KAT.lean's table byte for
-  byte. `gen-points-kat.sh`, `gen-points-vars.sh`, `gen-slices-kat.sh` and
-  `gen-tables-kat.sh --check` differ only in their provenance line: those
-  files were generated by go1.24.13 from the same pinned sources (every
-  source sha256 agrees), so a go1.24.7 run writes `go version go1.24.7`
-  there. Nothing else differs; the files were left as they are.
+  `gen-nistec-lower.sh`, `gen-nistec-vars.sh`, `gen-points-kat.sh`,
+  `gen-points-vars.sh`, `gen-slices-kat.sh` and `gen-tables-kat.sh
+  --check`: pass; `gen-sha512-kat.sh` reproduces Tests/SHA512KAT.lean's
+  table byte for byte. Tests/PointsKAT.lean, Tests/SlicesKAT.lean,
+  Tests/TablesKAT.lean and GoFips140Lean/Phase1/PointVars.lean had been
+  generated by go1.24.13 from the same pinned sources (every source sha256
+  agrees); they were regenerated with go1.24.7, and the only line that
+  changed in each is the recorded `go version`.
 - With go1.24.7: `tools/oracle-check.sh asts` (354 functions, 232
   signatures, 350 originals compared), `mutation-asts`, `bodies` (1547
   functions) and `mutation-bodies`: PASS.
