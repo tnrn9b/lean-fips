@@ -82,11 +82,13 @@ ALLOW_NATIVE=(
 )
 
 # The number of definitions whose docstring contains `GOFIPS: declared`. Today
-# that is `XORBytes.result` alone. The three `math/bits` built-ins in
-# Go/Bits.lean (`bitsMul64`, `bitsAdd64`, `bitsSub64`) are no longer declared:
-# Gate/Bits.lean proves the lowered Go source equal to them. Changing the
-# number is a deliberate act.
-DECLARED_COUNT=1
+# that is `XORBytes.result` and `Go.Phase2.Indicator.recordApprovedFn`
+# (`fips140.RecordApproved`, a no-op on the functional state: it sets only the
+# FIPS service indicator, which the runtime keeps per goroutine). The three
+# `math/bits` built-ins in Go/Bits.lean (`bitsMul64`, `bitsAdd64`, `bitsSub64`)
+# are no longer declared: Gate/Bits.lean proves the lowered Go source equal to
+# them. Changing the number is a deliberate act.
+DECLARED_COUNT=2
 
 # The ONLY axioms any theorem footprint may contain. This is an ALLOWLIST, and
 # it is enforced positively in `scan_axioms`: every name in every
@@ -607,6 +609,16 @@ THEOREMS=(
   "Go.Gate.Bits.bitsAdd64_source"
   "Go.Gate.Bits.bitsSub64_source"
   "Go.Gate.Bits.bitsMul64_source"
+  # The calls SHA-512 makes outside its package (Gate/Sha512Deps.lean):
+  # bits.RotateLeft64 and byteorder.BEPutUint64, lowered from the pinned
+  # sources and run by the evaluator as link functions (no built-in), give
+  # Go's formula for every input; a caller calling RotateLeft64 as a value
+  # with negative constant counts, and BEPutUint64 and the declared
+  # RecordApproved, lowers to the pinned trees.
+  "Go.Gate.Sha512Deps.rotateLeft64_source"
+  "Go.Gate.Sha512Deps.bePutUint64_source"
+  "Go.Gate.Sha512Deps.sigma1_lower_eq"
+  "Go.Gate.Sha512Deps.put_lower_eq"
   # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
   # at every fuel. Paths, relocation and the fiat fragment (Compose/Paths.lean,
   # Compose/Reloc.lean): a fiat call from any state is the call from a small
@@ -3125,6 +3137,24 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      bf715b1f... 2026-11-04: an untyped constant argument
+#                   is typed from the callee's parameter when it is
+#                   negated too: `-n` (`neg (lit n)`) is `neg (conv T (lit
+#                   n))` for a signed `T` that `n` fits, `-0` is that at
+#                   any integer type, and any other negative constant is
+#                   refused, as is a signed type's least value (which Go
+#                   accepts, refused rather than written another way)
+#                   (`typedArg`, used by `typedArgs`; `callArgs` checks
+#                   `isConstArg`). In a package whose package table holds
+#                   `bits`, a call `bits.F(…)` used as a value is a call
+#                   into that package, lifted like any other (`lift` looks
+#                   up the package table first; `needsLift`); the tuple
+#                   assignment `x, y = bits.F(…)` is unchanged, and with no
+#                   `bits` in the table the refusal is as before. No
+#                   pinned source passes a negative constant argument
+#                   except sha512's `bits.RotateLeft64(v1, -19)`, so every
+#                   function that lowered before lowers to the same tree.
+#                   Before that:
 #   Lower.lean      a5252bde... 2026-11-04: a sliced field or element
 #                   carries its element type: `slicedElem?` reads it from
 #                   the operand's place (`placeType?`, `exprType?`), and
@@ -3305,7 +3335,7 @@ TRUSTED_SHA256=(
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "6a053ac9d37f974ae31fb4292c6c4ee09e4c50e703487d8f0b2c9add63b248e0  GoFips140Lean/Go/Analysis.lean"
   "2f8138648fe04d843bee86837cfc7b610e1e724b0ceba26591b134d31d67e17f  GoFips140Lean/Go/Program.lean"
-  "a5252bdeaf255dade298eefdc1f809abc810acd6d015e33f3de5af7f3940f331  GoFips140Lean/Go/Lower.lean"
+  "bf715b1f4d953c7c29336f0d7726e5c998d040c31c01c11c004a2135ddac0491  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

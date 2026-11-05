@@ -53,11 +53,12 @@
   `translated` for a function with a `<prefix>Ast` and `lowerFn` for a whole
   function.
 
-  | function | prefix    | lower   |
-  |----------|-----------|---------|
-  | Add64    | bitsAdd64 | lowerFn |
-  | Sub64    | bitsSub64 | lowerFn |
-  | Mul64    | bitsMul64 | lowerFn |
+  | function     | prefix           | lower       |
+  |--------------|------------------|-------------|
+  | Add64        | bitsAdd64        | lowerFn     |
+  | Sub64        | bitsSub64        | lowerFn     |
+  | Mul64        | bitsMul64        | lowerFn     |
+  | RotateLeft64 | bitsRotateLeft64 | lowerProgFn |
 -/
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Lower
@@ -140,6 +141,31 @@ def bitsMul64SigSrc : String :=
 def bitsMul64Sig : Go.Surface.SSig :=
   fromExternal go_sig "func Mul64(x, y uint64) (hi, lo uint64)"
 
+/-! ### `RotateLeft64` (bits.go) -/
+
+/-- `RotateLeft64`'s body, byte-exact from the pinned file. -/
+def bitsRotateLeft64GoSrc : String :=
+  "\n\tconst n = 64\n\ts := uint(k) & (n - 1)\n\treturn x<<s | x>>(n-s)\n"
+
+/-- `RotateLeft64`'s body after mechanical normalization. -/
+def bitsRotateLeft64Src : String :=
+  "const n = 64;\ns := uint(k) & (n - 1);\nreturn x<<s | x>>(n-s)"
+
+set_option maxRecDepth 100000 in
+/-- `RotateLeft64`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `bitsRotateLeft64Fn`, at the end. -/
+def bitsRotateLeft64Surface : List Go.Surface.SStmt :=
+  fromExternal go "const n = 64;\ns := uint(k) & (n - 1);\nreturn x<<s | x>>(n-s)"
+
+/-- `RotateLeft64`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py). -/
+def bitsRotateLeft64SigSrc : String :=
+  "func RotateLeft64(x uint64, k int) uint64"
+
+/-- `RotateLeft64`'s signature, parsed by the `go_sig` grammar. -/
+def bitsRotateLeft64Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func RotateLeft64(x uint64, k int) uint64"
+
 /-! ## Whole functions
 
   Each whole function (`is_whole` in tools/normalize-go.py), translated with
@@ -187,5 +213,63 @@ set_option maxHeartbeats 800000 in
     and folds the 1 local constant away. -/
 def bitsMul64Fn : Go.GoFunc :=
   Go.loweredFn mathBitsTypeTable mathBitsSigTable bitsMul64Sig bitsMul64Surface (by decide +kernel)
+
+/-! ## Linked functions
+
+  Each link function (the manifest's `link` lists), translated whole with
+  its signature by `Go.lowerProgFn` into a `Go.GoFunc`, `<prefix>Fn`, for a
+  program linked from several packages (`Go.linkFuncs`), against:
+
+  * the package's type table, `mathBitsLinkTypeTable`;
+  * the signature table `mathBitsLinkSigTable`, from the link functions'
+    signatures and those of the package's whole functions that they call
+    by name (`link_callees` in tools/normalize-go.py);
+  * the package `mathBitsLinkPkg`: `Go.pkgOfd` over the same
+    signatures and the package-level declarations `mathBitsLinkDecls`
+    that the package's whole and link functions use.
+    It is named `bits` (`Go.Pkg.withName`), so its functions call one
+    another by their qualified names, as linking keys them.
+
+  This section has its own tables, so the whole functions above it and the
+  programs built from them do not change. `mathBitsLinkGlobals` is the
+  package's variables with their initialisers, in declaration order. Each
+  `<prefix>Fn` is `Go.loweredProgFn …`, with the proof that `lowerProgFn`
+  succeeds checked `by decide +kernel`.
+-/
+
+/-- The package's type table: empty, as the package declares no types. -/
+def mathBitsLinkTypeTable : Go.TypeTable := []
+
+set_option maxRecDepth 100000 in
+/-- The link functions' signature table, with the whole functions they call. -/
+def mathBitsLinkSigTable : Go.SigTable :=
+  Go.sigTabled mathBitsLinkTypeTable
+    [ bitsRotateLeft64Sig ]
+    (by decide)
+
+/-- The 0 package-level declarations the whole and link functions use,
+    normalized by `decl_text`, each `var x = e` written `x := e`. -/
+def mathBitsLinkDeclsSrc : String :=
+  ""
+
+/-- No whole or link function uses a package-level declaration. -/
+def mathBitsLinkDecls : List Go.Surface.SStmt := []
+
+set_option maxRecDepth 100000 in
+/-- The package of the link functions. -/
+def mathBitsLinkPkg : Go.Pkg :=
+  (Go.pkgOfd mathBitsLinkTypeTable
+    [ bitsRotateLeft64Sig ]
+    mathBitsLinkDecls (by decide)).withName "bits"
+
+/-- The package variables with their initialisers, in declaration order. -/
+def mathBitsLinkGlobals : List (String × Go.GoExpr) := mathBitsLinkPkg.inits
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `RotateLeft64` (bits.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
+    in the source body. -/
+def bitsRotateLeft64Fn : Go.GoFunc :=
+  Go.loweredProgFn mathBitsLinkPkg mathBitsLinkTypeTable mathBitsLinkSigTable bitsRotateLeft64Sig bitsRotateLeft64Surface (by decide +kernel)
 
 end Go.Phase1.Bits

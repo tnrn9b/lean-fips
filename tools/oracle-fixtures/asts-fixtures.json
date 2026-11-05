@@ -173,5 +173,7 @@
   {"name": "appendDefine", "signature": "()", "fragment": "t := append(s[:1], 7, 8)"},
   {"name": "spreadCall", "signature": "()", "fragment": "f(a, xs...)"},
   {"name": "panicStmt", "signature": "()", "fragment": "panic(\"boom\")"},
-  {"name": "namedResultsBare", "signature": "(p []byte) (nn int, err error)", "fragment": "nn = len(p);\nif nn == 0 {\n    return\n};\nreturn"}
+  {"name": "namedResultsBare", "signature": "(p []byte) (nn int, err error)", "fragment": "nn = len(p);\nif nn == 0 {\n    return\n};\nreturn"},
+  {"name": "rotateNegArgs", "signature": "()", "fragment": "t1 := bits.RotateLeft64(v1, -19) ^ bits.RotateLeft64(v1, -61) ^ (v1 >> 6)"},
+  {"name": "callNegArgNested", "signature": "()", "fragment": "byteorder.BEPutUint64(b, bits.RotateLeft64(v, -(1<<63 - 1)))"}
 ]

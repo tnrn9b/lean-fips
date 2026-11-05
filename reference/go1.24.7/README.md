@@ -66,7 +66,9 @@ The one file here from outside `crypto/internal/fips140`. It sits at its
 path below `GOROOT/src` and is marked `std = true` in the manifest. It is
 pinned whole, so that `Add64`, `Sub64` and `Mul64`, the three `math/bits`
 functions the fiat code calls, are derived from a fixed text. All three are
-derived, each translated whole with its signature. The copy was
+derived, each translated whole with its signature. `RotateLeft64`, which
+sha512's `blockGeneric` calls as a value, is derived too, translated whole
+as the link function `bits.RotateLeft64` of the package `bits`. The copy was
 taken from a go1.24.13 GOROOT after checking that its sha256 is the
 go1.24.7 one above: the file is byte-identical across the two releases.
 
@@ -78,9 +80,10 @@ go1.24.7 one above: the file is byte-identical across the two releases.
 
 Like `math/bits/bits.go`, it sits at its path below `GOROOT/src` and is
 marked `std = true` in the manifest. It is pinned whole; only
-`LEPutUint64`, which the edwards25519 field's `Element.bytes` calls, is
-derived, translated whole as the function `byteorder.LEPutUint64` of the
-package `byteorder`. The copy was taken from a go1.24.13 GOROOT after
+`LEPutUint64`, which the edwards25519 field's `Element.bytes` calls, and
+`BEPutUint64`, which sha512's `checkSum` calls, are derived, each translated
+whole as a function of the package `byteorder` (`byteorder.LEPutUint64`,
+`byteorder.BEPutUint64`). The copy was taken from a go1.24.13 GOROOT after
 checking that its sha256 is the go1.24.7 one above, read from the
 `go1.24.7` tag: the file is byte-identical across the two releases.
 

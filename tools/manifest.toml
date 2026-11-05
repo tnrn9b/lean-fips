@@ -2291,7 +2291,11 @@ prefix = "earlySecretEarlyExporterMasterSecret"
 # pinned; Add64, Sub64 and Mul64 are derived, each translated whole with its
 # signature (`is_whole` in tools/normalize-go.py), so none is listed under
 # `translate`. The prefixes carry the package name (`bitsAdd64`), so they do
-# not read as the Lean helpers `add64` and `sub64`.
+# not read as the Lean helpers `add64` and `sub64`. RotateLeft64, which
+# sha512's blockGeneric calls as a value (`bits.RotateLeft64(v1, -19)`), is a
+# link function of the package `bits`: a caller that imports `bits` calls it
+# by its qualified name in a linked program, and the tuple assignment stays
+# the translation of `x, y = bits.Add64(…)`.
 [[file]]
 path = "reference/go1.24.7/math/bits/bits.go"
 sha256 = "0956e3586b4cf3f4605382523e55c018d58924bc688982431d6b7cda99d10ecd"
@@ -2301,6 +2305,8 @@ out = "GoFips140Lean/Phase1/BitsSrc.lean"
 lean_module = "GoFips140Lean.Phase1.BitsSrc"
 lean_namespace = "Go.Phase1.Bits"
 translate = []
+link = ["RotateLeft64"]
+link_name = "bits"
 
 [[file.function]]
 name = "Add64"
@@ -2314,12 +2320,17 @@ prefix = "bitsSub64"
 name = "Mul64"
 prefix = "bitsMul64"
 
+[[file.function]]
+name = "RotateLeft64"
+prefix = "bitsRotateLeft64"
+
 # internal/byteorder is outside fips140 (`std = true`), like math/bits.
 # edwards25519/field calls `byteorder.LEPutUint64` through the forwarding
 # package crypto/internal/fips140deps/byteorder, which is not pinned: its
 # LEPutUint64 only calls this one (see reference/go1.24.7/README.md). Only
 # the functions the link functions call are listed; each is a link function
-# of the package `byteorder`.
+# of the package `byteorder`. sha512 calls `byteorder.BEPutUint64` through
+# the same forwarding package, so it resolves here too.
 [[file]]
 path = "reference/go1.24.7/internal/byteorder/byteorder.go"
 sha256 = "c31dade373ba9a6970fdec0943cdf95b2a8ae1f0e057fdd581e50165aca26fbb"
@@ -2329,9 +2340,13 @@ out = "GoFips140Lean/Phase1/ByteorderSrc.lean"
 lean_module = "GoFips140Lean.Phase1.ByteorderSrc"
 lean_namespace = "Go.Phase1.Byteorder"
 translate = []
-link = ["LEPutUint64"]
+link = ["LEPutUint64", "BEPutUint64"]
 link_name = "byteorder"
 
 [[file.function]]
 name = "LEPutUint64"
 prefix = "byteorderLEPutUint64"
+
+[[file.function]]
+name = "BEPutUint64"
+prefix = "byteorderBEPutUint64"

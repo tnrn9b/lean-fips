@@ -298,7 +298,10 @@ def lowered (s : List Surface.SStmt) (h : (lower s).isOk = true) : List GoStmt :
     the names inside the underlying types, e.g. of an array's element type).
     It admits no conversion that changes a value: the evaluator's values carry
     no type names either.
-  * `x, y = bits.F(…)` is `tuple`, with `_` as `none`.
+  * `x, y = bits.F(…)` is `tuple`, with `_` as `none`. In a package whose
+    package table holds `bits` (its link function `RotateLeft64`), a call
+    `bits.F(…)` used as a value is a call into that package, lifted like
+    any other (`lift`); the tuple assignment is unchanged.
   * `f(args)` as a statement is `call "f"`, and `r.M(args)` with `r : *S` is
     `call "S.M"` with `r` first, the receiver being the first parameter of a
     method (`Go/Program.lean`); with `r : S`, an addressable local, the
@@ -306,7 +309,10 @@ def lowered (s : List Surface.SStmt) (h : (lower s).isOk = true) : List GoStmt :
   * A bare untyped constant takes the type of where it goes, as Go converts
     it implicitly: `out1[1] = 0xffffffff00000000` on `out1 : *[4]uint64`
     stores `conv uint64 (lit …)`, a constant argument is converted to its
-    parameter's type (from the package's signature table), a constant
+    parameter's type (from the package's signature table, or for another
+    package's function from the package table), a negated constant argument
+    `-n` too, as `neg (conv T (lit n))`, refused when out of range for `T`
+    (`typedArg`; `bits.RotateLeft64(v1, -19)` passes the `int` -19), a constant
     result to the result type, and `x := 5` gets Go's default type `int`.
     The evaluator gives a bare constant no value of its own; only a sibling
     operand or a conversion types it. An operator on two untyped constants
@@ -356,7 +362,8 @@ def lowered (s : List Surface.SStmt) (h : (lower s).isOk = true) : List GoStmt :
   takes the address of a name it declares twice (`addrShadowFree`, a
   defensive check the evaluator makes too; see Go/Analysis.lean). It refuses
   a loop the evaluator's bound check would refuse, each case by name; `bits.F`
-  outside a tuple assignment; and any type the table does not hold. It
+  outside a tuple assignment, in a package that does not import `bits`; and
+  any type the table does not hold. It
   refuses a constant out of range for its type where it gives the constant
   that type: a store, `:=`, a call argument and a result. A constant operand
   of an operator is left to the evaluator, which refuses it when out of
@@ -392,8 +399,9 @@ abbrev ExtFn := List GoType × List GoType
     (`qualify` and `linkFuncs` in Go/Program.lean). The parameter types type
     a constant argument, as `SigTable` does for the package's own functions,
     and check a slice argument's element type; the result types type the
-    temporary a call used as a value is lifted into. `math/bits` is not in
-    it: `bits.F` keeps its own translation, the tuple assignment. -/
+    temporary a call used as a value is lifted into. `math/bits` is in it
+    only for its link functions (`RotateLeft64`), called as values:
+    `x, y = bits.F(…)` keeps its own translation, the tuple assignment. -/
 abbrev PkgTable := List (String × List (String × ExtFn))
 
 /-- What a function body sees of its package besides types and parameter
@@ -810,6 +818,39 @@ def typedLitOpt (construct : String) : Option GoType → GoExpr → Except Refus
   | none, g =>
       if isLit g then refuse construct "an untyped constant where the type wanted is not known"
       else .ok g
+
+/-- Is the translated call argument an untyped constant: a bare one, `lit n`,
+    or a negated one, `neg (lit n)` (Go's `-19`, which `fexpr` leaves as the
+    negation of the constant 19)? -/
+def isConstArg : GoExpr → Bool
+  | .lit _ => true
+  | .neg (.lit _) => true
+  | _ => false
+
+/-- A call argument given the type `t` of its parameter, as Go converts an
+    untyped constant argument implicitly. A bare constant is `typedLit`'s. A
+    negated constant `-n` is `neg (conv t (lit n))`: for a signed `t` the
+    constant `n` must fit `t` (`litFits`), and then the evaluator computes
+    exactly Go's `-n` of type `t`; for an unsigned `t` only `-0` is
+    representable, and any other negative constant is refused, as Go
+    refuses it at compile time. A signed `t`'s least value, `-2^(w-1)`, is
+    representable in Go but not as the negation of a constant of type `t`,
+    so it is refused rather than written another way. Any other argument is
+    unchanged. -/
+def typedArg (t : GoType) : GoExpr → Except Refusal GoExpr
+  | .neg (.lit n) =>
+      if !isIntType t then
+        refuse "exprStmt" "an untyped constant where a value of a non-integer type is wanted"
+      else
+        let signed := match t with
+          | .int8 | .int32 | .int64 | .int => true
+          | _ => false
+        if signed then
+          if litFits t n then .ok (.neg (.conv t (.lit n)))
+          else refuse "exprStmt" s!"the constant -{n} is out of range for its type (or is the type's least value, which is not lowered)"
+        else if n == 0 then .ok (.neg (.conv t (.lit 0)))
+        else refuse "exprStmt" s!"the constant -{n} is out of range for its type (an unsigned type)"
+  | g => typedLit "exprStmt" t g
 
 /-! ### Local constants
 
@@ -1736,17 +1777,18 @@ def extResult (c k : String) (x : ExtFn) : Except Refusal GoType :=
   | [] => refuse c s!"a call of {k}, which returns no value, used as a value"
   | _ => refuse c s!"a call of {k}, which returns several values, in expression position"
 
-/-- Call arguments, each a bare constant given its parameter's type. -/
+/-- Call arguments, each untyped constant, bare or negated, given its
+    parameter's type (`typedArg`). -/
 def typedArgs (f : String) : List GoType → List GoExpr → Except Refusal (List GoExpr)
   | [], [] => .ok []
-  | t :: ts, g :: gs => return (← typedLit "exprStmt" t g) :: (← typedArgs f ts gs)
+  | t :: ts, g :: gs => return (← typedArg t g) :: (← typedArgs f ts gs)
   | _, _ => refuse "exprStmt" s!"call of {f} with the wrong number of arguments"
 
-/-- The arguments of a call of `f`, translated. When one is a bare constant,
-    `f`'s parameter types from the signature table type it; without them it
-    is refused. -/
+/-- The arguments of a call of `f`, translated. When one is an untyped
+    constant, bare or negated (`isConstArg`), `f`'s parameter types from the
+    signature table type it; without them it is refused. -/
 def callArgs (st : SigTable) (f : String) (as : List GoExpr) : Except Refusal (List GoExpr) :=
-  if as.any isLit then
+  if as.any isConstArg then
     match st.lookup f with
     | some ts => typedArgs f ts as
     | none => refuse "exprStmt"
@@ -2060,20 +2102,25 @@ def lift (tt : TypeTable) (st : SigTable) (sc : Scope) :
       | none => do
           let (s, sc, as) ← liftEs tt st sc args
           return (s, sc, .call (.ident "new") as)
-  | .call (.sel r m) args =>
-      match r with
-      | .ident "bits" | .ident "errors" => do
+  -- A call into another package of the package table (`qualOf`) is looked
+  -- up first, `bits` included: a package that imports `bits` (for its link
+  -- function `RotateLeft64`) calls it here like any other package's
+  -- function. Otherwise `bits.F` and `errors.New` keep their own
+  -- translations (the tuple assignment, `errNew`), their arguments lifted.
+  | .call (.sel r m) args => do
+      match ← qualOf sc "call" r m with
+      | some (k, x) => do
+        let t ← extResult "call" k x
+        let (s, sc, as) ← liftArgs tt st sc args
+        let gs ← extArgs tt sc "call" k x (← argExprs tt sc as)
+        let (tmp, sc') := sc.fresh (stypeOf t)
+        return (s ++ [.callTo (some (.var tmp)) k gs], sc', .ident tmp)
+      | none =>
+        match r with
+        | .ident "bits" | .ident "errors" => do
           let (s, sc, as) ← liftEs tt st sc args
           return (s, sc, .call (.sel r m) as)
-      | _ => do
-        match ← qualOf sc "call" r m with
-        | some (k, x) => do
-          let t ← extResult "call" k x
-          let (s, sc, as) ← liftArgs tt st sc args
-          let gs ← extArgs tt sc "call" k x (← argExprs tt sc as)
-          let (tmp, sc') := sc.fresh (stypeOf t)
-          return (s ++ [.callTo (some (.var tmp)) k gs], sc', .ident tmp)
-        | none => do
+        | _ => do
           let (s1, sc, r) ← if keepWhole sc r then pure ([], sc, r) else lift tt st sc r
           let (recv, s) ← recvOf tt sc "call" m r
           let k := s!"{s}.{m}"
@@ -2174,7 +2221,9 @@ def needsLift (tt : TypeTable) (sc : Scope) : SExpr → Bool
   | .addrOf e => needsLift tt sc e
   | .call (.ident "new") args =>
       (newType? sc (.call (.ident "new") args)).isSome || needsLiftList tt sc args
-  | .call (.sel (.ident "bits") _) args => needsLiftList tt sc args
+  -- `bits.F` is lifted when the package imports `bits` (see `lift`).
+  | .call (.sel (.ident "bits") _) args =>
+      (sc.pkg.imports.lookup "bits").isSome || needsLiftList tt sc args
   | .call (.sel (.ident "errors") _) args => needsLiftList tt sc args
   | .call (.sel _ _) _ => true
   | .call (.ident f) args => userFn tt sc f || needsLiftList tt sc args

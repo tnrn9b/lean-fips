@@ -105,3 +105,5 @@ import GoFips140Lean.Gate.P256PointAny
 import GoFips140Lean.Gate.P224PointAny
 import GoFips140Lean.Gate.P384PointAny
 import GoFips140Lean.Gate.P521PointAny
+import GoFips140Lean.Phase2.Indicator
+import GoFips140Lean.Gate.Sha512Deps
