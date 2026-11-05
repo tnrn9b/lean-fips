@@ -22,6 +22,9 @@
     `storeN` of a whole field array, `copy`, `append` onto an empty slice,
     the two branches of `if`, `if … { panic }`, calls, `return`, and
     statement lists.
+  * Stores through a heap-slice index (`resolvePlace_sliceIdx`,
+    `store_sliceIdx_eq`, `writeRange_cons`); `scopeOut` and `envSet` facts
+    for the results of `if`; `evalStmts` from `evalStmtList`.
   * Calls: `unsnoc?_append_singleton`, `invoke_eq` (a call whose body
     leaves the frames as it found them) and `callWith_succ`.
 
@@ -687,7 +690,13 @@ theorem unsnoc?_append_singleton {α : Type} : ∀ (l : List α) (a : α),
         simp [unsnoc?, ih]
 
 /-- A call whose body leaves the frame stack as it found it: the callee's
-    value, and its state with the caller's environment and frames back. -/
+    value, and its state with the caller's environment and frames back.
+
+    `hfr` is discharged by computing the body: every statement lemma of this
+    file gives a state `{ st with heap := … }` or `{ st with env := … }`,
+    and `invoke_eq` itself restores `frames`, so a body built from them (with
+    heap pointers only, as on the hashing path) keeps `frames` syntactically
+    and `hfr` follows by `rfl` or `simp`. -/
 theorem invoke_eq (prog : Program) (calls : Calls) (f : String) (fn : GoFunc)
     (args : List GoValue) (st st' : State) (v : Option GoValue) (env : List (String × GoValue))
     (hf : prog.lookup f = some fn)
@@ -704,6 +713,121 @@ theorem invoke_eq (prog : Program) (calls : Calls) (f : String) (fn : GoFunc)
 /-- `callWith` with fuel left is `invoke` with one unit less. -/
 theorem callWith_succ (prog : Program) (n : Nat) :
     callWith prog (n + 1) = fun f args st => invoke prog (callWith prog n) f args st := rfl
+
+/-! ## Stores through a heap-slice index
+
+  `b[k] = e` on a slice is lowered as `.store (.sliceIdx (.var b) k) e`
+  (every write of `byteorder.BEPutUint64`). The place resolves, after the
+  bound check `k < len`, to element `off + k` of the slice's array. -/
+
+/-- `s[i]` as a place, for a heap slice `s`. -/
+theorem resolvePlace_sliceIdx (st : State) (s : String) (c : Nat) (q : List Step)
+    (off len cap : Nat) (i : GoExpr) (j : Nat)
+    (hp : st.env.lookup s = some (.hslice c q off len cap))
+    (hn : natOperand i (evalExpr st i) = some j) (hj : j < len) :
+    resolvePlace st (.sliceIdx (.var s) i) = some (.heap c (q ++ [.idx (off + j)])) := by
+  simp [resolvePlace, evalExpr, hp, hn, sliceElemLoc, hj]
+
+/-- A write to a heap location at any path. -/
+theorem writeLoc_heap_path (st : State) (c : Nat) (path : List Step) (v0 v v1 : GoValue)
+    (heap' : List GoValue) (hc : nth? st.heap c = some v0) (hw : writePath v0 path v = some v1)
+    (hh : setNth? st.heap c v1 = some heap') :
+    writeLoc st (.heap c path) v = some { st with heap := heap' } := by
+  simp [writeLoc, hc, hw, hh]
+
+/-- `s[i] = e` for a heap slice `s` and a pure `e`. -/
+theorem store_sliceIdx_eq (st st' : State) (s : String) (c : Nat) (q : List Step)
+    (off len cap : Nat) (i e : GoExpr) (j : Nat) (v : GoValue) (calls : Calls) (fuel : Nat)
+    (hp : st.env.lookup s = some (.hslice c q off len cap))
+    (hn : natOperand i (evalExpr st i) = some j) (hj : j < len)
+    (hv : evalExpr st e = some v) (hnp : v.hasPtr = false)
+    (hw : writeLoc st (.heap c (q ++ [.idx (off + j)])) v = some st') :
+    evalStmt st (.store (.sliceIdx (.var s) i) e) calls fuel = .ok (st', .fallthrough) :=
+  store_eq st st' _ e v _ calls fuel hv hnp (resolvePlace_sliceIdx st s c q off len cap i j hp hn hj) hw
+
+/-- One step of `writeRange`: the first write, then the rest from the next
+    element. -/
+theorem writeRange_cons (c : Nat) (q : List Step) (st : State) (k : Nat) (v : GoValue)
+    (vs : List GoValue) :
+    writeRange c q st k (v :: vs)
+      = (writeLoc st (.heap c (q ++ [.idx k])) v).bind (fun st' => writeRange c q st' (k + 1) vs) :=
+  rfl
+
+/-! ## Blocks, environments and function bodies -/
+
+/-- Cutting an environment back to its own length changes nothing. -/
+theorem scopeOut_self (e : List (String × GoValue)) : scopeOut e.length e = e := by
+  simp [scopeOut]
+
+/-- Cutting the bindings a block put in front of `e` back off. -/
+theorem scopeOut_append (pre e : List (String × GoValue)) :
+    scopeOut e.length (pre ++ e) = e := by
+  simp [scopeOut]
+
+/-- Cutting one binding put in front of an environment of length `L`. -/
+theorem scopeOut_cons (L : Nat) (b : String × GoValue) (e : List (String × GoValue))
+    (h : e.length = L) : scopeOut L (b :: e) = e := by
+  subst h; exact scopeOut_append [b] e
+
+/-- `envSet` keeps the length (so a block's assignment to an outer name
+    survives `scopeOut`). -/
+theorem envSet_length : ∀ (e : List (String × GoValue)) (x : String) (v : GoValue)
+    (e' : List (String × GoValue)), envSet e x v = some e' → e'.length = e.length
+  | [], _, _, _, h => by simp [envSet] at h
+  | (y, w) :: rest, x, v, e', h => by
+      by_cases hy : y = x
+      · subst hy
+        by_cases hk : sameKind w v = true
+        · simp [envSet, hk] at h; subst h; rfl
+        · simp [envSet, hk] at h
+      · have hyx : (y == x) = false := by simp [hy]
+        cases h2 : envSet rest x v with
+        | none => simp [envSet, hyx, h2] at h
+        | some t =>
+          simp only [envSet, hyx, h2, Bool.false_eq_true, ite_false, Option.map_some,
+            Option.some.injEq] at h
+          subst h
+          simp [envSet_length rest x v t h2]
+
+/-- A body that returns: `evalStmts` gives the value. -/
+theorem evalStmts_of_returned (st st' : State) (ss : List GoStmt) (calls : Calls) (fuel : Nat)
+    (v : Option GoValue) (h : evalStmtList st ss calls fuel = .ok (st', .returned v)) :
+    evalStmts st ss calls fuel = .ok (st', v) := by
+  simp [evalStmts, h, bind, Except.bind]
+
+/-- A body that falls through its end: `evalStmts` gives no value. -/
+theorem evalStmts_of_fallthrough (st st' : State) (ss : List GoStmt) (calls : Calls)
+    (fuel : Nat) (h : evalStmtList st ss calls fuel = .ok (st', .fallthrough)) :
+    evalStmts st ss calls fuel = .ok (st', none) := by
+  simp [evalStmts, h, bind, Except.bind]
+
+/-! ## `copy` with each form of left-hand side -/
+
+/-- `copy(dst, src)` with its count discarded. -/
+theorem copyTo_none_eq (st st1 : State) (dst src : GoExpr) (dc : Nat) (dp : List Step)
+    (doff dlen dcap : Nat) (sc : Nat) (sp : List Step) (soff slen scap : Nat)
+    (vs : List GoValue) (calls : Calls) (fuel : Nat)
+    (hd : evalExpr st dst = some (.hslice dc dp doff dlen dcap))
+    (hs : evalExpr st src = some (.hslice sc sp soff slen scap))
+    (hr : readRange st sc sp soff (min dlen slen) = some vs)
+    (hw : writeRange dc dp st doff vs = some st1) :
+    evalStmt st (.copyTo none dst src) calls fuel = .ok (st1, .fallthrough) :=
+  copyTo_eq st st1 st1 none none dst src dc dp doff dlen dcap sc sp soff slen scap vs calls fuel
+    rfl hd hs hr hw rfl
+
+/-- `p = copy(dst, src)`, `p` resolving to `l`. -/
+theorem copyTo_some_eq (st st1 st2 : State) (p : GoPlace) (l : Loc) (dst src : GoExpr)
+    (dc : Nat) (dp : List Step) (doff dlen dcap : Nat) (sc : Nat) (sp : List Step)
+    (soff slen scap : Nat) (vs : List GoValue) (calls : Calls) (fuel : Nat)
+    (hl : resolvePlace st p = some l)
+    (hd : evalExpr st dst = some (.hslice dc dp doff dlen dcap))
+    (hs : evalExpr st src = some (.hslice sc sp soff slen scap))
+    (hr : readRange st sc sp soff (min dlen slen) = some vs)
+    (hw : writeRange dc dp st doff vs = some st1)
+    (hres : writeResult st1 (some p) (some l) (intOfLen (min dlen slen)) = .ok st2) :
+    evalStmt st (.copyTo (some p) dst src) calls fuel = .ok (st2, .fallthrough) :=
+  copyTo_eq st st1 st2 (some p) (some l) dst src dc dp doff dlen dcap sc sp soff slen scap vs
+    calls fuel (by simp [hl]) hd hs hr hw hres
 
 /-! ## Tests
 
@@ -1054,5 +1178,137 @@ example : invoke slProg Calls.none "inc" [.i64 2] slSt
   == slCallSum (invoke slProg (callWith slProg 0) "inc" [.i64 2] slSt)
 example : callWith slProg 1 = fun f args st => invoke slProg (callWith slProg 0) f args st :=
   callWith_succ slProg 0
+
+/-! ### Stores through a slice index -/
+
+/-- The message after `p[3] = 200`: element `37 + 3` of the cell. -/
+def slMsgW : List GoValue := slMsg.take 40 ++ [.u8 200] ++ slMsg.drop 41
+
+/-- A resolved heap location as a cell and a path (`Loc` has no `BEq`). -/
+def slLoc : Option Loc → Option (Nat × List Step)
+  | some (.heap c q) => some (c, q)
+  | _ => none
+
+#guard slLoc (resolvePlace slSt (.sliceIdx (.var "p") (.lit 3))) == some (2, [] ++ [.idx (37 + 3)])
+example : resolvePlace slSt (.sliceIdx (.var "p") (.lit 3)) = some (.heap 2 ([] ++ [.idx (37 + 3)])) :=
+  resolvePlace_sliceIdx slSt "p" 2 [] 37 128 163 (.lit 3) 3 rfl rfl (by omega)
+-- Past `len` the place does not resolve, though the cell has the element.
+#guard slLoc (resolvePlace slSt (.sliceIdx (.var "p") (.lit 128))) == none
+#guard (resolvePlace slSt (.sliceIdx (.var "p") (.lit 128))).isNone
+
+#guard slSum (evalStmt slSt (.store (.sliceIdx (.var "p") (.lit 3)) (.conv .byte (.lit 200)))
+    Calls.none 0)
+  == slSum (.ok ({ slSt with heap := [.arr ((List.range 4).map fun i => .u64 (UInt64.ofNat (i * 7))),
+      .strct slFields, .arr slMsgW, .arr [], .arr (slBytes 16 0 0)] }, .fallthrough))
+example : evalStmt slSt (.store (.sliceIdx (.var "p") (.lit 3)) (.conv .byte (.lit 200)))
+    Calls.none 0
+    = .ok ({ slSt with heap := [.arr ((List.range 4).map fun i => .u64 (UInt64.ofNat (i * 7))),
+      .strct slFields, .arr slMsgW, .arr [], .arr (slBytes 16 0 0)] }, .fallthrough) :=
+  store_sliceIdx_eq slSt _ "p" 2 [] 37 128 163 (.lit 3) _ 3 (.u8 200) Calls.none 0
+    rfl rfl (by omega) rfl rfl
+    (writeLoc_heap_path slSt 2 _ (.arr slMsg) _ (.arr slMsgW) _ rfl rfl rfl)
+
+/-- The digest's fields after `q[5] = 7`, `q` being `d.x[:]`. -/
+def slFieldsQ : List (String × GoValue) :=
+  [("h", .arr slH), ("x", .arr ((slBytes 128 1 0).take 5 ++ [.u8 7] ++ (slBytes 128 1 0).drop 6)),
+   ("nx", .i64 5), ("len", .u64 3), ("size", .i64 64)]
+
+#guard slLoc (resolvePlace slSt (.sliceIdx (.var "q") (.lit 5))) == some (1, [.fld "x"] ++ [.idx (0 + 5)])
+example : resolvePlace slSt (.sliceIdx (.var "q") (.lit 5)) = some (.heap 1 ([.fld "x"] ++ [.idx (0 + 5)])) :=
+  resolvePlace_sliceIdx slSt "q" 1 [.fld "x"] 0 128 128 (.lit 5) 5 rfl rfl (by omega)
+
+#guard slSum (evalStmt slSt (.store (.sliceIdx (.var "q") (.lit 5)) (.conv .byte (.lit 7))) Calls.none 0)
+  == slSum (.ok ({ slSt with heap := slHeap slFieldsQ (slBytes 16 0 0) }, .fallthrough))
+example : evalStmt slSt (.store (.sliceIdx (.var "q") (.lit 5)) (.conv .byte (.lit 7))) Calls.none 0
+    = .ok ({ slSt with heap := slHeap slFieldsQ (slBytes 16 0 0) }, .fallthrough) :=
+  store_sliceIdx_eq slSt _ "q" 1 [.fld "x"] 0 128 128 (.lit 5) _ 5 (.u8 7) Calls.none 0
+    rfl rfl (by omega) rfl rfl
+    (writeLoc_heap_path slSt 1 _ (.strct slFields) _ (.strct slFieldsQ) _ rfl rfl rfl)
+
+-- Two stores in a row are one `writeRange`, then `writeRange_splice`.
+#guard (writeRange 1 [.fld "x"] slSt 120 [.u8 9, .u8 9]).map (·.heap)
+  == ((writeLoc slSt (.heap 1 ([.fld "x"] ++ [.idx 120])) (.u8 9)).bind
+      (fun s => writeRange 1 [.fld "x"] s 121 [.u8 9])).map (·.heap)
+example : writeRange 1 [.fld "x"] slSt 120 [.u8 9, .u8 9]
+    = (writeLoc slSt (.heap 1 ([.fld "x"] ++ [.idx 120])) (.u8 9)).bind
+      (fun s => writeRange 1 [.fld "x"] s 121 [.u8 9]) :=
+  writeRange_cons 1 [.fld "x"] slSt 120 (.u8 9) [.u8 9]
+
+/-! ### Blocks and bodies -/
+
+#guard scopeOut slSt.env.length slSt.env == slSt.env
+example : scopeOut slSt.env.length slSt.env = slSt.env := scopeOut_self slSt.env
+#guard scopeOut (slEnv (.i64 0)).length (("a", .i64 5) :: slEnv (.i64 0)) == slEnv (.i64 0)
+example : scopeOut (slEnv (.i64 0)).length (("a", .i64 5) :: slEnv (.i64 0)) = slEnv (.i64 0) :=
+  scopeOut_cons _ _ _ rfl
+#guard scopeOut (slEnv (.i64 0)).length ([("a", .i64 5), ("b", .i64 6)] ++ slEnv (.i64 0))
+  == slEnv (.i64 0)
+example : scopeOut (slEnv (.i64 0)).length ([("a", .i64 5), ("b", .i64 6)] ++ slEnv (.i64 0))
+    = slEnv (.i64 0) := scopeOut_append _ _
+#guard (envSet slSt.env "j" (.i64 9)).map List.length == some slSt.env.length
+example : (slEnv (.i64 9)).length = slSt.env.length :=
+  envSet_length slSt.env "j" (.i64 9) (slEnv (.i64 9)) rfl
+
+#guard slCallSum ((evalStmts slSt [.ret (.var "j")] Calls.none 0).map fun (s, v) => (v, s))
+  == slCallSum (.ok (some (.i64 5), slSt))
+example : evalStmts slSt [.ret (.var "j")] Calls.none 0 = .ok (slSt, some (.i64 5)) :=
+  evalStmts_of_returned slSt slSt _ Calls.none 0 _ rfl
+#guard slCallSum ((evalStmts slSt [] Calls.none 0).map fun (s, v) => (v, s))
+  == slCallSum (.ok (none, slSt))
+example : evalStmts slSt [] Calls.none 0 = .ok (slSt, none) :=
+  evalStmts_of_fallthrough slSt slSt _ Calls.none 0 rfl
+
+/-! ### `copy` into a field, and with its count discarded
+
+  `d.nx = copy(d.x[0:128], p)`: the count is written into the cell that the
+  copy has just changed, so `writeResult_loc`'s `writeLoc_field` reads the
+  fields `writeRange_splice` left. -/
+
+/-- The digest's fields after the copy, before and after the count. -/
+def slFieldsX : List (String × GoValue) :=
+  [("h", .arr slH), ("x", .arr ((slBytes 128 1 0).take 0 ++ ((slMsg.drop 37).take 128) ++
+      (slBytes 128 1 0).drop (0 + ((slMsg.drop 37).take 128).length))),
+   ("nx", .i64 5), ("len", .u64 3), ("size", .i64 64)]
+def slFieldsXN : List (String × GoValue) :=
+  [("h", .arr slH), ("x", .arr ((slBytes 128 1 0).take 0 ++ ((slMsg.drop 37).take 128) ++
+      (slBytes 128 1 0).drop (0 + ((slMsg.drop 37).take 128).length))),
+   ("nx", .i64 (Int64.ofNat 128)), ("len", .u64 3), ("size", .i64 64)]
+
+#guard slSum (evalStmt slSt (.copyTo (some (.fld (.deref (.var "d")) "nx"))
+    (.slice (.addr (.fld (.deref (.var "d")) "x")) (.lit 0) (.lit 128)) (.var "p")) Calls.none 0)
+  == slSum (.ok ({ slSt with heap := slHeap slFieldsXN (slBytes 16 0 0) }, .fallthrough))
+set_option maxRecDepth 4000 in
+example : evalStmt slSt (.copyTo (some (.fld (.deref (.var "d")) "nx"))
+    (.slice (.addr (.fld (.deref (.var "d")) "x")) (.lit 0) (.lit 128)) (.var "p")) Calls.none 0
+    = .ok ({ slSt with heap := slHeap slFieldsXN (slBytes 16 0 0) }, .fallthrough) :=
+  copyTo_some_eq slSt { slSt with heap := slHeap slFieldsX (slBytes 16 0 0) } _ _
+    (.heap 1 [.fld "nx"]) _ _ 1 [.fld "x"] 0 (128 - 0) ((slBytes 128 1 0).length - 0)
+    2 [] 37 128 163 ((slMsg.drop 37).take 128) Calls.none 0
+    rfl
+    (evalExpr_slice_field slSt "d" "x" 1 slFields _ _ _ 0 128 rfl rfl rfl rfl rfl (by omega)
+      (by simp [slBytes]))
+    rfl
+    (readRange_eq slSt 2 [] 37 (min (128 - 0) 128) (.arr slMsg) slMsg rfl rfl
+      (by simp [slMsg, slBytes]))
+    (writeRange_splice 1 [.fld "x"] _ slSt 0 (.strct slFields) (slBytes 128 1 0)
+      (.strct slFieldsX) _ rfl rfl (by simp [slMsg, slBytes]) rfl rfl rfl)
+    (writeResult_loc _ _ _ _ (.i64 (Int64.ofNat 128)) (fun _ h => by cases h) rfl
+      (writeLoc_field _ 1 slFieldsX slFieldsXN "nx" (.i64 5) _ _ rfl rfl rfl rfl rfl))
+
+#guard slSum (evalStmt slSt (.copyTo none
+    (.slice (.addr (.fld (.deref (.var "d")) "x")) (.lit 120) (.lit 128)) (.var "p")) Calls.none 0)
+  == slSum (.ok ({ slSt with heap := slHeap slFieldsC (slBytes 16 0 0) }, .fallthrough))
+example : evalStmt slSt (.copyTo none
+    (.slice (.addr (.fld (.deref (.var "d")) "x")) (.lit 120) (.lit 128)) (.var "p")) Calls.none 0
+    = .ok ({ slSt with heap := slHeap slFieldsC (slBytes 16 0 0) }, .fallthrough) :=
+  copyTo_none_eq slSt _ _ _ 1 [.fld "x"] 120 (128 - 120) ((slBytes 128 1 0).length - 120)
+    2 [] 37 128 163 ((slMsg.drop 37).take 8) Calls.none 0
+    (evalExpr_slice_field slSt "d" "x" 1 slFields _ _ _ 120 128 rfl rfl rfl rfl rfl (by omega)
+      (by simp [slBytes]))
+    rfl
+    (readRange_eq slSt 2 [] 37 (min (128 - 120) 128) (.arr slMsg) slMsg rfl rfl
+      (by simp [slMsg, slBytes]))
+    (writeRange_splice 1 [.fld "x"] _ slSt 120 (.strct slFields) (slBytes 128 1 0)
+      (.strct slFieldsC) _ rfl rfl (by simp [slMsg, slBytes]) rfl rfl rfl)
 
 end Go.Compose

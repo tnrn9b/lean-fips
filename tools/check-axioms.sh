@@ -735,6 +735,18 @@ THEOREMS=(
   "Go.Compose.unsnoc?_append_singleton"
   "Go.Compose.invoke_eq"
   "Go.Compose.callWith_succ"
+  "Go.Compose.resolvePlace_sliceIdx"
+  "Go.Compose.writeLoc_heap_path"
+  "Go.Compose.store_sliceIdx_eq"
+  "Go.Compose.writeRange_cons"
+  "Go.Compose.scopeOut_self"
+  "Go.Compose.scopeOut_append"
+  "Go.Compose.scopeOut_cons"
+  "Go.Compose.envSet_length"
+  "Go.Compose.evalStmts_of_returned"
+  "Go.Compose.evalStmts_of_fallthrough"
+  "Go.Compose.copyTo_none_eq"
+  "Go.Compose.copyTo_some_eq"
   # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
   # at every fuel. Paths, relocation and the fiat fragment (Compose/Paths.lean,
   # Compose/Reloc.lean): a fiat call from any state is the call from a small
