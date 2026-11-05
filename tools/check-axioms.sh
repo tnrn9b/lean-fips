@@ -773,6 +773,32 @@ THEOREMS=(
   "Go.Gate.Sha512Put.beBytes_length"
   "Go.Gate.Sha512Put.splice_length"
   "Go.Gate.Sha512Put.bePutUint64_any'"
+  # The hashing path's lowered bodies pinned as statement lists
+  # (Gate/Sha512Body.lean): each translation equal to its literal, each found
+  # under its key in the program, and the harness's start state holding only
+  # the round constants.
+  "Go.Gate.Sha512Body.blockGenericFn_eq"
+  "Go.Gate.Sha512Body.blockFn_eq"
+  "Go.Gate.Sha512Body.digestWriteFn_eq"
+  "Go.Gate.Sha512Body.digestCheckSumFn_eq"
+  "Go.Gate.Sha512Body.digestSumFn_eq"
+  "Go.Gate.Sha512Body.digestResetFn_eq"
+  "Go.Gate.Sha512Body.newFn_eq"
+  "Go.Gate.Sha512Body.new384Fn_eq"
+  "Go.Gate.Sha512Body.new512_224Fn_eq"
+  "Go.Gate.Sha512Body.new512_256Fn_eq"
+  "Go.Gate.Sha512Body.lookup_blockGeneric"
+  "Go.Gate.Sha512Body.lookup_block"
+  "Go.Gate.Sha512Body.lookup_write"
+  "Go.Gate.Sha512Body.lookup_checkSum"
+  "Go.Gate.Sha512Body.lookup_sum"
+  "Go.Gate.Sha512Body.lookup_reset"
+  "Go.Gate.Sha512Body.lookup_new"
+  "Go.Gate.Sha512Body.lookup_new384"
+  "Go.Gate.Sha512Body.lookup_new512_224"
+  "Go.Gate.Sha512Body.lookup_new512_256"
+  "Go.Gate.Sha512Body.lookup_rotateLeft64"
+  "Go.Gate.Sha512Body.startState_eq"
   # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
   # at every fuel. Paths, relocation and the fiat fragment (Compose/Paths.lean,
   # Compose/Reloc.lean): a fiat call from any state is the call from a small
