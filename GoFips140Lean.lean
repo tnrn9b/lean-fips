@@ -112,3 +112,4 @@ import GoFips140Lean.Phase2.SHA512Prog
 import GoFips140Lean.Gate.Sha512Lower
 import GoFips140Lean.Gate.Sha512Words
 import GoFips140Lean.Compose.LoopFold
+import GoFips140Lean.Compose.Slices
