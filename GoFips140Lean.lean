@@ -118,3 +118,4 @@ import GoFips140Lean.Gate.Sha512Body
 import GoFips140Lean.Gate.Sha512Kernel
 import GoFips140Lean.Gate.Sha512Block
 import GoFips140Lean.Gate.Sha512Write
+import GoFips140Lean.Gate.Sha512Hash
