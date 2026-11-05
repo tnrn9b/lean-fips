@@ -1284,7 +1284,11 @@ of the grammar's reach (what parses: the report's "fit today"). A counted
 (Phase 2); that moved no function between phases. The grammar copy was
 measured against the real grammar on all 800 purego bodies on go1.24.7: 407
 parse, the copy agrees on 757, and every Phase 1 function parses. The
-docstring gives the disagreements.
+docstring gives the disagreements. With the SHA-384/512 run the copy no
+longer counts the general `if`, `switch`, the condition loop, `range`,
+slicing, `break`/`continue` or local `const` as gaps, and the report's "fit
+today" is 507 on go1.24.7; that copy has not been measured against the
+real grammar again.
 
 ### The spike rebuild lists, item by item
 
@@ -2743,6 +2747,16 @@ header (now "expected '{'"); `return _`, `f(_)` and `x + _` (parse failures,
 now elaboration failures, since `_` parses); `x = a--b`, `x = a -- b; y = c`
 and `x = a---b` (the parse now stops one token later, after the decrement)
 and `i--` (now the decrement statement).
+
+### New `fstmt` arms go in helper functions
+
+Put a new statement form's translation in a function outside `Lower.lean`'s
+`fstmt`/`fstmts`/`fclauses` mutual block (as `defineOne`, `assignOne`,
+`retOne`, `condParts` and `switchChain` are), with only a one-line dispatch
+arm in `fstmt`. The `rfl` theorems in `Tests/Lower.lean` unfold `fstmt`
+whole: `slice_lower_eq` needs about 150,000 of the 200,000 default
+heartbeats with the SHA-384/512 forms out of line, and with them inline it
+ran out.
 
 ### The `String`-slot problem, and why no patch
 

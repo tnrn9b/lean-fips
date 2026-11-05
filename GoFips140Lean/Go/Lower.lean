@@ -279,8 +279,13 @@ def lowered (s : List Surface.SStmt) (h : (lower s).isOk = true) : List GoStmt :
     value.
   * `/` and `%` are `div` and `mod`, signed or unsigned. `errors.New(s)`
     for a constant string is `errNew s`, and `nil` the nil `error`.
-  * A slice never goes where a slice of another element type is wanted
-    (`sliceOk`): the evaluator does not tell them apart.
+  * A slice whose element type lowering knows never goes where a slice of
+    another element type is wanted (`sliceOk`, also for `copy` and
+    `append`): the evaluator does not tell them apart. Lowering knows it for
+    a name, a slice of a name, `make`, a slice literal, and a slice of a
+    field or element, which is refused when its element type is not known
+    (`slicedElem?`). A slice whose element type it does not know (a slice
+    read out of a field, say) is not checked.
   * `&x` is `addr (var x)`; `&e.f` is `addr (fld (deref e) f)` for
     `e : *S`, and `addr (fld e f)` for a local struct. `e.f` as a value is
     the matching `load`, and `*p` as a value is `load (deref p)`.
@@ -1059,6 +1064,22 @@ def placeType? (tt : TypeTable) (sc : Scope) : GoPlace → Option GoType
 
 end
 
+/-- The element type of a translated slice expression whose operand's type
+    lowering knows (`placeType?`, `exprType?`): an array sliced through its
+    address, and a slice or a pointer to an array sliced as its value. A
+    sliced field or element (`d.x[n:]`) is translated only when this is
+    known, so that `sliceOk`, `copy` and `append` can check it. -/
+def slicedElem? (tt : TypeTable) (sc : Scope) : GoExpr → Option GoType
+  | .slice (.addr p) _ _ =>
+      match placeType? tt sc p with
+      | some (.array _ t) => some t
+      | _ => none
+  | .slice e _ _ =>
+      match exprType? tt sc e with
+      | some (.slice t) | some (.ptr (.array _ t)) => some t
+      | _ => none
+  | _ => none
+
 /-- Is the translated expression `nil`? -/
 def isNil : GoExpr → Bool
   | .errNil => true
@@ -1272,7 +1293,7 @@ def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
       | .ident "min", [a, b], _ => return .min2 a b
       -- `append` is translated as a statement only: `x = append(…)`,
       -- `x := append(…)` and `return append(…)` (`fstmt`, `appendStmt`).
-      | .ident "append", _, _ => refuse "call" "append (a slice that grows is not modelled)"
+      | .ident "append", _, _ => refuse "call" "append used as a value (want `x = append(…)`, `x := append(…)` or `return append(…)`)"
       | .ident "make", _, _ =>
           refuse "call" "make in expression position (want `x := make([]T, k)`)"
       | .ident "copy", _, _ =>
@@ -1386,21 +1407,26 @@ def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
       -- (`splace`). An array is sliced through its address when the place
       -- is reached through a pointer; an array inside a local is refused,
       -- since only a whole local array is moved to the heap. A slice or a
-      -- pointer to an array is sliced as its value, in a program.
+      -- pointer to an array is sliced as its value, in a program. The
+      -- result's element type must be known (`slicedElem?`), or the slice
+      -- is refused: every check of a slice's element type relies on it.
       | .sel _ _ | .index _ _ => do
           let (p, t) ← splace tt sc "sliceExpr" s
-          match resolve tt t with
-          | .ok (.array n _) =>
-              if placeLocal p then
-                refuse "sliceExpr" "a slice of an array inside a local (only a whole local array is moved to the heap)"
-              else return .slice (.addr p) lo' (hi'.getD (.lit n))
-          | .ok (.slice _) =>
-              if sc.prog then return .slice (placeValue p) lo' (hi'.getD (.len (placeValue p)))
-              else refuse "sliceExpr" "a slice of a field or element that is a slice (only in a program)"
-          | .ok (.ptr (.array n _)) =>
-              if sc.prog then return .slice (placeValue p) lo' (hi'.getD (.lit n))
-              else refuse "sliceExpr" "a slice through a field or element that is a pointer (only in a program)"
-          | _ => refuse "sliceExpr" "a sliced field or element that is not a slice, an array or a pointer to an array"
+          let r ← match resolve tt t with
+            | .ok (.array n _) =>
+                if placeLocal p then
+                  refuse "sliceExpr" "a slice of an array inside a local (only a whole local array is moved to the heap)"
+                else pure (.slice (.addr p) lo' (hi'.getD (.lit n)))
+            | .ok (.slice _) =>
+                if sc.prog then pure (.slice (placeValue p) lo' (hi'.getD (.len (placeValue p))))
+                else refuse "sliceExpr" "a slice of a field or element that is a slice (only in a program)"
+            | .ok (.ptr (.array n _)) =>
+                if sc.prog then pure (.slice (placeValue p) lo' (hi'.getD (.lit n)))
+                else refuse "sliceExpr" "a slice through a field or element that is a pointer (only in a program)"
+            | _ => refuse "sliceExpr" "a sliced field or element that is not a slice, an array or a pointer to an array"
+          match slicedElem? tt sc r with
+          | some _ => return r
+          | none => refuse "sliceExpr" "a sliced field or element whose element type lowering does not know"
       | _ => refuse "sliceExpr" "sliced operand (want a name)"
   | .rangeOf _ => refuse "rangeOf" "`range` outside a `for` header"
   | .str _ => refuse "str" "a string constant other than the argument of errors.New"
@@ -1584,8 +1610,8 @@ def tupleTarget (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal (Option
 
 /-- The element type of the slice the translated expression evaluates to,
     when lowering knows it: a name of slice type, a slice of a name (a slice,
-    a pointer to an array, or a local array through its address) and
-    `make`. -/
+    a pointer to an array, or a local array through its address), a slice
+    of a field or element (`slicedElem?`), `make` and a slice literal. -/
 def sliceElem? (tt : TypeTable) (sc : Scope) : GoExpr → Option GoType
   | .var y =>
       match nameType tt sc y with
@@ -1601,7 +1627,7 @@ def sliceElem? (tt : TypeTable) (sc : Scope) : GoExpr → Option GoType
       | _ => none
   | .makeSlice t _ => some t
   | .sliceLit t _ => some t
-  | _ => none
+  | e => slicedElem? tt sc e
 
 /-- A slice value may go where a slice is wanted only if their element types
     agree: lowering never puts a `[]uint64` where a `[]byte` is meant. The
@@ -2968,19 +2994,20 @@ def assignOne (tt : TypeTable) (st : SigTable) (sc : Scope) (l e : SExpr) :
   | .call (.ident "append") args => assignAppend false args
   | .callSpread (.ident "append") args => assignAppend true args
   -- `l = copy(dst, src)`, as `sha512.Digest.Write` sets `d.nx`: the count
-  -- written to the place `l`, which must be an `int` when its type is
-  -- known; `copyTo` writes it through `writeResult`, as `n := copy(…)`
-  -- writes its temporary.
+  -- written to the place `l`, whose type must be known to be `int`;
+  -- `copyTo` writes it through `writeResult`, as `n := copy(…)` writes its
+  -- temporary.
   | .call (.ident "copy") [d, s] => do
       if sc.has "copy" then refuse "assign" "a call of a local named copy"
       else do
         let (p0, sc0, l) ← liftTarget tt st sc l
         let (p, t) ← target tt sc0 l
         match t with
-        | some .int | none => do
+        | some .int => do
             let (pre, sc1, d', s') ← copyParts tt st sc0 d s
             return (p0 ++ pre ++ [.copyTo (some p) d' s'], sc1)
         | some _ => refuse "assign" "copy's count assigned to a target that is not an int"
+        | none => refuse "assign" "copy's count assigned to a target whose type lowering does not know"
   | _ => do
       let (pre, sc1, v, _) ← rhs tt st sc "assign" e
       match l with
@@ -3223,7 +3250,7 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
             let (pre, sc1, d', s') ← copyParts tt st sc d s
             return (pre ++ [.copyTo none d' s'], sc1)
         | _ => refuse "exprStmt" "copy with other than two arguments"
-      else if f == "append" then refuse "exprStmt" "append (a slice that grows is not modelled)"
+      else if f == "append" then refuse "exprStmt" "append used as a value (want `x = append(…)`, `x := append(…)` or `return append(…)`)"
       else if isTypeName tt f || f == "len" || f == "min" || f == "new" || f == "cap"
           || f == "make" then
         refuse "exprStmt" s!"{f}(…) as a statement (want a call of a function)"

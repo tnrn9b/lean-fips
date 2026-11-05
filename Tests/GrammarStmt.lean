@@ -868,6 +868,10 @@ open Go.Surface
 -- `in` as a parameter name, as `Sum(in []byte)` declares it.
 #guard (fromExternal go_sig "func (d *Digest) Sum(in []byte) []byte" : SSig).params
   = [{ names := ["in"], ty := .slice (.basic "byte") }]
+-- Only as a parameter name: a named result called `in` still fails to parse.
+/-- error: Syntax error in input: unexpected trailing characters (in int) -/
+#guard_msgs(error) in
+#check (fromExternal go_sig "func f() (in int)" : SSig)
 
 -- `lower`, which knows no names in scope, refuses each new form by name;
 -- `lowerFn` and `lowerProgFn` translate them (Tests/Lower.lean).

@@ -481,15 +481,17 @@ Hint: Additional diagnostic information may be available using the `set_option d
 
 /-! ### A plain `if` whose body is neither a return nor a panic
 
-  The sharp one. `GoStmt` has `ifReturn` and `ifPanic` and NO general
-  conditional, because the two forms in `constant_time.go` are a guarded
-  return and a guarded panic. An `if` with an ordinary assignment in its body
-  is ordinary Go and is NOT in this fragment, so it must fail — and a grammar
-  that reached for the nearest constructor would have turned it into one of
-  the two it has. The message names exactly that: the fragment wants `panic`
-  or `return` there and nothing else. RE-PINNED with fixed slices: `if c {
-  break }` is a third form (`SStmt.ifThen`, which `lowerFn` translates
-  inside a loop), so the message now names `break` too. -/
+  The sharp one. An `if` becomes a guard only when its body is exactly one
+  `return` with results (`ifReturn`) or one `panic("msg")` (`ifPanic`), the
+  two forms in `constant_time.go`. Every other `if`, an ordinary assignment
+  in its body included, is `SStmt.ifThen` (or `SStmt.ifElse` with an
+  `else`), which `lower` refuses by name and `lowerFn` translates into the
+  general conditional `GoStmt.ifElse`. What must never happen is a grammar
+  or a lowering that reaches for the nearest guard and turns such a body
+  into `ifReturn` or `ifPanic`. The history is in the RE-PINNED notes: this
+  was a parse failure while the evaluated tree had no general conditional,
+  whose message named `panic` and `return`, then `break` too once `if c {
+  break }` became `ifThen` inside a loop. -/
 
 -- RE-PINNED with the general control flow. Before: a parse failure,
 -- "some (expected 'break', 'panic' or 'return')". Now the evaluated tree

@@ -1638,12 +1638,16 @@ def sliceVals : Except GoPanic (Option GoValue × State) → Option (List GoValu
   = some ("call", "make other than make([]T, k)")
 -- `append`. RE-PINNED with `append`. Before: refused, "append (a slice
 -- that grows is not modelled)". Now `appendTo`, the constant given the
--- element type; `append` used as a value is still refused with that detail.
+-- element type; `append` used as a value is still refused.
 #guard (match lp sigInv (fromExternal go "v = append(v, 1)") with
   | .ok f => f.body == [.appendTo (.var "v") (.var "v") [.conv .byte (.lit 1)]]
   | .error _ => false)
+-- RE-PINNED with the statement forms of `append`. Before: "append (a slice
+-- that grows is not modelled)"; the detail now names the forms translated.
 #guard lpRefusal sigInv (fromExternal go "takeB(append(v, 1))")
-  = some ("call", "append (a slice that grows is not modelled)")
+  = some ("call", "append used as a value (want `x = append(…)`, `x := append(…)` or `return append(…)`)")
+#guard lpRefusal sigInv (fromExternal go "append(v, 1);\nreturn 0")
+  = some ("exprStmt", "append used as a value (want `x = append(…)`, `x := append(…)` or `return append(…)`)")
 -- `errors.New` with an argument that is not a constant string, and with one.
 #guard lpRefusal sigLow (fromExternal go "e := errors.New(c); return 0")
   = some ("call", "errors.New with an argument that is not a constant string")
@@ -2534,6 +2538,7 @@ namespace Sh
 /-- `sh`'s one type, `D`, as declared. -/
 def declsSh : List STypeDecl :=
   [fromExternal go_typedecl "type D struct { h [4]uint64; x [8]byte; nx int; len uint64; size int }"]
+#guard (typeTable declsSh).isOk
 def ttSh : TypeTable := typeTabled declsSh (by decide)
 
 def sigReset : SSig := fromExternal go_sig "func (d *D) Reset()"
@@ -2551,12 +2556,15 @@ def sigGrow : SSig := fromExternal go_sig "func grow() []byte"
 def sigSw : SSig := fromExternal go_sig "func sw() uint64"
 def sigWr0 : SSig := fromExternal go_sig "func wr0() int"
 def sigMix : SSig := fromExternal go_sig "func mix(a []byte, b []uint64) int"
+def sigMixw : SSig := fromExternal go_sig "func mixw(d *D, a []byte, b []uint64) int"
 
 /-- `sh`'s signatures. -/
 def sigsSh : List SSig :=
   [sigReset, sigNew, sigBlk, sigWrite, sigCheck, sigSum, sigR1, sigR2a, sigR2b, sigR2len, sigR3,
-   sigGrow, sigSw, sigWr0, sigMix]
+   sigGrow, sigSw, sigWr0, sigMix, sigMixw]
+#guard (sigTable ttSh sigsSh).isOk
 def stSh : SigTable := sigTabled ttSh sigsSh (by decide)
+#guard (pkgOf ttSh sigsSh []).isOk
 /-- `sh`, its fields followed by name (`withTypes`). -/
 def pkSh : Pkg := ((pkgOfd ttSh sigsSh [] (by decide)).withTypes declsSh).withName "sh"
 
@@ -2872,6 +2880,49 @@ def sliceVals : Except GoPanic (Option GoValue × State) → Option (List GoValu
 -- `l = copy(…)` into a target that is not an `int`.
 #guard lpRefusal sigMix (fromExternal go "var u uint64;\nu = copy(a, a);\nreturn 0")
   = some ("assign", "copy's count assigned to a target that is not an int")
+-- `l = copy(…)` into a target whose type lowering does not know (`k := 0`
+-- declares no type), and into a field of type `int`, which is accepted.
+#guard lpRefusal sigMixw (fromExternal go "k := 0;\nk = copy(a, a);\nreturn k")
+  = some ("assign", "copy's count assigned to a target whose type lowering does not know")
+#guard (match lp sigMixw (fromExternal go "d.nx = copy(a, a);\nreturn 0") with
+  | .ok f => f.body.take 1 == [.copyTo (some (.fld (.deref (.var "d")) "nx")) (.var "a") (.var "a")]
+  | .error _ => false)
+
+/-! ### Fields and elements: targets and slices -/
+
+/-- `d.x[lo:8]`, the buffer sliced through the pointer. -/
+def dxFrom (lo : Nat) : GoExpr := .slice (.addr (.fld (.deref (.var "d")) "x")) (.lit lo) (.lit 8)
+
+-- A field and an element as assignment targets: stores to the place.
+#guard (match lp sigMixw (fromExternal go "d.nx = 3;\nd.h[1] = 7;\nreturn 0") with
+  | .ok f => f.body.take 2 ==
+      [ .store (.fld (.deref (.var "d")) "nx") (.conv .int (.lit 3))
+      , .store (hAt 1) (.conv .uint64 (.lit 7)) ]
+  | .error _ => false)
+-- A field that `D` does not have.
+#guard lpRefusal sigMixw (fromExternal go "d.zz = 1;\nreturn 0")
+  = some ("assign", "d.zz, which is not a field")
+-- A sliced field carries its element type: `d.x[:]` is a `[]byte`. It goes
+-- where a `[]byte` is wanted, and is refused where a `[]uint64` is, as a
+-- value, as a spread argument of `append` and as an operand of `copy`.
+#guard (match lp sigMixw (fromExternal go "a = d.x[:];\nreturn 0") with
+  | .ok f => f.body.take 1 == [.assign "a" (dxFrom 0)]
+  | .error _ => false)
+#guard (match lp sigMixw (fromExternal go "a = append(a, d.x[2:]...);\nreturn 0") with
+  | .ok f => f.body.take 1 == [.appendSpread (.var "a") (.var "a") (dxFrom 2)]
+  | .error _ => false)
+#guard lpRefusal sigMixw (fromExternal go "b = d.x[:];\nreturn 0")
+  = some ("assign", "a slice of one element type where a slice of another is wanted")
+#guard lpRefusal sigMixw (fromExternal go "b = append(b, d.x[:]...);\nreturn 0")
+  = some ("assign", "a slice of one element type where a slice of another is wanted")
+#guard lpRefusal sigMixw (fromExternal go "copy(d.x[:], b);\nreturn 0")
+  = some ("exprStmt", "copy between slices of different element types")
+-- A slice of an array inside a local (only a whole local array is moved
+-- to the heap), and a slice of a field that is no array or slice.
+#guard lpRefusal sigMixw (fromExternal go "var e D;\na = e.x[:];\nreturn 0")
+  = some ("sliceExpr", "a slice of an array inside a local (only a whole local array is moved to the heap)")
+#guard lpRefusal sigMixw (fromExternal go "a = d.h[1][0:];\nreturn 0")
+  = some ("sliceExpr", "a sliced field or element that is not a slice, an array or a pointer to an array")
 
 end Sh
 

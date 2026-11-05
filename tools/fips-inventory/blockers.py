@@ -26,37 +26,41 @@ statements (`blockBody`), so `for-multi-stmt-body` is no longer a CONTROL-FLOW
 trigger. Removing it moved no function between phases on go1.24.7 (the
 Phase 1 set is unchanged at 323).
 
-THE PARSE GAPS (`PARSE_GAP_FEATURES`, `parse_gaps`) are a HAND-KEPT COPY of the
-grammar's reach, after Phase 1. The grammar parses: calls of any
-arity, including zero; selectors; index; every unary and binary operator,
-including `/ % && ||` and `&^`; `&e` and `*e`; composite literals (named,
-`[N]T`, `[]T`, generic and elided types; positional, keyed and trailing-comma
-elements); assignment and `:=` with any number of targets; compound
-assignment; `x++` and `x--`; call statements; `var` with a type, a name list
-and values; `if c { return e... }` and `ConstantTimeCopy`'s one panic; the
-counted `for` with any number of statements; `return` with any number of
-results. With the SHA-384/512 run it also parses the general `if` with any
-body, `else` and `else if`; `switch` with a tag, case lists and `default`;
-the condition loop `for c { … }`; `panic("msg")` as a statement; and the
-spread call `f(a, xs...)` (so `append(s, xs...)`). It has no rule for an
-`if` or `switch` init statement, a tagless or type `switch`, `fallthrough`,
-`select`, `for { }`, any other `for` form, labels, `goto`, `defer`, `go`,
-closures, string and rune literals (but panic messages), type assertions, a
-type as a call argument (so `make([]byte, n)` and `[]byte(s)`), or an
-identifier that is a Lean keyword (`unsafe`). The grammar is the authority;
-update this copy when it grows. (`range`, slicing, `break`/`continue` and
-local `const` parse since Phase 1; the copy below still counts them as gaps,
-and the measurement in the next paragraph predates both changes.)
+THE PARSE GAPS (`PARSE_GAP_FEATURES`, `parse_gaps`) are a HAND-KEPT COPY of
+the grammar's reach, as it stands. The grammar parses: calls of any arity,
+including zero; selectors; index; every unary and binary operator, including
+`/ % && ||` and `&^`; `&e` and `*e`; composite literals (named, `[N]T`, `[]T`,
+generic and elided types; positional, keyed and trailing-comma elements);
+assignment and `:=` with any number of targets; compound assignment; `x++` and
+`x--`; call statements; `var` with a type, a name list and values; `if c {
+return e... }` and `ConstantTimeCopy`'s one panic; the counted `for` with any
+number of statements; `return` with any number of results; the `range` loops
+`for k, v := range e` and `for k := range e`; slicing `s[lo:hi]`; `break` and
+`continue`; and local `const x = e`. With the SHA-384/512 run it also parses
+the general `if` with any body, `else` and `else if`; `switch` with a tag,
+case lists and `default`; the condition loop `for c { … }`; `panic("msg")` as
+a statement; and the spread call `f(a, xs...)` (so `append(s, xs...)`). It has
+no rule for an `if` or `switch` init statement, a tagless or type `switch`,
+`fallthrough`, `select`, `for { }`, any other `for` form, labelled statements,
+`goto`, `defer`, `go`, closures, string and rune literals (but panic
+messages), type assertions, a type as a call argument (so `make([]byte, n)`
+and `[]byte(s)`), or an identifier that is a Lean keyword (`unsafe`). The
+grammar is the authority; update this copy when it grows. The scanner does not
+tell the `range` forms apart, so every `range` loop counts as parsing, `for
+range e` included, which has no rule.
 
 The copy is an approximation from the scanner's per-function features, not a
-parse. Measured on go1.24.7 against the real grammar (every purego body
-normalized by tools/normalize-go.py and given to `fromExternal go`): 407 of
-800 bodies parse, and the copy agrees on 757 of 800. It counts 21 bodies as
-parsing that do not (mostly a `var x [N]T` whose length is a named constant,
-which the grammar refuses and the scanner does not distinguish), and 22 as
-not parsing that do (mostly `if c { return a, b }` and a `for` whose post or
-bound is not the counted shape, which the scanner files as `if-general-body`
-and `for-3clause-noncounted`). Every Phase 1 function parses and has no gap.
+parse. The measurement below predates the SHA-384/512 run and the removal of
+`range`, slicing, `break`/`continue` and local `const` from the copy, so its
+figures describe an older copy. Measured on go1.24.7 against the real grammar
+(every purego body normalized by tools/normalize-go.py and given to
+`fromExternal go`): 407 of 800 bodies parsed, and the copy agreed on 757 of
+800. It counted 21 bodies as parsing that do not (mostly a `var x [N]T` whose
+length is a named constant, which the grammar refuses and the scanner does not
+distinguish), and 22 as not parsing that do (mostly `if c { return a, b }` and
+a `for` whose post or bound is not the counted shape, which the scanner files
+as `if-general-body` and `for-3clause-noncounted`). Every Phase 1 function
+parses and has no gap.
 
 Run directly to print the fits, the category counts and a greedy ordering.
 """
@@ -128,15 +132,18 @@ def cats(f):
 R=[(f,cats(f)) for f in P]
 
 # The grammar's reach: see "THE PARSE GAPS" in the module docstring.
-# `else`, `else-if`, `if-general-body`, `switch` and `for-cond-only` parse
-# since the SHA-384/512 run, and are no longer gaps.
+# `for-range`, `slice-expr`, `local-const` and `break`/`continue` parse since
+# Phase 1; `else`, `else-if`, `if-general-body`, `switch` and `for-cond-only`
+# since the SHA-384/512 run. None of them is a gap. Of the branches only
+# `goto` and `fallthrough` have no rule.
 PARSE_GAP_FEATURES={'if-init','type-switch','select',
-                    'for-range','for-infinite','for-3clause-noncounted','label',
-                    'defer','go-stmt','closure','slice-expr','rune-lit','type-assert','local-const'}
+                    'for-infinite','for-3clause-noncounted','label',
+                    'defer','go-stmt','closure','rune-lit','type-assert',
+                    'branch-goto','branch-fallthrough'}
 PARSE_GAP_CALLS={'conv:slice-or-array-type','call:immediate-closure','builtin:make'}
 def parse_gaps(f):
     F=f['F']; C=f['Calls']; G=set()
-    G|={k for k in F if k in PARSE_GAP_FEATURES or k.startswith('branch-')}
+    G|={k for k in F if k in PARSE_GAP_FEATURES}
     G|={k for k in C if k in PARSE_GAP_CALLS}
     # The one panic rule takes ConstantTimeCopy's message only; no other
     # string literal and no other panic parses.

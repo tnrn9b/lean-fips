@@ -3125,6 +3125,19 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      a5252bde... 2026-11-04: a sliced field or element
+#                   carries its element type: `slicedElem?` reads it from
+#                   the operand's place (`placeType?`, `exprType?`), and
+#                   `sliceElem?` falls back to it, so `sliceOk`, `copy` and
+#                   `append` check `d.x[:]` as they check a sliced name. A
+#                   sliced field or element whose element type is not known
+#                   is refused. `l = copy(…)` is refused when the type of
+#                   `l` is not known (before, only when it was known and
+#                   not `int`). The refusal detail of `append` used as a
+#                   value names the translated forms. The header's
+#                   `sliceOk` bullet says which slices are checked. Every
+#                   function that lowered before lowers to the same tree.
+#                   Before that:
 #   Lower.lean      af6f2f69... 2026-11-04: the general `if`, `switch`, the
 #                   condition loop, n-way assignment and `append` lowered.
 #                   `lowerProgFn`/`lowerFn`: any `if` block but `if c {
@@ -3292,7 +3305,7 @@ TRUSTED_SHA256=(
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "6a053ac9d37f974ae31fb4292c6c4ee09e4c50e703487d8f0b2c9add63b248e0  GoFips140Lean/Go/Analysis.lean"
   "2f8138648fe04d843bee86837cfc7b610e1e724b0ceba26591b134d31d67e17f  GoFips140Lean/Go/Program.lean"
-  "af6f2f6958759170e8bd182a364749e3023c6edcf20b5a5fc6042f87b980c467  GoFips140Lean/Go/Lower.lean"
+  "a5252bdeaf255dade298eefdc1f809abc810acd6d015e33f3de5af7f3940f331  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships
