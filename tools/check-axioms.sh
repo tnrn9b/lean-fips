@@ -860,6 +860,21 @@ THEOREMS=(
   "Go.Gate.Sha512Block.defines_eq"
   "Go.Gate.Sha512Block.condOf_len_ge"
   "Go.Gate.Sha512Block.blockGeneric_one"
+  # SHA-512 on many blocks (Gate/Sha512Block.lean): the condition loop folds
+  # the compression over the 128-byte blocks under its loop fuel, and block is
+  # its one call to blockGeneric.
+  "Go.Gate.Sha512Block.blockGeneric_of_loop"
+  "Go.Gate.Sha512Block.readRange_split"
+  "Go.Gate.Sha512Block.chunks_cons"
+  "Go.Gate.Sha512Block.absorb_cons"
+  "Go.Gate.Sha512Block.parseBlock_take"
+  "Go.Gate.Sha512Block.absorb_one"
+  "Go.Gate.Sha512Block.iterCond_false"
+  "Go.Gate.Sha512Block.blocks_loop"
+  "Go.Gate.Sha512Block.blockGeneric_many"
+  "Go.Gate.Sha512Block.block_distinct"
+  "Go.Gate.Sha512Block.block_eq"
+  "Go.Gate.Sha512Block.block_heap"
   # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
   # at every fuel. Paths, relocation and the fiat fragment (Compose/Paths.lean,
   # Compose/Reloc.lean): a fiat call from any state is the call from a small

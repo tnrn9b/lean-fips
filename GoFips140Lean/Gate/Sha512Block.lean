@@ -25,6 +25,16 @@
     its cell first in the heap and two or four frames below the caller,
     leaves the digest cell holding the compressed words and changes nothing
     else.
+  * **Many blocks**, `blockGeneric_many`: the same call on a slice of `n`
+    whole blocks folds the compression over them (`Spec.SHA512.absorb`).
+    The condition loop runs `blockIter_eq` once per block (`blocks_loop`, by
+    induction on the blocks left, each block's schedule reading the previous
+    block's `w`), one unit of loop fuel per block, so `n ≤ 2 ^ 32`; the call
+    around the loop (`blockGeneric_of_loop`) is shared with the one-block
+    case, which is the instance `n = 1`.
+  * `block_eq`: `block(dig, p)` is its one call `blockGeneric(dig, p)`, run
+    from `block`'s frame; `block_heap` for a callee that changes the heap
+    only.
 -/
 import GoFips140Lean.Gate.Sha512Kernel
 import GoFips140Lean.Compose.LoopFold
@@ -705,6 +715,314 @@ theorem condOf_len_ge (st : State) (c : Nat) (q : List Step) (off n cap : Nat)
     by_cases h : n < 128 <;> simp [h] <;> omega
   simp [condOf, hv, hd, reqVal, bind, Except.bind]
 
+/-- `blockGeneric` around its condition loop, for a slice `pv` of any
+    length: the parameters bound, `var w`, the eight defines, then, if the
+    loop from the hash words `H` and zero `w` ends with the hash words `H'`,
+    the stores put `H'` in the digest cell and the call returns no value with
+    nothing else changed. -/
+theorem blockGeneric_of_loop (m : Nat) (st : State) (g : List (String × Nat)) (cd : Nat)
+    (pv : GoValue) (H H' : Spec.SHA512.Vars) (xs : List UInt8) (nx len size : Nat)
+    (hK : st.globals = ("_K", 0) :: g) (hK0 : nth? st.heap 0 = some kCell)
+    (hd : nth? st.heap cd = some (digestValue H xs nx len size))
+    (hloop : ∀ hp, st.heap = kCell :: hp → ∃ ws pv',
+      evalStmt (blockSt (envH H.a H.b H.c H.d H.e H.f H.g H.h (List.replicate 80 0) (.hptr cd [])
+          pv) st.store (st.frames ++ [st.env]) hp g)
+        (.forCond (.bin .ge (.len (.var "p")) (.lit 128)) blockIter)
+        (callWith sha512Prog (m + 1)) defaultLoopFuel
+      = .ok (blockSt (envH H'.a H'.b H'.c H'.d H'.e H'.f H'.g H'.h ws (.hptr cd []) pv')
+          st.store (st.frames ++ [st.env]) hp g, .fallthrough)) :
+    ∃ heap', setNth? st.heap cd (digestValue H' xs nx len size) = some heap' ∧
+      invoke sha512Prog (callWith sha512Prog (m + 1)) "blockGeneric" [.hptr cd [], pv] st
+        = .ok (none, { st with heap := heap' }) := by
+  obtain ⟨env0, s0, fr0, heap0, gl0⟩ := st
+  simp only at hK hK0 hd hloop ⊢
+  subst hK
+  obtain ⟨hp, rfl⟩ : ∃ hp, heap0 = kCell :: hp := by
+    cases heap0 with
+    | nil => simp [nth?] at hK0
+    | cons a hp =>
+      simp only [nth?, Option.some.injEq] at hK0
+      exact ⟨hp, by rw [hK0]⟩
+  obtain ⟨heap', hh⟩ := setNth?_of_nth? _ cd _ (digestValue H' xs nx len size) hd
+  refine ⟨heap', hh, ?_⟩
+  obtain ⟨ws, pv', hl⟩ := hloop hp rfl
+  let Sout := blockSt (envH H'.a H'.b H'.c H'.d H'.e H'.f H'.g H'.h ws (.hptr cd []) pv') s0
+    (fr0 ++ [env0]) hp g
+  -- the final stores `dig.h[0], … = h0, …`
+  have hstore : evalStmt Sout
+      (.storeN [digH 0, digH 1, digH 2, digH 3, digH 4, digH 5, digH 6, digH 7]
+        [.var "h0", .var "h1", .var "h2", .var "h3", .var "h4", .var "h5", .var "h6", .var "h7"])
+      (callWith sha512Prog (m + 1)) defaultLoopFuel
+        = .ok ({ Sout with heap := heap' }, .fallthrough) :=
+    storeN_fields_eq Sout "dig" "h" cd _ _
+      [.u64 H.a, .u64 H.b, .u64 H.c, .u64 H.d, .u64 H.e, .u64 H.f, .u64 H.g, .u64 H.h]
+      [.u64 H'.a, .u64 H'.b, .u64 H'.c, .u64 H'.d, .u64 H'.e, .u64 H'.f, .u64 H'.g, .u64 H'.h]
+      _ heap' (callWith sha512Prog (m + 1)) defaultLoopFuel
+      (by simp [Sout, blockSt, envH, List.lookup]) hd (by simp [List.lookup])
+      (by simp [evalArgs, evalExpr, Sout, blockSt, envH, List.lookup]) rfl (by simp) (by simp)
+      rfl rfl (by simp [setField?]) hh
+  -- the body: `var w`, the eight defines, the loop, the stores
+  have hbody : evalStmts (blockSt [("dig", .hptr cd []), ("p", pv)] s0 (fr0 ++ [env0]) hp g)
+      blockGenericBody (callWith sha512Prog (m + 1))
+        = .ok ({ Sout with heap := heap' }, none) := by
+    apply evalStmts_of_fallthrough
+    have hw : evalStmt (blockSt [("dig", .hptr cd []), ("p", pv)] s0 (fr0 ++ [env0]) hp g)
+        (.varDecl "w" (.array 80 .uint64)) (callWith sha512Prog (m + 1)) defaultLoopFuel
+          = .ok (blockSt [("w", .arr ((List.replicate 80 (0 : UInt64)).map .u64)),
+              ("dig", .hptr cd []), ("p", pv)] s0 (fr0 ++ [env0]) hp g, .fallthrough) :=
+      varDecl_val_eq _ "w" _ _ _ _ (by simp [zeroVal])
+    refine (evalStmtList_cons _ _ _ _ _ _ hw).trans ?_
+    refine (defines_eq _ s0 (fr0 ++ [env0]) hp g cd H xs nx len size _ _ defaultLoopFuel
+      (by simp [List.lookup]) hd).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ _ hl).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ _ hstore).trans ?_
+    rfl
+  exact invoke_eq sha512Prog (callWith sha512Prog (m + 1)) "blockGeneric"
+    { params := blockParams, body := blockGenericBody } [.hptr cd [], pv]
+    { env := env0, store := s0, frames := fr0, heap := kCell :: hp, globals := ("_K", 0) :: g }
+    { Sout with heap := heap' } none [("dig", .hptr cd []), ("p", pv)]
+    (by rw [lookup_blockGeneric, blockGenericFn_eq]) blockGeneric_distinct rfl hbody rfl
+
+/-! ## The blocks of a slice -/
+
+/-- A `readRange` of `a + b` elements is the first `a` and the next `b`. -/
+theorem readRange_split {st : State} {c : Nat} {q : List Step} {off a b : Nat}
+    {vs : List GoValue} (h : readRange st c q off (a + b) = some vs) :
+    readRange st c q off a = some (vs.take a) ∧ readRange st c q (off + a) b = some (vs.drop a) := by
+  obtain ⟨v0, es, hc, hr, hl, rfl⟩ := readRange_inv h
+  refine ⟨?_, ?_⟩
+  · rw [readRange_eq st c q off a v0 es hc hr (by omega)]
+    simp [List.take_take]
+  · rw [readRange_eq st c q (off + a) b v0 es hc hr (by omega)]
+    simp [List.drop_take, List.drop_drop]
+
+/-- The blocks of a string of at least 128 bytes: its first 128 bytes, then
+    the blocks of the rest. -/
+theorem chunks_cons (bs : List UInt8) (h : 128 ≤ bs.length) :
+    Spec.SHA512.chunks bs = bs.take 128 :: Spec.SHA512.chunks (bs.drop 128) := by
+  unfold Spec.SHA512.chunks
+  have hl : bs.length / 128 = (bs.drop 128).length / 128 + 1 := by
+    simp only [List.length_drop]; omega
+  rw [hl, List.range_succ_eq_map]
+  simp only [List.map_cons, Nat.mul_zero, List.drop_zero, List.map_map, List.cons.injEq, true_and]
+  apply List.map_congr_left
+  intro i _
+  simp only [Function.comp, List.drop_drop]
+  congr 2
+  omega
+
+/-- The fold over the blocks peels its first block off. -/
+theorem absorb_cons (H : Spec.SHA512.Vars) (bs : List UInt8) (h : 128 ≤ bs.length) :
+    Spec.SHA512.absorb H bs
+      = Spec.SHA512.absorb (Spec.SHA512.compress H (Spec.SHA512.parseBlock (bs.take 128)))
+          (bs.drop 128) := by
+  unfold Spec.SHA512.absorb
+  rw [chunks_cons bs h]
+  rfl
+
+/-- The parse of a block reads its first 128 bytes only. -/
+theorem parseBlock_take (bs : List UInt8) :
+    Spec.SHA512.parseBlock (bs.take 128) = Spec.SHA512.parseBlock bs := by
+  unfold Spec.SHA512.parseBlock
+  apply List.map_congr_left
+  intro j hj
+  simp only [List.mem_range] at hj
+  simp only [Spec.SHA512.be64, List.getD_eq_getElem?_getD, List.getElem?_take,
+    show 8 * j < 128 by omega, show 8 * j + 1 < 128 by omega, show 8 * j + 2 < 128 by omega,
+    show 8 * j + 3 < 128 by omega, show 8 * j + 4 < 128 by omega, show 8 * j + 5 < 128 by omega,
+    show 8 * j + 6 < 128 by omega, show 8 * j + 7 < 128 by omega, ite_true]
+
+/-- The fold over one block is its compression. -/
+theorem absorb_one (H : Spec.SHA512.Vars) (bs : List UInt8) (h : bs.length = 128) :
+    Spec.SHA512.absorb H bs = Spec.SHA512.compress H (Spec.SHA512.parseBlock bs) := by
+  rw [absorb_cons H bs (by omega), parseBlock_take, List.drop_eq_nil_of_le (by omega)]
+  rfl
+
+/-- A condition loop whose condition is false falls through at any fuel. -/
+theorem iterCond_false (cond : State → Except GoPanic Bool)
+    (step : State → Except GoPanic (State × Flow)) (N : Nat) (st : State)
+    (h : cond st = .ok false) : iterCond cond step N st = .ok (st, .fallthrough) := by
+  cases N with
+  | zero => rw [iterCond_zero, h]; rfl
+  | succ N => rw [iterCond_succ, h]; rfl
+
+/-- **The block loop.** From any hash words `H` and eighty words, on a heap
+    slice of `k` whole blocks `bs`, with three or five frames below, `k ≤ N`
+    units of loop fuel run `blockIter` once per block (`blockIter_eq`, the
+    measure `len(p) / 128` falling by one each time): the hash words become
+    `Spec.SHA512.absorb H bs`, `p` is left empty past the blocks, and `w`
+    holds the last block's schedule. -/
+theorem blocks_loop (m F : Nat) (s : Store) (fs : List (List (String × GoValue)))
+    (hfs : fs.length = 3 ∨ fs.length = 5) (hp : List GoValue) (g : List (String × Nat))
+    (dv : GoValue) (c : Nat) (q : List Step) :
+    ∀ (k N : Nat) (H : Spec.SHA512.Vars) (ws : List UInt64) (off cap : Nat) (bs : List UInt8),
+      ws.length = 80 →
+      readRange (blockSt [] s fs hp g) c q off (128 * k) = some (bs.map .u8) →
+      128 * k ≤ cap → 128 * k < 2 ^ 63 → k ≤ N →
+      ∃ ws', iterCond (condOf (.bin .ge (.len (.var "p")) (.lit 128)))
+          (condStep blockIter (callWith sha512Prog (m + 1)) F) N
+          (blockSt (envH H.a H.b H.c H.d H.e H.f H.g H.h ws dv (.hslice c q off (128 * k) cap))
+            s fs hp g)
+        = .ok (blockSt (envH (Spec.SHA512.absorb H bs).a (Spec.SHA512.absorb H bs).b
+            (Spec.SHA512.absorb H bs).c (Spec.SHA512.absorb H bs).d (Spec.SHA512.absorb H bs).e
+            (Spec.SHA512.absorb H bs).f (Spec.SHA512.absorb H bs).g (Spec.SHA512.absorb H bs).h
+            ws' dv (.hslice c q (off + 128 * k) 0 (cap - 128 * k))) s fs hp g, .fallthrough) := by
+  intro k
+  induction k with
+  | zero =>
+    intro N H ws off cap bs _ hr _ _ _
+    have hbl : bs = [] := by
+      have := readRange_length hr
+      simpa using this
+    subst hbl
+    refine ⟨ws, ?_⟩
+    rw [iterCond_false _ _ N _ (by
+      rw [condOf_len_ge _ c q off (128 * 0) cap (by simp [blockSt, envH, List.lookup]) (by omega)]
+      simp)]
+    simp only [Nat.mul_zero, Nat.add_zero, Nat.sub_zero]
+    rfl
+  | succ k ih =>
+    intro N H ws off cap bs hw hr hcap hlt hN
+    obtain ⟨N, rfl⟩ : ∃ N', N = N' + 1 := ⟨N - 1, by omega⟩
+    have hbl : bs.length = 128 * (k + 1) := by simpa using readRange_length hr
+    have hr' : readRange (blockSt [] s fs hp g) c q off (128 + 128 * k) = some (bs.map .u8) := by
+      rw [show 128 + 128 * k = 128 * (k + 1) by omega]; exact hr
+    have hr2 : readRange (blockSt [] s fs hp g) c q (off + 128) (128 * k)
+        = some ((bs.drop 128).map .u8) := by
+      rw [(readRange_split hr').2, List.map_drop]
+    -- the first block
+    have hit := blockIter_eq m F s fs hfs hp g dv H.a H.b H.c H.d H.e H.f H.g H.h ws hw c q off
+      (128 * (k + 1)) cap bs ((readRange_heap _ _ rfl).trans hr) (by omega) hcap hlt
+    rw [show 128 * (k + 1) - 128 = 128 * k by omega] at hit
+    -- the other `k`, from block one's hash words and schedule
+    have hpl : (Spec.SHA512.parseBlock bs).length = 16 := by simp [Spec.SHA512.parseBlock]
+    obtain ⟨ws', hih⟩ := ih N (Spec.SHA512.compress ⟨H.a, H.b, H.c, H.d, H.e, H.f, H.g, H.h⟩
+      (Spec.SHA512.parseBlock bs)) (schedFromRef (Spec.SHA512.parseBlock bs ++ ws.drop 16) 64)
+      (off + 128) (cap - 128) (bs.drop 128)
+      (by rw [schedFromRef_length]; simp [hpl, hw]) hr2 (by omega) (by omega) (by omega)
+    refine ⟨ws', ?_⟩
+    have hc : condOf (.bin .ge (.len (.var "p")) (.lit 128))
+        (blockSt (envH H.a H.b H.c H.d H.e H.f H.g H.h ws dv (.hslice c q off (128 * (k + 1)) cap))
+          s fs hp g) = .ok true := by
+      rw [condOf_len_ge _ c q off (128 * (k + 1)) cap (by simp [blockSt, envH, List.lookup]) hlt]
+      rw [decide_eq_true (by omega : 0 < 128 * (k + 1) / 128)]
+    rw [iterCond_succ, hc]
+    show (do
+      match ← condStep blockIter (callWith sha512Prog (m + 1)) F _ with
+      | (st', Flow.returned v) => .ok (st', Flow.returned v)
+      | (st', Flow.fallthrough) => iterCond _ _ N st'
+      | (st', Flow.broke) => .ok (st', Flow.broke)) = _
+    rw [hit]
+    show iterCond _ _ N _ = _
+    rw [hih, absorb_cons H bs (by omega), parseBlock_take,
+      show off + 128 * (k + 1) = off + 128 + 128 * k by omega,
+      show cap - 128 * (k + 1) = cap - 128 - 128 * k by omega]
+
+/-! ## Many blocks: tests -/
+
+/-- FIPS 180-4's two-block example message (112 bytes). -/
+def twoMsg : List UInt8 :=
+  ("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopq" ++
+    "klmnopqrlmnopqrsmnopqrstnopqrstu").toUTF8.toList
+
+/-- `twoMsg` padded by FIPS 180-4 §5.1.2: two blocks. -/
+def twoBlocks : List UInt8 := Spec.SHA512.pad twoMsg
+
+#guard twoMsg.length == 112 && twoBlocks.length == 256
+
+/-- The standard's SHA-512 words of the two-block message. -/
+def twoWords : Spec.SHA512.Vars :=
+  ⟨0x8e959b75dae313da, 0x8cf4f72814fc143f, 0x8f7779c6eb9f7fa1, 0x7299aeadb6889018,
+   0x501d289e4900f7e4, 0x331b99dec4b5433a, 0xc7d329eeb6dd2654, 0x5e96e55b874be909⟩
+
+-- FIPS 180-4's two blocks, folded from SHA-512's initial value, are the standard's words.
+#guard digestValue (Spec.SHA512.absorb Spec.SHA512.iv512 twoBlocks) [] 0 0 0 ==
+  digestValue twoWords [] 0 0 0
+
+/-- A caller of `blockGeneric` with `fr` frames below it, the digest at
+    `iv512` in cell 1 and the bytes `bl` in cell 2. -/
+def blocksSt (bl : List UInt8) (fr : List (List (String × GoValue))) : State :=
+  { env := [("q", .i64 1)], store := ⟨fun _ => #[]⟩, frames := fr
+  , heap := [kCell, digestValue Spec.SHA512.iv512 tBuf 5 3 64, .arr (bl.map .u8)]
+  , globals := [("_K", 0)] }
+
+/-- `blockGeneric`'s outcome checked against cell 1 holding `H'`, everything
+    else as before. -/
+def blocksOk (bl : List UInt8) (fr : List (List (String × GoValue))) (H' : Spec.SHA512.Vars) :
+    Except GoPanic (Option GoValue × State) → Bool
+  | .ok (none, st) =>
+      st.env == (blocksSt bl fr).env && st.frames == fr && st.globals == [("_K", 0)] &&
+        st.heap == [kCell, digestValue H' tBuf 5 3 64, .arr (bl.map .u8)]
+  | _ => false
+
+-- `blockGeneric` with `len(p) = 256` on the two blocks, at both depths: the
+-- standard's words (block two's schedule starts from block one's `w`).
+#guard blocksOk twoBlocks [[], []] twoWords
+  (invoke sha512Prog (callWith sha512Prog 3) "blockGeneric" [.hptr 1 [], .hslice 2 [] 0 256 256]
+    (blocksSt twoBlocks [[], []]))
+#guard blocksOk twoBlocks [[], [], [], []] twoWords
+  (invoke sha512Prog (callWith sha512Prog 3) "blockGeneric" [.hptr 1 [], .hslice 2 [] 0 256 256]
+    (blocksSt twoBlocks [[], [], [], []]))
+-- The same through `block`, one call deeper.
+#guard blocksOk twoBlocks [[]] twoWords
+  (invoke sha512Prog (callWith sha512Prog 4) "block" [.hptr 1 [], .hslice 2 [] 0 256 256]
+    (blocksSt twoBlocks [[]]))
+
+/-- The condition loop's entry on the two blocks, three frames below. -/
+def twoLoopSt : State :=
+  blockSt (envH Spec.SHA512.iv512.a Spec.SHA512.iv512.b Spec.SHA512.iv512.c Spec.SHA512.iv512.d
+      Spec.SHA512.iv512.e Spec.SHA512.iv512.f Spec.SHA512.iv512.g Spec.SHA512.iv512.h
+      (List.replicate 80 0) (.hptr 1 []) (.hslice 2 [] 0 256 256))
+    ⟨fun _ => #[]⟩ (tFrames 3) [digestValue Spec.SHA512.iv512 tBuf 5 3 64, .arr (twoBlocks.map .u8)]
+    []
+
+/-- The hash words and `p` after a run of the condition loop that fell through. -/
+def loopOut : Except GoPanic (State × Flow) → Option (List GoValue)
+  | .ok (s, .fallthrough) =>
+      ["h0", "h1", "h2", "h3", "h4", "h5", "h6", "h7", "p"].mapM fun x => s.env.lookup x
+  | _ => none
+
+-- The two-block loop needs exactly two units of loop fuel.
+#guard isOutOfFuel (evalStmt twoLoopSt (.forCond (.bin .ge (.len (.var "p")) (.lit 128)) blockIter)
+  (callWith sha512Prog 3) 1)
+#guard isOutOfFuel (evalStmt twoLoopSt (.forCond (.bin .ge (.len (.var "p")) (.lit 128)) blockIter)
+  (callWith sha512Prog 3) 0)
+#guard loopOut (evalStmt twoLoopSt (.forCond (.bin .ge (.len (.var "p")) (.lit 128)) blockIter)
+    (callWith sha512Prog 3) 2) ==
+  some [.u64 twoWords.a, .u64 twoWords.b, .u64 twoWords.c, .u64 twoWords.d, .u64 twoWords.e,
+    .u64 twoWords.f, .u64 twoWords.g, .u64 twoWords.h, .hslice 2 [] 256 0 0]
+
+/-! ## Many blocks -/
+
+/-- **`blockGeneric` on many blocks.** Called on a digest at `cd` and a heap
+    slice of `n` whole blocks `bs` at any cell, path and offset, from any
+    state with `_K` first in the globals and its cell first in the heap, and
+    two or four frames below the caller's: the digest's hash words become
+    FIPS 180-4's fold of the compression over the blocks
+    (`Spec.SHA512.absorb`); nothing else changes. `n ≤ 2 ^ 32` is the
+    condition loop's fuel, one unit per block. -/
+theorem blockGeneric_many (m : Nat) (st : State) (g : List (String × Nat)) (cd c : Nat)
+    (q : List Step) (off cap n : Nat) (bs : List UInt8) (H : Spec.SHA512.Vars) (xs : List UInt8)
+    (nx len size : Nat) (hfr : st.frames.length = 2 ∨ st.frames.length = 4)
+    (hK : st.globals = ("_K", 0) :: g) (hK0 : nth? st.heap 0 = some kCell)
+    (hd : nth? st.heap cd = some (digestValue H xs nx len size))
+    (hb : readRange st c q off (128 * n) = some (bs.map .u8)) (hcap : 128 * n ≤ cap)
+    (hn : n ≤ 2 ^ 32) (hlt : 128 * n < 2 ^ 63) :
+    ∃ heap', setNth? st.heap cd (digestValue (Spec.SHA512.absorb H bs) xs nx len size)
+          = some heap' ∧
+      invoke sha512Prog (callWith sha512Prog (m + 1)) "blockGeneric"
+          [.hptr cd [], .hslice c q off (128 * n) cap] st
+        = .ok (none, { st with heap := heap' }) := by
+  refine blockGeneric_of_loop m st g cd _ H _ xs nx len size hK hK0 hd ?_
+  intro hp hh
+  have hfs : (st.frames ++ [st.env]).length = 3 ∨ (st.frames ++ [st.env]).length = 5 := by
+    simp only [List.length_append, List.length_singleton]
+    omega
+  obtain ⟨ws', hl⟩ := blocks_loop m defaultLoopFuel st.store _ hfs hp g (.hptr cd []) c q n
+    defaultLoopFuel H (List.replicate 80 0) off cap bs (by simp)
+    ((readRange_heap _ _ hh.symm).trans hb) hcap hlt (by unfold defaultLoopFuel; omega)
+  exact ⟨ws', _, (forCond_iterCond _ _ _ _ _).trans hl⟩
+
 /-- **`blockGeneric` on one block.** Called on a digest at `cd` and a heap
     slice of 128 bytes `bs` at any cell, path and offset, from any state
     with `_K` first in the globals and its cell first in the heap, and two or
@@ -724,89 +1042,58 @@ theorem blockGeneric_one (m : Nat) (st : State) (g : List (String × Nat)) (cd c
       invoke sha512Prog (callWith sha512Prog (m + 1)) "blockGeneric"
           [.hptr cd [], .hslice c q off 128 cap] st
         = .ok (none, { st with heap := heap' }) := by
-  obtain ⟨env0, s0, fr0, heap0, gl0⟩ := st
-  simp only at hfr hK hK0 hd hb ⊢
-  subst hK
-  obtain ⟨hp, rfl⟩ : ∃ hp, heap0 = kCell :: hp := by
-    cases heap0 with
-    | nil => simp [nth?] at hK0
-    | cons a hp =>
-      simp only [nth?, Option.some.injEq] at hK0
-      exact ⟨hp, by rw [hK0]⟩
-  obtain ⟨heap', hh⟩ := setNth?_of_nth? _ cd _
-    (digestValue (Spec.SHA512.compress H (Spec.SHA512.parseBlock bs)) xs nx len size) hd
-  refine ⟨heap', hh, ?_⟩
-  have hfs : (fr0 ++ [env0]).length = 3 ∨ (fr0 ++ [env0]).length = 5 := by
-    simp only [List.length_append, List.length_singleton]
-    omega
-  -- the condition loop: one iteration, then `len(p) = 0`
-  let zs : List UInt64 := List.replicate 80 0
-  let ws' := schedFromRef (Spec.SHA512.parseBlock bs ++ zs.drop 16) 64
-  let H' := Spec.SHA512.compress H (Spec.SHA512.parseBlock bs)
-  let Sin := blockSt (envH H.a H.b H.c H.d H.e H.f H.g H.h zs (.hptr cd [])
-    (.hslice c q off 128 cap)) s0 (fr0 ++ [env0]) hp g
-  let Sout := blockSt (envH H'.a H'.b H'.c H'.d H'.e H'.f H'.g H'.h ws' (.hptr cd [])
-    (.hslice c q (off + 128) (128 - 128) (cap - 128))) s0 (fr0 ++ [env0]) hp g
-  have hit : condStep blockIter (callWith sha512Prog (m + 1)) defaultLoopFuel Sin
-      = .ok (Sout, .fallthrough) :=
-    blockIter_eq m defaultLoopFuel s0 (fr0 ++ [env0]) hfs hp g (.hptr cd []) H.a H.b H.c H.d
-      H.e H.f H.g H.h zs (by simp [zs]) c q off 128 cap bs ((readRange_heap _ _ rfl).trans hb)
-      (by omega) hcap (by omega)
-  let μ : State → Nat := fun st =>
-    match st.env.lookup "p" with
-    | some (.hslice _ _ _ n _) => n / 128
-    | _ => 0
-  have hμin : μ Sin = 1 := by simp [μ, Sin, blockSt, envH, List.lookup]
-  have hμout : μ Sout = 0 := by simp [μ, Sout, blockSt, envH, List.lookup]
-  have hloop : evalStmt Sin (.forCond (.bin .ge (.len (.var "p")) (.lit 128)) blockIter)
-      (callWith sha512Prog (m + 1)) defaultLoopFuel = .ok (Sout, .fallthrough) := by
-    rw [forCond_pure_eq Sin _ blockIter (callWith sha512Prog (m + 1)) defaultLoopFuel
-      (fun _ => Sout) μ (fun st => st = Sin ∨ st = Sout) ?_ ?_ (Or.inl rfl)
-      (by rw [hμin]; unfold defaultLoopFuel; omega), hμin]
-    · rfl
-    · rintro st (rfl | rfl)
-      · rw [condOf_len_ge _ c q off 128 cap (by simp [Sin, blockSt, envH, List.lookup])
-          (by omega), hμin]
-      · rw [condOf_len_ge _ c q (off + 128) (128 - 128) (cap - 128)
-          (by simp [Sout, blockSt, envH, List.lookup]) (by omega), hμout]
-    · rintro st (rfl | rfl) hpos
-      · exact ⟨hit, Or.inr rfl, by simp only [hμin, hμout]⟩
-      · rw [hμout] at hpos
-        exact absurd hpos (Nat.lt_irrefl 0)
-  -- the final stores `dig.h[0], … = h0, …`
-  have hstore : evalStmt Sout
-      (.storeN [digH 0, digH 1, digH 2, digH 3, digH 4, digH 5, digH 6, digH 7]
-        [.var "h0", .var "h1", .var "h2", .var "h3", .var "h4", .var "h5", .var "h6", .var "h7"])
-      (callWith sha512Prog (m + 1)) defaultLoopFuel
-        = .ok ({ Sout with heap := heap' }, .fallthrough) :=
-    storeN_fields_eq Sout "dig" "h" cd _ _
-      [.u64 H.a, .u64 H.b, .u64 H.c, .u64 H.d, .u64 H.e, .u64 H.f, .u64 H.g, .u64 H.h]
-      [.u64 H'.a, .u64 H'.b, .u64 H'.c, .u64 H'.d, .u64 H'.e, .u64 H'.f, .u64 H'.g, .u64 H'.h]
-      _ heap' (callWith sha512Prog (m + 1)) defaultLoopFuel
-      (by simp [Sout, blockSt, envH, List.lookup]) hd (by simp [List.lookup])
-      (by simp [evalArgs, evalExpr, Sout, blockSt, envH, List.lookup]) rfl (by simp) (by simp)
-      rfl rfl (by simp [setField?, H']) hh
-  -- the body: `var w`, the eight defines, the loop, the stores
-  have hbody : evalStmts (blockSt [("dig", .hptr cd []), ("p", .hslice c q off 128 cap)] s0
-      (fr0 ++ [env0]) hp g) blockGenericBody (callWith sha512Prog (m + 1))
-        = .ok ({ Sout with heap := heap' }, none) := by
-    apply evalStmts_of_fallthrough
-    have hw : evalStmt (blockSt [("dig", .hptr cd []), ("p", .hslice c q off 128 cap)] s0
-        (fr0 ++ [env0]) hp g) (.varDecl "w" (.array 80 .uint64)) (callWith sha512Prog (m + 1))
-        defaultLoopFuel
-          = .ok (blockSt [("w", .arr (zs.map .u64)), ("dig", .hptr cd []),
-              ("p", .hslice c q off 128 cap)] s0 (fr0 ++ [env0]) hp g, .fallthrough) :=
-      varDecl_val_eq _ "w" _ _ _ _ (by simp [zeroVal, zs])
-    refine (evalStmtList_cons _ _ _ _ _ _ hw).trans ?_
-    refine (defines_eq _ s0 (fr0 ++ [env0]) hp g cd H xs nx len size _ _ defaultLoopFuel
-      (by simp [List.lookup]) hd).trans ?_
-    refine (evalStmtList_cons _ _ _ _ _ _ hloop).trans ?_
-    refine (evalStmtList_cons _ _ _ _ _ _ hstore).trans ?_
-    rfl
-  exact invoke_eq sha512Prog (callWith sha512Prog (m + 1)) "blockGeneric"
-    { params := blockParams, body := blockGenericBody } [.hptr cd [], .hslice c q off 128 cap]
-    { env := env0, store := s0, frames := fr0, heap := kCell :: hp, globals := ("_K", 0) :: g }
-    { Sout with heap := heap' } none [("dig", .hptr cd []), ("p", .hslice c q off 128 cap)]
-    (by rw [lookup_blockGeneric, blockGenericFn_eq]) blockGeneric_distinct rfl hbody rfl
+  have hbl : bs.length = 128 := by simpa using readRange_length hb
+  rw [← absorb_one H bs hbl]
+  exact blockGeneric_many m st g cd c q off cap 1 bs H xs nx len size hfr hK hK0 hd hb hcap
+    Nat.one_le_two_pow (by omega)
+
+/-! ## `block` -/
+
+#guard allDistinct (blockParams.map Prod.fst) &&
+  addrShadowFree (blockParams.map Prod.fst) blockBody
+kernel_rfl block_distinct :
+    (allDistinct (blockParams.map Prod.fst) &&
+      addrShadowFree (blockParams.map Prod.fst) blockBody) = true
+
+/-- **`block` is its one call.** `block(dig, p)` runs `blockGeneric(dig, p)`
+    from `block`'s own frame (the parameters bound, the caller's environment
+    pushed onto the frames); a panic propagates, and a return gives no value
+    and the callee's state with the caller's environment popped back. -/
+theorem block_eq (m : Nat) (st : State) (dig p : GoValue) :
+    invoke sha512Prog (callWith sha512Prog (m + 2)) "block" [dig, p] st
+      = (invoke sha512Prog (callWith sha512Prog (m + 1)) "blockGeneric" [dig, p]
+          { st with env := [("dig", dig), ("p", p)], frames := st.frames ++ [st.env] }).bind
+          fun r => (reqVal (unsnoc? r.2.frames)).bind fun fe =>
+            .ok (none, { r.2 with env := fe.2, frames := fe.1 }) := by
+  have hd := block_distinct
+  simp only [Bool.and_eq_true] at hd
+  conv => lhs; unfold invoke
+  rw [lookup_block, blockFn_eq]
+  simp only [reqVal, hd.1, hd.2, Bool.not_true, Bool.or_false, Bool.false_eq_true, ite_false,
+    bind, Except.bind]
+  simp only [blockParams, List.map, bindParams, Option.map]
+  cases h : invoke sha512Prog (callWith sha512Prog (m + 1)) "blockGeneric" [dig, p]
+      { st with env := [("dig", dig), ("p", p)], frames := st.frames ++ [st.env] } with
+  | error e =>
+    simp only [callWith] at h
+    simp [evalStmts, blockBody, evalStmtList, evalStmt, evalArgs, evalExpr, List.lookup, reqVal,
+      callWith, h, bind, Except.bind]
+  | ok r =>
+    simp only [callWith] at h
+    simp [evalStmts, blockBody, evalStmtList, evalStmt, evalArgs, evalExpr, List.lookup, reqVal,
+      callWith, h, bind, Except.bind]
+
+/-- `block_eq` for a `blockGeneric` that changes the heap only: `block`
+    changes the same heap and nothing else. -/
+theorem block_heap (m : Nat) (st : State) (dig p : GoValue) (v : Option GoValue)
+    (heap' : List GoValue)
+    (h : invoke sha512Prog (callWith sha512Prog (m + 1)) "blockGeneric" [dig, p]
+        { st with env := [("dig", dig), ("p", p)], frames := st.frames ++ [st.env] }
+      = .ok (v, { st with heap := heap', env := [("dig", dig), ("p", p)]
+                          frames := st.frames ++ [st.env] })) :
+    invoke sha512Prog (callWith sha512Prog (m + 2)) "block" [dig, p] st
+      = .ok (none, { st with heap := heap' }) := by
+  rw [block_eq m st dig p, h]
+  simp [reqVal, unsnoc?_append_singleton, Except.bind]
 
 end Go.Gate.Sha512Block
