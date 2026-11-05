@@ -60,9 +60,14 @@ set_option maxHeartbeats 2000000 in
 kernel_rfl bePutUint64Fn_eq : Go.Phase1.Byteorder.byteorderBEPutUint64Fn =
     { params := [("b", .slice .byte), ("v", .uint64)], body := putBody }
 
--- The program finds the translation under the qualified name.
-#guard (sha512Prog.lookup "byteorder.BEPutUint64").map (·.body) == some putBody
-#guard (sha512Prog.lookup "byteorder.BEPutUint64").map (·.params) == some putFn.params
+-- The program finds the translation under the qualified name: the claim of
+-- `put_lookup_raw`, compared field by field (`GoFunc` has no `BEq`; its two
+-- fields, `params` and `body`, are all of it).
+#guard match sha512Prog.lookup "byteorder.BEPutUint64",
+    some Go.Phase1.Byteorder.byteorderBEPutUint64Fn with
+  | some f, some g => f.params == g.params && f.body == g.body
+  | none, none => true
+  | _, _ => false
 
 kernel_rfl put_lookup_raw : sha512Prog.lookup "byteorder.BEPutUint64" =
     some Go.Phase1.Byteorder.byteorderBEPutUint64Fn
@@ -101,9 +106,6 @@ def tA : List UInt8 := tBytes 144 5 3
 -- `a[37:144]` of a 144-byte array: bytes 37..44 written, every other byte kept.
 #guard tOut (tPut (.hslice 0 [] 37 107 107) 0x0102030405060708 (tSt [.arr (tA.map .u8)]))
   == some (none, (tSt []).env, [], [.arr ((tA.take 37 ++ [1, 2, 3, 4, 5, 6, 7, 8] ++ tA.drop 45).map .u8)])
-#guard tOut (tPut (.hslice 0 [] 37 107 107) 0x0102030405060708 (tSt [.arr (tA.map .u8)]))
-  == some (none, (tSt []).env, [],
-      [.arr ((tA.take 37 ++ beBytes 0x0102030405060708 ++ tA.drop 45).map .u8)])
 
 -- The last eight bytes, `len = 8` exactly, with a larger capacity.
 #guard tOut (tPut (.hslice 1 [] 120 8 24) 0xa1b2c3d4e5f60718 (tSt [.arr [], .arr (tA.map .u8)]))
@@ -282,6 +284,8 @@ theorem bePutUint64_any (n : Nat) (st : State) (c : Nat) (q : List Step) (off le
   rw [readPath_arr] at hc
   obtain ⟨x0, hx0, hq⟩ := bind_eq_some_inv hc
   rcases modP_cons hh with ⟨es, i, x, e1, es', h1, h2, h3, h4, h5, h6⟩ | ⟨_, _, _, _, _, h1, _⟩
+  -- The struct alternative of `modP_cons` cannot happen: the heap is an
+  -- array (`h1 : .arr st.heap = .strct _`), and the first step is `.idx c`.
   rotate_left
   · cases h1
   cases h1; cases h2; cases h6
@@ -343,5 +347,49 @@ theorem bePutUint64_short (n : Nat) (st : State) (c : Nat) (q : List Step) (off 
     simp only [evalStmts, putBody, evalStmtList, hdef, bind, Except.bind]
   exact invoke_error sha512Prog (callWith sha512Prog n) _ putFn _ st env _ put_lookup
     put_distinct rfl hb
+
+/-! ## The heap update as an existence, and the spliced length -/
+
+/-- Putting a value at a path of a heap cell that can be read gives a heap
+    again: the heap, as an array, stays an array. -/
+theorem modP_heap_of_read (heap : List GoValue) (c : Nat) (q : List Step) (a b : GoValue)
+    (hc : readPath (.arr heap) (.idx c :: q) = some a) :
+    ∃ heap', modP (.arr heap) (.idx c :: q) (fun _ => some b) = some (.arr heap') := by
+  rw [readPath_arr] at hc
+  obtain ⟨x, hx, hq⟩ := bind_eq_some_inv hc
+  obtain ⟨e, he⟩ := modP_of_read q x (fun _ => some b) a b hq rfl
+  obtain ⟨heap', hs⟩ := setNth?_of_nth? heap c x e hx
+  exact ⟨heap', modP_arr_of hx he hs⟩
+
+theorem beBytes_length (v : UInt64) : (beBytes v).length = 8 := rfl
+
+/-- The splice keeps the array's length, so calls on one array chain. -/
+theorem splice_length (bs : List UInt8) (off : Nat) (v : UInt64) (h : off + 8 ≤ bs.length) :
+    (bs.take off ++ beBytes v ++ bs.drop (off + 8)).length = bs.length := by
+  simp only [List.length_append, List.length_take, List.length_drop, beBytes_length]
+  omega
+
+/-- `bePutUint64_any` with the new heap found rather than given: there is a
+    heap `heap'`, the old one with the spliced array put at `(c, q)` (where
+    it reads back), and the call returns nothing with that heap. -/
+theorem bePutUint64_any' (n : Nat) (st : State) (c : Nat) (q : List Step) (off len cap : Nat)
+    (bs : List UInt8) (v : UInt64)
+    (hc : readPath (.arr st.heap) (.idx c :: q) = some (.arr (bs.map .u8)))
+    (h8 : 8 ≤ len) (hl : off + len ≤ bs.length) :
+    ∃ heap',
+      modP (.arr st.heap) (.idx c :: q)
+        (fun _ => some (.arr ((bs.take off ++ beBytes v ++ bs.drop (off + 8)).map .u8)))
+          = some (.arr heap') ∧
+      readPath (.arr heap') (.idx c :: q)
+        = some (.arr ((bs.take off ++ beBytes v ++ bs.drop (off + 8)).map .u8)) ∧
+      invoke sha512Prog (callWith sha512Prog n) "byteorder.BEPutUint64"
+          [.hslice c q off len cap, .u64 v] st
+        = .ok (none, { st with heap := heap' }) := by
+  obtain ⟨heap', hh⟩ := modP_heap_of_read st.heap c q _
+    (.arr ((bs.take off ++ beBytes v ++ bs.drop (off + 8)).map .u8)) hc
+  obtain ⟨a, b, -, hb, hr⟩ := readPath_modP _ _ _ _ hh
+  simp only [Option.some.injEq] at hb
+  subst hb
+  exact ⟨heap', hh, hr, bePutUint64_any n st c q off len cap bs v heap' hc h8 hl hh⟩
 
 end Go.Gate.Sha512Put

@@ -752,7 +752,8 @@ THEOREMS=(
   # hashing path's program; on any heap slice of eight bytes or more of a byte
   # array, from any state, the call returns nothing and changes only that
   # array, where the eight big-endian bytes of the word replace bytes
-  # off..off+7; on a shorter slice the bounds check stops it.
+  # off..off+7; on a shorter slice the bounds check stops it. The new heap
+  # exists whenever the array can be read, and the splice keeps its length.
   "Go.Gate.Sha512Put.bePutUint64Fn_eq"
   "Go.Gate.Sha512Put.put_lookup_raw"
   "Go.Gate.Sha512Put.put_lookup"
@@ -768,6 +769,10 @@ THEOREMS=(
   "Go.Gate.Sha512Put.nth_seven"
   "Go.Gate.Sha512Put.bePutUint64_any"
   "Go.Gate.Sha512Put.bePutUint64_short"
+  "Go.Gate.Sha512Put.modP_heap_of_read"
+  "Go.Gate.Sha512Put.beBytes_length"
+  "Go.Gate.Sha512Put.splice_length"
+  "Go.Gate.Sha512Put.bePutUint64_any'"
   # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
   # at every fuel. Paths, relocation and the fiat fragment (Compose/Paths.lean,
   # Compose/Reloc.lean): a fiat call from any state is the call from a small
