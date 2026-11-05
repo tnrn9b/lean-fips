@@ -52,15 +52,16 @@ def wCaller (fr : List (List (String × GoValue))) (dig : GoValue) (cell : List 
   , heap := [kCell, dig, .arr (cell.map .u8)], globals := [("_K", 0)] }
 
 /-- `Write`'s outcome checked against the streaming model of `msg ++ piece`
-    (SHA-512): `len(piece)` and a nil error returned, the caller's frame,
-    the frames, the globals and cells 0 and 2 unchanged, and cell 1 a digest
-    whose words, buffer prefix, fill and length are the model's. -/
-def writeOk (fr : List (List (String × GoValue))) (cell msg piece : List UInt8) :
-    Except GoPanic (Option GoValue × State) → Bool
+    for the algorithm `a`: `len(piece)` and a nil error returned, the
+    caller's frame, the frames, the globals and cells 0 and 2 unchanged, and
+    cell 1 a digest whose words, buffer prefix, fill, length and size are the
+    model's. -/
+def writeOkA (a : Spec.SHA512.Alg) (fr : List (List (String × GoValue)))
+    (cell msg piece : List UInt8) : Except GoPanic (Option GoValue × State) → Bool
   | .ok (some v, st) =>
       let M := msg ++ piece
       let k := M.length / 128
-      let H := Spec.SHA512.absorb Spec.SHA512.iv512 (M.take (128 * k))
+      let H := Spec.SHA512.absorb a.iv (M.take (128 * k))
       v == .strct [("%r0", .i64 (Int64.ofNat piece.length)), ("%r1", .err none)] &&
       st.env == [("q", .i64 1)] && st.frames == fr && st.globals == [("_K", 0)] &&
       match st.heap with
@@ -70,9 +71,13 @@ def writeOk (fr : List (List (String × GoValue))) (cell msg piece : List UInt8)
             .u64 H.h] &&
           xv.length == 128 && xv.take (M.length % 128) == (M.drop (128 * k)).map .u8 &&
           nxv == .i64 (Int64.ofNat (M.length % 128)) && lv == .u64 (UInt64.ofNat M.length) &&
-          sv == .i64 (Int64.ofNat 64)
+          sv == .i64 (Int64.ofNat a.size)
       | _ => false
   | _ => false
+
+/-- `writeOkA` for SHA-512. -/
+def writeOk : List (List (String × GoValue)) → List UInt8 → List UInt8 → List UInt8 →
+    Except GoPanic (Option GoValue × State) → Bool := writeOkA .sha512
 
 /-- 300 message bytes. -/
 def wBytes : List UInt8 := (List.range 300).map fun i => UInt8.ofNat (13 * i + 1)
@@ -93,6 +98,8 @@ def write0 (fr : List (List (String × GoValue))) (n : Nat) :
 #guard writeOk [] (wBytes.take 3) [] (wBytes.take 3) (write0 [] 3)
 #guard writeOk [] (wBytes.take 128) [] (wBytes.take 128) (write0 [] 128)
 #guard writeOk [] (wBytes.take 130) [] (wBytes.take 130) (write0 [] 130)
+-- two whole blocks, nothing left over.
+#guard writeOk [] (wBytes.take 256) [] (wBytes.take 256) (write0 [] 256)
 -- the same from two frames below (the `Sum` path's depth).
 #guard writeOk [[], []] (wBytes.take 130) [] (wBytes.take 130) (write0 [[], []] 130)
 
@@ -123,10 +130,24 @@ def write100 (fr : List (List (String × GoValue))) (n : Nat) :
   (write100 [] 200)
 #guard writeOk [[], []] ((wBytes.drop 100).take 200) (wBytes.take 100)
   ((wBytes.drop 100).take 200) (write100 [[], []] 200)
+-- 156 bytes: fills the buffer, then one whole block, nothing left over.
+#guard writeOk [] ((wBytes.drop 100).take 156) (wBytes.take 100) ((wBytes.drop 100).take 156)
+  (write100 [] 156)
 -- and 300 bytes after 100, from a longer cell: two blocks after the first.
 #guard writeOk [] (wBytes ++ wBytes) (wBytes.take 100) (((wBytes ++ wBytes).drop 100).take 300)
   (invoke sha512Prog (callWith sha512Prog 4) "Digest.Write" [.hptr 1 [], .hslice 2 [] 100 300 500]
     (wCaller [] dig100 (wBytes ++ wBytes)))
+
+/-- A SHA-384 digest after the 100 bytes `wBytes.take 100`. -/
+def dig384 : GoValue :=
+  digestValue Spec.SHA512.iv384 (wBytes.take 100 ++ tBuf.drop 100) 100 100 48
+
+-- SHA-384 (size 48): 200 bytes after 100, filling the buffer, one block
+-- more, 44 bytes buffered; `Write` does not look at the size.
+#guard writeOkA .sha384 [] ((wBytes.drop 100).take 200) (wBytes.take 100)
+  ((wBytes.drop 100).take 200)
+  (invoke sha512Prog (callWith sha512Prog 4) "Digest.Write" [.hptr 1 [], .hslice 2 [] 0 200 200]
+    (wCaller [] dig384 ((wBytes.drop 100).take 200)))
 
 /-! ## `block` on whole blocks -/
 
@@ -1046,8 +1067,15 @@ theorem write_run (m : Nat) (st : State) (g : List (String × Nat)) (cd c : Nat)
     first in the globals and its cell first in the heap and no or two frames
     below it: returns `len(p)` and a nil error, changes the digest cell only,
     and leaves it on the streaming model of `msg ++ piece`. A piece is at
-    most `2 ^ 39` bytes (`2 ^ 32` blocks, the condition loop's fuel) and the
-    message stays below `2 ^ 61` bytes (Go's `len << 3` in `checkSum`). -/
+    most `2 ^ 39` bytes (`2 ^ 32` blocks, the condition loop's fuel). No
+    bound on the message is needed: the digest's `len` is a `uint64` that
+    `Write` only adds to, and the model counts in `Nat`.
+
+    `c ≠ cd` is a convenience of the proof, not a fact about Go: Go allows
+    `p` to alias the digest's buffer, and the proof re-reads `p` from the
+    caller's heap after the digest cell has changed. The hashing path never
+    aliases them (the harness's message and `checkSum`'s padding are cells
+    allocated after the digest's). -/
 theorem write_streaming (m : Nat) (st : State) (g : List (String × Nat)) (cd c : Nat)
     (q : List Step) (off cap : Nat) (piece : List UInt8) (a : Spec.SHA512.Alg)
     (msg : List UInt8) (H : Spec.SHA512.Vars) (xs : List UInt8) (nx len : Nat)
@@ -1056,8 +1084,7 @@ theorem write_streaming (m : Nat) (st : State) (g : List (String × Nat)) (cd c 
     (hd : nth? st.heap cd = some (digestValue H xs nx len a.size))
     (hs : Streaming a msg H xs nx len)
     (hp : readRange st c q off piece.length = some (piece.map .u8))
-    (hcap : piece.length ≤ cap) (hc : c ≠ cd) (hL : piece.length ≤ 2 ^ 39)
-    (hm : msg.length + piece.length < 2 ^ 61) :
+    (hcap : piece.length ≤ cap) (hc : c ≠ cd) (hL : piece.length ≤ 2 ^ 39) :
     ∃ H' xs' nx' len' heap',
       invoke sha512Prog (callWith sha512Prog (m + 3)) "Digest.Write"
           [.hptr cd [], .hslice c q off piece.length cap] st
