@@ -69,9 +69,10 @@ def sigMix : SSig := fromExternal go_sig "func mix(v uint64, i int) uint64"
 def sigSumFrom : SSig := fromExternal go_sig "func sumFrom(a *[8]uint64) uint64"
 def sigMk : SSig := fromExternal go_sig "func mk() [4]byte"
 def sigUse : SSig := fromExternal go_sig "func use(in []byte) []byte"
+def sigUseIn : SSig := fromExternal go_sig "func useIn(in []byte) []byte"
 
 /-- `t`'s functions' heads. -/
-def tSigs : List SSig := [sigGet, sigMix, sigSumFrom, sigMk, sigUse]
+def tSigs : List SSig := [sigGet, sigMix, sigSumFrom, sigMk, sigUse, sigUseIn]
 
 /-- `t`'s package declarations: a constant and the table `_T`, as the
     normalizer writes `var _T = [...]uint64{1, 2, 1 << 63,}` (the trailing
@@ -144,11 +145,35 @@ theorem get_lower_eq : lp sigGet getBody = .ok getFn := by
 -- A name may not shadow a table.
 #guard lpRefusal sigGet (fromExternal go "_T := 1;\nreturn uint64(_T)")
   = some ("define", "a name, _T, that shadows a package-level constant or variable")
+-- Ranging over a table, passing it, its address, assigning it, a compound
+-- assignment to an element, a two-target assignment to it, and copying
+-- into it: each refused, so no write or address of a table gets out.
+#guard lpRefusal sigGet (fromExternal go "var y uint64;\nfor _, v := range _T {\n    y += v\n};\nreturn y")
+  = some ("ident", "_T is not a parameter or a local (a package-level name, such as a named constant, is not lowered)")
+#guard lpRefusal sigGet (fromExternal go "var y uint64;\nfor k := range _T {\n    y += uint64(k)\n};\nreturn y")
+  = some ("ident", "_T is not a parameter or a local (a package-level name, such as a named constant, is not lowered)")
+#guard lpRefusal sigGet (fromExternal go "return mix(_T, i)")
+  = some ("ident", "_T is not a parameter or a local (a package-level name, such as a named constant, is not lowered)")
+#guard lpRefusal sigGet (fromExternal go "p := &_T;\nreturn p[i]")
+  = some ("addrOf", "address of _T, which is not a parameter or a local")
+#guard lpRefusal sigGet (fromExternal go "_T = _T;\nreturn 0")
+  = some ("ident", "_T is not a parameter or a local (a package-level name, such as a named constant, is not lowered)")
+#guard lpRefusal sigGet (fromExternal go "_T[i] += 1;\nreturn 0")
+  = some ("assign", "element of _T (want a pointer to an array or an array)")
+#guard lpRefusal sigGet (fromExternal go "var y uint64;\ny, _T = 1, _T;\nreturn y")
+  = some ("assign", "a call, new(T) or package variable in an assignment target's operand")
+#guard lpRefusal sigUse (fromExternal go "copy(_T[:], in);\nreturn in")
+  = some ("sliceExpr", "slice of _T (want a slice, an array or a pointer to an array)")
 
 -- A table declaration other than `[N]T{…}` with `N` constants of an
 -- integer type, none keyed, is refused.
 #guard declRefusal (fromExternal go "_U := [3]uint64{1, 2}")
   = some ("varInit", "the package array _U (want exactly 3 elements, none keyed)")
+#guard declRefusal (fromExternal go "_U := [1]uint64{1, 2}")
+  = some ("varInit", "the package array _U (want exactly 1 elements, none keyed)")
+-- An empty table (`var x = [...]T{}`, which the normalizer writes `[0]T{}`).
+#guard declRefusal (fromExternal go "_U := [0]uint64{}")
+  = some ("varInit", "the package array _U of length 0")
 #guard declRefusal (fromExternal go "_U := [2]uint64{0: 1, 1: 2}")
   = some ("varInit", "the package array _U (want exactly 2 elements, none keyed)")
 #guard declRefusal (fromExternal go "const c uint64 = 5; _U := [1]uint64{c}")
@@ -157,6 +182,42 @@ theorem get_lower_eq : lp sigGet getBody = .ok getFn := by
   = some ("varInit", "the package array _U of an element type that is not an integer type")
 #guard declRefusal (fromExternal go "_U := [1]uint8{256}")
   = some ("varInit", "the constant 256 is out of range for its type")
+
+/-! ### The table's initialiser, as `allocGlobals` stores it (`initVal`)
+
+`pkgTable` makes only a non-empty `sliceLit` of constants of the element
+type; `initVal` refuses every other slice literal, so a program with one
+does not start. -/
+
+/-- Does `initVal` give the array `vs` for the initialiser `e`? -/
+def initArr (e : GoExpr) : Option (List GoValue) :=
+  match initVal (cellsStateEmpty) e with
+  | .ok (.arr vs) => some vs
+  | _ => none
+where cellsStateEmpty : State := { env := [], store := { arrays := fun _ => #[] }, heap := [] }
+
+/-- Does `initVal` refuse the initialiser `e`? -/
+def initRefused (e : GoExpr) : Bool :=
+  match initVal { env := [], store := { arrays := fun _ => #[] }, heap := [] } e with
+  | .error _ => true
+  | .ok _ => false
+
+-- A good literal is the array of its values.
+#guard initArr (.sliceLit .uint64 [.conv .uint64 (.lit 1), .conv .uint64 (.lit 2)])
+  == some [.u64 1, .u64 2]
+#guard initArr (tPkg.inits.head?.map Prod.snd |>.getD (.lit 0))
+  == some [.u64 1, .u64 2, .u64 0x8000000000000000]
+-- Empty, an element of another kind (first or later), and an element type
+-- with no zero value: refused.
+#guard initRefused (.sliceLit .uint64 [])
+#guard initRefused (.sliceLit .uint64 [.conv .uint8 (.lit 1)])
+#guard initRefused (.sliceLit .uint64 [.conv .uint64 (.lit 1), .conv .uint8 (.lit 2)])
+#guard initRefused (.sliceLit (.ptr .uint64) [.conv .uint64 (.lit 1)])
+-- An empty literal stops the program before it starts.
+#guard (match allocGlobals { env := [], store := { arrays := fun _ => #[] }, heap := [] }
+    [("_U", .sliceLit .uint64 [])] with
+  | .error _ => true
+  | .ok _ => false)
 
 /-! ## 2. A table element and a local array element read after a call -/
 
@@ -240,6 +301,18 @@ theorem use_lower_eq : lp sigUse useBody = .ok useFn := by
 #guard (match lp sigUse (fromExternal go "a := mk();\nreturn append(in, a[1])") with
   | .ok f => f.body[1]? == some (.define "a" (.var "%t0"))
   | .error _ => false)
+-- A `:=` array declared in a nested block is not moved: lowering keeps it
+-- in the frame, and its slice stops the run (below), never a value.
+def useInBody : List SStmt :=
+  fromExternal go "if len(in) > 0 {\n    a := mk();\n    in = append(in, a[1:]...)\n};\nreturn in"
+#guard (match lp sigUseIn useInBody with
+  | .ok f => f.body == [ .ifElse (.bin .gt (.len (.var "in")) (.lit 0))
+        [ .callTo (some (.var "%t0")) "t.mk" []
+        , .define "a" (.var "%t0")
+        , .appendSpread (.var "in") (.var "in") (.slice (.addr (.var "a")) (.lit 1) (.lit 4)) ]
+        []
+      , .ret (.var "in") ]
+  | .error _ => false)
 -- Declared twice with its address taken: refused, as for a `var` array.
 #guard lpRefusal sigUse
     (fromExternal go "a := mk();\nif len(in) > 0 {\n    a := mk();\n    in = append(in, a[:1]...)\n};\nreturn append(in, a[:2]...)")
@@ -254,11 +327,16 @@ def mkFn : GoFunc :=
 
 #guard (lp sigMk mkBody).isOk
 
+def useInFn : GoFunc :=
+  match lp sigUseIn useInBody with
+  | .ok f => f
+  | .error _ => { params := [], body := [] }
+
 /-- The program: `t` with its table, and `bits`. -/
 def tPkgs : List GoPackage :=
   [ { name := "t",
       funcs := [("get", getFn), ("mix", mixFn), ("sumFrom", sumFromFn), ("mk", mkFn),
-                ("use", useFn)],
+                ("use", useFn), ("useIn", useInFn)],
       globals := tPkg.inits }
   , Go.Phase2.SHA512.bitsPkg ]
 
@@ -283,6 +361,16 @@ def tRun (f : String) (cells : List GoValue) (args : List GoValue) : Option GoVa
 -- `append(in, a[1:]...)` onto an empty `in`: the three bytes after `a[0]`.
 #guard (match runPkgs tPkgs 3 "t.use" [.hslice 0 [] 0 0 0] (cellsState [.arr []]) with
   | .ok (some r, st) => Go.Phase2.SHA512.sliceBytes? st r == some [0, 0, 9]
+  | _ => false)
+
+-- `useIn` on a non-empty `in`: the slice of the frame array `a` stops the
+-- run, with no result; on an empty `in` the block is skipped and `in` is
+-- returned.
+#guard (match runPkgs tPkgs 3 "t.useIn" [.hslice 0 [] 0 1 1] (cellsState [.arr [.u8 5]]) with
+  | .ok (some _, _) => false
+  | _ => true)
+#guard (match runPkgs tPkgs 3 "t.useIn" [.hslice 0 [] 0 0 0] (cellsState [.arr []]) with
+  | .ok (some r, st) => Go.Phase2.SHA512.sliceBytes? st r == some []
   | _ => false)
 
 end Go.Gate.Sha512Lower

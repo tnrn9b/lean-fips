@@ -3983,7 +3983,7 @@ def returnsValue : SStmt → Bool
   refused. A constant may use the constants declared before it. -/
 
 /-- `pk` with the package table `var x = [N]T{e1, …, eN}` added
-    (`Pkg.tables`): `T` an integer type, exactly `N` elements, none keyed,
+    (`Pkg.tables`): `T` an integer type, `N` not 0, exactly `N` elements, none keyed,
     each a constant that fits `T`. Its initialiser is the slice literal of
     the elements, which `allocGlobals` stores as the array. -/
 def pkgTable (tt : TypeTable) (sc : Scope) (pk : Pkg) (x : String) (t : SType)
@@ -3992,6 +3992,10 @@ def pkgTable (tt : TypeTable) (sc : Scope) (pk : Pkg) (x : String) (t : SType)
   | .array n g =>
       if !isIntType g then
         refuse "varInit" s!"the package array {x} of an element type that is not an integer type"
+      -- An empty table has no element to read, and `allocGlobals` refuses
+      -- an empty slice literal (`initVal`), so it is refused here, by name.
+      else if n == 0 then
+        refuse "varInit" s!"the package array {x} of length 0"
       else if elems.any (fun e => e.1.isSome) || elems.length != n then
         refuse "varInit" s!"the package array {x} (want exactly {n} elements, none keyed)"
       else do

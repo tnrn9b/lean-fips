@@ -3162,6 +3162,11 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      4b6c0881... 2026-11-05: `pkgTable` refuses a package
+#                   table of length 0 (`var x = [0]T{}`, or `[...]T{}`),
+#                   which `allocGlobals` would refuse at load time; no
+#                   other table and no other function changes. Before
+#                   that:
 #   Lower.lean      cf298834... 2026-11-04: the forms of the SHA-512
 #                   hashing path. A package variable `var x = [N]T{…}`,
 #                   `T` an integer type with exactly `N` unkeyed constant
@@ -3389,7 +3394,7 @@ TRUSTED_SHA256=(
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "6a053ac9d37f974ae31fb4292c6c4ee09e4c50e703487d8f0b2c9add63b248e0  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "cf29883443ea89a84c2f1fff72164dc27b08dd1f42ec9e444de8e184e6c4466f  GoFips140Lean/Go/Lower.lean"
+  "4b6c088159b9ef74f6e6eeca3f6f14ab01ca659cf14c6265a80b220196d3f315  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

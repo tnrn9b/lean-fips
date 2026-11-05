@@ -1151,8 +1151,13 @@ def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 -- with the detail "a loop from a constant other than 0 whose body uses its
 -- counter"; now a fresh counter from 0, each iteration starting with
 -- `i := t + 1` (`Lower.fromLoop`, pinned in Gate/Sha512Lower.lean).
-#guard lpRefusal sigNeg (fromExternal go "for i := 1; i < 5; i++ { j := i }; return v")
-  = none
+#guard (match lp sigNeg (fromExternal go "for i := 1; i < 5; i++ { j := i }; return v") with
+  | .ok f => f.body ==
+      [ .forCount "%t0" (.conv .int (.lit 4))
+          [ .define "i" (.bin .add (.var "%t0") (.conv .int (.lit 1)))
+          , .define "j" (.var "i") ]
+      , .ret (.var "v") ]
+  | .error _ => false)
 -- A struct literal with a field missing, out of order, or of a non-struct.
 #guard lpRefusal sigNeg (fromExternal go "y := E{1}; return v")
   = some ("composite", "a struct literal without the field l1 (want every field, in declaration order)")

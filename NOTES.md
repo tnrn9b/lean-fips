@@ -7974,6 +7974,20 @@ the Phase 1 set; `--check-scope` accepts them by name, whole
   `List Go.GoStmt` constant of the library (279 in common) is the same
   before and after; the only one gone is sha512's `digestBlockSizeAst`,
   now the whole `digestBlockSizeFn`.
+* The regenerated GoFips140Lean/Phase1/Sha512Src.lean no longer carries
+  the six generated guards that pinned `Go.lower`'s refusal of `New`,
+  `New384`, `New512_224`, `New512_256`, `Digest.Size` and `block` (each
+  `= some ("addrOf" …)` and the like), nor `digestBlockSizeAst`. The
+  normalizer emits such a guard only for a function that is neither
+  translated nor whole, with its tools/refusals.tsv line; these functions
+  are whole now, their lines are gone, and each has a `<prefix>Fn`
+  instead. The guards would still hold (the Phase 1 `Go.lower` is
+  unchanged); they are dropped because the functions they described are
+  no longer refused, as for the earlier packages that became whole.
+* An empty table, `var x = [0]T{}` (or `[...]T{}`), is refused by
+  `pkgTable`; `initVal`'s own refusals (an empty literal, an element of
+  another kind, an element type with no zero value) are guarded in
+  Gate/Sha512Lower.lean.
 
 Gate/Sha512Lower.lean pins each form on a miniature package (`get`, `mix`,
 `sumFrom`, `use`, by `decide +kernel` after a `#guard`) with the refusals
