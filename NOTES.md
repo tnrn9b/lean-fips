@@ -18,18 +18,22 @@ Go** (known answers) or **declared**, kept apart below.
 
 **Coverage.** The manifest holds the inventory's 323 Phase 1 functions,
 `ConstantTimeCopy`, and the callees the translated functions need.
-`tools/refusals.tsv` refuses 107 of the 323, each with its reason (`call`
-31, `addrOf` 30, `exprStmt` 18, `sel` 10, `binop` 7, other 11). Of the 216
-that translate, **193 run in the evaluator**, translated whole or linked
+`tools/refusals.tsv` refuses 101 of the 323, each with its reason (`call`
+31, `addrOf` 26, `exprStmt` 17, `sel` 9, `binop` 7, other 11). Of the 222
+that translate, **200 run in the evaluator**, translated whole or linked
 into programs: every Phase 1 function of `subtle` (5), `nistec/fiat` (80),
-`edwards25519/field` (28) and `edwards25519` (49), and the 31 point
-functions of `nistec`'s 38. **23 are translations of the syntax only** (the
+`edwards25519/field` (28), `edwards25519` (49) and `sha512` (7), and the 31
+point functions of `nistec`'s 38. With sha512's seven run the five
+functions of its hashing path outside the Phase 1 set (`Reset`, `Write`,
+`Sum`, `checkSum`, `blockGeneric`) and the two callees they need outside
+the module, `bits.RotateLeft64` and `byteorder.BEPutUint64`, all
+translated from source. **22 are translations of the syntax only** (the
 `translate` lists in tools/manifest.toml, in `aes`, `aes/gcm`, `bigmod`,
-`ecdsa`, `sha256`, `sha512`): no meaning, and no theorem uses them. Nothing
-of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
-`alias` translates.
+`ecdsa`, `sha256`): no meaning, and no theorem uses them. Nothing
+of `fips140` (but the declared `RecordApproved`), `mlkem`, `sha3`, `hmac`,
+`rsa`, `ecdh`, `tls13`, `pbkdf2` or `alias` translates.
 
-**Proved.** The axiom gate passes over **1977 library theorems and 118
+**Proved.** The axiom gate passes over **1992 library theorems and 118
 `Tests/` theorems** with an empty `ALLOW_NATIVE`; every footprint is within
 `{propext, Classical.choice, Quot.sound}`. In substance:
 
@@ -82,6 +86,16 @@ of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
   addition"). Associativity is not proved.
 * **`math/bits`**: the evaluator's `Add64`, `Sub64` and `Mul64` equal what
   the lowered source of `bits.go` computes (Gate/Bits.lean).
+* **The SHA-512 path's two outside callees**, translated from source and
+  linked (no built-in): `bits.RotateLeft64(x, k)` gives the source's
+  formula `rotateLeft64Go x k` for every word and count
+  (`rotateLeft64_source`); `byteorder.BEPutUint64` writes the big-endian
+  bytes of every word, at two fixed shapes only: the slice `a[0:8]` of an
+  eight-byte array (`bePutUint64_source`) and the window `a[1:10]` of a
+  ten-byte array, the bytes outside it unchanged (`bePutUint64_window`),
+  for all contents of the array (Gate/Sha512Deps.lean). A symbolic length
+  or offset is not covered, and `rotateLeft64Go` is not yet proved equal to
+  `BitVec.rotateLeft`.
 * **`Tests/`**: 84 theorems pin the tree lowering gives chosen functions
   (`*_lower_eq`; 38 of them pin the 31 translated nistec functions and
   seven of their callees), 17 re-check known answers and package-variable
@@ -89,8 +103,9 @@ of `fips140`, `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`, `pbkdf2` or
   one `kernel_rfl` check, and 2 prove the closed form of complete
   addition's Z by `grind` (Tests/Compose.lean).
 
-Not proved: the other fiat functions, edwards25519, scalar multiplication
-and every nistec function that runs `Invert` or `Sqrt` have no theorem over
+Not proved: the other fiat functions, edwards25519, scalar multiplication,
+the SHA-384/512 hashing path (its functions, `Write`, `Sum` and the
+compression included) and every nistec function that runs `Invert` or `Sqrt` have no theorem over
 all inputs; their evidence is below. Nor is associativity: the point
 functions are proved to agree with affine addition, not that affine
 addition makes the curve's points a group.
@@ -111,13 +126,21 @@ about those inputs only:
 | nistec points | Tests/NistecKAT.lean | 157 | 17 |
 | the decoded point formulas, on those answers | Tests/NistecFormulas.lean | 110 of the 157 | none |
 | `math/bits` | Tests/BitsKAT.lean | 576 | none |
+| SHA-384, SHA-512, SHA-512/224, SHA-512/256 | Tests/SHA512KAT.lean | 1428 | none |
+| `bits.RotateLeft64`, `byteorder.BEPutUint64`, their callers' texts | Tests/Sha512DepsKAT.lean | 393 guards | none |
+
+No hash is checked in the kernel: every SHA-384/512 vector is a `#guard`
+only ("Kernel re-checks: dropped, over budget").
 
 Package variables whose values come from Go's initialisers (edwards25519's
 points, nistec's `_pNNNB`) are checked through translated functions, in
 Tests/PointVars.lean and Tests/NistecVars.lean.
 
-**Declared**: one definition, `XORBytes.result`, and no theorem statement
-names it (below).
+**Declared**: two definitions, `XORBytes.result` (below) and
+`fips140.RecordApproved` (`recordApprovedFn`, GoFips140Lean/Phase2/Indicator.lean:
+a no-op on the modelled state, since it sets only the runtime's
+per-goroutine service indicator, which nothing modelled reads), and no
+theorem statement names either.
 
 | Function | Modelled | Spec theorem (what, and under which hypotheses) | KAT vectors |
 |---|---|---|---|
@@ -132,7 +155,9 @@ names it (below).
 **Checks and trust.** `tools/normalize-go.py --check` and `--check-scope`,
 `tools/shallow-go.py --check`, `tools/gen-elem-any.py --check`,
 `tools/gen-p521-rows.py --check`, `tools/gen-formula-kat.py --check` and
-`tools/gen-certs.py --check` pass. The Go-to-Lean correspondence is
+`tools/gen-certs.py --check` pass, as does `tools/gen-sha512-deps-kat.sh
+--check`, and `tools/gen-sha512-kat.sh` run on go1.24.7 reproduces
+Tests/SHA512KAT.lean's table byte for byte. The Go-to-Lean correspondence is
 trusted at seven files under GoFips140Lean/Go/ (`Prelude`, `Semantics`,
 `Value`, `Bits`, `Analysis`, `Program`, `Lower`), pinned by sha256 in
 `TRUSTED_SHA256` in tools/check-axioms.sh. None is frozen: each has been
@@ -184,18 +209,30 @@ discovering them.
 - **`XORBytes` is declared, not modelled** (above). Anything this repository
   appears to say about it is the documented precondition and a hand-written
   statement of the documented result.
+- **SHA-384/512 is tested, not proved, and no hash is kernel-checked.**
+  The hashing path runs and agrees with go1.24.7 on 1428 known answers,
+  each checked by `#guard` (evaluation by Lean's compiled code), not by the
+  kernel: a kernel re-check of even the one-block "abc" digest is over the
+  4 GB budget ("Kernel re-checks: dropped, over budget"). No theorem says
+  the translated code computes SHA-384 or SHA-512 on any input. Nor does
+  anything model the FIPS service indicator: `fips140.RecordApproved` is
+  declared a no-op.
 - **The modelled fragment is bounded.** The evaluator has the integer types
   `uint8`, `uint32`, `uint64`, `int8`, `int32`, `int64` and `int`, `bool`,
   arrays, structs, pointers into frames and into a heap that is never freed,
-  fixed slices (no `append`), and an `error` value; expressions with Go's
+  slices (with `append`; a grown slice's capacity is unknown, and anything
+  depending on it is refused; nil slices are not modelled), and an `error`
+  value; expressions with Go's
   `/` and `%`, conversions, indexing, slicing, `len`, `min`, address-of,
   `new` and composite literals, `==` on comparable values, and `&&` (both
   operands evaluated: a refusal, never a wrong value, where Go would short
-  circuit); statements for assignment and stores, calls (methods, several
-  results, calls between linked packages), guards `if c { return … }` and
-  `if c { panic("…") }`, counted and `range` loops, and `break`; package
-  variables. Outside it, and *refused rather than approximated*: `||`, a
-  general `if`/`else`, `switch`, `append`, strings other than a panic
+  circuit); statements for assignment and stores (n-way included), calls
+  (methods, several results, calls between linked packages), the general
+  `if`/`else` (and `switch`, lowered to an `if` chain), counted and `range`
+  loops, condition loops under a loop fuel (a run out of it stops with no
+  result), and `break`; package variables and read-only package tables.
+  Outside it, and *refused rather than approximated*: `||`, `fallthrough`,
+  labels and `goto`, strings other than a panic
   message, maps, floats, `uint16`, interfaces other than `error`, function
   values and goroutines, plus the forms behind each row of
   tools/refusals.tsv. "Refused" is enforced: out-of-fragment text fails to
@@ -7943,6 +7980,105 @@ the Phase 1 set; `--check-scope` accepts them by name, whole
 * `DECLARED_LINK_PKGS`: `link_imports` may name `fips140`, whose table is
   GoFips140Lean/Phase2/Indicator.lean's.
 
+### The evaluator's new forms, and the Go probes behind them
+
+Four forms were added to `GoStmt` (GoFips140Lean/Go/Syntax.lean) and given
+a meaning in the trusted Go/Semantics.lean. Each is checked against
+go1.24.7 by a probe whose output is quoted beside the guards that pin it
+(`GOTOOLCHAIN=local ~/sdk/go1.24.7/bin/go run .` in the probe's directory).
+
+* **`ifElse c t e`** (`if c { t } else { e }`, no `else` being `[]`):
+  `c` is evaluated once and must be a `bool`; each branch is a block (its
+  declarations go, assignments to outer names stay); a `return` returns
+  and a `break` leaves the enclosing loop. Probe tools/goprobe-control;
+  guards in Tests/SemanticsStmt.lean, "General if/else and condition
+  loops".
+* **`forCond c body`** (`for c { body }`, run by `iterCond`): the
+  condition is tested before every iteration, then one unit of LOOP FUEL is
+  spent, so a loop of k iterations needs exactly k units, and a condition
+  true with no fuel left stops the run with `GoPanic.outOfFuel`, never a
+  value (pinned by a guard with fuel one less than needed). The fuel is a
+  defaulted last parameter of the statement evaluator,
+  `defaultLoopFuel = 2^32`, given whole to each loop run (nested loops
+  each get all of it: a per-loop bound, not a total) and not passed through
+  a call (a callee's loops get the default). Go/Program.lean's runners
+  pass none, so a program run has 2^32 per loop; a theorem that wants the
+  fuel as an explicit bound in the message length will need a runner that
+  threads it. Same probe and guards.
+* **`appendTo lhs s xs` and `appendSpread lhs s src`** (`lhs =
+  append(s, x1, …)`, `lhs = append(s, src...)`): every new element is
+  evaluated (a spread source read whole) before any write, so overlapping
+  spreads behave as Go's memmove. Within capacity the elements are written
+  in place and the result shares `s`'s array, as in gc. Beyond it the
+  result is a fresh heap cell holding the old elements and the new ones.
+  A bare constant element takes the type of the slice's elements, and is
+  refused over an empty array. Probe tools/goprobe-append; guards in
+  Tests/SemanticsStmt.lean, section `AppendN`.
+* **`storeN ps es` and `defineN xs es`** (`p1, …, pn = e1, …, en` and its
+  `:=` form): every target and value is evaluated before any write, then
+  the writes go left to right (a later write to the same location wins).
+  Pure expressions only; refused when the lengths differ, the list is
+  empty, or a value is a frame pointer. `defineN` also refuses a repeated
+  name and a name already bound, since Go's `:=` may assign an existing
+  name where the model would shadow it; lowering never emits `defineN`
+  (an n-way `:=` keeps its earlier translation). Probes in
+  tools/goprobe-append (`rot8`, `mixed8`, `def8`, `defSwap`, `redecl`,
+  `idxTarget`, `ptrTarget`).
+
+**`append` and aliasing.** The spec of Go leaves a grown slice's capacity
+to the implementation, and gc's `growslice` picks one larger than the
+length. The model does not guess it: a grown slice is marked
+capacity-unknown (its cell holds the array under the reserved field
+`%grown`, which no Go name can spell and lowering never generates), its
+`cap` field is only a lower bound, and everything that would depend on
+the real capacity is refused: `cap(g)`, an append that does not fit
+within the lower bound, slicing past it. So elements and `len` agree with
+gc in every case that runs, and the aliasing that gc's choice creates
+(two appends onto one grown slice writing the same spare element, probe
+`afterGrowth`: gc gives `x[3]` = 5) is never given a value; the run stops.
+The price: appending again past the length of `Sum`'s result is refused.
+**Nil slices are not modelled**: the harness calls `Sum` with an empty
+slice of a fresh heap cell, onto which `Sum`'s spread append runs.
+
+### The lowering forms added for it
+
+Grammar (Go/Grammar.lean), surface tree, s-expression (Go/Sexp.lean and
+tools/go-oracle, so the AST oracle compares each with `go/parser`) and
+lowering (Go/Lower.lean). The miniature package of
+tools/goprobe-lowering, run under go1.24.7, is lowered, linked and run in
+Tests/Lower.lean (namespace `Sh`) with every value equal to the probe's.
+
+* `if c { body }` with any body lowers to `ifElse c body []` (a lone
+  `return e`, `panic("m")` or `break` keeps its earlier tree); `if`/`else`
+  and `else if` to `ifElse`, each branch its own block, the condition's
+  calls lifted before it (Go evaluates it once).
+* `switch tag { case a, b: …; default: … }` to an `ifElse` chain: the
+  comparisons in source order, a case list one comparison each with the
+  body repeated, `default` last wherever it is written. Refused:
+  `fallthrough`, `break` in a clause (it would leave the switch), a
+  switch with no case clause or two defaults, a tagless switch; an init
+  statement fails to parse.
+* `for c { … }` to `forCond`; a condition that would need a call lifted is
+  refused (Go evaluates it before every iteration).
+* Three or more targets, `a, b, c = …`, to `storeN` (two keep `store2`).
+* `append` in three positions: `x = append(…)`, `x := append(…)` (through
+  a fresh temporary, so a shadowing `x` is declared, not assigned) and
+  `return append(…)`; the spread form likewise. `append` anywhere else, or
+  onto `make(…)`, is refused.
+* Named results with a bare `return` (refused where an inner block
+  redeclares a result); `l = copy(…)` into any place; an assignment target
+  that is a field or an element of one (`d.h[0] = …`); slicing a field or
+  an element of one (`d.x[d.nx:]`, `slicedElem?`); `in` as a parameter
+  name; a `panic("msg")` statement.
+* An untyped constant argument takes the type of the callee's parameter,
+  as Go converts it: `-n` becomes `neg (conv T (lit n))` when `n` fits a
+  signed `T`; for an unsigned `T` only `-0`; a signed type's least value
+  (`-(1<<63)` as an `int`) is refused rather than written another way.
+  Gate/Sha512Deps.lean guards every width: the boundary accepted, and at
+  each signed width the least value and the one below it refused.
+* The two DSLean options this needed, `caseHead` and `elseTail` (changes
+  13 and 14 above).
+
 ### What the evaluator and lowering gained
 
 * **A package table** (Go/Lower.lean `Pkg.tables`, Go/Program.lean
@@ -7951,8 +8087,9 @@ the Phase 1 set; `--check-scope` accepts them by name, whole
   which `allocGlobals` stores as `.arr`. The only lowered use is the element
   read `_K[i]` (two temporaries: the cell, then the element); a write,
   `&_K[i]`, a slice of it and `_K` as a value are refused, so no translation
-  writes a table or lets its address out. The evidence that the stored
-  array is Go's: `startState`'s guard (80 elements, the first
+  writes a table or lets its address out. `initVal`'s case is a new
+  trusted rule, with no Go probe of its own: the evidence that the stored
+  array is Go's is `startState`'s guard (80 elements, the first
   `0x428a2f98d728ae22`) and every known answer below.
 * **Reads after a call.** In `t1 := h + (bits.RotateLeft64(e, -14) ^ …) +
   _K[i] + w[i]` Go does not fix whether `_K[i]` and `w[i]` are read before
@@ -7983,7 +8120,7 @@ the Phase 1 set; `--check-scope` accepts them by name, whole
   are whole now, their lines are gone, and each has a `<prefix>Fn`
   instead. The guards would still hold (the Phase 1 `Go.lower` is
   unchanged); they are dropped because the functions they described are
-  no longer refused, as for the earlier packages that became whole.
+  no longer refused.
 * An empty table, `var x = [0]T{}` (or `[...]T{}`), is refused by
   `pkgTable`; `initVal`'s own refusals (an empty literal, an element of
   another kind, an element type with no zero value) are guarded in
@@ -8002,15 +8139,108 @@ twice and `Write` after `Sum`. Every vector passes, each 64-vector block
 under a `#guard` (107 s for the module). The table's record type is
 `KatVector` (core Lean defines `Vector`).
 
-### Kernel re-checks: not added, over budget
+### Kernel re-checks: dropped, over budget
+
+**No hash is kernel-checked.** The planned re-check of "abc" and of a
+two-block message by `decide +kernel` was dropped: every SHA-384/512
+known answer, "abc" included, is checked by `#guard` only.
 
 `decide +kernel` of `shaRunHex .sha384 [.write abc, .sum] = some […]` (one
-block) takes 14 s and peaks at 4.8 GB (1.36 GB of it the imports alone),
-over the 4 GB budget; `kernel_rfl` is the same (4.8 GB). The two-block
+block) takes 14.3 s and peaks at 4.91 GB (1.36 GB of it the imports alone),
+over the 4 GB budget; `kernel_rfl` is the same (4.83 GB). The two-block
 message would be about twice that. A built-in for `RotateLeft64` would not
 bring it under: with the rotations replaced by inline shifts in the lowered
-`blockGeneric` (a measurement only), the same check peaks at 4.2 GB. Most of
-the cost is the evaluator's statements themselves, about 2300 per block.
-So no kernel re-check of a hash is in this piece; the known answers are
-`#guard`s. Making them fit needs either a cheaper evaluation for the kernel
-or a later proof that splits the block into per-round steps.
+`blockGeneric` (a measurement only), the same check peaks at 4.19 GB. Most
+of the cost is the evaluator's statements themselves, about 2300 per block.
+The budget was not raised, and the evaluator was not reworked for the
+kernel's speed. Kernel checks of the hashing path come with its proofs, as
+lemmas over one schedule step and one round each, small enough to fit.
+
+### `bits.RotateLeft64` and `byteorder.BEPutUint64`
+
+Both are translated from the pinned math/bits/bits.go and
+internal/byteorder/byteorder.go and linked as the packages `bits` and
+`byteorder`, called by name like `LEPutUint64`; **no built-in was added**
+for either. Gate/Sha512Deps.lean proves, each `kernel_rfl` after
+`#guard`s of the same claim:
+
+* `rotateLeft64_source`: for every word `x` and every `int` count `k`,
+  the call returns `rotateLeft64Go x k`, the source's formula
+  (`x<<s | x>>(64-s)` with `s = uint(k) & 63`) written in Lean. That
+  formula is not yet proved equal to `BitVec.rotateLeft`.
+* `bePutUint64_source`: for every word and every contents of an eight-byte
+  array, `BEPutUint64(a[0:8], v)` returns normally and leaves the
+  big-endian bytes of `v`.
+* `bePutUint64_window`: for every word and every contents of a ten-byte
+  array, `BEPutUint64(a[1:10], v)` writes the big-endian bytes into
+  `a[1..9)` and leaves `a[0]` and `a[9]` unchanged.
+
+Those are the only shapes proved: a symbolic slice length or offset needs
+the evaluator unfolded over a symbolic heap, not evaluated, and is left to
+the proofs of the hashing path. Tests/Sha512DepsKAT.lean checks both
+functions against Go inside the real sha512 package (393 guards, counts
+from the least to the greatest `int`, and slices shorter than 8 bytes,
+which panic).
+
+### The planted bugs for SHA-384/512
+
+tools/sha512-mutations.sh plants each bug alone in a copy of the
+repository with its build directory, never in the repository, rebuilds
+what SHA512Prog.lean imports there, and elaborates the catching files
+with `lake env lean -M 6000`. A bug is caught when every error of a run
+is a failing `#guard`. The unchanged copy passes all of them first.
+
+* `forcond-extra` (Go/Semantics.lean, `iterCond`): a condition loop runs
+  its body once more after its condition turns false.
+* `append-past-cap` (`appendVal`): `append` writes in place even beyond
+  the capacity, where it must grow into a fresh cell.
+* `switch-default` (Go/Lower.lean, `switchOf`): a switch's `default`
+  clause comes first in the `if` chain, so it is always taken.
+* `rotate-amount`: in the copy, `bits.RotateLeft64(e, -14)` in the pinned
+  sha512block.go becomes `-15`, the copy's manifest pin is set to the
+  changed file, `tools/normalize-go.py --emit` writes
+  GoFips140Lean/Phase1/Sha512Src.lean from it, and the lowering and the
+  program are rebuilt from that text.
+
+Measured (failing `#guard`s per file; SHA512Prog.lean is the module's own
+checks: `_K`, `Size`, `BlockSize`, the "abc" digests and the call fuel;
+Tests/SHA512KAT.lean has 26 guards that run the program, 23 over the
+64-vector blocks and 3 over the focus sets, and 5 that only count the
+table's vectors):
+
+| bug | SHA512Prog.lean | Tests/SHA512KAT.lean | Tests/SemanticsStmt.lean |
+|---|---|---|---|
+| `forcond-extra` | 3 of 7 | 26 of 26 | 5 (condition loops) |
+| `append-past-cap` | 3 of 7 | 26 of 26 | 24 (section `AppendN`) |
+| `switch-default` | 6 of 7 | 26 of 26 | not run |
+| `rotate-amount` | 2 of 7 (the "abc" digests) | 26 of 26 | not run |
+
+Every run peaked under 1.8 GB; the script took about 16 minutes. The
+copies are deleted afterwards and nothing in the repository changes.
+
+### The gate at the end of the piece
+
+From the warm build, every Lean step under the watchdog, one at a time:
+
+- `SERIAL_BUILD=1 tools/check-axioms.sh`: PASS, 1992 library and 118
+  `Tests/` theorems, `ALLOW_NATIVE` empty, the seven trusted files at their
+  recorded sha256, 113 modules on disk and loaded, 2 declared definitions
+  named by no theorem statement; 675 s, peak 1.47 GB.
+- `normalize-go.py --check`, `--selftest` and `--check-scope
+  tools/phase1-set.tsv`, `shallow-go.py`, `gen-elem-any.py`,
+  `gen-p521-rows.py`, `gen-formula-kat.py` and `gen-certs.py --check`,
+  and with go1.24.7 `gen-sha512-deps-kat.sh`, `gen-nistec-kat.sh`,
+  `gen-nistec-lower.sh` and `gen-nistec-vars.sh --check`: pass;
+  `gen-sha512-kat.sh` reproduces Tests/SHA512KAT.lean's table byte for
+  byte. `gen-points-kat.sh`, `gen-points-vars.sh`, `gen-slices-kat.sh` and
+  `gen-tables-kat.sh --check` differ only in their provenance line: those
+  files were generated by go1.24.13 from the same pinned sources (every
+  source sha256 agrees), so a go1.24.7 run writes `go version go1.24.7`
+  there. Nothing else differs; the files were left as they are.
+- With go1.24.7: `tools/oracle-check.sh asts` (354 functions, 232
+  signatures, 350 originals compared), `mutation-asts`, `bodies` (1547
+  functions) and `mutation-bodies`: PASS.
+- All 56 `Tests/` modules built by name, then `lake test`: exit 0.
+- tools/sha512-mutations.sh, tools/points-mutations.sh,
+  tools/nistec-mutations.sh and tools/formula-mutations.sh: PASS, every
+  planted bug caught.

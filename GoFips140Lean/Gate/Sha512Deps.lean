@@ -372,11 +372,15 @@ def lwRefusal (body : List SStmt) : Option String :=
   = some "the constant -255 is out of range for its type (an unsigned type)"
 #guard lwRefusal (fromExternal go "widths(0, 0, 0, 0, 0, 0, 0, -1)")
   = some "the constant -1 is out of range for its type (an unsigned type)"
--- int64 and int.
+-- int64 and int: the least value and below refused.
 #guard lwRefusal (fromExternal go "widths(0, 0, 0, 0, 0, -9223372036854775808, 0, 0)")
   = some "the constant -9223372036854775808 is out of range for its type (or is the type's least value, which is not lowered)"
+#guard lwRefusal (fromExternal go "widths(0, 0, 0, 0, 0, -9223372036854775809, 0, 0)")
+  = some "the constant -9223372036854775809 is out of range for its type (or is the type's least value, which is not lowered)"
 #guard lwRefusal (fromExternal go "widths(0, 0, 0, 0, 0, 0, -9223372036854775808, 0)")
   = some "the constant -9223372036854775808 is out of range for its type (or is the type's least value, which is not lowered)"
+#guard lwRefusal (fromExternal go "widths(0, 0, 0, 0, 0, 0, -9223372036854775809, 0)")
+  = some "the constant -9223372036854775809 is out of range for its type (or is the type's least value, which is not lowered)"
 
 -- `x, y = bits.F(…)` stays the tuple assignment in a package that imports
 -- `bits`; `bits.F` that the package table does not hold, used as a value,

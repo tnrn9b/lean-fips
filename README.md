@@ -6,10 +6,23 @@ machine-checked functional-correctness theorems about parts of it.
 Pinned go1.24.7 source is normalized by checked-in code, parsed into a
 Go-shaped syntax tree that matches `go/parser`'s, lowered, and run by an
 evaluator written in Lean. Of the 323 functions of the coverage roadmap's
-Phase 1, 193 run in the evaluator: `subtle`, the `nistec/fiat` field
-arithmetic, `edwards25519` and its field, and 31 point functions of
-`nistec`. Each is checked against known answers computed by the real
-standard library. Proved for all inputs:
+Phase 1, 200 run in the evaluator: `subtle`, the `nistec/fiat` field
+arithmetic, `edwards25519` and its field, 31 point functions of `nistec`,
+and `sha512`'s seven, which with five more functions of its file and two
+callees outside the module make the SHA-384/512 hashing path run. Each is
+checked against known answers computed by the real standard library.
+
+SHA-384, SHA-512, SHA-512/224 and SHA-512/256 agree with go1.24.7 on 1428
+known answers (every length 0 to 300, messages written in pieces, `Sum`
+twice). These are checked by evaluation (`#guard`) only: **no hash is
+checked in the kernel**, because a kernel check of even the one-block
+"abc" digest is over the project's 4 GB budget, and **nothing about
+SHA-384/512 is proved** yet. The translated `bits.RotateLeft64` is proved
+to give the source's rotation formula for every word and count, and
+`byteorder.BEPutUint64` the big-endian bytes, at two fixed slice shapes
+only (NOTES.md, "The SHA-384/512 hashing path").
+
+Proved for all inputs:
 
 - the six `subtle` functions `ConstantTimeByteEq`, `Eq`, `Select`,
   `LessOrEq`, `Compare` and `Copy`, against an independent hand-written
@@ -92,8 +105,9 @@ list cannot silently go stale, and it checks the sha256 of the seven trusted
 files under `Go/` (`Prelude`, `Semantics`, `Program`, `Bits`, `Value`,
 `Analysis`, `Lower`). Finally it counts the definitions
 marked `GOFIPS: declared` (hand-written from documented behaviour, not derived
-from Go; today only `XORBytes.result`) against `DECLARED_COUNT`, and fails if
-any theorem's statement names one.
+from Go; today `XORBytes.result` and `fips140.RecordApproved`, a no-op on the
+modelled state) against `DECLARED_COUNT`, and fails if any theorem's
+statement names one.
 
 `tools/gen-kat.sh` regenerates the known-answer vectors. It needs a go1.24.7
 toolchain with a writable GOROOT and refuses any other stdlib.
@@ -139,10 +153,13 @@ skipped). `bodies` and
 
 The manifest (`tools/manifest.toml`) holds exactly the Phase 1 function set
 the inventory computes (`tools/fips-inventory/run.sh`), plus the Phase 0
-derivation `ConstantTimeCopy`; `python3 tools/normalize-go.py --check-scope
+derivation `ConstantTimeCopy`, the callees the translated functions need,
+and the five functions of the SHA-384/512 hashing path outside the set
+(`Reset`, `Write`, `Sum`, `checkSum`, `blockGeneric`, accepted by name);
+`python3 tools/normalize-go.py --check-scope
 tools/phase1-set.tsv` checks that, and CI re-runs the inventory on go1.24.7
 and compares its set with the committed `tools/phase1-set.tsv`. Every
-manifest function parses; 23 of the Phase 1 functions that translate are
+manifest function parses; 22 of the Phase 1 functions that translate are
 translations of the syntax only (see `NOTES.md`).
 
 ### The s-expression format

@@ -1,0 +1,248 @@
+#!/usr/bin/env bash
+# Planted bugs in the SHA-384/512 hashing path and in the evaluator and
+# lowering forms it needs, each of which the guards of
+# GoFips140Lean/Phase2/SHA512Prog.lean (FIPS 180-4's "abc" digests, `Size`,
+# the call fuel) and the go1.24.7 known answers of Tests/SHA512KAT.lean must
+# catch (and, for the two evaluator bugs, the guards of
+# Tests/SemanticsStmt.lean as well).
+#
+# Each bug is planted alone in a fresh copy of the repository, made with its
+# build directory (copy-on-write where the file system allows it); the
+# repository itself is never written. In the copy the script rebuilds, with
+# `lake build`, the modules SHA512Prog.lean imports (only what the bug
+# changed and what imports it is rebuilt), then elaborates each catching
+# test file with `lake env lean -M 6000`. A test file catches the bug when
+# its run ends in errors (exit 1), every error is a failing `#guard` (Lean's
+# "did not evaluate to `true`"), and the output shows no sign of the memory
+# cap or a kill. A failure of any other kind, or a copy that does not build,
+# counts as not caught.
+#
+# The known answers import SHA512Prog, whose own guards a bug breaks, so
+# after SHA512Prog.lean's run its `#guard` commands are deleted in the copy
+# (each with its indented continuation lines; nothing else changes) and the
+# module is built for Tests/SHA512KAT.lean to run on.
+#
+# The unchanged copy comes first: every guard of the three test files must
+# pass there, so a failure under a bug is the bug's doing.
+#
+# The bugs:
+#   forcond-extra    the evaluator (GoFips140Lean/Go/Semantics.lean,
+#                    `iterCond`): a condition loop whose condition turns
+#                    false runs its body one extra time
+#   append-past-cap  the evaluator (`appendVal`): `append` always writes in
+#                    place, also beyond the slice's capacity, where it must
+#                    grow into a fresh array
+#   switch-default   lowering (GoFips140Lean/Go/Lower.lean, `switchOf`): a
+#                    switch's `default` clause is taken first, before the
+#                    case clauses are compared
+#   rotate-amount    the translated blockGeneric: in the copy, one rotation
+#                    amount in the pinned sha512block.go is changed
+#                    (`bits.RotateLeft64(e, -14)` to `-15`), the copy's
+#                    manifest pin is set to the changed file's sha256, and
+#                    the copy's normalizer (`tools/normalize-go.py --emit`)
+#                    writes GoFips140Lean/Phase1/Sha512Src.lean from it; the
+#                    lowering and the program are then rebuilt from that text
+#
+# The first three bugs change a trusted file; the copy's own pins are not
+# consulted (the axiom gate is not run in the copy).
+#
+# Requires the library built (the script builds GoFips140Lean.Phase2.SHA512Prog
+# and GoFips140Lean.Go.Semantics in the repository first, so the copy starts
+# warm) and Tests/SHA512KAT.lean current (tools/gen-sha512-kat.sh GOROOT
+# reproduces its table).
+# Every Lean step runs one at a time. Where /usr/bin/time -l works (macOS),
+# each step's peak memory is printed with its exit code.
+#
+# Usage:  tools/sha512-mutations.sh
+#         MUTATIONS="rotate-amount" tools/sha512-mutations.sh
+#           (only the named bugs; the unchanged copy is still checked first)
+set -eu
+
+if [[ -n "${MUTATIONS+x}" && -z "${MUTATIONS//[[:space:]]/}" ]]; then
+  echo "sha512-mutations: no bugs selected (MUTATIONS is empty or only whitespace); unset it to run every bug" >&2
+  exit 2
+fi
+cd "$(dirname "$0")/.." || exit 1
+ROOT="$(pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+trap 'exit 130' INT TERM
+
+ALL=(forcond-extra append-past-cap switch-default rotate-amount)
+SEL=("${ALL[@]}")
+if [[ -n "${MUTATIONS+x}" ]]; then
+  SEL=()
+  for m in $MUTATIONS; do
+    case " ${ALL[*]} " in *" $m "*) SEL+=("$m");;
+      *) echo "sha512-mutations: unknown bug $m (known: ${ALL[*]})" >&2; exit 2;; esac
+  done
+fi
+
+TIMEL=()
+if /usr/bin/time -l true > /dev/null 2>&1; then TIMEL=(/usr/bin/time -l); fi
+peak() { awk '/maximum resident set size/ { printf ", peak %.2f GB", $1 / 1e9 }' "$1" 2> /dev/null || true; }
+COPY="$TMP/repo"
+# Run "$@" in the copy, its output in $1; the exit code in RC.
+incopy() {
+  local out="$1"; shift
+  set +e; (cd "$COPY" && ${TIMEL[@]+"${TIMEL[@]}"} "$@") > "$out" 2>&1; RC=$?; set -e
+}
+fresh() {
+  rm -rf "$COPY"
+  cp -cR "$ROOT" "$COPY" 2>/dev/null || cp -R --reflink=auto "$ROOT" "$COPY" 2>/dev/null \
+    || cp -R "$ROOT" "$COPY"
+}
+
+for m in GoFips140Lean.Go.Semantics GoFips140Lean.Phase2.SHA512Prog; do
+  lake build "$m" > "$TMP/build.log" 2>&1 \
+    || { cat "$TMP/build.log" >&2; echo "sha512-mutations: build of $m failed" >&2; exit 1; }
+done
+
+# plant.py NAME COPY: plant bug NAME in the copy, each text changed exactly once.
+cat > "$TMP/plant.py" <<'PY'
+import hashlib, re, sys
+name, copy = sys.argv[1], sys.argv[2]
+
+def once(path, old, new):
+    p = f"{copy}/{path}"
+    text = open(p).read()
+    assert text.count(old) == 1, f"{name}: the text to change is not in {path} exactly once"
+    open(p, "w").write(text.replace(old, new))
+
+SEM, LOW = "GoFips140Lean/Go/Semantics.lean", "GoFips140Lean/Go/Lower.lean"
+if name == "forcond-extra":
+    once(SEM,
+         "        | (st', .broke) => .ok (st', .broke)\n      else .ok (st, .fallthrough)\n",
+         "        | (st', .broke) => .ok (st', .broke)\n      else do\n"
+         "        let r ← step st\n        .ok (r.1, .fallthrough)\n")
+elif name == "append-past-cap":
+    once(SEM,
+         "  | .hslice c path off len cap, vs =>\n      if len + vs.length ≤ cap then do\n",
+         "  | .hslice c path off len cap, vs =>\n      if len + vs.length ≤ cap + vs.length then do\n")
+elif name == "switch-default":
+    once(LOW,
+         "  else do return switchChain (d.getD []) (← switchConds tt sc tag cs)\n",
+         "  else do return d.getD [] ++ switchChain [] (← switchConds tt sc tag cs)\n")
+elif name == "rotate-amount":
+    go = "reference/go1.24.7/sha512/sha512block.go"
+    old_sha = hashlib.sha256(open(f"{copy}/{go}", "rb").read()).hexdigest()
+    once(go, "bits.RotateLeft64(e, -14)", "bits.RotateLeft64(e, -15)")
+    new_sha = hashlib.sha256(open(f"{copy}/{go}", "rb").read()).hexdigest()
+    once("tools/manifest.toml",
+         f'path = "{go}"\nsha256 = "{old_sha}"\n', f'path = "{go}"\nsha256 = "{new_sha}"\n')
+else:
+    sys.exit(f"unknown bug {name}")
+PY
+
+# Elaborate test file $2 in the copy (label $1); sets G (failing guards) and
+# OK (1 when the file passed, 0 when it failed only by failing guards, 2
+# otherwise).
+runtest() {
+  local label="$1" file="$2" out="$TMP/$1.$(basename "$2" .lean).out"
+  incopy "$out" lake env lean -M 6000 "$file"
+  local E G0
+  E="$(grep -cE '^[^ ]+\.lean:[0-9]+:[0-9]+: error' "$out" || true)"
+  G0="$(grep -c 'did not evaluate to `true`' "$out" || true)"
+  G="$G0"
+  if [[ "$RC" == 0 && "$E" == 0 ]]; then OK=1
+  elif [[ "$RC" == 1 && "$E" -gt 0 && "$E" == "$G0" ]] \
+       && ! grep -qiE 'out of memory|memory limit|WATCHDOG|Killed' "$out"; then OK=0
+  else OK=2; fi
+  echo "sha512-mutations: $label: $file exit $RC$(peak "$out"), $E errors, $G0 failing guards"
+  if [[ "$OK" == 0 ]]; then
+    grep -E '^[^ ]+\.lean:[0-9]+:[0-9]+: error' "$out" | sed -E 's/^[^ ]+\.lean:([0-9]+):.*/\1/' \
+      | awk 'NR == 1 { f = $1 } { l = $1 } END { if (NR) printf "sha512-mutations:   failing guards from line %d to line %d\n", f, l }'
+  fi
+  if [[ "$OK" == 2 ]]; then head -n 40 "$out" >&2; fi
+}
+
+buildmod() {
+  incopy "$TMP/$1.build" lake build "$2"
+  echo "sha512-mutations: $1: lake build $2 exit $RC$(peak "$TMP/$1.build")"
+  if [[ "$RC" != 0 ]]; then
+    grep -E 'error' "$TMP/$1.build" | head -n 20 >&2
+    return 1
+  fi
+}
+# Build what SHA512Prog.lean imports, in the copy.
+buildcopy() {
+  local m
+  for m in GoFips140Lean.Go.Program GoFips140Lean.Phase2.Indicator GoFips140Lean.Phase1.Sha512Src; do
+    buildmod "$1" "$m" || return 1
+  done
+}
+# SHA512Prog.lean holds guards of its own ("abc", Size, the call fuel), which
+# a bug may break, so its module cannot be built to run the known answers on.
+# After its own run, its `#guard` commands are deleted in the copy (each with
+# its indented continuation lines, nothing else) and the module is built.
+stripprog() {
+  python3 - "$COPY/GoFips140Lean/Phase2/SHA512Prog.lean" <<'PY'
+import sys
+p = sys.argv[1]
+out, skip, n = [], False, 0
+for ln in open(p).read().split("\n"):
+    if ln.startswith("#guard "):
+        skip, n = True, n + 1
+        continue
+    if skip and ln.startswith((" ", "\t")):
+        continue
+    skip = False
+    out.append(ln)
+assert n > 0, "no #guard in SHA512Prog.lean"
+open(p, "w").write("\n".join(out))
+PY
+  buildmod "$1" GoFips140Lean.Phase2.SHA512Prog
+}
+
+PROG=GoFips140Lean/Phase2/SHA512Prog.lean
+# The unchanged copy: every test file passes.
+fresh
+buildcopy baseline || { echo "sha512-mutations: the unchanged copy does not build" >&2; exit 1; }
+runtest baseline "$PROG"
+[[ "$OK" == 1 ]] || { echo "sha512-mutations: $PROG does not pass on the unchanged copy" >&2; exit 1; }
+stripprog baseline || { echo "sha512-mutations: the unchanged copy does not build" >&2; exit 1; }
+for f in Tests/SHA512KAT.lean Tests/SemanticsStmt.lean; do
+  runtest baseline "$f"
+  [[ "$OK" == 1 ]] || { echo "sha512-mutations: $f does not pass on the unchanged copy" >&2; exit 1; }
+done
+
+BAD=0
+for name in "${SEL[@]}"; do
+  fresh
+  python3 "$TMP/plant.py" "$name" "$COPY"
+  if [[ "$name" == rotate-amount ]]; then
+    incopy "$TMP/$name.emit" python3 tools/normalize-go.py --emit
+    [[ "$RC" == 0 ]] || { cat "$TMP/$name.emit" >&2; echo "sha512-mutations: $name: the normalizer refused the changed file" >&2; exit 1; }
+    if cmp -s "$ROOT/GoFips140Lean/Phase1/Sha512Src.lean" "$COPY/GoFips140Lean/Phase1/Sha512Src.lean" \
+       || ! grep -q 'bits.RotateLeft64(e, -15)' "$COPY/GoFips140Lean/Phase1/Sha512Src.lean"; then
+      echo "sha512-mutations: $name: the normalizer did not carry the change into Sha512Src.lean" >&2; exit 1
+    fi
+    echo "sha512-mutations: $name: the normalizer wrote Sha512Src.lean from the changed file"
+  fi
+  if ! buildcopy "$name"; then
+    echo "sha512-mutations: $name NOT CAUGHT: the copy with the bug does not build" >&2
+    BAD=1; continue
+  fi
+  TESTS=("$PROG" Tests/SHA512KAT.lean)
+  case "$name" in forcond-extra|append-past-cap) TESTS+=(Tests/SemanticsStmt.lean);; esac
+  for f in "${TESTS[@]}"; do
+    if [[ "$f" == Tests/SHA512KAT.lean ]] && ! stripprog "$name"; then
+      echo "sha512-mutations: $name: SHA512Prog without its guards does not build" >&2
+      BAD=1; continue
+    fi
+    runtest "$name" "$f"
+    if [[ "$OK" == 0 ]]; then
+      echo "sha512-mutations: $name caught by $f ($G failing guards)"
+    else
+      echo "sha512-mutations: $name NOT CAUGHT by $f" >&2
+      BAD=1
+    fi
+  done
+done
+rm -rf "$COPY"
+
+if [[ "$BAD" != 0 ]]; then
+  echo "sha512-mutations: FAIL: a planted bug was not caught" >&2
+  exit 1
+fi
+echo "sha512-mutations: PASS: every planted bug is caught (${SEL[*]})"

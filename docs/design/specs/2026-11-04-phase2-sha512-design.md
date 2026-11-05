@@ -1,7 +1,69 @@
 # Phase 2: SHA-384/512, run and proved
 
 Date: 2026-11-04
-Status: design approved, not yet implemented.
+Status: plan 1 implemented on feat/sha512, with the amendments below; plan 2
+not started.
+
+## Plan 1 status and amendments
+
+Plan 1 is done: the twelve functions of the hashing path are translated
+from the pinned go1.24.7 source, linked with `bits.RotateLeft64`,
+`byteorder.BEPutUint64` (both translated) and the declared
+`fips140.RecordApproved`, and agree with go1.24.7 on 1428 known answers
+(Tests/SHA512KAT.lean: every length 0 to 300, empty and block-straddling
+writes, `Sum` twice and `Write` after `Sum`, for all four variants). The
+evaluator gained `ifElse`, `forCond` (per-loop fuel, 2^32 by default),
+`appendTo`/`appendSpread` and `storeN`/`defineN`, each with a go1.24.7
+probe; lowering gained the forms NOTES.md lists under "The lowering forms
+added for it". Planted bugs (tools/sha512-mutations.sh) are each caught.
+
+Amendments to the design as written:
+
+1. **The kernel re-check of the known answers is dropped. No hash is
+   kernel-checked in plan 1.** The design's "some checked again by
+   `decide +kernel`" (and the plan's re-check of "abc" and a two-block
+   message) is not delivered: `decide +kernel` of SHA-384("abc") alone
+   measured 4.91 GB peak and 14.3 s, over the 4 GB cap, and neither a
+   rotation built-in nor inline shifts bring it under (4.19 GB at best).
+   The cap was not raised. Every hash is checked by `#guard` (evaluation)
+   only. Kernel checks of the hashing path move to plan 2, as per-round and
+   per-schedule-step lemmas.
+2. **No built-in for `RotateLeft64` or `BEPutUint64`.** Decision 3's
+   "the evaluator's built-ins proved equal to it" is replaced: both are
+   translated link functions called by name, with source theorems
+   (`rotateLeft64_source`, `bePutUint64_source`, `bePutUint64_window`)
+   instead of built-in-equals-source theorems.
+3. **`BEPutUint64` is proved only at fixed shapes**: the slice `a[0:8]` of
+   an eight-byte array and the window `a[1:10]` of a ten-byte array, for
+   every word and every array contents. A symbolic length and offset are
+   deferred to plan 2.
+4. **The rotation formula is not yet tied to `BitVec.rotateLeft`.**
+   `rotateLeft64_source` gives the source's formula written in Lean
+   (`rotateLeft64Go`); relating it to `BitVec.rotateLeft` is deferred to
+   plan 2, beside the σ/Σ step lemmas.
+5. **`Sum`'s result is to be stated by its elements and length.** `Sum`'s
+   append grows a slice, whose capacity the model leaves unknown (its `cap`
+   field is a lower bound), so plan 2's theorem 4 states the returned
+   slice by its elements and length, not by the slice value.
+6. **Nil slices are unmodelled.** The harness calls `Sum` on an empty slice
+   of a fresh heap cell, not `Sum(nil)`; theorem 4's `Sum(nil)` is to be
+   read that way.
+7. **A new trusted rule for package tables.** Go/Program.lean's `initVal`
+   stores a package array literal (`var x = [N]T{…}`, integer `T`, exactly
+   N unkeyed constants, N > 0) as the array in the variable's cell;
+   lowering accepts only the element read `x[i]` of such a table, so it is
+   read-only under every translation. There is no Go probe of its own; the
+   evidence is a guard on the loaded `_K` and every known answer.
+8. **The plan document is not amended line by line for the extra lowering
+   forms** the hashing path needed beyond the plan's list (field targets
+   and field slicing, `l = copy(…)`, `in` as a parameter name, untyped
+   constant arguments typed from the callee's parameter, counted loops from
+   a non-zero start, sliced `:=` arrays moved to the heap, constant
+   expression array lengths, the DSLean `caseHead`/`elseTail` options).
+   NOTES.md records each.
+9. **Go's growth policy.** The design's wording is kept as amended during
+   plan 1: a grown slice's capacity is unknown, and anything depending on
+   it is refused, so no value depends on gc's choice.
 
 ## Why
 
