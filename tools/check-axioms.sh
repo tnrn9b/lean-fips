@@ -747,6 +747,27 @@ THEOREMS=(
   "Go.Compose.evalStmts_of_fallthrough"
   "Go.Compose.copyTo_none_eq"
   "Go.Compose.copyTo_some_eq"
+  # byteorder.BEPutUint64 at any offset and length (Gate/Sha512Put.lean): the
+  # translation pinned as a literal and found under its qualified name in the
+  # hashing path's program; on any heap slice of eight bytes or more of a byte
+  # array, from any state, the call returns nothing and changes only that
+  # array, where the eight big-endian bytes of the word replace bytes
+  # off..off+7; on a shorter slice the bounds check stops it.
+  "Go.Gate.Sha512Put.bePutUint64Fn_eq"
+  "Go.Gate.Sha512Put.put_lookup_raw"
+  "Go.Gate.Sha512Put.put_lookup"
+  "Go.Gate.Sha512Put.put_distinct"
+  "Go.Gate.Sha512Put.bind_eq_some_inv"
+  "Go.Gate.Sha512Put.writeLoc_heap_env"
+  "Go.Gate.Sha512Put.sameKindList_u8"
+  "Go.Gate.Sha512Put.evalExpr_byte_shr"
+  "Go.Gate.Sha512Put.evalExpr_byte_v"
+  "Go.Gate.Sha512Put.put_store"
+  "Go.Gate.Sha512Put.putStores_run"
+  "Go.Gate.Sha512Put.invoke_error"
+  "Go.Gate.Sha512Put.nth_seven"
+  "Go.Gate.Sha512Put.bePutUint64_any"
+  "Go.Gate.Sha512Put.bePutUint64_short"
   # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
   # at every fuel. Paths, relocation and the fiat fragment (Compose/Paths.lean,
   # Compose/Reloc.lean): a fiat call from any state is the call from a small
