@@ -25,6 +25,12 @@
     are left as they were (`Sum` works on a copy).
   * `shaNew_eq`: each constructor, from the canonical state, gives a fresh
     digest in cell 1 holding the variant's initial hash value.
+  * `sha_hash` (and `sha384_hash`, `sha512_hash`, `sha512_224_hash`,
+    `sha512_256_hash`): the harness's `New`, the message written in any
+    split into pieces of at most `2^39` bytes, then `Sum(nil)`, returns the
+    FIPS 180-4 hash of any message shorter than `2^61` bytes; by induction
+    on the pieces (`steps_hash`), each `Write` by `write_streaming` and the
+    final `Sum` by `sum_eq`.
 -/
 import GoFips140Lean.Gate.Sha512Write
 import GoFips140Lean.Gate.Sha512Put
@@ -1059,5 +1065,149 @@ theorem shaNew_eq (v : Variant) :
   · exact shaNew_sha512
   · exact shaNew_sha512_224
   · exact shaNew_sha512_256
+
+/-! ## The hash from the harness
+
+  A fresh digest, any split of the message into `Write` calls, then `Sum`:
+  the harness returns the FIPS 180-4 hash. The hypotheses are the explicit
+  fuel bound (each `Write` runs its block loop under the default loop fuel
+  `2^32`, so a piece has at most `2^39` bytes, `2^32` blocks of 128) and the
+  length bound `checkSum`'s `len <<= 3` imposes. -/
+
+/-- The bytes `s, s+1, …, s+n-1`, each mod 256. -/
+def pattern (s n : Nat) : List UInt8 := (List.range' s n).map UInt8.ofNat
+
+-- FIPS 180-4's "abc", one write, for each variant.
+#guard shaRun .sha512 [.write abc, .sum] == some [Spec.SHA512.sha512 abc]
+#guard shaRun .sha384 [.write abc, .sum] == some [Spec.SHA512.sha384 abc]
+#guard shaRun .sha512_224 [.write abc, .sum] == some [Spec.SHA512.sha512_224 abc]
+#guard shaRun .sha512_256 [.write abc, .sum] == some [Spec.SHA512.sha512_256 abc]
+-- No write at all: the empty message.
+#guard shaRun .sha512 [.sum] == some [Spec.SHA512.sha512 []]
+-- 257 bytes in four writes, one of them empty, across block boundaries.
+#guard shaRun .sha384 [.write (pattern 0 100), .write (pattern 100 100), .write [],
+  .write (pattern 200 57), .sum] == some [Spec.SHA512.sha384 (pattern 0 257)]
+#guard shaRun .sha512_256 [.write (pattern 0 128), .write (pattern 128 1), .write (pattern 129 111),
+  .sum] == some [Spec.SHA512.sha512_256 (pattern 0 240)]
+
+/-- `shaSum` by the result of its `Sum` call. -/
+theorem shaSum_of (d : GoValue) (st : State) (r : GoValue) (st' : State)
+    (h : invoke sha512Prog (callWith sha512Prog 6) "Digest.Sum" [d, .hslice st.heap.length [] 0 0 0]
+      { st with heap := st.heap ++ [.arr []] } = .ok (some r, st')) :
+    shaSum d st = (sliceBytes? st' r).map (·, st') := by
+  unfold shaSum; dsimp only; rw [show shaFuel = 6 + 1 from rfl, runProg, h]
+
+/-- `shaWrite` by the result of its `Write` call, when that returns
+    `len(msg)` and a nil error. -/
+theorem shaWrite_of (d : GoValue) (msg : List UInt8) (st st' : State)
+    (h : invoke sha512Prog (callWith sha512Prog 6) "Digest.Write"
+      [d, .hslice st.heap.length [] 0 msg.length msg.length]
+      { st with heap := st.heap ++ [byteCell msg] }
+      = .ok (some (.strct [("%r0", .i64 (Int64.ofNat msg.length)), ("%r1", .err none)]), st')) :
+    shaWrite d msg st = some st' := by
+  unfold shaWrite; dsimp only; rw [show shaFuel = 6 + 1 from rfl, runProg, h]
+  simp only [beq_self_eq_true, ite_true]
+
+/-- The harness's steps from any state with no frame below it, `_K` first
+    in the globals and its cell first in the heap, and a digest at cell 1
+    on the streaming model of `pre`: the writes of `pieces`, then `Sum`,
+    return the hash of `pre` followed by the pieces. -/
+theorem steps_hash (a : Spec.SHA512.Alg) (pieces : List (List UInt8)) (g : List (String × Nat))
+    (pre : List UInt8) (st : State) (H : Spec.SHA512.Vars) (xs : List UInt8) (nx : Nat)
+    (hfr : st.frames.length = 0) (hK : st.globals = ("_K", 0) :: g)
+    (h0 : nth? st.heap 0 = some kCell)
+    (h1 : nth? st.heap 1 = some (digestValue H xs nx pre.length a.size))
+    (hs : Streaming a pre H xs nx pre.length) (hpc : ∀ p ∈ pieces, p.length ≤ 2 ^ 39)
+    (hm : (pre ++ pieces.flatten).length < 2 ^ 61) :
+    runSteps (.hptr 1 []) st (pieces.map Go.Phase2.SHA512.Step.write ++ [.sum])
+      = some [Spec.SHA512.hash a (pre ++ pieces.flatten)] := by
+  induction pieces generalizing pre st H xs nx with
+  | nil =>
+    have hN1 : 1 < st.heap.length := nth?_lt _ _ _ h1
+    have hm' : pre.length < 2 ^ 61 := by simpa using hm
+    obtain ⟨r, st', hinv, hb, -⟩ := sum_eq 1 { st with heap := st.heap ++ [.arr []] } g 1
+      st.heap.length a pre H xs nx hfr hK
+      (by show nth? (st.heap ++ [.arr []]) 0 = _; rw [nth?_snoc_lt _ _ _ (by omega)]; exact h0)
+      (by show nth? (st.heap ++ [.arr []]) 1 = _; rw [nth?_snoc_lt _ _ _ hN1]; exact h1)
+      hs hm' (nth?_snoc_len _ _)
+    have hsum : shaSum (.hptr 1 []) st = some (Spec.SHA512.hash a pre, st') := by
+      rw [shaSum_of (.hptr 1 []) st r st' hinv, hb]; rfl
+    simp [runSteps, hsum]
+  | cons p ps ih =>
+    have hN1 : 1 < st.heap.length := nth?_lt _ _ _ h1
+    have hpl : p.length ≤ 2 ^ 39 := hpc p (by simp)
+    have hps : ∀ q ∈ ps, q.length ≤ 2 ^ 39 := fun q hq => hpc q (by simp [hq])
+    let st1 : State := { st with heap := st.heap ++ [byteCell p] }
+    have hrd : readRange st1 st.heap.length [] 0 p.length = some (p.map .u8) := by
+      rw [readRange_eq _ st.heap.length [] 0 p.length (byteCell p) (p.map .u8) (nth?_snoc_len _ _)
+        rfl (by simp)]
+      rw [List.drop_zero, List.take_of_length_le (by simp)]
+    obtain ⟨H', xs', nx', len', heap', hinv, hset, hs'⟩ := write_streaming 3 st1 g 1
+      st.heap.length [] 0 p.length p a pre H xs nx pre.length (Or.inl hfr) hK
+      (by show nth? (st.heap ++ [byteCell p]) 0 = _; rw [nth?_snoc_lt _ _ _ (by omega)]; exact h0)
+      (by show nth? (st.heap ++ [byteCell p]) 1 = _; rw [nth?_snoc_lt _ _ _ hN1]; exact h1)
+      hs hrd (Nat.le_refl _) (by omega) hpl
+    have hlen : len' = (pre ++ p).length := hs'.2.2.2.2
+    subst hlen
+    have hw : shaWrite (.hptr 1 []) p st = some { st1 with heap := heap' } :=
+      shaWrite_of (.hptr 1 []) p st { st1 with heap := heap' } hinv
+    have h0' : nth? heap' 0 = some kCell := by
+      rw [nth?_setNth? _ _ _ _ _ hset]
+      show nth? (st.heap ++ [byteCell p]) 0 = _
+      rw [nth?_snoc_lt _ _ _ (by omega)]; exact h0
+    have h1' : nth? heap' 1 = some (digestValue H' xs' nx' (pre ++ p).length a.size) := by
+      rw [nth?_setNth? _ _ _ _ _ hset]; simp
+    have hm' : (pre ++ p ++ ps.flatten).length < 2 ^ 61 := by
+      simpa [List.append_assoc] using hm
+    have := ih (pre ++ p) { st1 with heap := heap' } H' xs' nx' hfr hK h0' h1' hs' hps hm'
+    simp only [List.map_cons, List.cons_append, runSteps, hw, Option.bind_eq_bind,
+      Option.bind_some]
+    rw [this, List.flatten_cons, List.append_assoc]
+
+/-- **The hash from the harness.** For each variant, a fresh digest from
+    its constructor, the message written in any number of pieces of at most
+    `2^39` bytes each, then `Sum(nil)`: the one sum returned is the FIPS
+    180-4 hash of the whole message, provided it is shorter than `2^61`
+    bytes. -/
+theorem sha_hash (v : Variant) (pieces : List (List UInt8)) (hp : ∀ p ∈ pieces, p.length ≤ 2 ^ 39)
+    (hm : pieces.flatten.length < 2 ^ 61) :
+    shaRun v (pieces.map Go.Phase2.SHA512.Step.write ++ [.sum])
+      = some [Spec.SHA512.hash v.alg pieces.flatten] := by
+  have hs : Streaming v.alg [] v.alg.iv (List.replicate 128 0) 0 0 := by
+    refine ⟨rfl, by simp, by simp, rfl, rfl⟩
+  have := steps_hash v.alg pieces [] []
+    { canonSt with heap := [kCell, digestValue v.alg.iv (List.replicate 128 0) 0 0 v.alg.size] }
+    v.alg.iv (List.replicate 128 0) 0 rfl rfl rfl rfl hs hp (by simpa using hm)
+  rw [List.nil_append] at this
+  simp only [shaRun, shaNew_eq, Option.bind_eq_bind, Option.bind_some]
+  exact this
+
+/-- SHA-384 from the harness. -/
+theorem sha384_hash (pieces : List (List UInt8)) (hp : ∀ p ∈ pieces, p.length ≤ 2 ^ 39)
+    (hm : pieces.flatten.length < 2 ^ 61) :
+    shaRun .sha384 (pieces.map Go.Phase2.SHA512.Step.write ++ [.sum])
+      = some [Spec.SHA512.sha384 pieces.flatten] :=
+  sha_hash .sha384 pieces hp hm
+
+/-- SHA-512 from the harness. -/
+theorem sha512_hash (pieces : List (List UInt8)) (hp : ∀ p ∈ pieces, p.length ≤ 2 ^ 39)
+    (hm : pieces.flatten.length < 2 ^ 61) :
+    shaRun .sha512 (pieces.map Go.Phase2.SHA512.Step.write ++ [.sum])
+      = some [Spec.SHA512.sha512 pieces.flatten] :=
+  sha_hash .sha512 pieces hp hm
+
+/-- SHA-512/224 from the harness. -/
+theorem sha512_224_hash (pieces : List (List UInt8)) (hp : ∀ p ∈ pieces, p.length ≤ 2 ^ 39)
+    (hm : pieces.flatten.length < 2 ^ 61) :
+    shaRun .sha512_224 (pieces.map Go.Phase2.SHA512.Step.write ++ [.sum])
+      = some [Spec.SHA512.sha512_224 pieces.flatten] :=
+  sha_hash .sha512_224 pieces hp hm
+
+/-- SHA-512/256 from the harness. -/
+theorem sha512_256_hash (pieces : List (List UInt8)) (hp : ∀ p ∈ pieces, p.length ≤ 2 ^ 39)
+    (hm : pieces.flatten.length < 2 ^ 61) :
+    shaRun .sha512_256 (pieces.map Go.Phase2.SHA512.Step.write ++ [.sum])
+      = some [Spec.SHA512.sha512_256 pieces.flatten] :=
+  sha_hash .sha512_256 pieces hp hm
 
 end Go.Gate.Sha512Hash

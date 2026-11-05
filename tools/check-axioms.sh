@@ -992,6 +992,16 @@ THEOREMS=(
   "Go.Gate.Sha512Hash.shaNew_sha512_224"
   "Go.Gate.Sha512Hash.shaNew_sha512_256"
   "Go.Gate.Sha512Hash.shaNew_eq"
+  # SHA-384/512 from the harness (Gate/Sha512Hash.lean): New, any split of
+  # the message into writes, then Sum, is the FIPS 180-4 hash.
+  "Go.Gate.Sha512Hash.shaSum_of"
+  "Go.Gate.Sha512Hash.shaWrite_of"
+  "Go.Gate.Sha512Hash.steps_hash"
+  "Go.Gate.Sha512Hash.sha_hash"
+  "Go.Gate.Sha512Hash.sha384_hash"
+  "Go.Gate.Sha512Hash.sha512_hash"
+  "Go.Gate.Sha512Hash.sha512_224_hash"
+  "Go.Gate.Sha512Hash.sha512_256_hash"
   # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
   # at every fuel. Paths, relocation and the fiat fragment (Compose/Paths.lean,
   # Compose/Reloc.lean): a fiat call from any state is the call from a small
