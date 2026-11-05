@@ -564,7 +564,11 @@ func declLines(e fragmentEntry) (string, string) {
 		if pf.Name.Name != f.Name.Name {
 			fail("asts: %s: %s has package %s, the clause says %s", e.Name, path, pf.Name.Name, f.Name.Name)
 		}
-		pc := &converter{fset: pfset, fn: e.Name + " (" + path + ")", stripQual: e.StripQual}
+		// An array length written as an integer constant of the file
+		// (`x [chunk]byte`) renders as its value, as the normalizer writes
+		// it (`const-len`).
+		pc := &converter{fset: pfset, fn: e.Name + " (" + path + ")", stripQual: e.StripQual,
+			consts: fileConsts(pf)}
 		if e.StripQual != "" {
 			if len(e.StripNames) == 0 {
 				fail("asts: %s: stripqual %q with no stripnames", e.Name, e.StripQual)
@@ -661,17 +665,24 @@ func varsLine(e fragmentEntry) string {
 				if !hit {
 					continue
 				}
-				if gd.Lparen.IsValid() || len(vs.Names) != 1 || len(vs.Values) != 1 {
+				// A spec of a grouped constant declaration whose specs are
+				// all simple (simpleConstGroup) stands alone as `const NAME
+				// = e`, as the normalizer splits it (`const_group_specs`).
+				grouped := gd.Lparen.IsValid() && simpleConstGroup(gd)
+				if (gd.Lparen.IsValid() && !grouped) || len(vs.Names) != 1 || len(vs.Values) != 1 {
 					fail("asts: %s: %s: the declaration of %s is not one ungrouped name and value",
 						e.Name, path, vs.Names[0].Name)
 				}
-				if gd.Tok == token.CONST {
+				switch {
+				case grouped:
+					parts = append(parts, "const "+vs.Names[0].Name+" = "+text(vs.Values[0]))
+				case gd.Tok == token.CONST:
 					parts = append(parts, text(gd))
-				} else {
+				default:
 					if vs.Type != nil {
 						fail("asts: %s: %s: var %s has a type (want `var x = e`)", e.Name, path, vs.Names[0].Name)
 					}
-					parts = append(parts, vs.Names[0].Name+" := "+text(vs.Values[0]))
+					parts = append(parts, vs.Names[0].Name+" := "+ellipsisLen(vs.Values[0], text))
 				}
 			}
 		}
@@ -682,6 +693,34 @@ func varsLine(e fragmentEntry) string {
 			e.Name, got, pinned)
 	}
 	return got
+}
+
+// ellipsisLen is the text of a package variable's value, with an array
+// literal `[...]T{e1, …, eN}` at its head written `[N]T{e1, …, eN}`: by the
+// Go specification `[...]` is the number of elements, as the normalizer
+// writes it (`ellipsis_len` in tools/normalize-go.py). A keyed element is
+// refused, as the normalizer refuses it.
+func ellipsisLen(v ast.Expr, text func(ast.Node) string) string {
+	cl, ok := v.(*ast.CompositeLit)
+	if !ok {
+		return text(v)
+	}
+	at, ok := cl.Type.(*ast.ArrayType)
+	if !ok {
+		return text(v)
+	}
+	if _, ok := at.Len.(*ast.Ellipsis); !ok {
+		return text(v)
+	}
+	for _, el := range cl.Elts {
+		if _, keyed := el.(*ast.KeyValueExpr); keyed {
+			fail("asts: a keyed `[...]T` literal in a package variable")
+		}
+	}
+	whole := text(cl)
+	// The literal from its `{` on, after the element type.
+	brace := int(cl.Lbrace - cl.Pos())
+	return fmt.Sprintf("[%d]%s%s", len(cl.Elts), text(at.Elt), whole[brace:])
 }
 
 // varsComplete fails unless every package-level `const` or `var` of the
@@ -854,28 +893,121 @@ type converter struct {
 	renames map[string]string
 }
 
+// simpleConstGroup reports whether every spec of the grouped constant
+// declaration gd has one name, no type and one value that does not name
+// `iota`: the groups the normalizer splits into one declaration per spec
+// (`const_group_specs` in tools/normalize-go.py). A spec without a value
+// repeats the one before it, and `iota` counts the specs, so standing alone
+// either would mean something else.
+func simpleConstGroup(gd *ast.GenDecl) bool {
+	if gd.Tok != token.CONST || !gd.Lparen.IsValid() || len(gd.Specs) == 0 {
+		return false
+	}
+	for _, sp := range gd.Specs {
+		vs := sp.(*ast.ValueSpec)
+		if vs.Type != nil || len(vs.Names) != 1 || len(vs.Values) != 1 {
+			return false
+		}
+		iota := false
+		ast.Inspect(vs.Values[0], func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && id.Name == "iota" {
+				iota = true
+			}
+			return true
+		})
+		if iota {
+			return false
+		}
+	}
+	return true
+}
+
 // fileConsts collects f's top-level `const NAME = <integer literal>`
-// declarations (ungrouped, untyped, one name), for converter.consts.
+// declarations (untyped, one name; ungrouped, or a spec of a group that
+// simpleConstGroup accepts), for converter.consts.
 func fileConsts(f *ast.File) map[string]*big.Int {
 	out := map[string]*big.Int{}
 	for _, d := range f.Decls {
 		gd, ok := d.(*ast.GenDecl)
-		if !ok || gd.Tok != token.CONST || gd.Lparen.IsValid() || len(gd.Specs) != 1 {
+		if !ok || gd.Tok != token.CONST {
 			continue
 		}
-		vs := gd.Specs[0].(*ast.ValueSpec)
-		if vs.Type != nil || len(vs.Names) != 1 || len(vs.Values) != 1 {
+		if gd.Lparen.IsValid() && !simpleConstGroup(gd) {
 			continue
 		}
-		lit, ok := vs.Values[0].(*ast.BasicLit)
-		if !ok || lit.Kind != token.INT {
+		if !gd.Lparen.IsValid() && len(gd.Specs) != 1 {
 			continue
 		}
-		if n, ok := new(big.Int).SetString(lit.Value, 0); ok {
-			out[vs.Names[0].Name] = n
+		for _, sp := range gd.Specs {
+			vs := sp.(*ast.ValueSpec)
+			if vs.Type != nil || len(vs.Names) != 1 || len(vs.Values) != 1 {
+				continue
+			}
+			lit, ok := vs.Values[0].(*ast.BasicLit)
+			if !ok || lit.Kind != token.INT {
+				continue
+			}
+			if n, ok := new(big.Int).SetString(lit.Value, 0); ok {
+				out[vs.Names[0].Name] = n
+			}
 		}
 	}
 	return out
+}
+
+// constLen is the value of an array length that is a constant expression
+// of integer literals and the names in consts joined by `+`, `-` and `*`
+// (with parentheses), holding at least one operator, when it is not
+// negative: `[128 + 16]byte`, as the normalizer writes it (`const-len`,
+// `const_len_expr` in tools/normalize-go.py). nil otherwise.
+func (c *converter) constLen(e ast.Expr) *big.Int {
+	var eval func(e ast.Expr) *big.Int
+	eval = func(e ast.Expr) *big.Int {
+		switch e := e.(type) {
+		case *ast.ParenExpr:
+			return eval(e.X)
+		case *ast.BasicLit:
+			if e.Kind != token.INT {
+				return nil
+			}
+			n, ok := new(big.Int).SetString(e.Value, 0)
+			if !ok {
+				return nil
+			}
+			return n
+		case *ast.Ident:
+			return c.consts[e.Name]
+		case *ast.BinaryExpr:
+			l, r := eval(e.X), eval(e.Y)
+			if l == nil || r == nil {
+				return nil
+			}
+			switch e.Op {
+			case token.ADD:
+				return new(big.Int).Add(l, r)
+			case token.SUB:
+				return new(big.Int).Sub(l, r)
+			case token.MUL:
+				return new(big.Int).Mul(l, r)
+			}
+		}
+		return nil
+	}
+	op := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		if _, ok := n.(*ast.BinaryExpr); ok {
+			op = true
+		}
+		return true
+	})
+	if !op {
+		return nil
+	}
+	v := eval(e)
+	if v == nil || v.Sign() < 0 {
+		return nil
+	}
+	return v
 }
 
 func (c *converter) refuse(n ast.Node, what string) {
@@ -1003,6 +1135,13 @@ func (c *converter) typ(e ast.Expr) string {
 		}
 		if id, isId := t.Len.(*ast.Ident); isId && c.consts[id.Name] != nil {
 			return "(array " + c.consts[id.Name].String() + " " + c.typ(t.Elt) + ")"
+		}
+		// A constant expression, read only in a pinned text (where consts
+		// is set), as the normalizer writes its value (`const-len`).
+		if c.consts != nil {
+			if v := c.constLen(t.Len); v != nil {
+				return "(array " + v.String() + " " + c.typ(t.Elt) + ")"
+			}
 		}
 		lit, ok := t.Len.(*ast.BasicLit)
 		if !ok || lit.Kind != token.INT {

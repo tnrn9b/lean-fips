@@ -2225,7 +2225,25 @@ package = "sha512"
 out = "GoFips140Lean/Phase1/Sha512Src.lean"
 lean_module = "GoFips140Lean.Phase1.Sha512Src"
 lean_namespace = "Go.Phase1.Sha512.Src"
-translate = ["Digest.BlockSize"]
+translate = []
+# The SHA-384/512 hashing path. The constructors, Reset, Size and BlockSize
+# call nothing outside the package and are whole; Write, Sum, checkSum,
+# block (sha512block_noasm.go) and blockGeneric (sha512block.go) reach
+# `bits.RotateLeft64`, `byteorder.BEPutUint64` and `fips140.RecordApproved`
+# and are link functions, which keep their unqualified names and join the
+# program table beside the whole ones. `fips140` is the declared package
+# of GoFips140Lean/Phase2/Indicator.lean (DECLARED_LINK_PKGS in
+# tools/normalize-go.py). Reset, Write, Sum, checkSum and blockGeneric are
+# outside the Phase 1 set (SCOPE_HASH_PATH in tools/normalize-go.py).
+whole = ["New", "New512_224", "New512_256", "New384", "Digest.Reset", "Digest.Size",
+         "Digest.BlockSize"]
+link = ["Digest.Write", "Digest.Sum", "Digest.checkSum"]
+link_imports = ["bits", "byteorder", "fips140"]
+
+[[file.function]]
+name = "Reset"
+receiver = "Digest"
+prefix = "digestReset"
 
 [[file.function]]
 name = "New"
@@ -2253,6 +2271,36 @@ name = "BlockSize"
 receiver = "Digest"
 prefix = "digestBlockSize"
 
+[[file.function]]
+name = "Write"
+receiver = "Digest"
+prefix = "digestWrite"
+
+[[file.function]]
+name = "Sum"
+receiver = "Digest"
+prefix = "digestSum"
+
+[[file.function]]
+name = "checkSum"
+receiver = "Digest"
+prefix = "digestCheckSum"
+
+[[file]]
+path = "reference/go1.24.7/sha512/sha512block.go"
+sha256 = "18407d3a3e353342409d6199eca224dac2d6f660f54c1496aa07f33591e52dc9"
+package = "sha512"
+out = "GoFips140Lean/Phase1/Sha512Src.lean"
+lean_module = "GoFips140Lean.Phase1.Sha512Src"
+lean_namespace = "Go.Phase1.Sha512.Src"
+translate = []
+link = ["blockGeneric"]
+link_imports = ["bits", "byteorder", "fips140"]
+
+[[file.function]]
+name = "blockGeneric"
+prefix = "blockGeneric"
+
 [[file]]
 path = "reference/go1.24.7/sha512/sha512block_noasm.go"
 sha256 = "868546eb72313abd97c42d04409e991966abc0f1de6b9812c24f75e0f1453a83"
@@ -2261,6 +2309,8 @@ out = "GoFips140Lean/Phase1/Sha512Src.lean"
 lean_module = "GoFips140Lean.Phase1.Sha512Src"
 lean_namespace = "Go.Phase1.Sha512.Src"
 translate = []
+link = ["block"]
+link_imports = ["bits", "byteorder", "fips140"]
 
 [[file.function]]
 name = "block"

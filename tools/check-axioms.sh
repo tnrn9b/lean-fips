@@ -625,6 +625,15 @@ THEOREMS=(
   "Go.Gate.Sha512Deps.bePutUint64_window"
   "Go.Gate.Sha512Deps.sigma1_lower_eq"
   "Go.Gate.Sha512Deps.put_lower_eq"
+  # The lowering forms the SHA-512 hashing path needs (Gate/Sha512Lower.lean),
+  # each in a miniature package translated from Go text: an element read of
+  # a package table, the same read after a call (accepted by the order
+  # check), a counted loop from 2 whose body reads its counter, and a `:=`
+  # array that is sliced, moved to the heap.
+  "Go.Gate.Sha512Lower.get_lower_eq"
+  "Go.Gate.Sha512Lower.mix_lower_eq"
+  "Go.Gate.Sha512Lower.sumFrom_lower_eq"
+  "Go.Gate.Sha512Lower.use_lower_eq"
   # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
   # at every fuel. Paths, relocation and the fiat fragment (Compose/Paths.lean,
   # Compose/Reloc.lean): a fiat call from any state is the call from a small
@@ -3130,6 +3139,16 @@ check_declared() {
 #                   plain local on the left, as a declaration. Before that:
 #   Analysis.lean   fe5976cb... 2026-10-30: first pinned, after a comment-only
 #                   change (`addrShadowFree` described as defensive).
+#   Program.lean    ca549286... 2026-11-04: a package variable's
+#                   initialiser may be the slice literal `sliceLit t es`,
+#                   which stands for the array literal of a package table
+#                   (`var x = [N]T{…}`): the cell holds the array of the
+#                   elements' values (`initVal`, with `evalElems`), each of
+#                   `t`'s kind, `t` with a zero value and the literal not
+#                   empty, so `global x` points at the array. Before, such
+#                   an initialiser was refused (`evalExpr` gives a slice
+#                   literal no value); every other initialiser is evaluated
+#                   as before, and `runProg` is unchanged. Before that:
 #   Program.lean    2f813864... 2026-10-31: `runPkgs` also refuses a
 #                   qualified function name that linking defines twice.
 #                   Before that:
@@ -3143,6 +3162,35 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      cf298834... 2026-11-04: the forms of the SHA-512
+#                   hashing path. A package variable `var x = [N]T{…}`,
+#                   `T` an integer type with exactly `N` unkeyed constant
+#                   elements, is a package table (`Pkg.tables`,
+#                   `pkgTable`; its initialiser the slice literal of the
+#                   elements); its one lowered use is the element read
+#                   `x[i]` (`liftTable`: a temporary takes the cell, a
+#                   second the element), `&x[i]` is refused by name and
+#                   every other use falls to the existing refusals, and no
+#                   name may shadow a table (`nameOk`). The order check lets
+#                   such an element read through after a call, checking its
+#                   index (`tabElemOk`, `tabPtrs`). `for i := k; i < b;
+#                   i++` with `k ≠ 0` and a body that reads `i` counts a
+#                   fresh temporary from 0 and starts each iteration with
+#                   `i := t + k` (`fromLoop`); a body that assigns `i` is
+#                   refused (Tests/Lower.lean's guard that pinned the old
+#                   refusal of such a loop now pins its translation). In a
+#                   program a `:=` local of array type of the body's own
+#                   block (`arrLocals`, from the scope's locals) that is
+#                   sliced or whose address is passed or stored is
+#                   declared `var x T; x = e` first (`splitDefs`,
+#                   `splitHeapDefs`, `heapBody`), so it moves to the heap as
+#                   a `var` array does. Each changes only what was refused
+#                   before (a table declaration, a counter-reading `forFrom`)
+#                   or a program body with such a `:=` array; a derived-tree
+#                   fingerprint over every library `GoFunc` and `List
+#                   GoStmt` constant before and after shows every function
+#                   that lowered before lowers to the same tree. Before
+#                   that:
 #   Lower.lean      bf715b1f... 2026-11-04: an untyped constant argument
 #                   is typed from the callee's parameter when it is
 #                   negated too: `-n` (`neg (lit n)`) is `neg (conv T (lit
@@ -3340,8 +3388,8 @@ TRUSTED_SHA256=(
   "f7d8f01b951de49f129a50037879caa1e20a5d9621e4b7c43ba88134fabb4257  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "6a053ac9d37f974ae31fb4292c6c4ee09e4c50e703487d8f0b2c9add63b248e0  GoFips140Lean/Go/Analysis.lean"
-  "2f8138648fe04d843bee86837cfc7b610e1e724b0ceba26591b134d31d67e17f  GoFips140Lean/Go/Program.lean"
-  "bf715b1f4d953c7c29336f0d7726e5c998d040c31c01c11c004a2135ddac0491  GoFips140Lean/Go/Lower.lean"
+  "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
+  "cf29883443ea89a84c2f1fff72164dc27b08dd1f42ec9e444de8e184e6c4466f  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

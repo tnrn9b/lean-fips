@@ -375,12 +375,17 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("sha3.NewShake256", Go.Phase1.Sha3.Src.newShake256Surface)
   , ("sha3.NewCShake128", Go.Phase1.Sha3.Src.newCShake128Surface)
   , ("sha3.NewCShake256", Go.Phase1.Sha3.Src.newCShake256Surface)
+  , ("sha512.Digest.Reset", Go.Phase1.Sha512.Src.digestResetSurface)
   , ("sha512.New", Go.Phase1.Sha512.Src.newSurface)
   , ("sha512.New512_224", Go.Phase1.Sha512.Src.new512_224Surface)
   , ("sha512.New512_256", Go.Phase1.Sha512.Src.new512_256Surface)
   , ("sha512.New384", Go.Phase1.Sha512.Src.new384Surface)
   , ("sha512.Digest.Size", Go.Phase1.Sha512.Src.digestSizeSurface)
   , ("sha512.Digest.BlockSize", Go.Phase1.Sha512.Src.digestBlockSizeSurface)
+  , ("sha512.Digest.Write", Go.Phase1.Sha512.Src.digestWriteSurface)
+  , ("sha512.Digest.Sum", Go.Phase1.Sha512.Src.digestSumSurface)
+  , ("sha512.Digest.checkSum", Go.Phase1.Sha512.Src.digestCheckSumSurface)
+  , ("sha512.blockGeneric", Go.Phase1.Sha512.Src.blockGenericSurface)
   , ("sha512.block", Go.Phase1.Sha512.Src.blockSurface)
   , ("tls13.MasterSecret.ExporterMasterSecret", Go.Phase1.Tls13.Src.masterSecretExporterMasterSecretSurface)
   , ("tls13.EarlySecret.EarlyExporterMasterSecret", Go.Phase1.Tls13.Src.earlySecretEarlyExporterMasterSecretSurface)
@@ -607,6 +612,18 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   , ("nistec/fiat.p521Selectznz", Go.Phase1.NistecFiat.Src.p521SelectznzSig)
   , ("nistec/fiat.p521ToBytes", Go.Phase1.NistecFiat.Src.p521ToBytesSig)
   , ("nistec/fiat.p521FromBytes", Go.Phase1.NistecFiat.Src.p521FromBytesSig)
+  , ("sha512.Digest.Reset", Go.Phase1.Sha512.Src.digestResetSig)
+  , ("sha512.New", Go.Phase1.Sha512.Src.newSig)
+  , ("sha512.New512_224", Go.Phase1.Sha512.Src.new512_224Sig)
+  , ("sha512.New512_256", Go.Phase1.Sha512.Src.new512_256Sig)
+  , ("sha512.New384", Go.Phase1.Sha512.Src.new384Sig)
+  , ("sha512.Digest.Size", Go.Phase1.Sha512.Src.digestSizeSig)
+  , ("sha512.Digest.BlockSize", Go.Phase1.Sha512.Src.digestBlockSizeSig)
+  , ("sha512.Digest.Write", Go.Phase1.Sha512.Src.digestWriteSig)
+  , ("sha512.Digest.Sum", Go.Phase1.Sha512.Src.digestSumSig)
+  , ("sha512.Digest.checkSum", Go.Phase1.Sha512.Src.digestCheckSumSig)
+  , ("sha512.blockGeneric", Go.Phase1.Sha512.Src.blockGenericSig)
+  , ("sha512.block", Go.Phase1.Sha512.Src.blockSig)
   , ("math/bits.Add64", Go.Phase1.Bits.bitsAdd64Sig)
   , ("math/bits.Sub64", Go.Phase1.Bits.bitsSub64Sig)
   , ("math/bits.Mul64", Go.Phase1.Bits.bitsMul64Sig)
@@ -621,6 +638,7 @@ def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=
   , ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldTypes)
   , ("nistec", Go.Phase1.Nistec.Src.nistecTypes)
   , ("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatTypes)
+  , ("sha512", Go.Phase1.Sha512.Src.sha512Types)
   ]
 
 def Go.Generated.packageTable : List (String × String) :=
@@ -629,8 +647,10 @@ def Go.Generated.packageTable : List (String × String) :=
   , ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldPackage)
   , ("nistec", Go.Phase1.Nistec.Src.nistecPackage)
   , ("nistec/fiat", Go.Phase1.NistecFiat.Src.nistecFiatPackage)
+  , ("sha512", Go.Phase1.Sha512.Src.sha512Package)
   ]
 
 def Go.Generated.declsTable : List (String × List Go.Surface.SStmt) :=
   [ ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldLinkDecls)
+  , ("sha512", Go.Phase1.Sha512.Src.sha512LinkDecls)
   ]

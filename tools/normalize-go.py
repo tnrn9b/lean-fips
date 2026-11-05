@@ -987,7 +987,12 @@ def emit_package_decls(group):
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The package's type declarations, parsed by the `go_typedecl` grammar. -/")
     out.append("def %sTypes : List Go.Surface.STypeDecl :=" % pre)
-    out.append("  fromExternal go_typedecl " + lean_str(types_src))
+    # `go_typedecl` parses one declaration into an `STypeDecl` and several,
+    # separated by `;`, into a list; one is put in a list here.
+    if len(types) == 1:
+        out.append("  [fromExternal go_typedecl " + lean_str(types_src) + "]")
+    else:
+        out.append("  fromExternal go_typedecl " + lean_str(types_src))
     if prog:
         decls, _vpaths = prog_decls(group, ROOT)
         out.append("")
@@ -1274,6 +1279,15 @@ PROG_SECTION = '''
 -/'''
 
 
+# The program packages whose `Go.Pkg` (in the whole and link sections) carries
+# the package's type declarations as written (`Go.Pkg.withTypes`), so that
+# lowering follows a selector through a field of a declared struct type
+# (`d.h[0]` on `d *Digest`). The edwards25519 and nistec point sets get theirs
+# in their `link_with` sections; the other program packages need none, and
+# their tables are unchanged. Adding to this set must be a deliberate edit.
+TYPED_PKGS = frozenset({"sha512"})
+
+
 def emit_prog_fns(group, pre, wholes):
     """The `## Whole functions` section of a program package's module
     (`is_prog_package`): the type, signature and package tables and a
@@ -1301,9 +1315,14 @@ def emit_prog_fns(group, pre, wholes):
                " variables")
     out.append("    of the declarations above. -/")
     out.append("def %sPkg : Go.Pkg :=" % pre)
-    out.append("  Go.pkgOfd %sTypeTable" % pre)
-    out.append(sigs)
-    out.append("    %sDecls (by decide)" % pre)
+    if pf0.package in TYPED_PKGS:
+        out.append("  (Go.pkgOfd %sTypeTable" % pre)
+        out.append(sigs)
+        out.append("    %sDecls (by decide)).withTypes %sTypes" % (pre, pre))
+    else:
+        out.append("  Go.pkgOfd %sTypeTable" % pre)
+        out.append(sigs)
+        out.append("    %sDecls (by decide)" % pre)
     out.append("")
     out.append("/-- The package variables with their initialisers, in declaration order. -/")
     out.append("def %sGlobals : List (String × Go.GoExpr) := %sPkg.inits" % (pre, pre))
@@ -1363,7 +1382,9 @@ LINK_PKGS = {}
 
 def package_int_consts(group, root):
     """{name: literal text} for every top-level `const NAME = <integer
-    literal>` of the pinned files of `group`."""
+    literal>` of the pinned files of `group`, and every spec `NAME =
+    <integer literal>` of a grouped `const ( … )` whose specs are all of the
+    form `const_group_specs` splits (an explicit value, no `iota`)."""
     out = {}
     for pf, _records in group:
         data = read_pinned(pf, root).encode("utf-8")
@@ -1372,12 +1393,85 @@ def package_int_consts(group, root):
                     and toks[2].text == b"=" and toks[3].kind == "lit" \
                     and toks[3].text[:1].isdigit():
                 out[toks[1].text.decode("utf-8")] = toks[3].text.decode("utf-8")
+            elif kw == "const" and toks[1].kind == "punct" and toks[1].text == b"(":
+                for s in const_group_specs(toks) or []:
+                    if len(s) == 3 and s[2].kind == "lit" and s[2].text[:1].isdigit():
+                        out[s[0].text.decode("utf-8")] = s[2].text.decode("utf-8")
     return out
 
 
+def go_int_lit(text):
+    """The value of a Go integer literal (decimal, `0x`, `0o`, `0b`, legacy
+    octal `017`, with `_` separators), or None for anything else."""
+    t = text.replace("_", "")
+    try:
+        if len(t) > 1 and t[0] == "0" and t.isdigit():
+            return int(t, 8)
+        return int(t, 0)
+    except ValueError:
+        return None
+
+
+def const_len_expr(toks, consts):
+    """The value of the array length `toks` when it is a constant
+    expression of integer literals and names in `consts` joined by `+`, `-`
+    and `*` (with parentheses) holding at least one operator, and is not
+    negative; None otherwise."""
+    pos = [0]
+
+    def peek():
+        return toks[pos[0]] if pos[0] < len(toks) else None
+
+    def is_p(t, s):
+        return t is not None and t.kind == "punct" and t.text == s
+
+    def atom():
+        t = peek()
+        if t is None:
+            return None
+        pos[0] += 1
+        if is_p(t, b"("):
+            v = expr()
+            if v is None or not is_p(peek(), b")"):
+                return None
+            pos[0] += 1
+            return v
+        if t.kind == "lit" and t.text[:1].isdigit():
+            return go_int_lit(t.text.decode("utf-8"))
+        if t.kind == "ident" and t.text.decode("utf-8") in consts:
+            return go_int_lit(consts[t.text.decode("utf-8")])
+        return None
+
+    def term():
+        v = atom()
+        while v is not None and is_p(peek(), b"*"):
+            pos[0] += 1
+            w = atom()
+            v = None if w is None else v * w
+        return v
+
+    def expr():
+        v = term()
+        while v is not None and (is_p(peek(), b"+") or is_p(peek(), b"-")):
+            op = peek().text
+            pos[0] += 1
+            w = term()
+            v = None if w is None else (v + w if op == b"+" else v - w)
+        return v
+
+    if not any(t.kind == "punct" and t.text in (b"+", b"-", b"*") for t in toks):
+        return None
+    v = expr()
+    if v is None or pos[0] != len(toks) or v < 0:
+        return None
+    return v
+
+
 def const_len(text, consts):
-    """`text` with every `[NAME]` whose NAME is in `consts` written `[k]`
-    (see CONST_LEN_TAG), and whether anything changed."""
+    """`text` with every `[NAME]` whose NAME is in `consts` written `[k]`,
+    and every array length that is a constant expression (`const_len_expr`:
+    `[128 + 16]T`, followed by a type) written as its value, `[144]T` (see
+    CONST_LEN_TAG), and whether anything changed."""
     data = text.encode("utf-8")
     toks = goscan.tokens(data)
     cuts = []
@@ -1386,6 +1480,29 @@ def const_len(text, consts):
         if t.kind == "ident" and t.text.decode("utf-8") in consts \
                 and toks[k - 1].text == b"[" and toks[k + 1].text == b"]":
             cuts.append((t.start, t.end, consts[t.text.decode("utf-8")]))
+            continue
+        if t.kind == "punct" and t.text == b"[" and not (toks[k + 1].text == b"]"):
+            # The matching `]`, at depth zero of the brackets inside.
+            depth, j = 0, k + 1
+            while j < len(toks):
+                u = toks[j]
+                if u.kind == "punct" and u.text in (b"(", b"[", b"{"):
+                    depth += 1
+                elif u.kind == "punct" and u.text in (b")", b"}"):
+                    depth -= 1
+                elif u.kind == "punct" and u.text == b"]":
+                    if depth == 0:
+                        break
+                    depth -= 1
+                j += 1
+            # Only an array type: the `]` is followed by the element type.
+            if j + 1 < len(toks) and (toks[j + 1].kind == "ident"
+                                      or (toks[j + 1].kind == "punct"
+                                          and toks[j + 1].text in (b"[", b"*"))):
+                v = const_len_expr(toks[k + 1:j], consts)
+                if v is not None:
+                    cuts.append((toks[k + 1].start, toks[j - 1].end, str(v)))
+    cuts.sort()
     if not cuts:
         return text, False
     out, prev = bytearray(), 0
@@ -1961,11 +2078,28 @@ def group_link(group, key):
     return None
 
 
+# The packages a `link_imports` list may name that no pinned file derives: a
+# package whose functions are DECLARED, written by hand in a module of their
+# own and counted in `DECLARED_COUNT` in tools/check-axioms.sh. Each maps to
+# that module and to its package table (`Go.PkgTable`), which the link
+# section appends to the derived packages' tables. `fips140` is
+# `RecordApproved`, the FIPS service indicator, a no-op on the functional
+# state (GoFips140Lean/Phase2/Indicator.lean). Adding to this map must be a
+# deliberate edit.
+DECLARED_LINK_PKGS = {
+    "fips140": {"module": "GoFips140Lean.Phase2.Indicator",
+                "table": "Go.Phase2.Indicator.fips140Imports"},
+}
+
+
 def link_import_modules(group):
     """The generated modules of the packages `group`'s link functions call
-    into, for the module's imports."""
+    into, for the module's imports (and the declared packages' modules)."""
     out = []
     for n in group_link(group, "link_imports") or []:
+        if n in DECLARED_LINK_PKGS:
+            out.append(DECLARED_LINK_PKGS[n]["module"])
+            continue
         if n not in LINK_PKGS:
             sys.exit("normalize-go: package %s: link_imports names %r, which no file's link_name is"
                      % (group[0][0].package, n))
@@ -2077,16 +2211,24 @@ def emit_link_fns(group):
         out.append("def %sLinkImports : Go.PkgTable :=" % pre)
         items = []
         for n in imports:
+            if n in DECLARED_LINK_PKGS:
+                continue
             lp = LINK_PKGS[n]
             items.append('("%s", Go.extTabled %s.%sLinkTypeTable\n      [ %s ]\n      (by decide))'
                          % (n, lp["namespace"], lp["pre"],
                             "\n      , ".join("%s.%sSig" % (lp["namespace"], p) for p in lp["prefixes"])))
-        out.append("  [ " + "\n  , ".join(items) + " ]")
+        declared = [DECLARED_LINK_PKGS[n]["table"] for n in imports if n in DECLARED_LINK_PKGS]
+        line = "  [ " + "\n  , ".join(items) + " ]" if items else "  []"
+        for t in declared:
+            line += "\n  ++ %s" % t
+        out.append(line)
         out.append("")
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The package of the link functions. -/")
     out.append("def %sLinkPkg : Go.Pkg :=" % pre)
     body = "Go.pkgOfd %sLinkTypeTable\n%s\n    %sLinkDecls (by decide)" % (pre, sig_list, pre)
+    if pf0.package in TYPED_PKGS:
+        body = "(%s).withTypes %sTypes" % (body, pre)
     if imports:
         body = "(%s).withImports %sLinkImports" % (body, pre)
     if name:
@@ -2957,6 +3099,17 @@ SCOPE_CALLEES = frozenset(
 SCOPE_DEFERRED_CALLEES = frozenset()
 
 
+# The functions of the SHA-384/512 hashing path (docs/design/specs/
+# 2026-11-04-phase2-sha512-design.md, decision 1) outside the Phase 1 set,
+# in the set file's format: `Reset`, `Write`, `Sum`, `checkSum` and
+# `blockGeneric`. Each is accepted only when it is whole. `Sum`, the entry
+# point a caller uses, is called by no function of the set, so these cannot
+# be SCOPE_CALLEES. Adding to this set must be a deliberate edit.
+SCOPE_HASH_PATH = frozenset(
+    {"fips140/sha512/sha512.go\tDigest\t%s" % m for m in ("Reset", "Write", "Sum", "checkSum")}
+    | {"fips140/sha512/sha512block.go\t-\tblockGeneric"})
+
+
 def refused_keys():
     """The (file, receiver, name) keys of tools/refusals.tsv."""
     try:
@@ -3004,7 +3157,7 @@ def called_in_set(pf, fn, files, want_set, callees=None, seen=()):
 
 
 def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
-                deferred=SCOPE_DEFERRED_CALLEES):
+                deferred=SCOPE_DEFERRED_CALLEES, hash_path=SCOPE_HASH_PATH):
     """`--check-scope SET`: the manifest's functions must be exactly the set.
 
     A manifest function outside the set is accepted only when its key
@@ -3014,7 +3167,8 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
     (`SCOPE_CALLEES`) that a function of the set calls, when that caller is
     whole or has a refusal line. So is a function named in `deferred`
     (`SCOPE_DEFERRED_CALLEES`) that is not whole, has a refusal line or is
-    translated, and is so called. So is every
+    translated, and is so called. So is a whole function named in
+    `hash_path` (`SCOPE_HASH_PATH`, the SHA-384/512 hashing path). So is every
     function of a standard-library file
     outside fips140 (`std` in the manifest: math/bits), which the
     inventory's set cannot hold. The check fails closed for everything else: any other
@@ -3054,6 +3208,10 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
                 and called_in_set(pf, fn, files, want_set, callees):
             print("normalize-go: --check-scope: note: %s is outside the set but "
                   "whole, a callee of a function of the set" % line.replace("\t", " "))
+            continue
+        if line in hash_path and pf.out is not None and is_whole(pf, fn):
+            print("normalize-go: --check-scope: note: %s is outside the set but whole, a "
+                  "function of the SHA-384/512 hashing path" % line.replace("\t", " "))
             continue
         if line in deferred and pf.out is not None and not is_whole(pf, fn) \
                 and ((pf.set_path, fn.receiver, fn.name) in refused_keys() or pf.translates(fn)) \
@@ -3483,7 +3641,10 @@ def package_decls(group, root):
     for pf, _records in group:
         text = read_pinned(pf, root)
         clauses.append(extract_package(text, pf.path))
-        types.extend(extract_type_decls(text, pf.path))
+        # An array length written as a constant of the file (`x [chunk]byte`)
+        # is written as its value, as in a link function (CONST_LEN_TAG).
+        consts = package_int_consts([(pf, None)], root)
+        types.extend(const_len(t, consts)[0] for t in extract_type_decls(text, pf.path))
         paths.append(pf.path)
     if len(set(clauses)) != 1:
         sys.exit("normalize-go: package %s: the files disagree on the package clause: %s"
@@ -3500,6 +3661,49 @@ def body_names(src):
     return {t.text.decode("utf-8") for k, t in enumerate(toks)
             if t.kind == "ident" and not (k > 0 and toks[k - 1].kind == "punct"
                                           and toks[k - 1].text == b".")}
+
+
+def const_group_specs(toks):
+    """The specs of the grouped constant declaration `toks` (`const ( … )`,
+    from the keyword to the closing parenthesis), each a list of tokens
+    `NAME = e`, or None unless every spec has that form: one name, no type,
+    an explicit value, and no `iota` in it. A spec without a value repeats
+    the one before it and `iota` counts the specs, so either would change
+    meaning when the spec stands alone; neither is split."""
+    if not (len(toks) >= 3 and toks[1].kind == "punct" and toks[1].text == b"("
+            and toks[-1].kind == "punct" and toks[-1].text == b")"):
+        return None
+    specs, cur, depth = [], [], 0
+    for k in range(2, len(toks) - 1):
+        t = toks[k]
+        if t.kind == "punct" and t.text in (b"(", b"[", b"{"):
+            depth += 1
+        elif t.kind == "punct" and t.text in (b")", b"]", b"}"):
+            depth -= 1
+        if depth == 0 and t.kind == "punct" and t.text == b";":
+            if cur:
+                specs.append(cur)
+            cur = []
+            continue
+        cur.append(t)
+        if depth == 0 and k + 1 < len(toks) - 1 and toks[k + 1].nl_before \
+                and goscan.ends_stmt_at(toks, k):
+            specs.append(cur)
+            cur = []
+    if cur:
+        specs.append(cur)
+    for s in specs:
+        if not (len(s) >= 3 and s[0].kind == "ident" and s[1].kind == "punct"
+                and s[1].text == b"="):
+            return None
+        if any(t.kind == "ident" and t.text == b"iota" for t in s):
+            return None
+        # `_top_level_decls` drops every `;` token, so two specs written on
+        # one line (`a = 1; b = 2`) arrive as one; a second `=` shows it,
+        # and such a group is not split.
+        if any(t.kind == "punct" and t.text == b"=" for t in s[2:]):
+            return None
+    return specs or None
 
 
 def prog_decls(group, root, with_link=False):
@@ -3543,6 +3747,14 @@ def prog_decls(group, root, with_link=False):
             if kw not in ("const", "var"):
                 continue
             if toks[1].kind == "punct" and toks[1].text == b"(":
+                specs = const_group_specs(toks) if kw == "const" else None
+                if specs is not None:
+                    # A grouped constant declaration of simple specs: one
+                    # entry per spec, each the declaration `const NAME = e`.
+                    for spec in specs:
+                        found.append((spec[0].text.decode("utf-8"), None, "const-spec",
+                                      [toks[0]] + spec, data, pf.path))
+                    continue
                 names = {t.text.decode("utf-8") for t in toks if t.kind == "ident"}
                 found.append((None, names, kw, toks, data, pf.path))
                 continue
@@ -3570,12 +3782,54 @@ def prog_decls(group, root, with_link=False):
         if kw == "const":
             out.append(decl_text(data, toks))
             continue
+        if kw == "const-spec":
+            out.append("const " + decl_text(data, toks[1:]))
+            continue
         if not (len(toks) > 3 and toks[1].kind == "ident"
                 and toks[2].kind == "punct" and toks[2].text == b"="):
             sys.exit("normalize-go: %s: the package variable %s at byte offset %d is not "
                      "`var %s = e`; no other form is supported" % (path, name, toks[0].start, name))
-        out.append("%s := %s" % (name, decl_text(data, toks[3:])))
+        out.append("%s := %s" % (name, ellipsis_len(decl_text(data, toks[3:]), path, name)))
     return out, paths
+
+
+def ellipsis_len(text, path, name):
+    """The value `text` of a package variable with an array literal
+    `[...]T{e1, …, eN}` at its head written `[N]T{e1, …, eN}`. By the Go
+    specification `[...]` in an array literal is the number of its
+    elements; the `go` grammar reads an array length as a numeral. Only a
+    literal whose elements are all unkeyed is rewritten (a key would set
+    the length by index); one with a key is refused. Any other text is
+    returned unchanged."""
+    data = text.encode("utf-8")
+    toks = goscan.tokens(data)
+    # goscan reads `...` as three `.` tokens, written together.
+    if not (len(toks) > 6 and toks[0].text == b"[" and all(t.text == b"." for t in toks[1:4])
+            and toks[1].end == toks[2].start and toks[2].end == toks[3].start
+            and toks[4].text == b"]"):
+        return text
+    k = 5
+    while k < len(toks) and not (toks[k].kind == "punct" and toks[k].text == b"{"):
+        k += 1
+    if k == len(toks) or toks[-1].text != b"}":
+        sys.exit("normalize-go: %s: the package variable %s: `[...]T` is not an array literal"
+                 % (path, name))
+    depth, count, seen = 0, 0, False
+    for t in toks[k + 1:-1]:
+        if t.kind == "punct" and t.text in (b"(", b"[", b"{"):
+            depth += 1
+        elif t.kind == "punct" and t.text in (b")", b"]", b"}"):
+            depth -= 1
+        if depth == 0 and t.kind == "punct" and t.text == b":":
+            sys.exit("normalize-go: %s: the package variable %s: a keyed `[...]T` literal is "
+                     "not supported" % (path, name))
+        if depth == 0 and t.kind == "punct" and t.text == b",":
+            count += 1
+            seen = False
+        else:
+            seen = True
+    count += 1 if seen else 0
+    return text[:toks[1].start] + str(count) + text[toks[3].end:]
 
 
 def swap_sig_params(sig):
@@ -4491,14 +4745,15 @@ def selftest_manifest(failures, expect):
 
     # selftest_manifest_roundtrip
     files = mf.load_manifest(os.path.join(ROOT, "tools", "manifest.toml"))
-    expect("selftest_manifest_roundtrip: file count", len(files), 59)
+    expect("selftest_manifest_roundtrip: file count", len(files), 60)
     expect("selftest_manifest_roundtrip: a standard-library file's path below GOROOT/src",
            [pf.set_path for pf in files if pf.std],
            ["math/bits/bits.go", "internal/byteorder/byteorder.go"])
     expect("selftest_manifest_roundtrip: function count (the Phase 1 set, the Phase 0 "
            "derivation, the accepted callees, checkInitialized among them, the seven "
-           "deferred nistec callees, and sha512's RotateLeft64 and BEPutUint64)",
-           sum(len(pf.functions) for pf in files), 349)
+           "deferred nistec callees, sha512's RotateLeft64 and BEPutUint64, and the five "
+           "functions of sha512's hashing path outside the set)",
+           sum(len(pf.functions) for pf in files), 354)
     expect("selftest_manifest_roundtrip: functions",
            [f.name for f in files[0].functions],
            ["ConstantTimeCompare", "ConstantTimeSelect", "ConstantTimeByteEq",
@@ -4564,7 +4819,7 @@ def selftest_manifest(failures, expect):
                                     [p for p in files if p.out is not None]], ROOT))
     fr_pkgs = [e for e in fr if "fragment" not in e]
     fr = [e for e in fr if "fragment" in e]
-    expect("selftest_fragments: one entry per function", len(fr), 349)
+    expect("selftest_fragments: one entry per function", len(fr), 354)
     expect("selftest_fragments: keys", sorted(fr[0]),
            ["fragment", "name", "original", "rewrites", "sigfile", "signature", "sigsrc"])
     fiat_add = [e for e in fr if e["name"] == "nistec/fiat.P256Element.Add"]
@@ -4578,12 +4833,13 @@ def selftest_manifest(failures, expect):
            (len([e for e in fr if "sigsrc" in e]),
             all(e["name"].startswith(("nistec/fiat.", "math/bits.", "edwards25519/field.",
                                       "edwards25519.", "subtle.", "internal/byteorder.",
-                                      "nistec."))
+                                      "nistec.", "sha512."))
                 for e in fr if "sigsrc" in e),
             [e["name"] for e in fr if e["name"].startswith("edwards25519/field.Element.")
              and "sigsrc" not in e],
             [e["name"] for e in fr if e["name"].startswith("nistec.") and "sigsrc" not in e]),
-           (92 + 31 + 18 + 2 + 2 + 26 + 6 + 43, True, [], ["nistec.boothW5", "nistec.boothW6"]))
+           (92 + 31 + 18 + 2 + 2 + 26 + 6 + 43 + 12, True, [],
+            ["nistec.boothW5", "nistec.boothW6"]))
     expect("selftest_fragments: a nistec head with its qualified types written away, and the "
            "qualifier the entry carries for go-oracle's reading of the pinned head",
            [(e["sigsrc"], e["stripqual"], e["stripnames"]) for e in fr
@@ -4608,9 +4864,11 @@ def selftest_manifest(failures, expect):
                                     "varusers"], 4, "package field"),
             ("nistec", ["declfiles", "decls", "name", "package", "stripnames", "stripqual"], 4,
              "package nistec"),
-            ("nistec/fiat", ["declfiles", "decls", "name", "package"], 8, "package fiat")])
+            ("nistec/fiat", ["declfiles", "decls", "name", "package"], 8, "package fiat"),
+            ("sha512", ["declfiles", "decls", "name", "package", "varfiles", "vars", "varusers"],
+             1, "package sha512")])
     expect("selftest_fragments: each package's type declarations",
-           [e["decls"].count("type ") for e in fr_pkgs], [5, 9, 2, 11, 24])
+           [e["decls"].count("type ") for e in fr_pkgs], [5, 9, 2, 11, 24, 1])
     expect("selftest_fragments: the nistec point types, `fiat.` written away",
            fr_pkgs[3]["decls"].split("; ")[:3],
            ["type P224Point struct { x *P224Element", "y *P224Element", "z *P224Element }"])
@@ -4662,7 +4920,7 @@ def selftest_manifest(failures, expect):
            fr[0]["original"].startswith("\n\t"), True)
     expect("selftest_fragments: only the point files' functions (var-split, field-qual, "
            "define-split, var-define, b-var in the four pNNNB, and rename in p256Square and "
-           "its caller p256Sqrt) and the fiat encoders (const-len) are rewritten",
+           "its caller p256Sqrt), the fiat encoders and sha512's checkSum (const-len) are rewritten",
            [(e["name"], e["rewrites"]) for e in fr if e["rewrites"]],
            [("edwards25519.affineCached.FromP3", [FIELD_QUAL_TAG])]
            + [("edwards25519.projP1xP1.%s" % m, [VAR_SPLIT_TAG, FIELD_QUAL_TAG])
@@ -4686,7 +4944,8 @@ def selftest_manifest(failures, expect):
                   "p521Polynomial", "P521Point.Add", "P521Point.Double", "p521Sqrt",
                   "p521SqrtCandidate")]]
            + [("nistec/fiat.P%sElement.%s" % (c, m), [CONST_LEN_TAG])
-              for c in ("224", "256", "384", "521") for m in ("Bytes", "bytes")])
+              for c in ("224", "256", "384", "521") for m in ("Bytes", "bytes")]
+           + [("sha512.Digest.checkSum", [CONST_LEN_TAG])])
     pts = {e["name"]: e for e in fr if e["name"].startswith("edwards25519.")}
     expect("selftest_fragments: checkInitialized's head is variadic and its body unqualified",
            (pts["edwards25519.checkInitialized"]["sigsrc"],
@@ -5057,6 +5316,53 @@ def selftest_manifest(failures, expect):
            package_int_consts([(f, None) for f in files
                                if f.path.endswith("nistec/fiat/p256.go")], ROOT),
            {"p256ElementLen": "32"})
+    s512 = package_int_consts([(f, None) for f in files
+                               if f.path.endswith("sha512/sha512.go")], ROOT)
+    expect("selftest_package_int_consts: sha512.go's grouped constants, the string ones and "
+           "marshaledSize (an expression) left out",
+           (s512["size512"], s512["chunk"], s512["init0"], "magic512" in s512,
+            "marshaledSize" in s512),
+           ("64", "128", "0x6a09e667f3bcc908", False, False))
+    expect("selftest_const_len: a constant expression as an array length, before a type",
+           const_len("var tmp [128 + 16]byte;\npadlen := tmp[:t+16]", {}),
+           ("var tmp [144]byte;\npadlen := tmp[:t+16]", True))
+    expect("selftest_const_len: with constants, parentheses and `*`",
+           const_len("var a [(size512 - 2) * 2][chunk]byte", {"size512": "64", "chunk": "0x80"}),
+           ("var a [124][0x80]byte", True))
+    expect("selftest_const_len: an index or a slice bound is kept, and so is a length naming "
+           "a name that is not a constant, or one that would be negative",
+           [const_len(t, {"k": "4"})[1] for t in
+            ("x := a[k + 1]", "x := a[1 + 2]", "var b [n + 1]byte", "var c [1 - 2]byte",
+             "y := s[:t+16]")],
+           [False, False, False, False, False])
+    gtoks = lambda src: _top_level_decls(src.encode("utf-8"), "g.go")[0][1]
+    expect("selftest_const_group_specs: one spec per line",
+           [[t.text.decode() for t in sp] for sp in
+            const_group_specs(gtoks("const (\n\ta = 1\n\tb = a + 2\n\tc = 0x3\n)\n"))],
+           [["a", "=", "1"], ["b", "=", "a", "+", "2"], ["c", "=", "0x3"]])
+    expect("selftest_const_group_specs: a spec without a value, a typed spec, two names, "
+           "`iota`, and two specs on one line are not split",
+           [const_group_specs(gtoks(src)) for src in
+            ("const (\n\ta = 1\n\tb\n)\n", "const (\n\ta uint64 = 1\n)\n",
+             "const (\n\ta, b = 1, 2\n)\n", "const (\n\ta = iota\n)\n",
+             "const (\n\ta = 1; b = 2\n)\n")],
+           [None, None, None, None, None])
+    expect("selftest_ellipsis_len: `[...]T{…}` counts its elements, a trailing comma or not",
+           [ellipsis_len(t, "g.go", "x") for t in
+            ("[...]uint64{ 1, 2, 3, }", "[...]uint64{1, 2}", "&T{a: 1}", "[3]uint64{1, 2, 3}")],
+           ["[3]uint64{ 1, 2, 3, }", "[2]uint64{1, 2}", "&T{a: 1}", "[3]uint64{1, 2, 3}"])
+    raises("selftest_ellipsis_len: a keyed `[...]T` literal is refused",
+           lambda: ellipsis_len("[...]uint64{0: 1, 2}", "g.go", "x"), SystemExit, "keyed")
+    expect("selftest_declared_link_pkgs: only fips140, from GoFips140Lean/Phase2/Indicator.lean",
+           DECLARED_LINK_PKGS,
+           {"fips140": {"module": "GoFips140Lean.Phase2.Indicator",
+                        "table": "Go.Phase2.Indicator.fips140Imports"}})
+    expect("selftest_scope_hash_path: the five functions of the hashing path outside the set, "
+           "each noted",
+           (len(SCOPE_HASH_PATH),
+            sum("note: %s is outside the set but whole, a function of the SHA-384/512 hashing "
+                "path" % k.replace("\t", " ") in scope_files(files)[1] for k in SCOPE_HASH_PATH)),
+           (5, 5))
     expect("selftest_mutate_fragment: drops the first simple statement",
            mutate_fragment("a := 1;\nb := 2;\nreturn a"), ("b := 2;\nreturn a", "a := 1;"))
     expect("selftest_mutate_fragment: not a block opener or a split call",
@@ -5085,7 +5391,7 @@ def selftest_manifest(failures, expect):
             [("ConstantTimeCompare", "compare"), ("ConstantTimeSelect", "select"),
              ("ConstantTimeByteEq", "byteEq"), ("ConstantTimeEq", "eq"),
              ("ConstantTimeCopy", "copy"), ("ConstantTimeLessOrEq", "lessOrEq")]])
-    expect("selftest_ast_table: one entry per manifest function", len(entries), 349)
+    expect("selftest_ast_table: one entry per manifest function", len(entries), 354)
     expect("selftest_ast_table: a method, package-qualified",
            '("nistec/fiat.P256Element.Add", Go.Phase1.NistecFiat.Src.p256ElementAddSurface)'
            in entries, True)
@@ -5098,7 +5404,7 @@ def selftest_manifest(failures, expect):
            "of the point file (25 targets and checkInitialized) and of the table file (6), "
            "and per nistec function (45) but boothW5 and boothW6 (SIG_DEFERRED)",
            len([l for l in table.splitlines() if l.endswith("Sig)")]),
-           92 + 31 + 18 + 2 + 2 + 26 + 6 + 43)
+           92 + 31 + 18 + 2 + 2 + 26 + 6 + 43 + 12)
     expect("selftest_ast_table: the table file's type declarations are the link files' own, "
            "with no entry of their own",
            ('("edwards25519#link", Go.Phase1.Edwards25519.Src.edwards25519LinkOwnTypes)' in table,

@@ -97,11 +97,5 @@ fips140/sha3/shake.go	-	NewShake256	addrOf	address-of
 fips140/sha3/shake.go	SHAKE	BlockSize	call	callee or arity (want len(e), min(a, b) or T(e))
 fips140/sha3/shake.go	SHAKE	Clone	deref	dereference (the evaluated tree has no pointers)
 fips140/sha3/shake.go	SHAKE	Size	call	callee or arity (want len(e), min(a, b) or T(e))
-fips140/sha512/sha512.go	-	New	addrOf	address-of
-fips140/sha512/sha512.go	-	New384	addrOf	address-of
-fips140/sha512/sha512.go	-	New512_224	addrOf	address-of
-fips140/sha512/sha512.go	-	New512_256	addrOf	address-of
-fips140/sha512/sha512.go	Digest	Size	sel	selector .size
-fips140/sha512/sha512block_noasm.go	-	block	exprStmt	expression statement
 fips140/tls13/tls13.go	EarlySecret	EarlyExporterMasterSecret	addrOf	address-of
 fips140/tls13/tls13.go	MasterSecret	ExporterMasterSecret	addrOf	address-of

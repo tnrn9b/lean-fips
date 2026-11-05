@@ -1146,9 +1146,13 @@ def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 #guard lpRefusal { sigUse with params := [{ names := ["n"], ty := .basic "int" }] }
     (fromExternal go "for i := 0; i < n; i++ { void() }; return 0")
   = none
--- A loop from a constant other than 0 whose body reads the counter.
+-- A loop from a constant other than 0 whose body reads the counter: refused
+-- until the SHA-512 hashing path needed it (`for i := 16; i < 80; i++`),
+-- with the detail "a loop from a constant other than 0 whose body uses its
+-- counter"; now a fresh counter from 0, each iteration starting with
+-- `i := t + 1` (`Lower.fromLoop`, pinned in Gate/Sha512Lower.lean).
 #guard lpRefusal sigNeg (fromExternal go "for i := 1; i < 5; i++ { j := i }; return v")
-  = some ("forFrom", "a loop from a constant other than 0 whose body uses its counter")
+  = none
 -- A struct literal with a field missing, out of order, or of a non-struct.
 #guard lpRefusal sigNeg (fromExternal go "y := E{1}; return v")
   = some ("composite", "a struct literal without the field l1 (want every field, in declaration order)")
@@ -2528,10 +2532,12 @@ expected value below is that program's output on go1.24.7, quoted beside it.
 The package is lowered, linked (`runPkgs`) and run, so the checks run the
 translations as well as pin them.
 
-`Sum` declares its checksum with `var hash [4]byte; hash = d0.check()`:
-the pinned `sha512.Digest.Sum` writes `hash := d0.checkSum()`, an array
-bound by `:=` and then sliced, which lowering does not move to the heap
-(only a `var`-declared array is), so that spelling is not translated yet. -/
+`Sum` declares its checksum with `var hash [4]byte; hash = d0.check()`.
+The pinned `sha512.Digest.Sum` writes `hash := d0.checkSum()`, an array
+bound by `:=` and then sliced; when this package was written lowering moved
+only a `var`-declared array to the heap. It now moves that one too
+(`Lower.splitHeapDefs`, pinned in Gate/Sha512Lower.lean); the spelling here
+is kept as it was. -/
 
 namespace Sh
 

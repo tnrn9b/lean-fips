@@ -154,14 +154,14 @@ func main() {
 	b.WriteString("/-- `write lo hi` writes `pattern[lo:hi]`; `writeAbc` writes \"abc\"; `sum` calls `Sum(nil)`. -/\n")
 	b.WriteString("inductive Op | write (lo hi : Nat) | writeAbc | sum\n  deriving DecidableEq, Repr\n\n")
 	b.WriteString("/-- The ops run on one fresh digest of `variant`; `sums` is the hex of every\n    `Sum` result, in order. -/\n")
-	b.WriteString("structure Vector where\n  variant : Variant\n  ops : List Op\n  sums : List String\n  deriving Repr\n\n")
+	b.WriteString("structure KatVector where\n  variant : Variant\n  ops : List Op\n  sums : List String\n  deriving Repr\n\n")
 	b.WriteString("/-- Byte `i` of the message pattern every `write` reads. -/\n")
 	b.WriteString("def patternByte (i : Nat) : UInt8 := UInt8.ofNat ((31 * i + 7) % 256)\n\n")
 	var names []string
 	for c := 0; c*chunk < len(vs); c++ {
 		name := fmt.Sprintf("vectors%02d", c)
 		names = append(names, name)
-		fmt.Fprintf(&b, "def %s : List Vector := [\n", name)
+		fmt.Fprintf(&b, "def %s : List KatVector := [\n", name)
 		end := (c + 1) * chunk
 		if end > len(vs) {
 			end = len(vs)
@@ -183,6 +183,6 @@ func main() {
 		}
 		b.WriteString("]\n\n")
 	}
-	fmt.Fprintf(&b, "def vectors : List Vector :=\n  %s\n", strings.Join(names, " ++ "))
+	fmt.Fprintf(&b, "def vectors : List KatVector :=\n  %s\n", strings.Join(names, " ++ "))
 	os.Stdout.WriteString(b.String())
 }

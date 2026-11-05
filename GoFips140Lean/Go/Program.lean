@@ -99,7 +99,25 @@ def runProg (prog : Program) (fuel : Nat) (f : String) (args : List GoValue)
   an ordinary expression, such as a struct literal of constants, and may not
   allocate or name another package variable. Its value may not contain a
   frame pointer (`reqNoPtr`). A duplicate name, an initialiser that does not
-  evaluate, and a name already bound in `st.globals` are refusals. -/
+  evaluate, and a name already bound in `st.globals` are refusals.
+
+  One initialiser is not an expression's value: a slice literal
+  `sliceLit t es`, which here stands for the array literal `[N]t{es}` of a
+  package array (`var x = [N]T{…}`, Go/Lower.lean's `Pkg.tables`). The
+  variable's cell holds the array of the elements' values, evaluated in
+  order (`evalElems`), every one of them of `t`'s kind; `t` must have a zero
+  value, and the literal must not be empty. So `global x` is a pointer to
+  the array itself, as Go's `&x` is. -/
+
+/-- The value a package variable's cell starts with: the array of a slice
+    literal's elements (see the note above), or an expression's value. -/
+def initVal (st : State) : GoExpr → Except GoPanic GoValue
+  | .sliceLit t es =>
+      match evalElems st es, zeroVal t with
+      | some (v :: vs), some z =>
+          if (v :: vs).all (sameKind z) then .ok (.arr (v :: vs)) else .error .typeError
+      | _, _ => .error .typeError
+  | e => do reqNoPtr (← reqVal (evalExpr st e))
 
 /-- Allocate the package variables `gs` in the heap of `st`, in order. -/
 def allocGlobals (st : State) : List (String × GoExpr) → Except GoPanic State
@@ -107,7 +125,7 @@ def allocGlobals (st : State) : List (String × GoExpr) → Except GoPanic State
   | (x, e) :: gs => do
       if (st.globals.lookup x).isSome then .error .typeError
       else do
-        let v ← reqNoPtr (← reqVal (evalExpr st e))
+        let v ← initVal st e
         allocGlobals
           { st with heap := st.heap ++ [v], globals := (x, st.heap.length) :: st.globals } gs
 

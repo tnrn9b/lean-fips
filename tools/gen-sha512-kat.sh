@@ -4,8 +4,9 @@
 # fixed byte pattern (the empty message, and the padding boundaries 111, 112,
 # 127, 128, 239, 240, 255 and 256, among them), three multi-piece splits per
 # length class, Sum called twice, and Write after Sum. The table is Lean
-# data (no `#guard`), meant for Tests/SHA512KAT.lean once the hashing path
-# is translated.
+# data (no `#guard`); Tests/SHA512KAT.lean holds a copy, pasted unchanged
+# between its BEGIN and END markers, and checks every vector. Its record
+# type is `KatVector`, not `Vector`, which core Lean defines.
 #
 # The generator, tools/kat/sha512/main.go, calls crypto/sha512, which hands
 # out crypto/internal/fips140/sha512's digest (the generator checks the
@@ -77,11 +78,9 @@ check() {
 }
 
 R="$ROOT/reference/go1.24.7"
-for f in sha512.go sha512block_noasm.go; do
+for f in sha512.go sha512block_noasm.go sha512block.go; do
   check "sha512/$f" "$(pin_of_manifest "sha512/$f")" "$R/sha512/$f" "$FIPS/sha512/$f"
 done
-check "sha512/sha512block.go" "$(pin_of_readme crypto/internal/fips140/sha512/sha512block.go)" \
-  "$R/sha512/sha512block.go" "$FIPS/sha512/sha512block.go"
 check "math/bits/bits.go" "$(pin_of_readme math/bits/bits.go)" \
   "$R/math/bits/bits.go" "$GOSRC/math/bits/bits.go"
 check "internal/byteorder/byteorder.go" "$(pin_of_readme internal/byteorder/byteorder.go)" \

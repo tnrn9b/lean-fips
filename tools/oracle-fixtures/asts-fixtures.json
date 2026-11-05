@@ -175,5 +175,10 @@
   {"name": "panicStmt", "signature": "()", "fragment": "panic(\"boom\")"},
   {"name": "namedResultsBare", "signature": "(p []byte) (nn int, err error)", "fragment": "nn = len(p);\nif nn == 0 {\n    return\n};\nreturn"},
   {"name": "rotateNegArgs", "signature": "()", "fragment": "t1 := bits.RotateLeft64(v1, -19) ^ bits.RotateLeft64(v1, -61) ^ (v1 >> 6)"},
-  {"name": "callNegArgNested", "signature": "()", "fragment": "byteorder.BEPutUint64(b, bits.RotateLeft64(v, -(1<<63 - 1)))"}
+  {"name": "callNegArgNested", "signature": "()", "fragment": "byteorder.BEPutUint64(b, bits.RotateLeft64(v, -(1<<63 - 1)))"},
+  {"name": "arrayDefineSliced", "signature": "(in []byte) []byte", "fragment": "hash := d0.checkSum();\nreturn append(in, hash[:d.size]...)"},
+  {"name": "forFromReadsCounter", "signature": "()", "fragment": "for i := 16; i < 80; i++ {\n    v1 := w[i-2];\n    w[i] = v1 + w[i-16]\n}"},
+  {"name": "pkgArrayLiteral", "signature": "()", "fragment": "_K := [4]uint64{ 0x428a2f98d728ae22, 0x7137449123ef65cd, 3, 4, }"},
+  {"name": "constLenWritten", "signature": "()", "fragment": "var tmp [144]byte;\npadlen := tmp[:t+16]"},
+  {"name": "tableReadAfterCalls", "signature": "()", "fragment": "t1 := h + (bits.RotateLeft64(e, -14) ^ bits.RotateLeft64(e, -18)) + ((e & f) ^ (^e & g)) + _K[i] + w[i]"}
 ]

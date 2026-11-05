@@ -7907,3 +7907,96 @@ out of date (Spec/Prime and the modules after it, the root module, and four
   `gen-p521-rows.py`, `gen-formula-kat.py`, `gen-certs.py`): pass.
 - `lake test`: exit 0 (every module replayed).
 - tools/formula-mutations.sh: PASS, as above.
+
+## The SHA-384/512 hashing path, translated and run
+
+The twelve functions of the hashing path of crypto/internal/fips140/sha512
+at go1.24.7 (`New`, `New384`, `New512_224`, `New512_256`, `Reset`, `Size`,
+`BlockSize`, `Write`, `Sum`, `checkSum`, `block`, `blockGeneric`) are
+translated from the pinned source (GoFips140Lean/Phase1/Sha512Src.lean) and
+linked into one program with `bits.RotateLeft64` and
+`byteorder.BEPutUint64`, translated from their pinned source, and the
+declared `fips140.RecordApproved` (GoFips140Lean/Phase2/SHA512Prog.lean).
+The constructors, `Reset`, `Size` and `BlockSize` are whole functions; the
+other five are link functions of an unnamed package, so every function
+keeps its unqualified name. The six sha512 lines of tools/refusals.tsv are
+gone. `Reset`, `Write`, `Sum`, `checkSum` and `blockGeneric` are outside
+the Phase 1 set; `--check-scope` accepts them by name, whole
+(`SCOPE_HASH_PATH` in tools/normalize-go.py).
+
+### What the normalizer does for it
+
+* A grouped constant declaration whose specs each have one name, no type
+  and an explicit value without `iota` is read one spec at a time, `const
+  NAME = e` (`const_group_specs`); `go-oracle asts` splits it the same way
+  (`simpleConstGroup`). A group with any other spec is not split.
+* `const-len` also writes an array length that is a constant expression
+  (`[128 + 16]byte`, followed by a type) as its value, and is applied to the
+  type declarations of a program package (`x [chunk]byte`); go-oracle
+  evaluates the same expressions in the pinned text (`constLen`).
+* A package variable `var x = [...]T{e1, …, eN}` is written
+  `x := [N]T{…}` (`ellipsis_len`; a keyed element is refused); go-oracle
+  reads the pinned declaration the same way (`ellipsisLen`).
+* A package with one type declaration gets it as a one-element list.
+* `TYPED_PKGS`: sha512's `Go.Pkg` carries its type declarations
+  (`withTypes`), so `d.h[0]` on `d *Digest` is followed.
+* `DECLARED_LINK_PKGS`: `link_imports` may name `fips140`, whose table is
+  GoFips140Lean/Phase2/Indicator.lean's.
+
+### What the evaluator and lowering gained
+
+* **A package table** (Go/Lower.lean `Pkg.tables`, Go/Program.lean
+  `initVal`). `var _K = [...]uint64{…}` is a package variable whose cell
+  holds the array: its initialiser is the slice literal of its elements,
+  which `allocGlobals` stores as `.arr`. The only lowered use is the element
+  read `_K[i]` (two temporaries: the cell, then the element); a write,
+  `&_K[i]`, a slice of it and `_K` as a value are refused, so no translation
+  writes a table or lets its address out. The evidence that the stored
+  array is Go's: `startState`'s guard (80 elements, the first
+  `0x428a2f98d728ae22`) and every known answer below.
+* **Reads after a call.** In `t1 := h + (bits.RotateLeft64(e, -14) ^ …) +
+  _K[i] + w[i]` Go does not fix whether `_K[i]` and `w[i]` are read before
+  or after the calls. `w` is a frame array whose address is never taken,
+  which the order check already accepted. A table element is accepted too
+  (`tabElemOk`), its index still checked: nothing can write the table.
+* **`for i := 16; i < 80; i++` reading `i`**: a fresh counter from 0, each
+  iteration starting `i := t + 16` (`fromLoop`); a body assigning `i` is
+  refused. The one guard (Tests/Lower.lean) that pinned the old refusal
+  now pins the translation.
+* **`hash := d0.checkSum()` sliced**: in a program a `:=` local of array
+  type in the function's own block that is sliced, or whose address is
+  passed or stored, is declared `var hash [64]byte; hash = …` first and
+  moves to the heap (`splitHeapDefs`, the types from the scope's locals,
+  `arrLocals`). A `:=` array declared in a nested block is not moved: its
+  slice stops the run (a frame location is never sliced), never a wrong
+  value.
+* No derived tree changed: a fingerprint of every `Go.GoFunc` and
+  `List Go.GoStmt` constant of the library (279 in common) is the same
+  before and after; the only one gone is sha512's `digestBlockSizeAst`,
+  now the whole `digestBlockSizeFn`.
+
+Gate/Sha512Lower.lean pins each form on a miniature package (`get`, `mix`,
+`sumFrom`, `use`, by `decide +kernel` after a `#guard`) with the refusals
+around it, and runs it.
+
+### Known answers
+
+Tests/SHA512KAT.lean holds tools/gen-sha512-kat.sh's table (go1.24.7,
+purego): 1428 vectors, 357 operation sequences per variant: "abc", every
+length 0 to 300, empty writes and 13-byte pieces straddling a block, `Sum`
+twice and `Write` after `Sum`. Every vector passes, each 64-vector block
+under a `#guard` (107 s for the module). The table's record type is
+`KatVector` (core Lean defines `Vector`).
+
+### Kernel re-checks: not added, over budget
+
+`decide +kernel` of `shaRunHex .sha384 [.write abc, .sum] = some […]` (one
+block) takes 14 s and peaks at 4.8 GB (1.36 GB of it the imports alone),
+over the 4 GB budget; `kernel_rfl` is the same (4.8 GB). The two-block
+message would be about twice that. A built-in for `RotateLeft64` would not
+bring it under: with the rotations replaced by inline shifts in the lowered
+`blockGeneric` (a measurement only), the same check peaks at 4.2 GB. Most of
+the cost is the evaluator's statements themselves, about 2300 per block.
+So no kernel re-check of a hash is in this piece; the known answers are
+`#guard`s. Making them fit needs either a cheaper evaluation for the kernel
+or a later proof that splits the block into per-round steps.

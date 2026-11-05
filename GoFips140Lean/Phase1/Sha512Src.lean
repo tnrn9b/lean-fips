@@ -11,6 +11,8 @@
 
     reference/go1.24.7/sha512/sha512.go
       sha256 784ea262f740ee497cd3797e89ec588236c08f0bfba7f5e6a5863fc9eeaf47c5
+    reference/go1.24.7/sha512/sha512block.go
+      sha256 18407d3a3e353342409d6199eca224dac2d6f660f54c1496aa07f33591e52dc9
     reference/go1.24.7/sha512/sha512block_noasm.go
       sha256 868546eb72313abd97c42d04409e991966abc0f1de6b9812c24f75e0f1453a83
 
@@ -22,8 +24,10 @@
     tools/normalize-go.py: tabs expanded, comments removed, common
     indentation removed, `;` between statements, and a slash that touches
     a following minus sign spaced apart from it.
-    No function in this module has a fragment rewrite, so this is also the
-    text that is parsed.
+    This is also the text that is parsed, except where `<prefix>Fragment`
+    is given: there the one rewrite `const-len` (`CONST_LEN_TAG` in
+    tools/normalize-go.py) has written a package constant used as an
+    array length as its literal value, and `<prefix>Fragment` is parsed.
   * `<prefix>Surface` — `<prefix>Src` parsed by the `go` grammar. A body the
     grammar refuses fails to elaborate here, at the definition that names it.
     Each is declared under `set_option maxRecDepth`, for the code generator
@@ -34,8 +38,9 @@
     `<prefix>Surface` translated by `Go.lower`, checked by `by decide`.
   * `<prefix>Fn` — only for a WHOLE function (`is_whole` in
     tools/normalize-go.py): `<prefix>Sig` and `<prefix>Surface` translated
-    together by `Go.lowerFn` into a `Go.GoFunc`, against the package's type
-    table. These are at the end of the module; see the section there.
+    together by `Go.lowerProgFn` into a `Go.GoFunc`, against the package's
+    type table and declarations. These are at the end of the module; see
+    the section there.
 
   **A Phase 1 `<prefix>Ast` is a translation of the SYNTAX only.** `lower`
   ignores types and scope: a pointer parameter written through (`*out1 = x`,
@@ -52,24 +57,57 @@
   tools/refusals.tsv; the construct is repeated in the table below, both
   are given next to each function, and both are checked by a `#guard`, so a
   change in what `lower` does fails the build here. The table says
-  `translated` for a function with a `<prefix>Ast` and `lowerFn` for a whole
-  function.
+  `translated` for a function with a `<prefix>Ast` and `lowerProgFn` for a
+  whole function.
 
-  | function         | prefix          | lower      |
-  |------------------|-----------------|------------|
-  | New              | new             | addrOf     |
-  | New512_224       | new512_224      | addrOf     |
-  | New512_256       | new512_256      | addrOf     |
-  | New384           | new384          | addrOf     |
-  | Digest.Size      | digestSize      | sel        |
-  | Digest.BlockSize | digestBlockSize | translated |
-  | block            | block           | exprStmt   |
+  | function         | prefix          | lower       |
+  |------------------|-----------------|-------------|
+  | Digest.Reset     | digestReset     | lowerProgFn |
+  | New              | new             | lowerProgFn |
+  | New512_224       | new512_224      | lowerProgFn |
+  | New512_256       | new512_256      | lowerProgFn |
+  | New384           | new384          | lowerProgFn |
+  | Digest.Size      | digestSize      | lowerProgFn |
+  | Digest.BlockSize | digestBlockSize | lowerProgFn |
+  | Digest.Write     | digestWrite     | lowerProgFn |
+  | Digest.Sum       | digestSum       | lowerProgFn |
+  | Digest.checkSum  | digestCheckSum  | lowerProgFn |
+  | blockGeneric     | blockGeneric    | lowerProgFn |
+  | block            | block           | lowerProgFn |
 -/
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Lower
+import GoFips140Lean.Phase1.BitsSrc
+import GoFips140Lean.Phase1.ByteorderSrc
+import GoFips140Lean.Phase2.Indicator
 
 namespace Go.Phase1.Sha512.Src
 
+
+/-! ### `Digest.Reset` (sha512.go) -/
+
+/-- `Digest.Reset`'s body, byte-exact from the pinned file. -/
+def digestResetGoSrc : String :=
+  "\n\tswitch d.size {\n\tcase size384:\n\t\td.h[0] = init0_384\n\t\td.h[1] = init1_384\n\t\td.h[2] = init2_384\n\t\td.h[3] = init3_384\n\t\td.h[4] = init4_384\n\t\td.h[5] = init5_384\n\t\td.h[6] = init6_384\n\t\td.h[7] = init7_384\n\tcase size224:\n\t\td.h[0] = init0_224\n\t\td.h[1] = init1_224\n\t\td.h[2] = init2_224\n\t\td.h[3] = init3_224\n\t\td.h[4] = init4_224\n\t\td.h[5] = init5_224\n\t\td.h[6] = init6_224\n\t\td.h[7] = init7_224\n\tcase size256:\n\t\td.h[0] = init0_256\n\t\td.h[1] = init1_256\n\t\td.h[2] = init2_256\n\t\td.h[3] = init3_256\n\t\td.h[4] = init4_256\n\t\td.h[5] = init5_256\n\t\td.h[6] = init6_256\n\t\td.h[7] = init7_256\n\tcase size512:\n\t\td.h[0] = init0\n\t\td.h[1] = init1\n\t\td.h[2] = init2\n\t\td.h[3] = init3\n\t\td.h[4] = init4\n\t\td.h[5] = init5\n\t\td.h[6] = init6\n\t\td.h[7] = init7\n\tdefault:\n\t\tpanic(\"unknown size\")\n\t}\n\td.nx = 0\n\td.len = 0\n"
+
+/-- `Digest.Reset`'s body after mechanical normalization. -/
+def digestResetSrc : String :=
+  "switch d.size {\ncase size384:\n    d.h[0] = init0_384;\n    d.h[1] = init1_384;\n    d.h[2] = init2_384;\n    d.h[3] = init3_384;\n    d.h[4] = init4_384;\n    d.h[5] = init5_384;\n    d.h[6] = init6_384;\n    d.h[7] = init7_384;\ncase size224:\n    d.h[0] = init0_224;\n    d.h[1] = init1_224;\n    d.h[2] = init2_224;\n    d.h[3] = init3_224;\n    d.h[4] = init4_224;\n    d.h[5] = init5_224;\n    d.h[6] = init6_224;\n    d.h[7] = init7_224;\ncase size256:\n    d.h[0] = init0_256;\n    d.h[1] = init1_256;\n    d.h[2] = init2_256;\n    d.h[3] = init3_256;\n    d.h[4] = init4_256;\n    d.h[5] = init5_256;\n    d.h[6] = init6_256;\n    d.h[7] = init7_256;\ncase size512:\n    d.h[0] = init0;\n    d.h[1] = init1;\n    d.h[2] = init2;\n    d.h[3] = init3;\n    d.h[4] = init4;\n    d.h[5] = init5;\n    d.h[6] = init6;\n    d.h[7] = init7;\ndefault:\n    panic(\"unknown size\")\n};\nd.nx = 0;\nd.len = 0"
+
+set_option maxRecDepth 100000 in
+/-- `Digest.Reset`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `digestResetFn`, at the end. -/
+def digestResetSurface : List Go.Surface.SStmt :=
+  fromExternal go "switch d.size {\ncase size384:\n    d.h[0] = init0_384;\n    d.h[1] = init1_384;\n    d.h[2] = init2_384;\n    d.h[3] = init3_384;\n    d.h[4] = init4_384;\n    d.h[5] = init5_384;\n    d.h[6] = init6_384;\n    d.h[7] = init7_384;\ncase size224:\n    d.h[0] = init0_224;\n    d.h[1] = init1_224;\n    d.h[2] = init2_224;\n    d.h[3] = init3_224;\n    d.h[4] = init4_224;\n    d.h[5] = init5_224;\n    d.h[6] = init6_224;\n    d.h[7] = init7_224;\ncase size256:\n    d.h[0] = init0_256;\n    d.h[1] = init1_256;\n    d.h[2] = init2_256;\n    d.h[3] = init3_256;\n    d.h[4] = init4_256;\n    d.h[5] = init5_256;\n    d.h[6] = init6_256;\n    d.h[7] = init7_256;\ncase size512:\n    d.h[0] = init0;\n    d.h[1] = init1;\n    d.h[2] = init2;\n    d.h[3] = init3;\n    d.h[4] = init4;\n    d.h[5] = init5;\n    d.h[6] = init6;\n    d.h[7] = init7;\ndefault:\n    panic(\"unknown size\")\n};\nd.nx = 0;\nd.len = 0"
+
+/-- `Digest.Reset`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def digestResetSigSrc : String :=
+  "func (d *Digest) Reset()"
+
+/-- `Digest.Reset`'s signature, parsed by the `go_sig` grammar. -/
+def digestResetSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (d *Digest) Reset()"
 
 /-! ### `New` (sha512.go) -/
 
@@ -82,16 +120,19 @@ def newSrc : String :=
   "d := &Digest{size: size512};\nd.Reset();\nreturn d"
 
 set_option maxRecDepth 100000 in
-/-- `New`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv): address-of. -/
+/-- `New`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `newFn`, at the end. -/
 def newSurface : List Go.Surface.SStmt :=
   fromExternal go "d := &Digest{size: size512};\nd.Reset();\nreturn d"
 
--- `Go.lower` refuses `New` at `addrOf`, as tools/refusals.tsv records:
--- address-of.
-#guard (match Go.lower newSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("addrOf", "address-of")
+/-- `New`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def newSigSrc : String :=
+  "func New() *Digest"
+
+/-- `New`'s signature, parsed by the `go_sig` grammar. -/
+def newSig : Go.Surface.SSig :=
+  fromExternal go_sig "func New() *Digest"
 
 /-! ### `New512_224` (sha512.go) -/
 
@@ -104,16 +145,19 @@ def new512_224Src : String :=
   "d := &Digest{size: size224};\nd.Reset();\nreturn d"
 
 set_option maxRecDepth 100000 in
-/-- `New512_224`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv): address-of. -/
+/-- `New512_224`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `new512_224Fn`, at the end. -/
 def new512_224Surface : List Go.Surface.SStmt :=
   fromExternal go "d := &Digest{size: size224};\nd.Reset();\nreturn d"
 
--- `Go.lower` refuses `New512_224` at `addrOf`, as tools/refusals.tsv records:
--- address-of.
-#guard (match Go.lower new512_224Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("addrOf", "address-of")
+/-- `New512_224`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def new512_224SigSrc : String :=
+  "func New512_224() *Digest"
+
+/-- `New512_224`'s signature, parsed by the `go_sig` grammar. -/
+def new512_224Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func New512_224() *Digest"
 
 /-! ### `New512_256` (sha512.go) -/
 
@@ -126,16 +170,19 @@ def new512_256Src : String :=
   "d := &Digest{size: size256};\nd.Reset();\nreturn d"
 
 set_option maxRecDepth 100000 in
-/-- `New512_256`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv): address-of. -/
+/-- `New512_256`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `new512_256Fn`, at the end. -/
 def new512_256Surface : List Go.Surface.SStmt :=
   fromExternal go "d := &Digest{size: size256};\nd.Reset();\nreturn d"
 
--- `Go.lower` refuses `New512_256` at `addrOf`, as tools/refusals.tsv records:
--- address-of.
-#guard (match Go.lower new512_256Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("addrOf", "address-of")
+/-- `New512_256`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def new512_256SigSrc : String :=
+  "func New512_256() *Digest"
+
+/-- `New512_256`'s signature, parsed by the `go_sig` grammar. -/
+def new512_256Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func New512_256() *Digest"
 
 /-! ### `New384` (sha512.go) -/
 
@@ -148,16 +195,19 @@ def new384Src : String :=
   "d := &Digest{size: size384};\nd.Reset();\nreturn d"
 
 set_option maxRecDepth 100000 in
-/-- `New384`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `addrOf` (tools/refusals.tsv): address-of. -/
+/-- `New384`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `new384Fn`, at the end. -/
 def new384Surface : List Go.Surface.SStmt :=
   fromExternal go "d := &Digest{size: size384};\nd.Reset();\nreturn d"
 
--- `Go.lower` refuses `New384` at `addrOf`, as tools/refusals.tsv records:
--- address-of.
-#guard (match Go.lower new384Surface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("addrOf", "address-of")
+/-- `New384`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def new384SigSrc : String :=
+  "func New384() *Digest"
+
+/-- `New384`'s signature, parsed by the `go_sig` grammar. -/
+def new384Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func New384() *Digest"
 
 /-! ### `Digest.Size` (sha512.go) -/
 
@@ -170,16 +220,19 @@ def digestSizeSrc : String :=
   "return d.size"
 
 set_option maxRecDepth 100000 in
-/-- `Digest.Size`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `sel` (tools/refusals.tsv): selector .size. -/
+/-- `Digest.Size`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `digestSizeFn`, at the end. -/
 def digestSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return d.size"
 
--- `Go.lower` refuses `Digest.Size` at `sel`, as tools/refusals.tsv records:
--- selector .size.
-#guard (match Go.lower digestSizeSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("sel", "selector .size")
+/-- `Digest.Size`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def digestSizeSigSrc : String :=
+  "func (d *Digest) Size() int"
+
+/-- `Digest.Size`'s signature, parsed by the `go_sig` grammar. -/
+def digestSizeSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (d *Digest) Size() int"
 
 /-! ### `Digest.BlockSize` (sha512.go) -/
 
@@ -192,16 +245,129 @@ def digestBlockSizeSrc : String :=
   "return blockSize"
 
 set_option maxRecDepth 100000 in
-/-- `Digest.BlockSize`'s body, parsed into the surface tree. -/
+/-- `Digest.BlockSize`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `digestBlockSizeFn`, at the end. -/
 def digestBlockSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return blockSize"
 
+/-- `Digest.BlockSize`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def digestBlockSizeSigSrc : String :=
+  "func (d *Digest) BlockSize() int"
+
+/-- `Digest.BlockSize`'s signature, parsed by the `go_sig` grammar. -/
+def digestBlockSizeSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (d *Digest) BlockSize() int"
+
+/-! ### `Digest.Write` (sha512.go) -/
+
+/-- `Digest.Write`'s body, byte-exact from the pinned file. -/
+def digestWriteGoSrc : String :=
+  "\n\tnn = len(p)\n\td.len += uint64(nn)\n\tif d.nx > 0 {\n\t\tn := copy(d.x[d.nx:], p)\n\t\td.nx += n\n\t\tif d.nx == chunk {\n\t\t\tblock(d, d.x[:])\n\t\t\td.nx = 0\n\t\t}\n\t\tp = p[n:]\n\t}\n\tif len(p) >= chunk {\n\t\tn := len(p) &^ (chunk - 1)\n\t\tblock(d, p[:n])\n\t\tp = p[n:]\n\t}\n\tif len(p) > 0 {\n\t\td.nx = copy(d.x[:], p)\n\t}\n\treturn\n"
+
+/-- `Digest.Write`'s body after mechanical normalization. -/
+def digestWriteSrc : String :=
+  "nn = len(p);\nd.len += uint64(nn);\nif d.nx > 0 {\n    n := copy(d.x[d.nx:], p);\n    d.nx += n;\n    if d.nx == chunk {\n        block(d, d.x[:]);\n        d.nx = 0\n    };\n    p = p[n:]\n};\nif len(p) >= chunk {\n    n := len(p) &^ (chunk - 1);\n    block(d, p[:n]);\n    p = p[n:]\n};\nif len(p) > 0 {\n    d.nx = copy(d.x[:], p)\n};\nreturn"
+
 set_option maxRecDepth 100000 in
-/-- `Digest.BlockSize`'s body, translated onto the evaluated forms: a translation
-    of the syntax only (pointers, package-level names, receivers and
-    types are not modelled; see the module header). -/
-def digestBlockSizeAst : List Go.GoStmt :=
-  Go.lowered digestBlockSizeSurface (by decide)
+/-- `Digest.Write`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `digestWriteFn`, at the end. -/
+def digestWriteSurface : List Go.Surface.SStmt :=
+  fromExternal go "nn = len(p);\nd.len += uint64(nn);\nif d.nx > 0 {\n    n := copy(d.x[d.nx:], p);\n    d.nx += n;\n    if d.nx == chunk {\n        block(d, d.x[:]);\n        d.nx = 0\n    };\n    p = p[n:]\n};\nif len(p) >= chunk {\n    n := len(p) &^ (chunk - 1);\n    block(d, p[:n]);\n    p = p[n:]\n};\nif len(p) > 0 {\n    d.nx = copy(d.x[:], p)\n};\nreturn"
+
+/-- `Digest.Write`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def digestWriteSigSrc : String :=
+  "func (d *Digest) Write(p []byte) (nn int, err error)"
+
+/-- `Digest.Write`'s signature, parsed by the `go_sig` grammar. -/
+def digestWriteSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (d *Digest) Write(p []byte) (nn int, err error)"
+
+/-! ### `Digest.Sum` (sha512.go) -/
+
+/-- `Digest.Sum`'s body, byte-exact from the pinned file. -/
+def digestSumGoSrc : String :=
+  "\n\tfips140.RecordApproved()\n\t// Make a copy of d so that caller can keep writing and summing.\n\td0 := new(Digest)\n\t*d0 = *d\n\thash := d0.checkSum()\n\treturn append(in, hash[:d.size]...)\n"
+
+/-- `Digest.Sum`'s body after mechanical normalization. -/
+def digestSumSrc : String :=
+  "fips140.RecordApproved();\n\nd0 := new(Digest);\n*d0 = *d;\nhash := d0.checkSum();\nreturn append(in, hash[:d.size]...)"
+
+set_option maxRecDepth 100000 in
+/-- `Digest.Sum`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `digestSumFn`, at the end. -/
+def digestSumSurface : List Go.Surface.SStmt :=
+  fromExternal go "fips140.RecordApproved();\n\nd0 := new(Digest);\n*d0 = *d;\nhash := d0.checkSum();\nreturn append(in, hash[:d.size]...)"
+
+/-- `Digest.Sum`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def digestSumSigSrc : String :=
+  "func (d *Digest) Sum(in []byte) []byte"
+
+/-- `Digest.Sum`'s signature, parsed by the `go_sig` grammar. -/
+def digestSumSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (d *Digest) Sum(in []byte) []byte"
+
+/-! ### `Digest.checkSum` (sha512.go) -/
+
+/-- `Digest.checkSum`'s body, byte-exact from the pinned file. -/
+def digestCheckSumGoSrc : String :=
+  "\n\t// Padding. Add a 1 bit and 0 bits until 112 bytes mod 128.\n\tlen := d.len\n\tvar tmp [128 + 16]byte // padding + length buffer\n\ttmp[0] = 0x80\n\tvar t uint64\n\tif len%128 < 112 {\n\t\tt = 112 - len%128\n\t} else {\n\t\tt = 128 + 112 - len%128\n\t}\n\n\t// Length in bits.\n\tlen <<= 3\n\tpadlen := tmp[:t+16]\n\t// Upper 64 bits are always zero, because len variable has type uint64,\n\t// and tmp is already zeroed at that index, so we can skip updating it.\n\t// byteorder.BEPutUint64(padlen[t+0:], 0)\n\tbyteorder.BEPutUint64(padlen[t+8:], len)\n\td.Write(padlen)\n\n\tif d.nx != 0 {\n\t\tpanic(\"d.nx != 0\")\n\t}\n\n\tvar digest [size512]byte\n\tbyteorder.BEPutUint64(digest[0:], d.h[0])\n\tbyteorder.BEPutUint64(digest[8:], d.h[1])\n\tbyteorder.BEPutUint64(digest[16:], d.h[2])\n\tbyteorder.BEPutUint64(digest[24:], d.h[3])\n\tbyteorder.BEPutUint64(digest[32:], d.h[4])\n\tbyteorder.BEPutUint64(digest[40:], d.h[5])\n\tif d.size != size384 {\n\t\tbyteorder.BEPutUint64(digest[48:], d.h[6])\n\t\tbyteorder.BEPutUint64(digest[56:], d.h[7])\n\t}\n\n\treturn digest\n"
+
+/-- `Digest.checkSum`'s body after mechanical normalization. -/
+def digestCheckSumSrc : String :=
+  "len := d.len;\nvar tmp [128 + 16]byte;\ntmp[0] = 0x80;\nvar t uint64;\nif len%128 < 112 {\n    t = 112 - len%128\n} else {\n    t = 128 + 112 - len%128\n};\n\n\nlen <<= 3;\npadlen := tmp[:t+16];\n\n\n\nbyteorder.BEPutUint64(padlen[t+8:], len);\nd.Write(padlen);\n\nif d.nx != 0 {\n    panic(\"d.nx != 0\")\n};\n\nvar digest [size512]byte;\nbyteorder.BEPutUint64(digest[0:], d.h[0]);\nbyteorder.BEPutUint64(digest[8:], d.h[1]);\nbyteorder.BEPutUint64(digest[16:], d.h[2]);\nbyteorder.BEPutUint64(digest[24:], d.h[3]);\nbyteorder.BEPutUint64(digest[32:], d.h[4]);\nbyteorder.BEPutUint64(digest[40:], d.h[5]);\nif d.size != size384 {\n    byteorder.BEPutUint64(digest[48:], d.h[6]);\n    byteorder.BEPutUint64(digest[56:], d.h[7])\n};\n\nreturn digest"
+
+/-- `Digest.checkSum`'s body after the rewrite `const-len`: each package constant used as
+    an array length written as its value. -/
+def digestCheckSumFragment : String :=
+  "len := d.len;\nvar tmp [144]byte;\ntmp[0] = 0x80;\nvar t uint64;\nif len%128 < 112 {\n    t = 112 - len%128\n} else {\n    t = 128 + 112 - len%128\n};\n\n\nlen <<= 3;\npadlen := tmp[:t+16];\n\n\n\nbyteorder.BEPutUint64(padlen[t+8:], len);\nd.Write(padlen);\n\nif d.nx != 0 {\n    panic(\"d.nx != 0\")\n};\n\nvar digest [64]byte;\nbyteorder.BEPutUint64(digest[0:], d.h[0]);\nbyteorder.BEPutUint64(digest[8:], d.h[1]);\nbyteorder.BEPutUint64(digest[16:], d.h[2]);\nbyteorder.BEPutUint64(digest[24:], d.h[3]);\nbyteorder.BEPutUint64(digest[32:], d.h[4]);\nbyteorder.BEPutUint64(digest[40:], d.h[5]);\nif d.size != size384 {\n    byteorder.BEPutUint64(digest[48:], d.h[6]);\n    byteorder.BEPutUint64(digest[56:], d.h[7])\n};\n\nreturn digest"
+
+-- The rewrite changed the text.
+#guard digestCheckSumFragment ≠ digestCheckSumSrc
+
+set_option maxRecDepth 100000 in
+/-- `Digest.checkSum`'s body after the rewrites `const-len` (see `CONST_LEN_TAG` in
+    tools/normalize-go.py), parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `digestCheckSumFn`, at the end. -/
+def digestCheckSumSurface : List Go.Surface.SStmt :=
+  fromExternal go "len := d.len;\nvar tmp [144]byte;\ntmp[0] = 0x80;\nvar t uint64;\nif len%128 < 112 {\n    t = 112 - len%128\n} else {\n    t = 128 + 112 - len%128\n};\n\n\nlen <<= 3;\npadlen := tmp[:t+16];\n\n\n\nbyteorder.BEPutUint64(padlen[t+8:], len);\nd.Write(padlen);\n\nif d.nx != 0 {\n    panic(\"d.nx != 0\")\n};\n\nvar digest [64]byte;\nbyteorder.BEPutUint64(digest[0:], d.h[0]);\nbyteorder.BEPutUint64(digest[8:], d.h[1]);\nbyteorder.BEPutUint64(digest[16:], d.h[2]);\nbyteorder.BEPutUint64(digest[24:], d.h[3]);\nbyteorder.BEPutUint64(digest[32:], d.h[4]);\nbyteorder.BEPutUint64(digest[40:], d.h[5]);\nif d.size != size384 {\n    byteorder.BEPutUint64(digest[48:], d.h[6]);\n    byteorder.BEPutUint64(digest[56:], d.h[7])\n};\n\nreturn digest"
+
+/-- `Digest.checkSum`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py)
+    and the rewrite `const-len`. -/
+def digestCheckSumSigSrc : String :=
+  "func (d *Digest) checkSum() [64]byte"
+
+/-- `Digest.checkSum`'s signature, parsed by the `go_sig` grammar. -/
+def digestCheckSumSig : Go.Surface.SSig :=
+  fromExternal go_sig "func (d *Digest) checkSum() [64]byte"
+
+/-! ### `blockGeneric` (sha512block.go) -/
+
+/-- `blockGeneric`'s body, byte-exact from the pinned file. -/
+def blockGenericGoSrc : String :=
+  "\n\tvar w [80]uint64\n\th0, h1, h2, h3, h4, h5, h6, h7 := dig.h[0], dig.h[1], dig.h[2], dig.h[3], dig.h[4], dig.h[5], dig.h[6], dig.h[7]\n\tfor len(p) >= chunk {\n\t\tfor i := 0; i < 16; i++ {\n\t\t\tj := i * 8\n\t\t\tw[i] = uint64(p[j])<<56 | uint64(p[j+1])<<48 | uint64(p[j+2])<<40 | uint64(p[j+3])<<32 |\n\t\t\t\tuint64(p[j+4])<<24 | uint64(p[j+5])<<16 | uint64(p[j+6])<<8 | uint64(p[j+7])\n\t\t}\n\t\tfor i := 16; i < 80; i++ {\n\t\t\tv1 := w[i-2]\n\t\t\tt1 := bits.RotateLeft64(v1, -19) ^ bits.RotateLeft64(v1, -61) ^ (v1 >> 6)\n\t\t\tv2 := w[i-15]\n\t\t\tt2 := bits.RotateLeft64(v2, -1) ^ bits.RotateLeft64(v2, -8) ^ (v2 >> 7)\n\n\t\t\tw[i] = t1 + w[i-7] + t2 + w[i-16]\n\t\t}\n\n\t\ta, b, c, d, e, f, g, h := h0, h1, h2, h3, h4, h5, h6, h7\n\n\t\tfor i := 0; i < 80; i++ {\n\t\t\tt1 := h + (bits.RotateLeft64(e, -14) ^ bits.RotateLeft64(e, -18) ^ bits.RotateLeft64(e, -41)) + ((e & f) ^ (^e & g)) + _K[i] + w[i]\n\n\t\t\tt2 := (bits.RotateLeft64(a, -28) ^ bits.RotateLeft64(a, -34) ^ bits.RotateLeft64(a, -39)) + ((a & b) ^ (a & c) ^ (b & c))\n\n\t\t\th = g\n\t\t\tg = f\n\t\t\tf = e\n\t\t\te = d + t1\n\t\t\td = c\n\t\t\tc = b\n\t\t\tb = a\n\t\t\ta = t1 + t2\n\t\t}\n\n\t\th0 += a\n\t\th1 += b\n\t\th2 += c\n\t\th3 += d\n\t\th4 += e\n\t\th5 += f\n\t\th6 += g\n\t\th7 += h\n\n\t\tp = p[chunk:]\n\t}\n\n\tdig.h[0], dig.h[1], dig.h[2], dig.h[3], dig.h[4], dig.h[5], dig.h[6], dig.h[7] = h0, h1, h2, h3, h4, h5, h6, h7\n"
+
+/-- `blockGeneric`'s body after mechanical normalization. -/
+def blockGenericSrc : String :=
+  "var w [80]uint64;\nh0, h1, h2, h3, h4, h5, h6, h7 := dig.h[0], dig.h[1], dig.h[2], dig.h[3], dig.h[4], dig.h[5], dig.h[6], dig.h[7];\nfor len(p) >= chunk {\n    for i := 0; i < 16; i++ {\n        j := i * 8;\n        w[i] = uint64(p[j])<<56 | uint64(p[j+1])<<48 | uint64(p[j+2])<<40 | uint64(p[j+3])<<32 |\n            uint64(p[j+4])<<24 | uint64(p[j+5])<<16 | uint64(p[j+6])<<8 | uint64(p[j+7])\n    };\n    for i := 16; i < 80; i++ {\n        v1 := w[i-2];\n        t1 := bits.RotateLeft64(v1, -19) ^ bits.RotateLeft64(v1, -61) ^ (v1 >> 6);\n        v2 := w[i-15];\n        t2 := bits.RotateLeft64(v2, -1) ^ bits.RotateLeft64(v2, -8) ^ (v2 >> 7);\n\n        w[i] = t1 + w[i-7] + t2 + w[i-16]\n    };\n\n    a, b, c, d, e, f, g, h := h0, h1, h2, h3, h4, h5, h6, h7;\n\n    for i := 0; i < 80; i++ {\n        t1 := h + (bits.RotateLeft64(e, -14) ^ bits.RotateLeft64(e, -18) ^ bits.RotateLeft64(e, -41)) + ((e & f) ^ (^e & g)) + _K[i] + w[i];\n\n        t2 := (bits.RotateLeft64(a, -28) ^ bits.RotateLeft64(a, -34) ^ bits.RotateLeft64(a, -39)) + ((a & b) ^ (a & c) ^ (b & c));\n\n        h = g;\n        g = f;\n        f = e;\n        e = d + t1;\n        d = c;\n        c = b;\n        b = a;\n        a = t1 + t2\n    };\n\n    h0 += a;\n    h1 += b;\n    h2 += c;\n    h3 += d;\n    h4 += e;\n    h5 += f;\n    h6 += g;\n    h7 += h;\n\n    p = p[chunk:]\n};\n\ndig.h[0], dig.h[1], dig.h[2], dig.h[3], dig.h[4], dig.h[5], dig.h[6], dig.h[7] = h0, h1, h2, h3, h4, h5, h6, h7"
+
+set_option maxRecDepth 100000 in
+/-- `blockGeneric`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `blockGenericFn`, at the end. -/
+def blockGenericSurface : List Go.Surface.SStmt :=
+  fromExternal go "var w [80]uint64;\nh0, h1, h2, h3, h4, h5, h6, h7 := dig.h[0], dig.h[1], dig.h[2], dig.h[3], dig.h[4], dig.h[5], dig.h[6], dig.h[7];\nfor len(p) >= chunk {\n    for i := 0; i < 16; i++ {\n        j := i * 8;\n        w[i] = uint64(p[j])<<56 | uint64(p[j+1])<<48 | uint64(p[j+2])<<40 | uint64(p[j+3])<<32 |\n            uint64(p[j+4])<<24 | uint64(p[j+5])<<16 | uint64(p[j+6])<<8 | uint64(p[j+7])\n    };\n    for i := 16; i < 80; i++ {\n        v1 := w[i-2];\n        t1 := bits.RotateLeft64(v1, -19) ^ bits.RotateLeft64(v1, -61) ^ (v1 >> 6);\n        v2 := w[i-15];\n        t2 := bits.RotateLeft64(v2, -1) ^ bits.RotateLeft64(v2, -8) ^ (v2 >> 7);\n\n        w[i] = t1 + w[i-7] + t2 + w[i-16]\n    };\n\n    a, b, c, d, e, f, g, h := h0, h1, h2, h3, h4, h5, h6, h7;\n\n    for i := 0; i < 80; i++ {\n        t1 := h + (bits.RotateLeft64(e, -14) ^ bits.RotateLeft64(e, -18) ^ bits.RotateLeft64(e, -41)) + ((e & f) ^ (^e & g)) + _K[i] + w[i];\n\n        t2 := (bits.RotateLeft64(a, -28) ^ bits.RotateLeft64(a, -34) ^ bits.RotateLeft64(a, -39)) + ((a & b) ^ (a & c) ^ (b & c));\n\n        h = g;\n        g = f;\n        f = e;\n        e = d + t1;\n        d = c;\n        c = b;\n        b = a;\n        a = t1 + t2\n    };\n\n    h0 += a;\n    h1 += b;\n    h2 += c;\n    h3 += d;\n    h4 += e;\n    h5 += f;\n    h6 += g;\n    h7 += h;\n\n    p = p[chunk:]\n};\n\ndig.h[0], dig.h[1], dig.h[2], dig.h[3], dig.h[4], dig.h[5], dig.h[6], dig.h[7] = h0, h1, h2, h3, h4, h5, h6, h7"
+
+/-- `blockGeneric`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def blockGenericSigSrc : String :=
+  "func blockGeneric(dig *Digest, p []byte)"
+
+/-- `blockGeneric`'s signature, parsed by the `go_sig` grammar. -/
+def blockGenericSig : Go.Surface.SSig :=
+  fromExternal go_sig "func blockGeneric(dig *Digest, p []byte)"
 
 /-! ### `block` (sha512block_noasm.go) -/
 
@@ -214,15 +380,298 @@ def blockSrc : String :=
   "blockGeneric(dig, p)"
 
 set_option maxRecDepth 100000 in
-/-- `block`'s body, parsed into the surface tree. `Go.lower` refuses
-    it at `exprStmt` (tools/refusals.tsv): expression statement. -/
+/-- `block`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `blockFn`, at the end. -/
 def blockSurface : List Go.Surface.SStmt :=
   fromExternal go "blockGeneric(dig, p)"
 
--- `Go.lower` refuses `block` at `exprStmt`, as tools/refusals.tsv records:
--- expression statement.
-#guard (match Go.lower blockSurface with
-  | .error r => some (r.construct, r.detail)
-  | .ok _ => none) = some ("exprStmt", "expression statement")
+/-- `block`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (see the section at the end). -/
+def blockSigSrc : String :=
+  "func block(dig *Digest, p []byte)"
+
+/-- `block`'s signature, parsed by the `go_sig` grammar. -/
+def blockSig : Go.Surface.SSig :=
+  fromExternal go_sig "func block(dig *Digest, p []byte)"
+
+/-! ## Declarations
+
+  The package's type declarations, package clause and package-level
+  constants and variables, and (above, beside each whole function) each
+  whole function's head, for the declaration grammar of `Go/Grammar.lean`
+  (`go_typedecl`, `go_package`, `go_sig`) and the `go` grammar.
+
+  Each text is the pinned source after the mechanical normalization of a
+  declaration in tools/normalize-go.py (`decl_text`): comments removed, and
+  each gap between two tokens made empty if it was empty, `; ` if it holds a
+  line break where Go's semicolon rule puts a `;`, and one space otherwise.
+  No token changes but one: a struct field that declares several names
+  (`lo, hi uint64`) is written as one field per name (`lo uint64; hi
+  uint64`), the same type by the Go specification (`split_field_names`).
+  `<pkg>TypesSrc` holds every top-level `type` declaration
+  of the pinned files that have whole functions, in file order (the
+  provenance list above) and source order, joined with `; `; the package's
+  other files declare types no whole function uses. Every file has the
+  package clause in `<pkg>PackageSrc`.
+
+  `<pkg>DeclsSrc` holds the package-level `const` and `var` declarations
+  that the whole functions use (`prog_decls` in tools/normalize-go.py),
+  joined with `; `. The grammar has no rule for `var x = e`, so each such
+  variable is written `x := e`: the one rewrite of a declaration, which
+  `Go.pkgOf` reads as the same package variable. `tools/oracle-check.sh
+  asts` compares each parse with go/parser's reading of the same text, and
+  that text with go/parser's reading of the pinned files, with the
+  declaration rewritten the same way.
+-/
+
+/-- The package clause of every pinned file of the package. -/
+def sha512PackageSrc : String :=
+  "package sha512"
+
+/-- The package name, parsed from the clause by the `go_package` grammar. -/
+def sha512Package : String :=
+  fromExternal go_package "package sha512"
+
+-- The parse names the identifier the clause's second token spells.
+#guard sha512Package = "sha512"
+
+/-- The package's 1 type declarations, normalized and joined with `; `. -/
+def sha512TypesSrc : String :=
+  "type Digest struct { h [8]uint64; x [128]byte; nx int; len uint64; size int }"
+
+set_option maxRecDepth 100000 in
+/-- The package's type declarations, parsed by the `go_typedecl` grammar. -/
+def sha512Types : List Go.Surface.STypeDecl :=
+  [fromExternal go_typedecl "type Digest struct { h [8]uint64; x [128]byte; nx int; len uint64; size int }"]
+
+/-- The 37 package-level declarations the whole functions use, normalized,
+    each `var x = e` written `x := e`, and joined with `; `. -/
+def sha512DeclsSrc : String :=
+  "const size512 = 64; const size224 = 28; const size256 = 32; const size384 = 48; const blockSize = 128; const init0 = 0x6a09e667f3bcc908; const init1 = 0xbb67ae8584caa73b; const init2 = 0x3c6ef372fe94f82b; const init3 = 0xa54ff53a5f1d36f1; const init4 = 0x510e527fade682d1; const init5 = 0x9b05688c2b3e6c1f; const init6 = 0x1f83d9abfb41bd6b; const init7 = 0x5be0cd19137e2179; const init0_224 = 0x8c3d37c819544da2; const init1_224 = 0x73e1996689dcd4d6; const init2_224 = 0x1dfab7ae32ff9c82; const init3_224 = 0x679dd514582f9fcf; const init4_224 = 0x0f6d2b697bd44da8; const init5_224 = 0x77e36f7304c48942; const init6_224 = 0x3f9d85a86a1d36c8; const init7_224 = 0x1112e6ad91d692a1; const init0_256 = 0x22312194fc2bf72c; const init1_256 = 0x9f555fa3c84c64c2; const init2_256 = 0x2393b86b6f53b151; const init3_256 = 0x963877195940eabd; const init4_256 = 0x96283ee2a88effe3; const init5_256 = 0xbe5e1e2553863992; const init6_256 = 0x2b0199fc2c85b8aa; const init7_256 = 0x0eb72ddc81c52ca2; const init0_384 = 0xcbbb9d5dc1059ed8; const init1_384 = 0x629a292a367cd507; const init2_384 = 0x9159015a3070dd17; const init3_384 = 0x152fecd8f70e5939; const init4_384 = 0x67332667ffc00b31; const init5_384 = 0x8eb44a8768581511; const init6_384 = 0xdb0c2e0d64f98fa7; const init7_384 = 0x47b5481dbefa4fa4"
+
+/-- The package-level declarations, parsed by the `go` grammar. -/
+def sha512Decls : List Go.Surface.SStmt :=
+  fromExternal go "const size512 = 64; const size224 = 28; const size256 = 32; const size384 = 48; const blockSize = 128; const init0 = 0x6a09e667f3bcc908; const init1 = 0xbb67ae8584caa73b; const init2 = 0x3c6ef372fe94f82b; const init3 = 0xa54ff53a5f1d36f1; const init4 = 0x510e527fade682d1; const init5 = 0x9b05688c2b3e6c1f; const init6 = 0x1f83d9abfb41bd6b; const init7 = 0x5be0cd19137e2179; const init0_224 = 0x8c3d37c819544da2; const init1_224 = 0x73e1996689dcd4d6; const init2_224 = 0x1dfab7ae32ff9c82; const init3_224 = 0x679dd514582f9fcf; const init4_224 = 0x0f6d2b697bd44da8; const init5_224 = 0x77e36f7304c48942; const init6_224 = 0x3f9d85a86a1d36c8; const init7_224 = 0x1112e6ad91d692a1; const init0_256 = 0x22312194fc2bf72c; const init1_256 = 0x9f555fa3c84c64c2; const init2_256 = 0x2393b86b6f53b151; const init3_256 = 0x963877195940eabd; const init4_256 = 0x96283ee2a88effe3; const init5_256 = 0xbe5e1e2553863992; const init6_256 = 0x2b0199fc2c85b8aa; const init7_256 = 0x0eb72ddc81c52ca2; const init0_384 = 0xcbbb9d5dc1059ed8; const init1_384 = 0x629a292a367cd507; const init2_384 = 0x9159015a3070dd17; const init3_384 = 0x152fecd8f70e5939; const init4_384 = 0x67332667ffc00b31; const init5_384 = 0x8eb44a8768581511; const init6_384 = 0xdb0c2e0d64f98fa7; const init7_384 = 0x47b5481dbefa4fa4"
+
+/-! ## Whole functions
+
+  Each whole function (the manifest's `whole` lists), translated with its
+  signature by `Go.lowerProgFn` into a `Go.GoFunc`, `<prefix>Fn`, against:
+
+  * the package's type table `sha512TypeTable`, which `Go.typeTable` builds
+    from the parsed type declarations above;
+  * its signature table `sha512SigTable`, which `Go.sigTable` builds from the
+    whole functions' parsed signatures (a call needs the callee's parameter
+    types for an untyped constant argument);
+  * its package `sha512Pkg`, which `Go.pkgOf` builds from the same signatures
+    (each function's result types, for a call whose value is used) and the
+    parsed package-level declarations above (constants, and variables with
+    their types).
+
+  `sha512Globals` is the package's variables with their initialisers, in
+  declaration order, as `Go.runProgWith` takes them. A method's receiver is
+  the function's first parameter. A function with several results returns
+  them together as one struct value (see `Go.lowerFnCore`).
+
+  A `<prefix>Fn` whose body has at most 700 statements is
+  `Go.loweredProgFn …`, with the proof that `lowerProgFn` succeeds checked
+  `by decide +kernel`: the kernel evaluates the translation, and nothing is
+  evaluated outside it. A longer body would be checked by a `#guard`
+  instead, as for nistec/fiat (`FN_DECIDE_MAX_STMTS`); here none is.
+-/
+
+set_option maxRecDepth 100000 in
+/-- The package's type table: each declared type name with the type it denotes. -/
+def sha512TypeTable : Go.TypeTable :=
+  Go.typeTabled sha512Types (by decide)
+
+set_option maxRecDepth 100000 in
+/-- The whole functions' signature table: each keyed as `Go.Program` keys it, with its
+    parameter types, the receiver first. -/
+def sha512SigTable : Go.SigTable :=
+  Go.sigTabled sha512TypeTable
+    [ digestResetSig
+    , newSig
+    , new512_224Sig
+    , new512_256Sig
+    , new384Sig
+    , digestSizeSig
+    , digestBlockSizeSig ]
+    (by decide)
+
+set_option maxRecDepth 100000 in
+/-- The package: the whole functions' result types, and the constants and variables
+    of the declarations above. -/
+def sha512Pkg : Go.Pkg :=
+  (Go.pkgOfd sha512TypeTable
+    [ digestResetSig
+    , newSig
+    , new512_224Sig
+    , new512_256Sig
+    , new384Sig
+    , digestSizeSig
+    , digestBlockSizeSig ]
+    sha512Decls (by decide)).withTypes sha512Types
+
+/-- The package variables with their initialisers, in declaration order. -/
+def sha512Globals : List (String × Go.GoExpr) := sha512Pkg.inits
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Digest.Reset` (sha512.go), translated whole by `Go.lowerProgFn`: 35 statements in the
+    source body. -/
+def digestResetFn : Go.GoFunc :=
+  Go.loweredProgFn sha512Pkg sha512TypeTable sha512SigTable digestResetSig digestResetSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `New` (sha512.go), translated whole by `Go.lowerProgFn`: 3 statements in the
+    source body. -/
+def newFn : Go.GoFunc :=
+  Go.loweredProgFn sha512Pkg sha512TypeTable sha512SigTable newSig newSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `New512_224` (sha512.go), translated whole by `Go.lowerProgFn`: 3 statements in the
+    source body. -/
+def new512_224Fn : Go.GoFunc :=
+  Go.loweredProgFn sha512Pkg sha512TypeTable sha512SigTable new512_224Sig new512_224Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `New512_256` (sha512.go), translated whole by `Go.lowerProgFn`: 3 statements in the
+    source body. -/
+def new512_256Fn : Go.GoFunc :=
+  Go.loweredProgFn sha512Pkg sha512TypeTable sha512SigTable new512_256Sig new512_256Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `New384` (sha512.go), translated whole by `Go.lowerProgFn`: 3 statements in the
+    source body. -/
+def new384Fn : Go.GoFunc :=
+  Go.loweredProgFn sha512Pkg sha512TypeTable sha512SigTable new384Sig new384Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Digest.Size` (sha512.go), translated whole by `Go.lowerProgFn`: 1 statement in the
+    source body. -/
+def digestSizeFn : Go.GoFunc :=
+  Go.loweredProgFn sha512Pkg sha512TypeTable sha512SigTable digestSizeSig digestSizeSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Digest.BlockSize` (sha512.go), translated whole by `Go.lowerProgFn`: 1 statement in the
+    source body. -/
+def digestBlockSizeFn : Go.GoFunc :=
+  Go.loweredProgFn sha512Pkg sha512TypeTable sha512SigTable digestBlockSizeSig digestBlockSizeSurface (by decide +kernel)
+
+/-! ## Linked functions
+
+  Each link function (the manifest's `link` lists), translated whole with
+  its signature by `Go.lowerProgFn` into a `Go.GoFunc`, `<prefix>Fn`, for a
+  program linked from several packages (`Go.linkFuncs`), against:
+
+  * the package's type table, `sha512LinkTypeTable`;
+  * the signature table `sha512LinkSigTable`, from the link functions'
+    signatures and those of the package's whole functions that they call
+    by name (`link_callees` in tools/normalize-go.py);
+  * the package `sha512LinkPkg`: `Go.pkgOfd` over the same
+    signatures and the package-level declarations `sha512LinkDecls`
+    that the package's whole and link functions use.
+    It has no name, so its functions keep their unqualified names and
+    join the package's program table as they are.
+    It calls into `bits`, `byteorder`, `fips140`, through `sha512LinkImports`.
+
+  This section has its own tables, so the whole functions above it and the
+  programs built from them do not change. `sha512LinkGlobals` is the
+  package's variables with their initialisers, in declaration order. Each
+  `<prefix>Fn` is `Go.loweredProgFn …`, with the proof that `lowerProgFn`
+  succeeds checked `by decide +kernel`.
+-/
+
+/-- The package's type table (the one above). -/
+def sha512LinkTypeTable : Go.TypeTable := sha512TypeTable
+
+set_option maxRecDepth 100000 in
+/-- The link functions' signature table, with the whole functions they call. -/
+def sha512LinkSigTable : Go.SigTable :=
+  Go.sigTabled sha512LinkTypeTable
+    [ digestWriteSig
+    , digestSumSig
+    , digestCheckSumSig
+    , blockGenericSig
+    , blockSig ]
+    (by decide)
+
+/-- The 39 package-level declarations the whole and link functions use,
+    normalized as `sha512DeclsSrc` is, and joined with `; `. -/
+def sha512LinkDeclsSrc : String :=
+  "const size512 = 64; const size224 = 28; const size256 = 32; const size384 = 48; const blockSize = 128; const chunk = 128; const init0 = 0x6a09e667f3bcc908; const init1 = 0xbb67ae8584caa73b; const init2 = 0x3c6ef372fe94f82b; const init3 = 0xa54ff53a5f1d36f1; const init4 = 0x510e527fade682d1; const init5 = 0x9b05688c2b3e6c1f; const init6 = 0x1f83d9abfb41bd6b; const init7 = 0x5be0cd19137e2179; const init0_224 = 0x8c3d37c819544da2; const init1_224 = 0x73e1996689dcd4d6; const init2_224 = 0x1dfab7ae32ff9c82; const init3_224 = 0x679dd514582f9fcf; const init4_224 = 0x0f6d2b697bd44da8; const init5_224 = 0x77e36f7304c48942; const init6_224 = 0x3f9d85a86a1d36c8; const init7_224 = 0x1112e6ad91d692a1; const init0_256 = 0x22312194fc2bf72c; const init1_256 = 0x9f555fa3c84c64c2; const init2_256 = 0x2393b86b6f53b151; const init3_256 = 0x963877195940eabd; const init4_256 = 0x96283ee2a88effe3; const init5_256 = 0xbe5e1e2553863992; const init6_256 = 0x2b0199fc2c85b8aa; const init7_256 = 0x0eb72ddc81c52ca2; const init0_384 = 0xcbbb9d5dc1059ed8; const init1_384 = 0x629a292a367cd507; const init2_384 = 0x9159015a3070dd17; const init3_384 = 0x152fecd8f70e5939; const init4_384 = 0x67332667ffc00b31; const init5_384 = 0x8eb44a8768581511; const init6_384 = 0xdb0c2e0d64f98fa7; const init7_384 = 0x47b5481dbefa4fa4; _K := [80]uint64{ 0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc, 0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118, 0xd807aa98a3030242, 0x12835b0145706fbe, 0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2, 0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235, 0xc19bf174cf692694, 0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65, 0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5, 0x983e5152ee66dfab, 0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4, 0xc6e00bf33da88fc2, 0xd5a79147930aa725, 0x06ca6351e003826f, 0x142929670a0e6e70, 0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed, 0x53380d139d95b3df, 0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b, 0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30, 0xd192e819d6ef5218, 0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8, 0x19a4c116b8d2d0c8, 0x1e376c085141ab53, 0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8, 0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373, 0x682e6ff3d6b2b8a3, 0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec, 0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b, 0xca273eceea26619c, 0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178, 0x06f067aa72176fba, 0x0a637dc5a2c898a6, 0x113f9804bef90dae, 0x1b710b35131c471b, 0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c, 0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817, }"
+
+/-- The package-level declarations, parsed by the `go` grammar. -/
+def sha512LinkDecls : List Go.Surface.SStmt :=
+  fromExternal go "const size512 = 64; const size224 = 28; const size256 = 32; const size384 = 48; const blockSize = 128; const chunk = 128; const init0 = 0x6a09e667f3bcc908; const init1 = 0xbb67ae8584caa73b; const init2 = 0x3c6ef372fe94f82b; const init3 = 0xa54ff53a5f1d36f1; const init4 = 0x510e527fade682d1; const init5 = 0x9b05688c2b3e6c1f; const init6 = 0x1f83d9abfb41bd6b; const init7 = 0x5be0cd19137e2179; const init0_224 = 0x8c3d37c819544da2; const init1_224 = 0x73e1996689dcd4d6; const init2_224 = 0x1dfab7ae32ff9c82; const init3_224 = 0x679dd514582f9fcf; const init4_224 = 0x0f6d2b697bd44da8; const init5_224 = 0x77e36f7304c48942; const init6_224 = 0x3f9d85a86a1d36c8; const init7_224 = 0x1112e6ad91d692a1; const init0_256 = 0x22312194fc2bf72c; const init1_256 = 0x9f555fa3c84c64c2; const init2_256 = 0x2393b86b6f53b151; const init3_256 = 0x963877195940eabd; const init4_256 = 0x96283ee2a88effe3; const init5_256 = 0xbe5e1e2553863992; const init6_256 = 0x2b0199fc2c85b8aa; const init7_256 = 0x0eb72ddc81c52ca2; const init0_384 = 0xcbbb9d5dc1059ed8; const init1_384 = 0x629a292a367cd507; const init2_384 = 0x9159015a3070dd17; const init3_384 = 0x152fecd8f70e5939; const init4_384 = 0x67332667ffc00b31; const init5_384 = 0x8eb44a8768581511; const init6_384 = 0xdb0c2e0d64f98fa7; const init7_384 = 0x47b5481dbefa4fa4; _K := [80]uint64{ 0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc, 0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118, 0xd807aa98a3030242, 0x12835b0145706fbe, 0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2, 0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235, 0xc19bf174cf692694, 0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65, 0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5, 0x983e5152ee66dfab, 0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4, 0xc6e00bf33da88fc2, 0xd5a79147930aa725, 0x06ca6351e003826f, 0x142929670a0e6e70, 0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed, 0x53380d139d95b3df, 0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b, 0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30, 0xd192e819d6ef5218, 0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8, 0x19a4c116b8d2d0c8, 0x1e376c085141ab53, 0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8, 0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373, 0x682e6ff3d6b2b8a3, 0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec, 0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b, 0xca273eceea26619c, 0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178, 0x06f067aa72176fba, 0x0a637dc5a2c898a6, 0x113f9804bef90dae, 0x1b710b35131c471b, 0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c, 0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817, }"
+
+set_option maxRecDepth 100000 in
+/-- The packages the link functions call into, each with its link functions'
+    parameter and result types. -/
+def sha512LinkImports : Go.PkgTable :=
+  [ ("bits", Go.extTabled Go.Phase1.Bits.mathBitsLinkTypeTable
+      [ Go.Phase1.Bits.bitsRotateLeft64Sig ]
+      (by decide))
+  , ("byteorder", Go.extTabled Go.Phase1.Byteorder.internalByteorderLinkTypeTable
+      [ Go.Phase1.Byteorder.byteorderLEPutUint64Sig
+      , Go.Phase1.Byteorder.byteorderBEPutUint64Sig ]
+      (by decide)) ]
+  ++ Go.Phase2.Indicator.fips140Imports
+
+set_option maxRecDepth 100000 in
+/-- The package of the link functions. -/
+def sha512LinkPkg : Go.Pkg :=
+  ((Go.pkgOfd sha512LinkTypeTable
+    [ digestWriteSig
+    , digestSumSig
+    , digestCheckSumSig
+    , blockGenericSig
+    , blockSig ]
+    sha512LinkDecls (by decide)).withTypes sha512Types).withImports sha512LinkImports
+
+/-- The package variables with their initialisers, in declaration order. -/
+def sha512LinkGlobals : List (String × Go.GoExpr) := sha512LinkPkg.inits
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Digest.Write` (sha512.go), translated whole by `Go.lowerProgFn` for linking: 12 statements
+    in the source body. -/
+def digestWriteFn : Go.GoFunc :=
+  Go.loweredProgFn sha512LinkPkg sha512LinkTypeTable sha512LinkSigTable digestWriteSig digestWriteSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Digest.Sum` (sha512.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
+    in the source body. -/
+def digestSumFn : Go.GoFunc :=
+  Go.loweredProgFn sha512LinkPkg sha512LinkTypeTable sha512LinkSigTable digestSumSig digestSumSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `Digest.checkSum` (sha512.go), translated whole by `Go.lowerProgFn` for linking: 20 statements
+    in the source body. -/
+def digestCheckSumFn : Go.GoFunc :=
+  Go.loweredProgFn sha512LinkPkg sha512LinkTypeTable sha512LinkSigTable digestCheckSumSig digestCheckSumSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `blockGeneric` (sha512block.go), translated whole by `Go.lowerProgFn` for linking: 30 statements
+    in the source body. -/
+def blockGenericFn : Go.GoFunc :=
+  Go.loweredProgFn sha512LinkPkg sha512LinkTypeTable sha512LinkSigTable blockGenericSig blockGenericSurface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `block` (sha512block_noasm.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
+    in the source body. -/
+def blockFn : Go.GoFunc :=
+  Go.loweredProgFn sha512LinkPkg sha512LinkTypeTable sha512LinkSigTable blockSig blockSurface (by decide +kernel)
 
 end Go.Phase1.Sha512.Src

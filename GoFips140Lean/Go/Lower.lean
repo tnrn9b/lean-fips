@@ -434,6 +434,14 @@ abbrev PkgTable := List (String × List (String × ExtFn))
       refused.
     * `heapStructs`: whether the struct locals whose address the body takes
       live on the heap, as the arrays do (see `promoteLocals`).
+    * `tables`: each package variable `var x = [N]T{…}` (an array of an
+      integer type, every element a constant), with its length and element
+      type. Its cell holds the array (its initialiser in `inits` is the
+      slice literal of its elements, which `allocGlobals` stores as the
+      array). The only use lowered is an element read `x[i]` (`liftTable`);
+      every other use is refused, so no translation writes the cell or lets
+      its address out, and the array keeps its initial value for the whole
+      run.
 
     `pkgOf` builds one from a package's signatures and declarations, with no
     imports and no name, and the variadic functions marked; `withImports`,
@@ -448,6 +456,7 @@ structure Pkg where
   variadic : List String := []
   decls : List Surface.STypeDecl := []
   heapStructs : Bool := false
+  tables : List (String × Nat × GoType) := []
 
 /-- `pk` with the packages `pt` it may call into. -/
 def Pkg.withImports (pk : Pkg) (pt : PkgTable) : Pkg := { pk with imports := pt }
@@ -702,6 +711,13 @@ def Scope.globalType (sc : Scope) (x : String) : Option SType :=
   | none => none
   | some t => if (sc.consts.lookup x).isSome || sc.has x then none else some t
 
+/-- The length and element type of `x` when it names a package table here
+    (`Pkg.tables`): not a local constant, a parameter or a local. -/
+def Scope.tableOf? (sc : Scope) (x : String) : Option (Nat × GoType) :=
+  match sc.pkg.tables.lookup x with
+  | none => none
+  | some t => if (sc.consts.lookup x).isSome || sc.has x then none else some t
+
 /-- Was `x` declared in the current block? A parameter counts in the
     function's own block, where Go's parameters are. -/
 def Scope.inBlock (sc : Scope) (x : String) : Bool :=
@@ -745,7 +761,8 @@ def nameOk (tt : TypeTable) (sc : Scope) (construct x : String) : Except Refusal
     refuse construct s!"a local, {x}, that redeclares a parameter"
   else if (sc.consts.lookup x).isSome then
     refuse construct s!"a name, {x}, already declared as a constant"
-  else if (sc.pkg.consts.lookup x).isSome || (sc.pkg.globals.lookup x).isSome then
+  else if (sc.pkg.consts.lookup x).isSome || (sc.pkg.globals.lookup x).isSome
+      || (sc.pkg.tables.lookup x).isSome then
     refuse construct s!"a name, {x}, that shadows a package-level constant or variable"
   else .ok ()
 
@@ -1877,7 +1894,11 @@ def retValue (tt : TypeTable) (sc : Scope) (e : SExpr) : Except Refusal GoExpr :
     pointer in it, which `new` cannot make, the struct value goes in a fresh
     cell as a one-element slice literal and `%tN` is the address of that
     element (see `lift`);
-  * a package variable `x` becomes `define %tN (global x)`.
+  * a package variable `x` becomes `define %tN (global x)`;
+  * an element `x[i]` of a package table (`Pkg.tables`) becomes
+    `define %tN (global x)` and `define %tM (load (*%tN)[i])`, and `%tM`
+    is what remains (`liftTable`); a table's element read is the one use of
+    a table that is lowered.
 
   Where a whole argument of a call is `new(T)` or a package variable, it is
   passed as it is (`newObj T`, `global x`), since `callTo` evaluates such an
@@ -1896,7 +1917,10 @@ def retValue (tt : TypeTable) (sc : Scope) (e : SExpr) : Except Refusal GoExpr :
   `lowerFnCore` refuses the function unless no call could have changed it
   (`stable`): a read of a local whose address the function never takes, a
   temporary or a constant, never a load through a location. Then the order
-  of those reads and the calls makes no difference. -/
+  of those reads and the calls makes no difference. The one load let
+  through is an element read of a package table, of which only the index
+  is checked (`tabElemOk`): no translation writes a table or lets its address
+  out, so no call can change it. -/
 
 /-- The surface type a type name denotes, as written. -/
 def stypeName (n : String) : SType :=
@@ -1996,6 +2020,27 @@ def resFields {α : Type} : Nat → List α → List (String × α)
   | _, [] => []
   | i, t :: ts => (resField i, t) :: resFields (i + 1) ts
 
+/-- The element read `x[i]` of the package table `x` (`Pkg.tables`), of
+    length `n` and element type `g`, after the statements `s` that lifted
+    `i`'s calls: a temporary takes the table's cell (`global x`), a second
+    the element, `load` through the first, and the second's name is what
+    remains. The first temporary's one use is this read (nothing else can
+    name it), so no translation writes the table or lets its address out. The
+    index is read as a count, so a negative or too large one stops
+    evaluation, as Go panics. -/
+def liftTable (tt : TypeTable) (sc : Scope) (x : String) (n : Nat) (g : GoType)
+    (s : List GoStmt) (i : SExpr) : Except Refusal (List GoStmt × Scope × SExpr) := do
+  let i' ← fexpr tt sc i
+  let (p, sc1) := sc.fresh (.ptr (.array n (stypeOf g)))
+  let (v, sc2) := sc1.fresh (stypeOf g)
+  return (s ++ [.define p (.global (sc.pkg.qual x)), .define v (.load (.idx (.deref (.var p)) i'))],
+    sc2, .ident v)
+
+/-- Is the expression an element `x[i]` of a package table? -/
+def isTableElem (sc : Scope) : SExpr → Bool
+  | .index (.ident x) _ => (sc.tableOf? x).isSome
+  | _ => false
+
 mutual
 
 /-- Lift the calls, allocations and package variables out of `e` (see the
@@ -2024,7 +2069,13 @@ def lift (tt : TypeTable) (st : SigTable) (sc : Scope) :
   | .index a i => do
       let (s1, sc, a) ← lift tt st sc a
       let (s2, sc, i) ← lift tt st sc i
-      return (s1 ++ s2, sc, .index a i)
+      -- An element of a package table: read into a temporary (`liftTable`).
+      match a with
+      | .ident x =>
+          match sc.tableOf? x with
+          | some (n, g) => liftTable tt sc x n g (s1 ++ s2) i
+          | none => return (s1 ++ s2, sc, .index a i)
+      | _ => return (s1 ++ s2, sc, .index a i)
   | .sel e f => do
       let (s, sc, e) ← lift tt st sc e
       return (s, sc, .sel e f)
@@ -2091,8 +2142,11 @@ def lift (tt : TypeTable) (st : SigTable) (sc : Scope) :
           | _, _ => storesOf
         return (s ++ GoStmt.define tmp (.newObj g) :: stores, sc', .ident tmp)
   | .addrOf e => do
-      let (s, sc, e) ← lift tt st sc e
-      return (s, sc, .addrOf e)
+      if isTableElem sc e then
+        refuse "addrOf" "the address of an element of a package table (only an element read is lowered)"
+      else do
+        let (s, sc, e) ← lift tt st sc e
+        return (s, sc, .addrOf e)
   | .call (.ident "new") args =>
       match newType? sc (.call (.ident "new") args) with
       | some t => do
@@ -2211,7 +2265,7 @@ mutual
     fiat's) hold nothing to lift. -/
 def needsLift (tt : TypeTable) (sc : Scope) : SExpr → Bool
   | .lit _ | .typeExpr _ | .str _ => false
-  | .ident x => (sc.globalType x).isSome
+  | .ident x => (sc.globalType x).isSome || (sc.tableOf? x).isSome
   | .sliceExpr a lo hi => needsLift tt sc a || needsLiftOpt tt sc lo || needsLiftOpt tt sc hi
   | .rangeOf e => needsLift tt sc e
   | .unop _ e | .sel e _ | .deref e => needsLift tt sc e
@@ -2612,6 +2666,27 @@ def lateReads (ss : List GoStmt) : List GoExpr :=
 
 mutual
 
+/-- The temporaries the statement binds to the cell of one of the package
+    tables `tabs` (by their names as the body uses them), `define p (global
+    x)`, recursing into blocks: only `liftTable` makes such a statement for
+    a table, its `p` fresh, read once, by the element read after it. -/
+def tabPtrs (tabs : List String) : GoStmt → List String
+  | .define p (.global g) => if tabs.contains g then [p] else []
+  | .forCount _ _ body => tabPtrsList tabs body
+  | .forRange _ _ _ body => tabPtrsList tabs body
+  | .ifElse _ t e => tabPtrsList tabs t ++ tabPtrsList tabs e
+  | .forCond _ body => tabPtrsList tabs body
+  | _ => []
+
+/-- `tabPtrs` over a statement list. -/
+def tabPtrsList (tabs : List String) : List GoStmt → List String
+  | [] => []
+  | s :: ss => tabPtrs tabs s ++ tabPtrsList tabs ss
+
+end
+
+mutual
+
 /-- Can no call change the expression's value, given the locals `addr`
     whose address the function takes? A literal, a local not in `addr` (and
     a part of one, `x.f` or `x[i]`), an allocation and a package variable's
@@ -2665,6 +2740,16 @@ def stableList (addr : List String) : List GoExpr → Bool
   | e :: es => stable addr e && stableList addr es
 
 end
+
+/-- Is the late read an element read of a package table, `load (idx (deref
+    p) i)` with `p` one of the temporaries `ps` that hold a table's cell
+    (`tabPtrs`), with a stable index? The order check lets it through: no
+    call can change the element, since no translation writes a table or
+    lets its address out (`Pkg.tables`), so the table holds its initial
+    value throughout, whichever side of a call Go reads it on. -/
+def tabElemOk (addr ps : List String) : GoExpr → Bool
+  | .load (.idx (.deref (.var p)) i) => ps.contains p && stable addr i
+  | _ => false
 
 mutual
 
@@ -2763,8 +2848,8 @@ def retValues (tt : TypeTable) (st : SigTable) :
     name checked, the bound translated, and the body's scope, with the
     counter declared as an `int` in a block of its own. A constant bound
     `n` becomes the `int` constant `n - k`, the iteration count. With
-    `k ≠ 0` the body may not read the counter (checked by the caller), so
-    that counting from 0 instead is the same loop. A bound `b` that is not
+    `k ≠ 0` the loop counts from 0 instead, and a body that reads the
+    counter gets it as the count plus `k` (`fromLoop`). A bound `b` that is not
     a constant then becomes `min(b, b - k)`: Go runs the body `b - k` times
     when `b > k` and not at all otherwise, and `forCount` runs it as many
     times as its bound when that is positive and not at all otherwise
@@ -2803,6 +2888,27 @@ def loopStmt (c i : String) (b : GoExpr) (body : List GoStmt) : Except Refusal G
     refuse c "a loop body that takes the address of its counter"
   else if loopBoundSafe i b body then .ok (.forCount i b body)
   else refuse c "a loop the evaluator's bound check refuses"
+
+/-- The counted loop `for i := k; i < bound; i++ { body }` with `k ≠ 0`,
+    its bound `b` the iteration count (`loopHead`) and its body translated
+    (`body`, with the scope `sc` after it). A body that does not use `i`
+    counts from 0 instead, the same loop. A body that uses it counts a fresh
+    temporary `t` (a name Go cannot spell) from 0 instead and starts each
+    iteration with `i := t + k`: as `t` runs over `0 … b - 1`, `i` runs over
+    `k … bound - 1`, Go's values, and `t + k` never overflows (it is below
+    `bound`). Each iteration declares `i` afresh in its own block, as Go 1.22
+    gives each iteration its own `i`; so the body may read `i` but not
+    assign it (the counter checks of `loopStmt` on the body as written, `i`
+    the counter), since an assignment in Go would move the next iteration's
+    start. -/
+def fromLoop (i : String) (k : Nat) (b : GoExpr) (body : List GoStmt) (sc : Scope) :
+    Except Refusal (GoStmt × Scope) := do
+  if stmtsMention i body then do
+    let _ ← loopStmt "forFrom" i b body
+    let (t, sc') := sc.fresh (.basic "int")
+    let g ← loopStmt "forFrom" t b (.define i (.bin .add (.var t) (.conv .int (.lit k))) :: body)
+    return (g, sc')
+  else return (← loopStmt "forFrom" i b body, sc)
 
 /-! ### `append`, n-way assignment, `switch` and a bare `return`
 
@@ -3353,11 +3459,8 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
   | .forFrom i k bound body => do
       let (sc0, b) ← loopHead tt sc "forFrom" i k bound
       let (body', scB) ← fstmts tt st rt sc0 body
-      if stmtsMention i body' then
-        refuse "forFrom" "a loop from a constant other than 0 whose body uses its counter"
-      else
-        let g ← loopStmt "forFrom" i b body'
-        return ([g], { sc with next := scB.next, temps := scB.temps, late := scB.late })
+      let (g, scB) ← fromLoop i k b body' scB
+      return ([g], { sc with next := scB.next, temps := scB.temps, late := scB.late })
   -- A bare `return`: with several named results under `lowerProgFn`, their
   -- values returned together; with one, its value.
   | .ret [] =>
@@ -3505,7 +3608,9 @@ end
   as Go copies it. The name is declared once (`addrShadowFree`, checked
   before, holds for it: every candidate is the root of an `addr`), so every
   `x` in the body means the promoted array. Only names declared by
-  `var x [N]T` are promoted; a body with none skips the walk.
+  `var x [N]T` are promoted; a body with none skips the walk. In a program,
+  a `:=` local of array type of the body's own block that must live on the
+  heap is first declared that way, `var x T; x = e` (`splitHeapDefs`).
 
   In a package that asks for it (`Pkg.heapStructs`), the struct locals
   declared by `var x T` (and `x := T{}`) are moved the same way
@@ -3650,6 +3755,50 @@ def structDeclsList : List GoStmt → List String
 
 end
 
+mutual
+
+/-- The statement with each `x := e` whose name `ds` gives an array type
+    written `var x T; x = e`, the same variable with the same value in Go,
+    so that `promoteLocals` can move it to the heap as it moves a `var`
+    array (`hash := d0.checkSum()` sliced as `hash[:d.size]`). Recurses into
+    the blocks of `if` and of loops. -/
+def splitDef (ds : List (String × GoType)) : GoStmt → List GoStmt
+  | .define x e =>
+      match ds.lookup x with
+      | some t => [.varDecl x t, .assign x e]
+      | none => [.define x e]
+  | .ifElse c t e => [.ifElse c (splitDefs ds t) (splitDefs ds e)]
+  | .forCount i b body => [.forCount i b (splitDefs ds body)]
+  | .forRange i x e body => [.forRange i x e (splitDefs ds body)]
+  | .forCond c body => [.forCond c (splitDefs ds body)]
+  | s => [s]
+
+/-- `splitDef` over a statement list. -/
+def splitDefs (ds : List (String × GoType)) : List GoStmt → List GoStmt
+  | [] => []
+  | s :: ss => splitDef ds s ++ splitDefs ds ss
+
+end
+
+/-- The locals of array type among `ls` (a scope's `locals`), with their
+    types resolved. -/
+def arrLocals (tt : TypeTable) : List (String × Option SType) → List (String × GoType)
+  | [] => []
+  | (x, some t) :: ls =>
+      match resolve tt t with
+      | .ok (.array n g) => (x, .array n g) :: arrLocals tt ls
+      | _ => arrLocals tt ls
+  | (_, none) :: ls => arrLocals tt ls
+
+/-- The body with those of the `:=` arrays `ds` (`arrLocals`) that must
+    live on the heap (`heapArrays`: sliced, or with their address passed or
+    stored) declared by `var` first (`splitDefs`), so that `promoteLocals`
+    moves them there. Unchanged when there is none. -/
+def splitHeapDefs (ds : List (String × GoType)) (b : List GoStmt) : List GoStmt :=
+  match ds.filter (fun d => (heapArrays b).contains d.1) with
+  | [] => b
+  | ds' => splitDefs ds' b
+
 /-- The names `promoteLocals` may move to the heap: the arrays declared by
     `var`, and with `structs` the structs too. -/
 def heapDecls (structs : Bool) (b : List GoStmt) : List String :=
@@ -3676,6 +3825,24 @@ def promoteArrays (b : List GoStmt) : List GoStmt :=
       match (heapArrays b).filter ds.contains with
       | [] => b
       | h => promoteL h b
+
+/-- The function with parameters `ps` and body `b`, its locals that must
+    live on the heap moved there: in a package that asks for it
+    (`Pkg.heapStructs`) the arrays and structs, a local whose address is
+    taken and which cannot be moved being refused; otherwise the arrays.
+    The end of `lowerFnCore`, written once more for a body whose `:=`
+    arrays were declared by `var` first (`splitHeapDefs`). -/
+def heapBody (pk : Pkg) (ps : List (String × GoType)) (b : List GoStmt) :
+    Except Refusal GoFunc :=
+  if pk.heapStructs then
+    let ds := heapDecls true b
+    if (heapArrays b).all ds.contains then
+      return { params := ps, body := promoteLocals true b }
+    else
+      refuse "func" ("a local whose address is taken that no `var` declares as an " ++
+        "array or a struct, so it cannot be moved to the heap")
+  else
+    return { params := ps, body := promoteArrays b }
 
 /-- Each name passes `nameOk` as a parameter. -/
 def paramNamesOk (tt : TypeTable) : List String → Except Refusal Unit
@@ -3806,15 +3973,39 @@ def returnsValue : SStmt → Bool
 /-! ### Package declarations
 
   A package's constants and variables: `const x = e`, `const x T = e`
-  (each folded as a local constant is) and `var x = &T{…}` (a package
+  (each folded as a local constant is), `var x = &T{…}` (a package
   variable of type `*T`, whose cell starts as the struct literal `T{…}`,
-  every field a constant). The grammar parses the constants; it has no rule
-  for `var x = e`, so a variable is given as `SStmt.varInit` or as the
-  statement `x := &T{…}`, which the grammar parses. Any other declaration
-  is refused. A constant may use the constants declared before it. -/
+  every field a constant) and `var x = [N]T{…}` (a package table,
+  `Pkg.tables`, `pkgTable`: `N` constants of an integer type `T`). The
+  grammar parses the constants; it has no rule for `var x = e`, so a
+  variable is given as `SStmt.varInit` or as the statement `x := &T{…}` or
+  `x := [N]T{…}`, which the grammar parses. Any other declaration is
+  refused. A constant may use the constants declared before it. -/
+
+/-- `pk` with the package table `var x = [N]T{e1, …, eN}` added
+    (`Pkg.tables`): `T` an integer type, exactly `N` elements, none keyed,
+    each a constant that fits `T`. Its initialiser is the slice literal of
+    the elements, which `allocGlobals` stores as the array. -/
+def pkgTable (tt : TypeTable) (sc : Scope) (pk : Pkg) (x : String) (t : SType)
+    (elems : List (Option SExpr × SExpr)) : Except Refusal Pkg := do
+  match ← resolve tt t with
+  | .array n g =>
+      if !isIntType g then
+        refuse "varInit" s!"the package array {x} of an element type that is not an integer type"
+      else if elems.any (fun e => e.1.isSome) || elems.length != n then
+        refuse "varInit" s!"the package array {x} (want exactly {n} elements, none keyed)"
+      else do
+        let es ← fexprs tt sc (elems.map (·.2))
+        if es.all isLit then do
+          let vs ← typedLits "varInit" g es
+          return { pk with tables := (x, n, g) :: pk.tables,
+                           inits := pk.inits ++ [(x, .sliceLit g vs)] }
+        else refuse "varInit" s!"the package array {x} with an element that is not a constant"
+  | _ => refuse "varInit" s!"the package array {x} of a type that is not an array"
 
 /-- `pk` with the package variable `var x = e` added: `e` must be `&T{…}`
-    for a struct type `T`, every field a constant. -/
+    for a struct type `T`, every field a constant, or an array literal
+    (`pkgTable`). -/
 def pkgVar (tt : TypeTable) (sc : Scope) (pk : Pkg) (x : String) (e : SExpr) :
     Except Refusal Pkg := do
   nameOk tt sc "varInit" x
@@ -3825,6 +4016,7 @@ def pkgVar (tt : TypeTable) (sc : Scope) (pk : Pkg) (x : String) (e : SExpr) :
           return { pk with globals := (x, .ptr t) :: pk.globals,
                            inits := pk.inits ++ [(x, .strctLit fs)] }
       | _ => refuse "varInit" s!"the package variable {x} (want `var {x} = &T\{…}` for a struct type T)"
+  | .composite (some (.array n t)) elems => pkgTable tt sc pk x (.array n t) elems
   | _ => refuse "varInit" s!"the package variable {x} (want `var {x} = &T\{…}` for a struct type T)"
 
 /-- `pk` with the package declarations `ds` added, in order. -/
@@ -3958,8 +4150,11 @@ def resultNames (sig : Surface.SSig) : List String :=
 
     Last, every operand read next to a lifted call in the same statement
     (`Lower.lateReads`) must be one no call can change (`Lower.stable`), given the locals whose
-    address the body takes; see "Lifting". The local arrays that must live
-    on the heap are then moved there (`Lower.promoteArrays`), and in a
+    address the body takes; see "Lifting", where an element read of a
+    package table is let through too (`Lower.tabElemOk`). The local arrays
+    that must live on the heap are then moved there (`Lower.promoteArrays`;
+    in a program the `:=` ones of the body's own block first declared by
+    `var`, `Lower.splitHeapDefs`), and in a
     package that asks for it the struct locals too, a local whose address
     is taken and which cannot be moved being refused
     (`Lower.promoteLocals`). -/
@@ -3997,8 +4192,16 @@ def lowerFnCore (pk : Pkg) (prog : Bool) (tt : TypeTable) (st : SigTable) (sig :
       Lower.refuse "results" ("a named result of pointer or slice type that the body names, " ++
         "or that a bare return returns (its zero value nil is not modelled)")
     else if Lower.distinct names && addrShadowFree names b then
-      if sc'.late.all (Lower.stable (GoStmt.addrRootsList b)) then
-        if pk.heapStructs then
+      if sc'.late.all (fun e => Lower.stable (GoStmt.addrRootsList b) e
+          || Lower.tabElemOk (GoStmt.addrRootsList b)
+               (Lower.tabPtrsList (pk.tables.map fun t => pk.qual t.1) b) e) then
+        -- In a program, the `:=` locals of array type of the body's own
+        -- block that must live on the heap are declared by `var` first
+        -- (`splitHeapDefs`), and the body is then finished as below
+        -- (`Lower.heapBody`).
+        if prog then
+          Lower.heapBody pk ps (Lower.splitHeapDefs (Lower.arrLocals tt sc'.locals) b)
+        else if pk.heapStructs then
           let ds := Lower.heapDecls true b
           if (heapArrays b).all ds.contains then
             return { params := ps, body := Lower.promoteLocals true b }
