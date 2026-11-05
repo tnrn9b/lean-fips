@@ -132,7 +132,10 @@ def sumRun (a : Spec.SHA512.Alg) (msg : List UInt8) : Option (List UInt8 × Bool
 #guard sumRun .sha512_224 [] == some (Spec.SHA512.hash .sha512_224 [], true)
 
 /-- `shaNew v` as `shaNew_eq` states it, field by field (`State` has no
-    `BEq`). -/
+    `BEq`). The store is a function, so it is compared at index 0 only
+    (as Gate/Sha512Body.lean's `startState` guard does); the `kernel_rfl`s
+    at the end of the file compare all of it. The guards stand next to
+    them. -/
 def newOk (v : Variant) : Bool :=
   match shaNew v with
   | some (d, st) =>
@@ -140,18 +143,13 @@ def newOk (v : Variant) : Bool :=
       st.heap == [kCell, freshDigest v.alg] && (st.store.arrays 0).size == 0
   | none => false
 
-#guard newOk .sha384
-#guard newOk .sha512
-#guard newOk .sha512_224
-#guard newOk .sha512_256
-
 /-! ## The padding -/
 
-/-- **The padding boundary.** On both branches of `checkSum`'s `t`, the
-    message, `t` bytes and the 16-byte length make whole blocks. -/
-theorem pad_arith (len : Nat) :
-    (len + (if len % 128 < 112 then 112 - len % 128 else 240 - len % 128) + 16) % 128 = 0 := by
-  split <;> omega
+/-- **The padding boundary.** On both branches of `checkSum`'s `t`
+    (`padT`), the message, `t` bytes and the 16-byte length make whole
+    blocks. -/
+theorem pad_arith (len : Nat) : (len + padT len + 16) % 128 = 0 := by
+  unfold padT; split <;> omega
 
 theorem padT_bounds (len : Nat) : 1 ≤ padT len ∧ padT len ≤ 128 := by
   unfold padT; split <;> omega
@@ -759,18 +757,16 @@ kernel_rfl checkSum_distinct :
     below `2 ^ 61` bytes: Go's `len <<= 3` counts its bits in 64. -/
 theorem checkSum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd : Nat)
     (a : Spec.SHA512.Alg) (msg : List UInt8) (H : Spec.SHA512.Vars) (xs : List UInt8)
-    (nx len : Nat) (hfr : st.frames.length = 1)
+    (nx : Nat) (hfr : st.frames.length = 1)
     (hK : st.globals = ("_K", 0) :: g) (hK0 : nth? st.heap 0 = some kCell)
-    (hd : nth? st.heap cd = some (digestValue H xs nx len a.size))
-    (hs : Streaming a msg H xs nx len) (hm : msg.length < 2 ^ 61) :
+    (hd : nth? st.heap cd = some (digestValue H xs nx msg.length a.size))
+    (hs : Streaming a msg H xs nx msg.length) (hm : msg.length < 2 ^ 61) :
     ∃ heap',
       invoke sha512Prog (callWith sha512Prog (m + 4)) "Digest.checkSum" [.hptr cd []] st
         = .ok (some (.arr ((digestBytes a (Spec.SHA512.hashWords a.iv msg)).map .u8)),
             { st with heap := heap' }) ∧
       st.heap.length ≤ heap'.length ∧
       ∀ i, i ≠ cd → i < st.heap.length → nth? heap' i = nth? st.heap i := by
-  obtain ⟨-, -, -, -, hlen⟩ := id hs
-  subst hlen
   obtain ⟨xs', len', heap5, -, hl5, hd5, ho5, hmid⟩ := cs_mid m st g defaultLoopFuel cd a msg H xs
     nx hfr hK hK0 hd hs hm (csDigest :: ((List.range' 0 6).map putH ++ [csSize, csRet]))
   obtain ⟨e', hpF, htail, hlF, hoF⟩ := cs_tail m st (eP cd st.heap.length msg.length) heap5
@@ -790,21 +786,29 @@ theorem checkSum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd : Nat)
 
 /-! ## `Sum` -/
 
--- `fips140.RecordApproved` is linked with no parameters and an empty body
--- (stated by its value, so that no statement names the declared function).
-#guard sameFn (sha512Prog.lookup "fips140.RecordApproved") (some { params := [], body := [] })
+-- `Sum` calls `fips140.RecordApproved`, which is DECLARED, not derived
+-- (Phase2/Indicator.lean: a no-op on the functional state, written by hand
+-- from its documented behaviour). This lemma is the one place where that
+-- declaration enters a proof: `recordApproved_eq`, `sum_eq` and every hash
+-- theorem built on them rest on it. Its statement names the declared
+-- function on purpose, and tools/check-axioms.sh lists the pair in
+-- ALLOW_DECLARED_USE.
+#guard sameFn (sha512Prog.lookup "fips140.RecordApproved")
+  (some Go.Phase2.Indicator.recordApprovedFn)
 kernel_rfl lookup_recordApproved :
-    sha512Prog.lookup "fips140.RecordApproved" = some { params := [], body := [] }
+    sha512Prog.lookup "fips140.RecordApproved" = some Go.Phase2.Indicator.recordApprovedFn
 
 #guard allDistinct (["d", "in"]) && addrShadowFree ["d", "in"] sumBody
 kernel_rfl sum_distinct : (allDistinct ["d", "in"] && addrShadowFree ["d", "in"] sumBody) = true
 
-/-- `fips140.RecordApproved()` changes nothing. -/
+/-- `fips140.RecordApproved()` changes nothing. This rests on the declared
+    no-op `fips140.RecordApproved` (`lookup_recordApproved`), not on Go
+    source. -/
 theorem recordApproved_eq (n : Nat) (S : State) :
-    callWith sha512Prog (n + 1) "fips140.RecordApproved" [] S = .ok (none, S) :=
-  invoke_eq sha512Prog (callWith sha512Prog n) _ { params := [], body := [] } [] S
-    { S with env := [], frames := S.frames ++ [S.env] } none [] lookup_recordApproved rfl rfl rfl
-    rfl
+    callWith sha512Prog (n + 1) "fips140.RecordApproved" [] S = .ok (none, S) := by
+  refine invoke_eq sha512Prog (callWith sha512Prog n) _ Go.Phase2.Indicator.recordApprovedFn [] S
+    { S with env := [], frames := S.frames ++ [S.env] } none [] lookup_recordApproved ?_ ?_ ?_ rfl
+  all_goals (unfold Go.Phase2.Indicator.recordApprovedFn; rfl)
 
 theorem any_hasPtr_u8 : ∀ bs : List UInt8, (bs.map GoValue.u8).any GoValue.hasPtr = false
   | [] => rfl
@@ -863,13 +867,19 @@ def eS (cd cin N : Nat) : List (String × GoValue) :=
     `_K` first in the globals and its cell first in the heap, returns a slice
     whose bytes are the hash of `msg`; the caller's frame, frames and globals
     and every cell of its heap (the digest's included: `Sum` works on a copy)
-    are as they were. -/
+    are as they were. (The conjuncts on cell `cd`, cell 0 and the globals
+    follow from the last two; they are kept as the plan states them.)
+
+    This rests on the declared no-op `fips140.RecordApproved`, which `Sum`
+    calls first (`lookup_recordApproved`): the theorem says something about
+    Go only as far as that declaration matches Go's documented behaviour (it
+    sets only the per-goroutine FIPS service indicator). -/
 theorem sum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd cin : Nat)
     (a : Spec.SHA512.Alg) (msg : List UInt8) (H : Spec.SHA512.Vars) (xs : List UInt8)
-    (nx len : Nat) (hfr : st.frames.length = 0)
+    (nx : Nat) (hfr : st.frames.length = 0)
     (hK : st.globals = ("_K", 0) :: g) (hK0 : nth? st.heap 0 = some kCell)
-    (hd : nth? st.heap cd = some (digestValue H xs nx len a.size))
-    (hs : Streaming a msg H xs nx len) (hm : msg.length < 2 ^ 61)
+    (hd : nth? st.heap cd = some (digestValue H xs nx msg.length a.size))
+    (hs : Streaming a msg H xs nx msg.length) (hm : msg.length < 2 ^ 61)
     (hin : nth? st.heap cin = some (.arr [])) :
     ∃ r st',
       invoke sha512Prog (callWith sha512Prog (m + 5)) "Digest.Sum"
@@ -885,7 +895,7 @@ theorem sum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd cin : Nat)
   have hcinN : cin < N := nth?_lt _ _ _ hin
   let calls := callWith sha512Prog (m + 5)
   let fuel := defaultLoopFuel
-  let D := digestValue H xs nx len a.size
+  let D := digestValue H xs nx msg.length a.size
   let z : GoValue := digestValue ⟨0, 0, 0, 0, 0, 0, 0, 0⟩ (List.replicate 128 0) 0 0 0
   let e0 : List (String × GoValue) := [("d", .hptr cd []), ("in", .hslice cin [] 0 0 0)]
   -- `fips140.RecordApproved()`
@@ -910,9 +920,9 @@ theorem sum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd cin : Nat)
         Bool.true_and, beq_self_eq_true]
       exact Go.Gate.Sha512Put.sameKindList_u8 _ _ (by simp [hx])
   -- `%t0 := d0.checkSum()`
-  have hd0 : nth? (st.heap ++ [D]) N = some (digestValue H xs nx len a.size) := nth?_snoc_len _ _
+  have hd0 : nth? (st.heap ++ [D]) N = some (digestValue H xs nx msg.length a.size) := nth?_snoc_len _ _
   obtain ⟨hC, hcs, hlC, hoC⟩ := checkSum_eq m (cSt st (eS cd cin N) (st.heap ++ [D])) g N a msg H
-    xs nx len (by simp [cSt, hfr]) hK (by simp only [cSt]; rw [nth?_snoc_lt _ _ _ hN0]; exact hK0)
+    xs nx (by simp [cSt, hfr]) hK (by simp only [cSt]; rw [nth?_snoc_lt _ _ _ hN0]; exact hK0)
     hd0 hs hm
   let bytes := digestBytes a (Spec.SHA512.hashWords a.iv msg)
   let v : GoValue := .arr (bytes.map .u8)
@@ -953,7 +963,7 @@ theorem sum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd cin : Nat)
     have := evalExpr_slice_deref (cSt st e5 (hC ++ [v])) "hash" Hc (bytes.map .u8) (.lit 0)
       (.load (dFld "size")) 0 a.size rfl (nth?_snoc_len _ _) (by simp [natOperand, litLike])
       (natOperand_i64 _ _ a.size ((evalExpr_load_field _ "d" "size" cd
-        (digestFields H xs nx len a.size) (by simp [cSt, e5, e4, eS, List.lookup]) hcd6).trans
+        (digestFields H xs nx msg.length a.size) (by simp [cSt, e5, e4, eS, List.lookup]) hcd6).trans
         (by simp [digestFields, List.lookup])) (by omega)) (by omega) (by simp [hbl, hsz])
     simpa [hbl] using this
   let vs := (bytes.take a.size).map GoValue.u8
@@ -1008,25 +1018,30 @@ theorem sum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd cin : Nat)
 /-! ## The constructors
 
   Each constructor, run from the canonical state, is a closed computation:
-  the `#guard`s `newOk` above check it by evaluation, field by field, and
-  the kernel checks the same equation (`State` has no `DecidableEq`, so
+  the `#guard newOk v` before each `kernel_rfl` checks it by evaluation,
+  field by field (the store at index 0 only, it being a function), and the
+  kernel checks the same equation in full (`State` has no `DecidableEq`, so
   `kernel_rfl`). -/
 
+#guard newOk .sha384
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl shaNew_sha384 : shaNew .sha384 = some (.hptr 1 [], { canonSt with
     heap := [kCell, digestValue Spec.SHA512.iv384 (List.replicate 128 0) 0 0 48] })
 
+#guard newOk .sha512
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl shaNew_sha512 : shaNew .sha512 = some (.hptr 1 [], { canonSt with
     heap := [kCell, digestValue Spec.SHA512.iv512 (List.replicate 128 0) 0 0 64] })
 
+#guard newOk .sha512_224
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl shaNew_sha512_224 : shaNew .sha512_224 = some (.hptr 1 [], { canonSt with
     heap := [kCell, digestValue Spec.SHA512.iv512_224 (List.replicate 128 0) 0 0 28] })
 
+#guard newOk .sha512_256
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl shaNew_sha512_256 : shaNew .sha512_256 = some (.hptr 1 [], { canonSt with

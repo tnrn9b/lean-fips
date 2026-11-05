@@ -25,7 +25,12 @@
 # check counts the definitions marked `GOFIPS: declared` (a body written by hand
 # from documented behaviour, not derived from Go source) against DECLARED_COUNT
 # and fails if any theorem's statement names one: a theorem about a declared
-# definition would look like evidence about the Go code and is not.
+# definition would look like evidence about the Go code and is not. The one
+# exception is a (theorem, declared constant) pair listed in
+# ALLOW_DECLARED_USE: a statement that deliberately exposes a declared body,
+# so that the theorems resting on it do so visibly and at one named place.
+# Each listed pair must still occur (a stale pair fails), and adding one has
+# to be a deliberate edit, as with ALLOW_NATIVE.
 #
 # TWO LISTS, TWO CHECK FILES, ONE VERDICT.
 #   THEOREMS       the library (`import GoFips140Lean`).
@@ -89,6 +94,20 @@ ALLOW_NATIVE=(
 # are no longer declared: Gate/Bits.lean proves the lowered Go source equal to
 # them. Changing the number is a deliberate act.
 DECLARED_COUNT=2
+
+# The (theorem, declared constant) pairs whose STATEMENT may name a declared
+# definition, as "Theorem.name Declared.name". Every other statement that
+# names one fails the [declared] check, and a listed pair that no longer occurs
+# (the theorem is gone, or no longer names the constant) fails as stale.
+# Adding a pair means letting a theorem expose a hand-written body, and must be
+# a deliberate change -- as with ALLOW_NATIVE.
+#   Go.Gate.Sha512Hash.lookup_recordApproved  the linked program's
+#     `fips140.RecordApproved` is the declared no-op. `Sum` calls it, so
+#     `sum_eq` (and the hash theorems built on it) rest on that declaration;
+#     this lemma is the one place where it enters their proofs.
+ALLOW_DECLARED_USE=(
+  "Go.Gate.Sha512Hash.lookup_recordApproved Go.Phase2.Indicator.recordApprovedFn"
+)
 
 # The ONLY axioms any theorem footprint may contain. This is an ALLOWLIST, and
 # it is enforced positively in `scan_axioms`: every name in every
@@ -3186,7 +3205,7 @@ check_modules() {
 # approximates, and includes theorems over bodies with no tuple at all (the
 # Phase 0 `subtle` ones, for instance). It adds a few minutes to the gate.
 check_declared() {
-  local lib="$1" tst="$2" decl uses via n
+  local lib="$1" tst="$2" decl uses via n allowed found unlisted stale
   decl="$(echo "$lib" | sed -n 's/^GATE-DECLARED //p' | LC_ALL=C sort -u)"
   uses="$( { echo "$lib" | sed -n 's/^GATE-DECLARED-USE //p'; echo "$tst" | sed -n 's/^GATE-TEST-DECLARED-USE //p'; } | grep . | LC_ALL=C sort -u)"
   via="$( { echo "$lib" | sed -n 's/^GATE-DECLARED-VIA //p'; echo "$tst" | sed -n 's/^GATE-TEST-DECLARED-VIA //p'; } | grep . | LC_ALL=C sort -u)"
@@ -3201,12 +3220,22 @@ check_declared() {
     fail "[declared] $n declared definition(s), expected DECLARED_COUNT=$DECLARED_COUNT:"
     echo "$decl" | sed 's/^/    /'
   fi
-  if [[ -n "$uses" ]]; then
+  # Pairs listed in ALLOW_DECLARED_USE are accepted; any other is a failure,
+  # and a listed pair that was not found is stale.
+  found="$uses"
+  allowed="$(for x in ${ALLOW_DECLARED_USE[@]+"${ALLOW_DECLARED_USE[@]}"}; do echo "$x"; done | grep . | LC_ALL=C sort -u)"
+  unlisted="$(comm -23 <(echo "$found") <(echo "$allowed") | grep .)"
+  stale="$(comm -13 <(echo "$found") <(echo "$allowed") | grep .)"
+  if [[ -n "$unlisted" ]]; then
     fail "[declared] theorem(s) name a declared definition in their statement:"
-    echo "$uses" | sed 's/^\([^ ]*\) \(.*\)$/    theorem \1 names declared definition \2/'
+    echo "$unlisted" | sed 's/^\([^ ]*\) \(.*\)$/    theorem \1 names declared definition \2/'
   fi
-  if [[ "$n" == "$DECLARED_COUNT" && -z "$uses" ]]; then
-    echo "axiom gate: [declared] $n declared definition(s); no theorem STATEMENT names one (theorems that rest on them are listed above)"
+  if [[ -n "$stale" ]]; then
+    fail "[declared] stale ALLOW_DECLARED_USE pair(s), not found in any statement:"
+    echo "$stale" | sed 's/^/    /'
+  fi
+  if [[ "$n" == "$DECLARED_COUNT" && -z "$unlisted" && -z "$stale" ]]; then
+    echo "axiom gate: [declared] $n declared definition(s); no theorem STATEMENT names one except the $(echo "$allowed" | grep -c .) pair(s) in ALLOW_DECLARED_USE (theorems that rest on them are listed above)"
   fi
 }
 
