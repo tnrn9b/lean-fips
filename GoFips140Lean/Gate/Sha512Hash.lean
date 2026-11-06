@@ -874,7 +874,8 @@ def eS (cd cin N : Nat) : List (String × GoValue) :=
     whose bytes are the hash of `msg`; the caller's frame, frames and globals
     and every cell of its heap (the digest's included: `Sum` works on a copy)
     are as they were. (The conjuncts on cell `cd`, cell 0 and the globals
-    follow from the last two; they are kept as the plan states them.)
+    follow from the last two; they are kept for callers that want them by
+    name.)
 
     This rests on the declared no-op `fips140.RecordApproved`, which `Sum`
     calls first (`lookup_recordApproved`): the theorem says something about
@@ -1168,7 +1169,15 @@ theorem steps_hash (a : Spec.SHA512.Alg) (pieces : List (List UInt8)) (g : List 
     its constructor, the message written in any number of pieces of at most
     `2^39` bytes each, then `Sum(nil)`: the one sum returned is the FIPS
     180-4 hash of the whole message, provided it is shorter than `2^61`
-    bytes. -/
+    bytes.
+
+    Only one trailing `Sum` is covered: neither several sums nor a `Write`
+    after `Sum` (which Go allows, `Sum` working on a copy). Through
+    `sum_eq`, the theorem rests on the declared no-op
+    `fips140.RecordApproved` (`lookup_recordApproved`). Neither bound comes
+    from FIPS 180-4: `2^39` is from the evaluator's default loop fuel
+    (`defaultLoopFuel`, 2^32 blocks of 128 bytes per `Write`), and `2^61`
+    from Go's `len <<= 3`, the message length in bits as a `uint64`. -/
 theorem sha_hash (v : Variant) (pieces : List (List UInt8)) (hp : ∀ p ∈ pieces, p.length ≤ 2 ^ 39)
     (hm : pieces.flatten.length < 2 ^ 61) :
     shaRun v (pieces.map Go.Phase2.SHA512.Step.write ++ [.sum])

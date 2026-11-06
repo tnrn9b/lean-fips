@@ -133,7 +133,12 @@ Amendments to the design as written:
    `d.nx += 1` after `d.nx = copy(d.x[:], p)`. The one-line form
    `d.nx = copy(d.x[:], p) + 1` drove the elaboration of the generated
    source module past 7 GB despite `-M 6000` (stopped only by the 16 GB
-   watchdog); NOTES.md records it as a known issue.
+   watchdog); NOTES.md records it as a known issue. Since the reference's
+   pad bug is not a boundary bug, a ninth bug plants the boundary on the
+   Go side: in sha512.go, checkSum's `if len%128 < 112` becomes `< 113`
+   (re-normalized as the rotation bug is), caught by the known answers at
+   the lengths 112 and 240 (Tests/SHA512KAT.lean); SHA512Prog.lean's own
+   guards hash only "abc" and are not run for it.
 
 ## Why
 

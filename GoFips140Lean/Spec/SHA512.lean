@@ -37,7 +37,9 @@ structure Vars where
   deriving DecidableEq, Repr
 
 /-- ROTRⁿ(x), the rotate right (circular right shift) of §3.2 item 4:
-    `(x >> n) ∨ (x << (64 - n))`, here `BitVec.rotateRight`. -/
+    `(x >> n) ∨ (x << (64 - n))`, here `BitVec.rotateRight`. Faithful for
+    `0 ≤ n < 64`, the range §3.2 defines (as for `SHR`); every use below has
+    a constant count in that range. -/
 def ROTR (n : Nat) (x : UInt64) : UInt64 := UInt64.ofBitVec (x.toBitVec.rotateRight n)
 
 /-- SHRⁿ(x), the right shift of §3.2 item 3: `x >> n`, `0 ≤ n < 64`. -/

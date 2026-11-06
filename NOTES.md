@@ -106,11 +106,12 @@ of `fips140` (but the declared `RecordApproved`), `mlkem`, `sha3`, `hmac`,
   `sha512_hash`, `sha512_224_hash`, `sha512_256_hash`,
   Gate/Sha512Hash.lean). On the way: `blockGeneric` from any state on one
   block and on many (`blockGeneric_one`, `blockGeneric_many`), `Write` on
-  the streaming model (`write_streaming`), `checkSum` and `Sum`. The
-  schedule and the rounds are kernel checks over free words; the rest is
-  rewriting over a symbolic state. `Sum` calls the declared
-  `RecordApproved`, so these rest on it being a no-op ("SHA-384/512 proved
-  against FIPS 180-4").
+  the streaming model (`write_streaming`), `checkSum` and `Sum`. All of
+  it is checked by the kernel as Lean proof terms; the schedule and the
+  rounds are discharged by kernel evaluation (`kernel_rfl`) over free
+  words, the rest by ordinary proofs, rewriting over a symbolic state.
+  `Sum` calls the declared `RecordApproved`, so these rest on it being a
+  no-op ("SHA-384/512 proved against FIPS 180-4").
 * **`Tests/`**: 84 theorems pin the tree lowering gives chosen functions
   (`*_lower_eq`; 38 of them pin the 31 translated nistec functions and
   seven of their callees), 17 re-check known answers and package-variable
@@ -237,8 +238,10 @@ discovering them.
   `fips140.RecordApproved` being a no-op, as it is declared; nothing
   models the FIPS service indicator. No known-answer hash is re-checked in
   the kernel (over the 4 GB budget, "Kernel re-checks: dropped, over
-  budget"); the kernel checks the schedule and the rounds over free words
-  instead ("SHA-384/512 proved against FIPS 180-4").
+  budget"). The proofs are all kernel-checked as proof terms; only the
+  schedule and the rounds, over free words, are discharged by kernel
+  evaluation (`kernel_rfl`), the rest by ordinary proofs ("SHA-384/512
+  proved against FIPS 180-4").
 - **The modelled fragment is bounded.** The evaluator has the integer types
   `uint8`, `uint32`, `uint64`, `int8`, `int32`, `int64` and `int`, `bool`,
   arrays, structs, pointers into frames and into a heap that is never freed,
@@ -4038,17 +4041,21 @@ been broken once, by `349babf`, a soundness fix to `Semantics.lean`.
 
 A declared definition is a constant from a `GoFips140Lean` module whose
 docstring contains `GOFIPS: declared`: a body written by hand from documented
-behaviour, not derived from Go source. Today there is one, `XORBytes.result`.
-(The `math/bits` built-ins used to be declared too; see "The `math/bits`
-built-ins are justified by source".)
-The library check file reads them from the elaborated environment (generated
-equation lemmas such as `f.eq_1` are skipped, as in the completeness
-enumeration), and the gate fails in two cases. If their number differs from `DECLARED_COUNT` (1), it names
-the constants, so a new declared definition is a deliberate edit. If any theorem's
-statement mentions one, it names the theorem and the constant, because a
-theorem about a declared definition unfolds a hand-written body and says nothing
-about the Go code. On success it prints
-`axiom gate: [declared] 1 declared definition, named by no library or Tests theorem`.
+behaviour, not derived from Go source. When the check was added there was
+one, `XORBytes.result`; there are now two (below). (The `math/bits`
+built-ins used to be declared too; see "The `math/bits` built-ins are
+justified by source".) The library check file reads them from the
+elaborated environment (generated equation lemmas such as `f.eq_1` are
+skipped, as in the completeness enumeration), and the gate fails in two
+cases. If their number differs from `DECLARED_COUNT` (now 2), it names the
+constants, so a new declared definition is a deliberate edit. If any
+theorem's statement mentions one, it names the theorem and the constant
+(apart from the pairs listed in `ALLOW_DECLARED_USE`, below), because a
+theorem about a declared definition unfolds a hand-written body and says
+nothing about the Go code. On success it prints `axiom gate: [declared] 2
+declared definition(s); no theorem STATEMENT names one except the 1
+pair(s) in ALLOW_DECLARED_USE` (it printed `1 declared definition, named
+by no library or Tests theorem` before the second was added).
 The count is taken once, from the library check file. The "names one" half
 covers both the library theorems and the `Tests/` theorems (each `Tests/`
 check file emits its own pairs). It reads the theorem's statement only: it does
@@ -8317,9 +8324,11 @@ The translated hashing path of "The SHA-384/512 hashing path, translated
 and run" (GoFips140Lean/Phase2/SHA512Prog.lean) is proved equal to a
 reference written from FIPS 180-4 alone, for all four variants, on every
 message shorter than 2^61 bytes written in any number of pieces of at most
-2^39 bytes each. Design: docs/design/specs/2026-11-04-phase2-sha512-design.md,
-the part on the proofs against FIPS 180-4, with its amendments. No trusted file under `Go/` changed (`TRUSTED_SHA256` is as
-it was), and no existing statement, guard or known answer changed.
+2^39 bytes each. Design:
+docs/design/specs/2026-11-04-phase2-sha512-design.md, the part on the
+proofs against FIPS 180-4, with its amendments. No trusted file under
+`Go/` changed (`TRUSTED_SHA256` is as it was), and no existing statement,
+guard or known answer changed.
 
 ### What is proved
 
@@ -8331,14 +8340,18 @@ it was), and no existing statement, guard or known answer changed.
   `hash a m`, with `sha384`, `sha512`, `sha512_224` and `sha512_256`. Each
   definition names the section of the standard it transcribes; the
   constants, initial values and example digests were extracted from the
-  text of FIPS 180-4 and NIST's example documents by a script, not
-  retyped, and cross-checked (K as the cube roots of the first 80 primes,
-  the SHA-512 and SHA-384 initial values as square roots, every example
-  digest against OpenSSL). Its `#guard`s: the standard's "abc" and
-  two-block examples for all four variants, the §5.1.2 padding example, a
-  whole number of blocks for every length 0 to 300, and the §5.3.6
-  generation of the SHA-512/t initial values. Tests/SHA512Spec.lean checks
-  it against all 1428 go1.24.7 known answers, used as a check only.
+  text of FIPS 180-4 and NIST's example documents and cross-checked at the
+  time (K as the cube roots of the first 80 primes, the SHA-512 and
+  SHA-384 initial values as square roots, every example digest against
+  OpenSSL); the extraction script is not in the repository, and the
+  checks that remain in it are the `#guard`s and Tests/SHA512Spec.lean.
+  The `#guard`s: the standard's "abc" and two-block examples for all four
+  variants, the §5.1.2 padding example, a whole number of blocks for every
+  length 0 to 300, and the §5.3.6 generation of the SHA-512/t initial
+  values (a computation through K, the SHA-512 initial value and the
+  compression, so it pins them independently of the examples).
+  Tests/SHA512Spec.lean checks it against all 1428 go1.24.7
+  known answers, used as a check only.
 * **Theorem 1, one block** (`blockGeneric_one`, Gate/Sha512Block.lean):
   for any state whose globals are `("_K", 0) :: g` with `_K`'s table in
   heap cell 0, a digest `digestValue H xs nx len size` in cell `cd`, the
@@ -8381,7 +8394,9 @@ it was), and no existing statement, guard or known answer changed.
   other five function lemmas, Gate/Sha512Words.lean); `BEPutUint64` at any
   offset and length into any heap cell and path (`bePutUint64_any`,
   `bePutUint64_any'`: the eight big-endian bytes, nothing else written;
-  `bePutUint64_short`: a slice shorter than 8 panics; Gate/Sha512Put.lean);
+  `bePutUint64_short`: on a slice shorter than 8 the call ends in
+  `.error .typeError`, the evaluator's out-of-range result, which stands
+  for Go's panic; Gate/Sha512Put.lean);
   `Sum` stated by the bytes it returns; and `nil` as an empty heap slice.
 
 ### How it is proved
@@ -8412,7 +8427,8 @@ it was), and no existing statement, guard or known answer changed.
   splice, `invoke_eq` and `callWith_succ` take a call apart. Everything
   outside `blockGeneric`'s two inner loops (the message load, `block`,
   `Write`, `checkSum`, `Sum`, `BEPutUint64`) is proved by rewriting with
-  these, with the frames symbolic, not by the kernel.
+  these, with the frames symbolic, not by kernel evaluation (the kernel
+  still checks the resulting proof terms).
 * **The bodies pinned** (Gate/Sha512Body.lean): each lowered body of the
   path is pinned as a literal statement list by `kernel_rfl`
   (`blockGenericFn_eq`, `blockFn_eq`, `digestWriteFn_eq`, …), and each
@@ -8578,15 +8594,17 @@ least margin.
 
 ### Tests
 
-* The points most likely to hide a mistake, each pinned by guards: the condition loop's fuel (fuel 2
-  succeeds, 1 and 0 give `outOfFuel`, Compose/LoopFold.lean); the stub
-  declining every other argument shape; the schedule lemma's guard run
-  from nonzero `w[16..79]`, and FIPS 180-4's two-block message through
-  `blockGeneric` with `len(p) = 256` (block two's schedule starting from
-  block one's words), with two and four frames below; the load loop on a
-  block in a field path (`d.x[:]`) and at offset 37 of a 202-byte cell;
-  the loop fuel of the block loop on two blocks (1 and 0 out of fuel, 2
-  the standard's words).
+* The points most likely to hide a mistake, each pinned by guards: the
+  condition loop's fuel (fuel 2 succeeds, 1 and 0 give `outOfFuel`,
+  Compose/LoopFold.lean); the stub declining every other argument shape;
+  the schedule lemma's guard run from nonzero `w[16..79]`, and FIPS
+  180-4's two-block message through `blockGeneric` with `len(p) = 256`
+  (block two's schedule starting from block one's words), with two and
+  four frames below; the load loop on a block in a field path (`d.x[:]`)
+  and at offset 37 of a 202-byte cell; `blockGeneric` called as `Write`
+  calls it, `block(d, d.x[:])`, on the padded "abc" held in the digest
+  cell's own buffer; the loop fuel of the block loop on two blocks (1 and
+  0 out of fuel, 2 the standard's words).
 * `Write` against an independent checker (`writeOkA`) at `nx = 0` and
   `nx = 100`, pieces of 0, 3, 20, 28, 128, 130, 156, 200, 256 and 300
   bytes, at offsets, at both depths, and on a SHA-384 digest.
@@ -8605,7 +8623,7 @@ least margin.
 
 ### The planted bugs for the proofs
 
-tools/sha512-mutations.sh gains four bugs, beside the four of the run
+tools/sha512-mutations.sh gains five bugs, beside the four of the run
 (each in a copy of the repository, as before):
 
 | bug | planted | failing guards |
@@ -8613,17 +8631,26 @@ tools/sha512-mutations.sh gains four bugs, beside the four of the run
 | `sigma0-rotate` | the reference's σ₀: `ROTR 8` becomes `ROTR 9` | Spec/SHA512.lean 9, Tests/SHA512Spec.lean 23 |
 | `k-constant` | K₁₇ (0-based; the eighteenth constant) `0xefbe4786384f25e3` ends in `e4` | Spec/SHA512.lean 9, Tests/SHA512Spec.lean 23 |
 | `pad-boundary` | the reference's zero count `(239 - len % 128) % 128` (111 + 128: the definition has no literal 112) becomes `240`, one zero too many at every length | Spec/SHA512.lean 12, Tests/SHA512Spec.lean 23 |
-| `write-buffer` | sha512.go: `d.nx += 1` after `d.nx = copy(d.x[:], p)`, so `Write` keeps one byte too many; re-normalized as `rotate-amount` is | SHA512Prog.lean 3 of 7, Tests/SHA512KAT.lean 26 of 26 |
+| `write-buffer` | sha512.go: `d.nx += 1` after `d.nx = copy(d.x[:], p)`, so `Write` keeps one byte too many; re-normalized as `rotate-amount` is | SHA512Prog.lean 3, Tests/SHA512KAT.lean 26 of 26 |
+| `checksum-boundary` | sha512.go: checkSum's `if len%128 < 112` becomes `< 113`, so a message of 112 bytes mod 128 gets `t = 0` (no 0x80 byte, no zeros); re-normalized as `rotate-amount` is | Tests/SHA512KAT.lean 18 of 26 |
 
 The three bugs in the reference are caught by its own guards and by
 Tests/SHA512Spec.lean's known answers (built on a copy of the reference
-with its guards deleted); no proof module is elaborated for them. The
-four earlier bugs are caught as before. Peaks: the reference 0.43 GB,
-Tests/SHA512Spec 1.37 GB, the known answers 1.48 GB, the rebuilt
-Sha512Src 1.73 GB. The full run of all eight bugs took 595 s from a warm
-build; since each bug rebuilds modules in its copy, a less warm run can
-pass the watchdog's default 20 minutes, so it is run with `WD_SECS=5400`
-(90 minutes).
+with its guards deleted); no proof module is elaborated for them.
+`pad-boundary` is not a boundary bug (the reference has no branch at 112),
+so `checksum-boundary` plants the boundary that `padT_bounds` pins, on the
+Go side. SHA512Prog.lean's guards hash only "abc", which it does not
+reach, so only the known answers are run for it: 18 of their 26 guards
+fail, the boundary set (single writes of 111, 112, 127, 128, 239, 240,
+255 and 256 bytes) among them. The four earlier bugs are caught as
+before. Peaks: the reference 0.43 GB, Tests/SHA512Spec 1.37 GB, the known
+answers 1.48 GB, the rebuilt Sha512Src 1.73 GB. The full run of all nine
+bugs took 814 s from a warm build; since each bug rebuilds modules in its
+copy, a less warm run can pass the watchdog's default 20 minutes, so it
+is run with `WD_SECS=5400` (90 minutes). In these runs the memory cap
+relied on is the 16 GB watchdog, not `-M 6000`: the script passes `-M
+6000` to every `lean` it starts, but the `copy(…) + 1` run below went past
+6 GB under it.
 
 **Known issue.** The design's form of the write-buffer bug, `d.nx =
 copy(d.x[:], p) + 1` in a copy of sha512.go, drove the elaboration of the
@@ -8669,7 +8696,8 @@ From the warm build, every Lean step under the watchdog, one at a time:
   `PRINT_ASTS_MUTATE_FN=nistec/fiat.p256Mul`), `bodies` (1547 functions)
   and `mutation-bodies`: PASS.
 - All 57 `Tests/` modules built by name, then `lake test`: exit 0.
-- tools/sha512-mutations.sh (all eight bugs, 595 s, peak 1.73 GB),
+- tools/sha512-mutations.sh (all eight bugs, 595 s, peak 1.73 GB; all
+  nine, with `checksum-boundary`, 814 s, peak 1.74 GB),
   tools/points-mutations.sh (519 s), tools/nistec-mutations.sh (144 s) and
   tools/formula-mutations.sh (204 s, peak 3.78 GB): PASS, every planted bug
   caught.

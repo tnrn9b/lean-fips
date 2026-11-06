@@ -54,6 +54,11 @@ def loopStepC (i : String) (body : List GoStmt) (calls : Calls) (fuel : Nat)
   let (stOut, fl) ← evalStmtList stIn body calls fuel
   .ok ({ stOut with env := scopeOut stk.env.length stOut.env }, fl)
 
+/-- `Go.loopStep` is `loopStepC` at the defaults: no calls, default loop
+    fuel. -/
+theorem loopStepC_default (i : String) (body : List GoStmt) :
+    loopStepC i body Calls.none defaultLoopFuel = loopStep i body := rfl
+
 /-- `forCount` with `calls` and loop fuel IS `iterate (loopStepC …) 0 n`,
     once its side conditions hold. -/
 theorem forCount_iterate_calls (st : State) (i : String) (bound : GoExpr)
@@ -152,6 +157,14 @@ theorem iterCond_succ (cond : State → Except GoPanic Bool)
             | (st', .fallthrough) => iterCond cond step n st'
             | (st', .broke) => .ok (st', .broke)
           else .ok (st, .fallthrough)) := rfl
+
+/-- A condition loop whose condition is false falls through at any fuel. -/
+theorem iterCond_false (cond : State → Except GoPanic Bool)
+    (step : State → Except GoPanic (State × Flow)) (N : Nat) (st : State)
+    (h : cond st = .ok false) : iterCond cond step N st = .ok (st, .fallthrough) := by
+  cases N with
+  | zero => rw [iterCond_zero, h]; rfl
+  | succ N => rw [iterCond_succ, h]; rfl
 
 /-- **The condition loop as a counted iteration.** With the condition true
     exactly when the measure is positive and a pure step that lowers the

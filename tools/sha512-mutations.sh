@@ -63,6 +63,14 @@
 #                    `d.nx += 1`; the one-line form `copy(...) + 1` makes the
 #                    elaboration of the surface parse run out of memory), made
 #                    in the copy as rotate-amount is
+#   checksum-boundary  the pinned sha512.go at the 112-byte boundary itself:
+#                    checkSum's `if len%128 < 112` becomes `< 113`, so a
+#                    message of 112 bytes mod 128 gets no 0x80 byte and no
+#                    zeros (t = 0, the length overwriting the marker); made
+#                    in the copy as rotate-amount is. SHA512Prog.lean's own
+#                    guards hash only "abc", which this does not reach, so
+#                    only Tests/SHA512KAT.lean is run for it: its known
+#                    answers at the lengths 112 and 240 catch it
 #
 # The three bugs in the reference are caught by the reference's own guards
 # (the standard's examples and the padding rule) and by
@@ -81,8 +89,8 @@
 # Every Lean step runs one at a time. Where /usr/bin/time -l works (macOS),
 # each step's peak memory is printed with its exit code.
 #
-# A full run (the unchanged copy and all eight bugs) took 10 minutes from a
-# warm build, but every bug rebuilds modules in its copy, and a run that
+# A full run (the unchanged copy and all nine bugs) took about 10 minutes
+# from a warm build, but every bug rebuilds modules in its copy, and a run that
 # starts less warm can pass the watchdog's default 20-minute limit; run it
 # under the watchdog with WD_SECS=5400 (90 minutes).
 #
@@ -101,7 +109,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 trap 'exit 130' INT TERM
 
-ALL=(forcond-extra append-past-cap switch-default rotate-amount sigma0-rotate k-constant pad-boundary write-buffer)
+ALL=(forcond-extra append-past-cap switch-default rotate-amount sigma0-rotate k-constant pad-boundary write-buffer checksum-boundary)
 SEL=("${ALL[@]}")
 if [[ -n "${MUTATIONS+x}" ]]; then
   SEL=()
@@ -183,13 +191,16 @@ elif name == "k-constant":
 elif name == "pad-boundary":
     once("GoFips140Lean/Spec/SHA512.lean",
          "(239 - m.length % 128) % 128", "(240 - m.length % 128) % 128")
-elif name in ("rotate-amount", "write-buffer"):
+elif name in ("rotate-amount", "write-buffer", "checksum-boundary"):
     if name == "rotate-amount":
         go = "reference/go1.24.7/sha512/sha512block.go"
         change = ("bits.RotateLeft64(e, -14)", "bits.RotateLeft64(e, -15)")
-    else:
+    elif name == "write-buffer":
         go = "reference/go1.24.7/sha512/sha512.go"
         change = ("d.nx = copy(d.x[:], p)\n", "d.nx = copy(d.x[:], p)\n\t\td.nx += 1\n")
+    else:
+        go = "reference/go1.24.7/sha512/sha512.go"
+        change = ("if len%128 < 112 {", "if len%128 < 113 {")
     old_sha = hashlib.sha256(open(f"{copy}/{go}", "rb").read()).hexdigest()
     once(go, *change)
     new_sha = hashlib.sha256(open(f"{copy}/{go}", "rb").read()).hexdigest()
@@ -300,6 +311,7 @@ for name in "${SEL[@]}"; do
   case "$name" in
     rotate-amount) MARK='bits.RotateLeft64(e, -15)';;
     write-buffer) MARK='d.nx += 1';;
+    checksum-boundary) MARK='len%128 < 113';;
   esac
   if [[ -n "$MARK" ]]; then
     incopy "$TMP/$name.emit" python3 tools/normalize-go.py --emit
@@ -317,6 +329,9 @@ for name in "${SEL[@]}"; do
   case "$name" in
     forcond-extra|append-past-cap) TESTS+=(Tests/SemanticsStmt.lean);;
     sigma0-rotate|k-constant|pad-boundary) TESTS=("$SPEC" Tests/SHA512Spec.lean);;
+    # SHA512Prog.lean's guards hash only "abc" (3 bytes), away from the
+    # boundary; the known answers cover every length 0 to 300.
+    checksum-boundary) TESTS=(Tests/SHA512KAT.lean);;
   esac
   case "$name" in
     sigma0-rotate|k-constant|pad-boundary) ;;

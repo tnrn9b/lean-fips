@@ -18,7 +18,8 @@ evaluator reaches that call as `rotateLeft64Go x (-(Int64.ofNat n))`
 
 Each count's closed facts (the masked shift `uint(-n) & 63` is `64 - n`, and
 `64 - (64 - n)` is `n`) are checked by `decide`, after a `#guard` of the same
-claim; the rest is one lemma for every count in `1 … 63`.
+claim; the rest is one lemma, `rotR_of_countOk`, for any count passing
+`countOk`.
 -/
 
 namespace Go.Gate.Sha512Words
@@ -40,7 +41,7 @@ def rotR (x : UInt64) (n : Nat) : UInt64 := rotateLeft64Go x (-(Int64.ofNat n))
 #guard rotateLeft64 bitsProg 0x0123456789abcdef (-19)
   = some (Spec.SHA512.ROTR 19 0x0123456789abcdef)
 
-/-! ## Every count in `1 … 63` whose closed facts hold -/
+/-! ## Any count passing `countOk` -/
 
 /-- The closed facts about a count `n` that `rotR_of_countOk` needs: Go's
     masked shift `uint64(-n) & 63` is `64 - n`, the right shift `64 - s` is
@@ -49,6 +50,10 @@ def countOk (n : Nat) : Bool :=
   (int_to_u64 (-(Int64.ofNat n)) &&& UInt64.ofNat 63 == UInt64.ofNat (64 - n)) &&
   (UInt64.ofNat 64 - UInt64.ofNat (64 - n) == UInt64.ofNat n) &&
   decide (0 < n) && decide (n < 64)
+
+-- Out-of-range counts fail the check, so it is not vacuous.
+#guard !countOk 0
+#guard !countOk 64
 
 /-- For a count whose closed facts hold, the evaluator's rotation is
     FIPS 180-4's `ROTR` on every word. -/

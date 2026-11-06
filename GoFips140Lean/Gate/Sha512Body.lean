@@ -163,7 +163,10 @@ def roundsPart : List GoStmt := abcDefines ++ [roundStmt] ++ hAdds
 def blockIter : List GoStmt := [loadStmt, schedStmt] ++ roundsPart ++ [resliceStmt]
 
 /-- `blockGeneric`: `var w [80]uint64`, `h0 := dig.h[0]`, …, the loop over
-    the blocks while `len(p) >= 128`, and `dig.h[0], … = h0, …`. -/
+    the blocks while `len(p) >= 128`, and `dig.h[0], … = h0, …`. An
+    eleven-element list literal, which the proofs split by cons: the
+    `varDecl` of `w`, the eight defines, `forCond … blockIter`, the
+    `storeN`. -/
 def blockGenericBody : List GoStmt :=
   [ .varDecl "w" (.array 80 .uint64)
   , .define "h0" (.load (digH 0)), .define "h1" (.load (digH 1))
@@ -413,8 +416,9 @@ def canonSt : State :=
   { env := [], store := ⟨fun _ => #[]⟩, frames := [], heap := [kCell], globals := [("_K", 0)] }
 
 -- `startState = some canonSt`, field by field: `State` has no `BEq`, its
--- store being a function (both stores are `fun _ => #[]`, which the kernel
--- compares below).
+-- store being a function (both stores are `fun _ => #[]`). The guard
+-- compares the store at index 0 only; the `kernel_rfl` below compares the
+-- whole function.
 #guard match startState with
   | some st => st.env == [] && st.frames == [] && st.heap == [kCell] && st.globals == [("_K", 0)]
       && (st.store.arrays 0).size == 0

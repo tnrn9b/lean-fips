@@ -20,8 +20,10 @@ generic block function on every architecture, so their values do not
 depend on it. And they are proved equal to a reference written from FIPS
 180-4 (below, and NOTES.md, "SHA-384/512 proved against FIPS 180-4"). No
 known-answer hash is re-checked in the kernel (a whole hash is over the
-project's 4 GB budget); the kernel checks the message schedule and the
-eighty rounds over free words instead.
+project's 4 GB budget). Every proof is checked by the kernel as a proof
+term; the message schedule and the eighty rounds, over free words, are
+discharged by kernel evaluation (`kernel_rfl`), the rest by ordinary
+proofs.
 
 Proved for all inputs:
 

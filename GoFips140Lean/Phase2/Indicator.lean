@@ -20,7 +20,9 @@
 
   So `recordApprovedFn` is DECLARED, not derived: its body (none) is written
   by hand from that documented behaviour, it is counted in `DECLARED_COUNT`
-  in tools/check-axioms.sh, and no theorem's statement names it. What it
+  in tools/check-axioms.sh, and exactly one theorem's statement names it:
+  `Go.Gate.Sha512Hash.lookup_recordApproved`, listed in that script's
+  `ALLOW_DECLARED_USE` (every other theorem naming it fails the gate). What it
   leaves out is the indicator itself: nothing in this development says
   whether a service was approved.
 

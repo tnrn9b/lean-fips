@@ -680,12 +680,14 @@ THEOREMS=(
   # step, a fold; a condition loop is `iterCond` and, given a measure that the
   # step lowers by one, the step applied `μ st` times when `μ st ≤ fuel` and
   # `.outOfFuel` when `fuel < μ st`; the countdown loop is an instance of both.
+  "Go.Compose.loopStepC_default"
   "Go.Compose.forCount_iterate_calls"
   "Go.Compose.forCount_pure_eq_foldl_calls"
   "Go.Compose.forCond_iterCond"
   "Go.Compose.repeat_succ_inner"
   "Go.Compose.iterCond_zero"
   "Go.Compose.iterCond_succ"
+  "Go.Compose.iterCond_false"
   "Go.Compose.iterCond_pure_eq"
   "Go.Compose.iterCond_pure_outOfFuel"
   "Go.Compose.forCond_pure_eq"
@@ -858,7 +860,6 @@ THEOREMS=(
   "Go.Gate.Sha512Block.loopStepC_ok"
   "Go.Gate.Sha512Block.condStep_ok"
   "Go.Gate.Sha512Block.load_step"
-  "Go.Gate.Sha512Block.cons_of_length_succ"
   "Go.Gate.Sha512Block.list80"
   "Go.Gate.Sha512Block.frames35"
   "Go.Gate.Sha512Block.sched_any"
@@ -888,7 +889,6 @@ THEOREMS=(
   "Go.Gate.Sha512Block.absorb_cons"
   "Go.Gate.Sha512Block.parseBlock_take"
   "Go.Gate.Sha512Block.absorb_one"
-  "Go.Gate.Sha512Block.iterCond_false"
   "Go.Gate.Sha512Block.blocks_loop"
   "Go.Gate.Sha512Block.blockGeneric_many"
   "Go.Gate.Sha512Block.block_distinct"

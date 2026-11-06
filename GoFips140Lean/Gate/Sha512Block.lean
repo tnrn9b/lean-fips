@@ -112,6 +112,26 @@ def abcOk (fr : List (List (String × GoValue))) (H' : Spec.SHA512.Vars) :
     (Spec.SHA512.compress Spec.SHA512.iv512 (Spec.SHA512.parseBlock abcBlock)) ==
   Spec.SHA512.sha512 "abc".toUTF8.toList
 
+/-- A caller of `blockGeneric` whose digest (cell 1, at `iv512`) holds the
+    padded "abc" in its own buffer `x`. -/
+def abcSelfSt (fr : List (List (String × GoValue))) : State :=
+  { env := [("q", .i64 1)], store := ⟨fun _ => #[]⟩, frames := fr
+  , heap := [kCell, digestValue Spec.SHA512.iv512 abcBlock 0 0 64]
+  , globals := [("_K", 0)] }
+
+-- Write's call shape `block(d, d.x[:])`: the block is the digest cell's own
+-- buffer, read while the call rewrites the same cell's hash words. The cell
+-- ends holding the compressed words with its buffer unchanged.
+#guard (match invoke sha512Prog (callWith sha512Prog 3) "blockGeneric"
+      [.hptr 1 [], .hslice 1 [.fld "x"] 0 128 128] (abcSelfSt [[], []]) with
+    | .ok (none, st) =>
+        st.env == (abcSelfSt [[], []]).env && st.frames == [[], []] &&
+          st.globals == [("_K", 0)] &&
+          st.heap == [kCell, digestValue
+            (Spec.SHA512.compress Spec.SHA512.iv512 (Spec.SHA512.parseBlock abcBlock))
+            abcBlock 0 0 64]
+    | _ => false)
+
 /-! ## Expressions of the message load -/
 
 /-- `x op t` for an `int` local `x` holding `a` and a constant `t`. -/
@@ -338,13 +358,6 @@ theorem load_step (k : Nat) (hk : k < 16) (calls : Calls) (fuel : Nat) (s : Stor
 
 /-! ## Lists of eighty words, frames of three or five -/
 
-/-- A list of length `n + 1` is a head and a tail of length `n`. -/
-theorem cons_of_length_succ {α : Type} {l : List α} {n : Nat} (h : l.length = n + 1) :
-    ∃ a t, l = a :: t ∧ t.length = n := by
-  cases l with
-  | nil => simp at h
-  | cons a t => exact ⟨a, t, rfl, by simpa using h⟩
-
 /-- A list of eighty elements, element by element: the kernel checks take the
     words as eighty free variables. -/
 theorem list80 {α : Type} (l : List α) (h : l.length = 80) :
@@ -376,7 +389,14 @@ theorem frames35 {α : Type} (l : List α) (h : l.length = 3 ∨ l.length = 5) :
   | [], h | [_], h | [_, _], h | [_, _, _, _], h | _ :: _ :: _ :: _ :: _ :: _ :: _, h =>
     simp at h
 
-/-! ## The schedule and the rounds from any eighty words, at either depth -/
+/-! ## The schedule and the rounds from any eighty words, at either depth
+
+`list80`'s word order and the explicit arguments of `sched_any`/`rounds_any`
+repeat by hand the binder order that tools/gen-sha512-kernel.py gives the
+generated `sched_loop_d<n>`/`rounds_part_d<n>` (`m fuel s`, the frames, `hp g
+dv pv`, `h0 … h7`, `w0 … w79`). A change to the generator's binder order
+must be made here too; until then these wrappers fail to build.
+-/
 
 /-- The schedule loop from any eighty words, with three or five frames below
     `blockGeneric`'s, under the program's real calls: `sched_loop_d3` or
@@ -838,14 +858,6 @@ theorem absorb_one (H : Spec.SHA512.Vars) (bs : List UInt8) (h : bs.length = 128
   rw [absorb_cons H bs (by omega), parseBlock_take, List.drop_eq_nil_of_le (by omega)]
   rfl
 
-/-- A condition loop whose condition is false falls through at any fuel. -/
-theorem iterCond_false (cond : State → Except GoPanic Bool)
-    (step : State → Except GoPanic (State × Flow)) (N : Nat) (st : State)
-    (h : cond st = .ok false) : iterCond cond step N st = .ok (st, .fallthrough) := by
-  cases N with
-  | zero => rw [iterCond_zero, h]; rfl
-  | succ N => rw [iterCond_succ, h]; rfl
-
 /-- **The block loop.** From any hash words `H` and eighty words, on a heap
     slice of `k` whole blocks `bs`, with three or five frames below, `k ≤ N`
     units of loop fuel run `blockIter` once per block (`blockIter_eq`, the
@@ -1000,7 +1012,9 @@ def loopOut : Except GoPanic (State × Flow) → Option (List GoValue)
     two or four frames below the caller's: the digest's hash words become
     FIPS 180-4's fold of the compression over the blocks
     (`Spec.SHA512.absorb`); nothing else changes. `n ≤ 2 ^ 32` is the
-    condition loop's fuel, one unit per block. -/
+    condition loop's fuel, one unit per block. `hlt` follows from `hn`
+    (`128 * 2 ^ 32 = 2 ^ 39`; `omega` discharges it); it is kept as a
+    separate hypothesis. -/
 theorem blockGeneric_many (m : Nat) (st : State) (g : List (String × Nat)) (cd c : Nat)
     (q : List Step) (off cap n : Nat) (bs : List UInt8) (H : Spec.SHA512.Vars) (xs : List UInt8)
     (nx len size : Nat) (hfr : st.frames.length = 2 ∨ st.frames.length = 4)
