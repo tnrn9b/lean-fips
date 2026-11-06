@@ -178,8 +178,8 @@ statement names either, except one listed in the gate's
 pass, as does `tools/gen-sha512-deps-kat.sh
 --check`, and `tools/gen-sha512-kat.sh` run on go1.24.7 reproduces
 Tests/SHA512KAT.lean's table byte for byte. The Go-to-Lean correspondence is
-trusted at seven files under GoFips140Lean/Go/ (`Prelude`, `Semantics`,
-`Value`, `Bits`, `Analysis`, `Program`, `Lower`), pinned by sha256 in
+trusted at eight files under GoFips140Lean/Go/ (`Prelude`, `Semantics`,
+`Value`, `Bits`, `Analysis`, `Program`, `Lower`, `Syntax`), pinned by sha256 in
 `TRUSTED_SHA256` in tools/check-axioms.sh. None is frozen: each has been
 re-pinned as the evaluator grew, every re-pin recorded by a history line in
 the script. The gate enumerates the environment and fails on a named theorem
@@ -284,7 +284,7 @@ discovering them.
   conversions (one of which re-encodes A1), and the whole shift model
   (`shlVal`, `shrVal`), which is where Lean disagrees with Go at or beyond the
   operand width and so the most load-bearing correspondence in the
-  development. The header of `Semantics.lean` lists these. All seven files
+  development. The header of `Semantics.lean` lists these. All eight files
   are pinned by sha256 in the gate. Apart from the `math/bits` built-ins they
   are checked *empirically* against the real stdlib (the known answers, and
   the probe below) and not proved. The store model in

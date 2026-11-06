@@ -19,7 +19,7 @@
 # Three further checks stand beside the footprints. ALLOW_AXIOMS makes the check
 # positive: a footprint may contain propext, Classical.choice and Quot.sound and
 # nothing else (bar a listed native axiom), so a hand-declared `axiom` fails by
-# name. TRUSTED_SHA256 pins the seven files where the Go-to-Lean correspondence is
+# name. TRUSTED_SHA256 pins the eight files where the Go-to-Lean correspondence is
 # trusted (among them Go/Prelude.lean and Go/Semantics.lean), so a change to any is a
 # recorded, deliberate act and not something that drifts. And the [declared]
 # check counts the definitions marked `GOFIPS: declared` (a body written by hand
@@ -3257,8 +3257,10 @@ check_declared() {
 # the meaning of a program also rests on `Go/Value.lean` (values, the store
 # and frames), `Go/Bits.lean` (the `math/bits` built-ins),
 # `Go/Analysis.lean` (the static checks the evaluator applies),
-# `Go/Program.lean` (calls and fuel) and `Go/Lower.lean` (the translation
-# from the parsed surface tree, which every derived body goes through). A
+# `Go/Program.lean` (calls and fuel), `Go/Lower.lean` (the translation
+# from the parsed surface tree, which every derived body goes through) and
+# `Go/Syntax.lean` (the evaluated expressions and statements, whose
+# docstrings say what each form stands for in Go). A
 # change to any of them can change what every theorem in the project means without
 # touching a single proof, and a freeze that is only a convention was broken
 # once already on this branch: `349babf` was a SOUNDNESS fix to `forCount`'s
@@ -3312,6 +3314,9 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  7c4f385a... 2026-11-06: `ptrsBelow` of an `errVal` is its
+#                   payload's, so no answer rests on the payload being an
+#                   integer. Comment-only otherwise. Before that:
 #   Semantics.lean  d8afc8ee... 2026-11-06: the nil pointer and an error of a
 #                   declared integer type. `evalExpr` of `nilPtr` is the
 #                   value `nilPtr`, and of `errOf t e` the value `errVal t v`
@@ -3496,6 +3501,9 @@ check_declared() {
 #                   defaulting to empty. Before that:
 #   Value.lean      27d2028e... 2026-10-30: first pinned; values, the store,
 #                   frames and frame-relative pointers, as they stand.
+#   Syntax.lean     5b017c0a... 2026-11-06: first pinned, as it stands: the
+#                   evaluated tree, with `GoExpr.nilPtr` and `GoExpr.errOf`,
+#                   whose docstrings say what they stand for in Go.
 #   Bits.lean       e771142a... 2026-10-31: the three `math/bits` built-ins are
 #                   no longer marked declared; the docstrings point at the
 #                   theorems that equate them with the lowered Go source.
@@ -3596,6 +3604,19 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      a38b587d... 2026-11-06: every place that gives a value the
+#                   type `error` other than a returned result (a call
+#                   argument, of this package or another, a typed `var`, an
+#                   assignment, a `:=` to a name of the block, a struct
+#                   field, keyed or positional) accepts only the nil error,
+#                   `errors.New`, or a name or place lowering knows to be an
+#                   `error` (`errOk`): a value of a declared non-error type
+#                   or an integer type reached the `error` as the bare
+#                   integer before, so two errors of different dynamic types
+#                   compared equal. `p == nil` and `p != nil`, `p` known to
+#                   be a pointer, compare against `nilPtr` (`nilCmp`); `nil`
+#                   against a value known to be an integer or a `bool` is
+#                   refused. Every derived tree is unchanged. Before that:
 #   Lower.lean      1242d782... 2026-11-06: each returned result is checked
 #                   against its result type (`retSlot`, in `retValues`,
 #                   `retOne` and a guarded return): `nil` where a pointer is
@@ -3878,12 +3899,13 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "7bfb7e5830c6a05044ceab1fb6c3cee416d44517b01666235f121db0f4bf3173  GoFips140Lean/Go/Prelude.lean"
-  "d8afc8ee09d40c6c409938a9256b402867c5294c199f1011d58f03e0e73cc32b  GoFips140Lean/Go/Semantics.lean"
+  "7c4f385ad8e769cd4a0f1cc494c08d6173190184868310bc4bb69bd958193606  GoFips140Lean/Go/Semantics.lean"
   "0357ee03c091d7384e130e9aa1d5faa25adefb835a44a42e7c79863a9e0e1b28  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "5344529cc3526978ed32d32f8a90eae142bebce8752818508129e32b0d6c0dbc  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "1242d7824b84ce9196177623900eec54e0585c2c100d59d88f9dd562d2b1f46f  GoFips140Lean/Go/Lower.lean"
+  "a38b587d670029dbf3c416c858a7127c62609b3aad50287cd349d7327b1d84c1  GoFips140Lean/Go/Lower.lean"
+  "5b017c0a2c0b48eaa4c567b261ea67bdd404679f450c2c288c6b9a7f3ff8958a  GoFips140Lean/Go/Syntax.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

@@ -1634,8 +1634,9 @@ def stH : State :=
 #guard evalExpr stP (.bin .eq (.var "e") (.var "e")) = none
 #guard evalExpr stP (.bin .eq (.var "e") (.errNew "m")) = none
 #guard evalExpr stP (.bin .lt (.var "e") .errNil) = none
--- probe: `p == nil true` is the nil pointer equal to itself; it is not a
--- pointer to a location.
+-- probe: `isNil(5) true; notNil(5) false` and `isNil(1) false; notNil(1)
+-- true`. Lowering writes `p == nil`, `p` a pointer, as `p == nilPtr`: the
+-- nil pointer equals itself, and a pointer to a location never equals it.
 #guard evalExpr est (.bin .eq .nilPtr .nilPtr) = some (.bool true)
 #guard evalExpr est (.bin .ne .nilPtr .nilPtr) = some (.bool false)
 #guard evalExpr stH (.bin .eq (.var "q") .nilPtr) = some (.bool false)
@@ -1654,5 +1655,9 @@ def stH : State :=
 -- Both may be returned.
 #guard sRetOf (evalStmts est [.ret (.strctLit [("%r0", .nilPtr), ("%r1", .errOf "E" (.conv .int (.lit 5)))])])
   = some (some (.strct [("%r0", .nilPtr), ("%r1", .errVal "E" (.i64 5))]))
+-- `ptrsBelow` looks inside an `errVal`'s payload, whatever it holds.
+#guard GoValue.ptrsBelow 0 (.errVal "E" (.ptr ⟨0, "x", []⟩)) = false
+#guard GoValue.ptrsBelow 1 (.errVal "E" (.ptr ⟨0, "x", []⟩)) = true
+#guard GoValue.ptrsBelow 0 (.errVal "E" (.i64 5)) = true
 
 end NilErr

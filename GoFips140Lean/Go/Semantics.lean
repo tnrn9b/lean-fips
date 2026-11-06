@@ -832,9 +832,11 @@ def GoValue.ptrsBelow (k : Nat) : GoValue → Bool
   | .strct fs => GoValue.ptrsBelowFields k fs
   | .u8 _ | .u32 _ | .u64 _ | .i8 _ | .i32 _ | .i64 _ | .sl _ | .bool _ | .hptr _ _
   | .hslice _ _ _ _ _ | .err _ => true
-  -- The nil pointer points into no frame; an error of a declared integer
-  -- type holds an integer (`evalExpr`'s `errOf` arm builds no other).
-  | .nilPtr | .errVal _ _ => true
+  -- The nil pointer points into no frame. An error of a declared integer
+  -- type is checked through its payload, so the answer does not rest on
+  -- `evalExpr`'s `errOf` arm building it only around an integer.
+  | .nilPtr => true
+  | .errVal _ v => v.ptrsBelow k
 
 /-- `GoValue.ptrsBelow` over a list of values. -/
 def GoValue.ptrsBelowList (k : Nat) : List GoValue → Bool

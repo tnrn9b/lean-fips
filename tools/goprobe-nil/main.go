@@ -12,7 +12,11 @@
 //   - whether the pointer is nil and whether the error is nil;
 //   - the error's dynamic type and value, read back by the type assertion
 //     err.(E) and compared with E(n), as a harness reads KeySizeError;
-//   - whether reading a field through the returned nil pointer panics.
+//   - whether reading a field through the returned nil pointer panics;
+//   - `p == nil` and `nil != p` computed inside the program (isNil, notNil);
+//   - two typed errors compared (cmp): E(5) and F(5), of different dynamic
+//     types, are not equal, which is why lowering refuses to carry a typed
+//     error into an `error` as a bare integer.
 //
 // Run: cd tools/goprobe-nil && go run .
 // Last run: go1.24.7 darwin/arm64, 2026-11-06 (GOTOOLCHAIN=local). The values
@@ -56,7 +60,31 @@ func derefPanics(n int) (panicked bool) {
 	return false
 }
 
+// isNil and notNil compare f's pointer with nil inside the program, as a
+// translated function does.
+func isNil(n int) bool {
+	p, _ := f(n)
+	return p == nil
+}
+
+func notNil(n int) bool {
+	p, _ := f(n)
+	return nil != p
+}
+
+// cmp compares two errors; two typed errors of different dynamic types
+// with the same integer value are not equal.
+func cmp(a error, b error) bool { return a == b }
+
+type F int
+
+func (e F) Error() string { return "F" }
+
 func main() {
+	for _, n := range []int{5, 1} {
+		fmt.Printf("isNil(%d) %v; notNil(%d) %v\n", n, isNil(n), n, notNil(n))
+	}
+	fmt.Printf("cmp(E(5), F(5)) %v; cmp(E(5), E(5)) %v\n", cmp(E(5), F(5)), cmp(E(5), E(5)))
 	for _, n := range []int{5, 1, 0, 16} {
 		p, err := f(n)
 		e, isE := err.(E)

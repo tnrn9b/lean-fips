@@ -3346,7 +3346,8 @@ anywhere else a type is given is refused. -/
 namespace NilErr
 
 /-- `nerr`'s types. -/
-def declsN : List STypeDecl := fromExternal go_typedecl "type T struct { x int }; type E int"
+def declsN : List STypeDecl :=
+  fromExternal go_typedecl "type T struct { x int }; type E int; type F int; type S struct { err error; n int }"
 #guard (typeTable declsN).isOk
 def ttN : TypeTable := typeTabled declsN (by decide)
 
@@ -3356,10 +3357,15 @@ def sigH : SSig := fromExternal go_sig "func h(n int) (int, error)"
 def sigU : SSig := fromExternal go_sig "func u(n int) int"
 def sigE1 : SSig := fromExternal go_sig "func e1(n int) error"
 def sigP1 : SSig := fromExternal go_sig "func p1() *T"
+def sigIsNil : SSig := fromExternal go_sig "func isNil(n int) bool"
+def sigNotNil : SSig := fromExternal go_sig "func notNil(n int) bool"
+def sigCmp : SSig := fromExternal go_sig "func cmp(a error, b error) bool"
+def sigK : SSig := fromExternal go_sig "func k(n int) bool"
+def sigL : SSig := fromExternal go_sig "func l(n int) bool"
 
-/-- `nerr`'s signatures (`h`, `u`, `e1` and `p1` for the trees and the
-    refusals). -/
-def sigsN : List SSig := [sigF, sigG, sigH, sigU, sigE1, sigP1]
+/-- `nerr`'s signatures (`h`, `u`, `e1`, `p1`, `cmp`, `k` and `l` for the
+    trees and the refusals). -/
+def sigsN : List SSig := [sigF, sigG, sigH, sigU, sigE1, sigP1, sigIsNil, sigNotNil, sigCmp, sigK, sigL]
 #guard (sigTable ttN sigsN).isOk
 def stN : SigTable := sigTabled ttN sigsN (by decide)
 #guard (pkgOf ttN sigsN []).isOk
@@ -3390,6 +3396,10 @@ if err != nil {
     return p.x
 };
 return 0"
+def isNilBody : List SStmt := fromExternal go "p, _ := f(n);
+return p == nil"
+def notNilBody : List SStmt := fromExternal go "p, _ := f(n);
+return nil != p"
 
 /-! ### The trees -/
 
@@ -3457,6 +3467,49 @@ def notAnError : String :=
 #guard lpRefusal sigG (fromExternal go "var e error;\ne = E(n);\nreturn 0") = some ("assign", notAnError)
 #guard lpRefusal sigG (fromExternal go "var e error;\ne = uint32(n);\nreturn 0") = some ("assign", notAnError)
 
+/-! ### Refusals: a typed error into an `error` anywhere but a returned result
+
+A value whose type lowering knows to be a declared non-error type or an
+integer type (or does not know at all) is refused wherever it is given the
+type `error`: a call argument, a typed `var`, an assignment, a struct field.
+Carried as the bare integer, two errors of different dynamic types and one
+value would compare equal; tools/goprobe-nil prints `cmp(E(5), F(5)) false`. -/
+
+/-- The refusal for a value not known to be an error where one is wanted. -/
+def notKnownError : String :=
+  "a value that lowering does not know to be an error where an error is wanted"
+
+-- Two typed errors through locals into `error` variables, compared.
+#guard lpRefusal sigK (fromExternal go "x := E(n);\ny := F(n);\nvar e1 error = x;\nvar e2 error = y;\nreturn e1 == e2")
+  = some ("varSpec", notKnownError)
+-- The same through call arguments only.
+#guard lpRefusal sigL (fromExternal go "return cmp(E(n), F(n))") = some ("call", notKnownError)
+-- A typed error through a local into an `error`, then returned.
+#guard lpRefusal sigH (fromExternal go "x := E(n);\nvar e error = x;\nreturn 0, e") = some ("varSpec", notKnownError)
+-- A local of type `E` as an `error` argument, assigned, and as a field.
+#guard lpRefusal sigL (fromExternal go "x := E(n);\nreturn cmp(x, nil)") = some ("call", notKnownError)
+#guard lpRefusal sigL (fromExternal go "var e error;\nx := E(n);\ne = x;\nreturn true") = some ("assign", notKnownError)
+#guard lpRefusal sigL (fromExternal go "x := E(n);\ns := S{err: x, n: 1};\nreturn true") = some ("composite", notKnownError)
+#guard lpRefusal sigL (fromExternal go "x := E(n);\ns := S{x, 1};\nreturn true") = some ("composite", notKnownError)
+#guard lpRefusal sigL (fromExternal go "s := S{err: E(n), n: 1};\nreturn true") = some ("composite", notAnError)
+-- An error known to be one still passes, and so does `nil`.
+#guard (lp sigCmp (fromExternal go "return a == b")).isOk
+#guard (lp sigL (fromExternal go "e := e1(n);\nreturn cmp(e, nil)")).isOk
+#guard (lp sigL (fromExternal go "s := S{err: nil, n: 1};\nreturn true")).isOk
+
+/-! ### `p == nil` for a pointer, and `nil` against an integer -/
+
+-- `p == nil` and `nil != p`, `p` a `*T`: a comparison against the nil
+-- pointer.
+#guard (lpBody sigIsNil isNilBody).map List.getLast? == some (some (.ret (.bin .eq (.var "p") .nilPtr)))
+#guard (lpBody sigNotNil notNilBody).map List.getLast? == some (some (.ret (.bin .ne .nilPtr (.var "p"))))
+-- `nil` against an `int` (not Go) is refused when lowering, not left to
+-- the evaluator.
+#guard lpRefusal sigIsNil (fromExternal go "return n == nil")
+  = some ("binop", "== between nil and a value of an integer type or bool (Go refuses it)")
+#guard lpRefusal sigIsNil (fromExternal go "return nil != n+1")
+  = some ("binop", "!= between nil and a value of an integer type or bool (Go refuses it)")
+
 /-! ### `nerr`, linked and run -/
 
 /-- A translation's function, or the empty function when it refuses (each
@@ -3467,7 +3520,8 @@ def fnOf : Except Refusal GoFunc → GoFunc
 
 /-- The program: `nerr`'s `f` and `g`. -/
 def pkgsN : List GoPackage :=
-  [{ name := "nerr", funcs := [("f", fnOf (lp sigF fBody)), ("g", fnOf (lp sigG gBody))] }]
+  [{ name := "nerr", funcs := [("f", fnOf (lp sigF fBody)), ("g", fnOf (lp sigG gBody)),
+      ("isNil", fnOf (lp sigIsNil isNilBody)), ("notNil", fnOf (lp sigNotNil notNilBody))] }]
 
 /-- Run a function of `nerr` from an empty state. -/
 def runF (f : String) (args : List GoValue := []) : Except GoPanic (Option GoValue × State) :=
@@ -3499,6 +3553,11 @@ def panOf : Except GoPanic (Option GoValue × State) → Option GoPanic
 #guard panOf (runF "nerr.g" [.i64 16]) == some .typeError
 -- probe: `deref panics false` for 1: `err != nil` is false and `g` returns 0.
 #guard resOf (runF "nerr.g" [.i64 1]) == some (.i64 0)
+-- probe: `isNil(5) true; notNil(5) false`, `isNil(1) false; notNil(1) true`.
+#guard resOf (runF "nerr.isNil" [.i64 5]) == some (.bool true)
+#guard resOf (runF "nerr.notNil" [.i64 5]) == some (.bool false)
+#guard resOf (runF "nerr.isNil" [.i64 1]) == some (.bool false)
+#guard resOf (runF "nerr.notNil" [.i64 1]) == some (.bool true)
 
 end NilErr
 

@@ -77,10 +77,9 @@ def mapV (ρ : Reloc) : GoValue → GoValue
   | .hslice c p o l k => .hslice c p o l k
   | .err m => .err m
   -- The nil pointer names no location; an error of a declared integer type
-  -- holds an integer (the evaluator builds no other), which has no pointer
-  -- to move.
+  -- has its payload moved, whatever it holds.
   | .nilPtr => .nilPtr
-  | .errVal t v => .errVal t v
+  | .errVal t v => .errVal t (mapV ρ v)
 /-- `mapV` on each element. -/
 def mapVs (ρ : Reloc) : List GoValue → List GoValue
   | [] => []
@@ -189,7 +188,8 @@ theorem ptrsBelow_mapV (ρ : Reloc) (k k' : Nat) (hk : ∀ j, j < k ↔ j + ρ.s
   | .arr es => by simp only [mapV, GoValue.ptrsBelow]; exact ptrsBelowList_mapV ρ k k' hk es
   | .strct fs => by simp only [mapV, GoValue.ptrsBelow]; exact ptrsBelowFields_mapV ρ k k' hk fs
   | .u8 _ | .u32 _ | .u64 _ | .i8 _ | .i32 _ | .i64 _ | .sl _ | .bool _
-  | .hslice _ _ _ _ _ | .err _ | .nilPtr | .errVal _ _ => rfl
+  | .hslice _ _ _ _ _ | .err _ | .nilPtr => rfl
+  | .errVal _ v => by simp only [mapV, GoValue.ptrsBelow]; exact ptrsBelow_mapV ρ k k' hk v
 theorem ptrsBelowList_mapV (ρ : Reloc) (k k' : Nat) (hk : ∀ j, j < k ↔ j + ρ.shift < k') :
     ∀ (es : List GoValue), GoValue.ptrsBelowList k' (mapVs ρ es) = GoValue.ptrsBelowList k es
   | [] => rfl
@@ -534,9 +534,10 @@ theorem Rel.ops : RelOps ρ (Rel ρ B H0) :=
 
 /-! ## Scalar operations -/
 
-/-- A pointer, an array or a struct: the values `mapV` may change. -/
+/-- A pointer, an array, a struct or an error of a declared integer type
+    (through its payload): the values `mapV` may change. -/
 def isRef : GoValue → Bool
-  | .ptr _ | .hptr _ _ | .arr _ | .strct _ => true
+  | .ptr _ | .hptr _ _ | .arr _ | .strct _ | .errVal _ _ => true
   | _ => false
 
 theorem mapV_of_not_isRef (ρ : Reloc) (v : GoValue) (h : isRef v = false) : mapV ρ v = v := by
@@ -558,6 +559,7 @@ theorem eqOp_arith {op : GoBinOp} (hop : arithOp op = true) (x : Option Bool) : 
 theorem binVal_isRef {op : GoBinOp} (hop : arithOp op = true) (a b : GoValue)
     (h : isRef a = true ∨ isRef b = true) : binVal op a b = none := by
   cases a <;> cases b <;> simp_all [isRef, binVal, eqOp_arith hop]
+  all_goals (cases op <;> simp_all [arithOp])
 
 theorem applyIntOp_notRef {α : Type} {ops : IntOps α} {wrap : α → GoValue} {op : GoBinOp}
     {x y : α} {r : GoValue} (hw : ∀ z, isRef (wrap z) = false)
@@ -604,6 +606,7 @@ theorem convVal_mapV (ρ : Reloc) (t : GoType) (v : GoValue) : convVal t (mapV �
     | ptr _ => cases t <;> rfl
     | arr _ => cases t <;> rfl
     | strct _ => cases t <;> rfl
+    | errVal _ _ => cases t <;> rfl
     | _ => simp [isRef] at h
   · rw [mapV_of_not_isRef ρ v (by simpa using h)]
 

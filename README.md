@@ -120,9 +120,9 @@ on `sorry`. The one exception is a native-code axiom (`bv_decide`,
 `native_decide`) on a theorem listed by name in `ALLOW_NATIVE`; such a theorem
 rests on Lean's compiler as well as its kernel. `ALLOW_NATIVE` is empty today.
 The gate also fails if a named theorem exists that is not on its list, so the
-list cannot silently go stale, and it checks the sha256 of the seven trusted
+list cannot silently go stale, and it checks the sha256 of the eight trusted
 files under `Go/` (`Prelude`, `Semantics`, `Program`, `Bits`, `Value`,
-`Analysis`, `Lower`). Finally it counts the definitions
+`Analysis`, `Lower`, `Syntax`). Finally it counts the definitions
 marked `GOFIPS: declared` (hand-written from documented behaviour, not derived
 from Go; today `XORBytes.result` and `fips140.RecordApproved`, a no-op on the
 modelled state) against `DECLARED_COUNT`, and fails if any theorem's
