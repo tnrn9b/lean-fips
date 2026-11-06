@@ -44,6 +44,26 @@
 #                    the copy's normalizer (`tools/normalize-go.py --emit`)
 #                    writes GoFips140Lean/Phase1/Sha512Src.lean from it; the
 #                    lowering and the program are then rebuilt from that text
+#   sigma0-rotate    the reference (GoFips140Lean/Spec/SHA512.lean, `sigma0`):
+#                    ROTR 8 becomes ROTR 9
+#   k-constant       the reference's constants `K`: the eighteenth, K₁₇ =
+#                    0xefbe4786384f25e3, ends in e4 instead of e3
+#   pad-boundary     the reference's `pad`: the count of zero bytes is
+#                    (240 - len % 128) % 128 instead of (239 - len % 128)
+#                    % 128, the same off-by-one as 113 for 112 (the
+#                    definition writes 111 + 128 = 239, not 112)
+#   write-buffer     the pinned sha512.go: `Write` keeps one byte more than
+#                    it copied (`d.nx = copy(d.x[:], p)` is followed by
+#                    `d.nx += 1`; the one-line form `copy(...) + 1` makes the
+#                    elaboration of the surface parse run out of memory), made
+#                    in the copy as rotate-amount is
+#
+# The three bugs in the reference are caught by the reference's own guards
+# (the standard's examples and the padding rule) and by
+# Tests/SHA512Spec.lean's known answers; only those two files are
+# elaborated, and no proof module is. The guards of the reference are
+# deleted in the copy, as SHA512Prog's are, to build the module that
+# Tests/SHA512Spec.lean imports.
 #
 # The first three bugs change a trusted file; the copy's own pins are not
 # consulted (the axiom gate is not run in the copy).
@@ -70,7 +90,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 trap 'exit 130' INT TERM
 
-ALL=(forcond-extra append-past-cap switch-default rotate-amount)
+ALL=(forcond-extra append-past-cap switch-default rotate-amount sigma0-rotate k-constant pad-boundary write-buffer)
 SEL=("${ALL[@]}")
 if [[ -n "${MUTATIONS+x}" ]]; then
   SEL=()
@@ -114,7 +134,7 @@ open(p, "w").write(s.replace(old, old + 'weakLeanArgs = ["-M", "6000"]\n'))
 PY
 }
 
-for m in GoFips140Lean.Go.Semantics GoFips140Lean.Phase2.SHA512Prog; do
+for m in GoFips140Lean.Go.Semantics GoFips140Lean.Phase2.SHA512Prog GoFips140Lean.Spec.SHA512 Tests.SHA512KAT; do
   lake build "$m" > "$TMP/build.log" 2>&1 \
     || { cat "$TMP/build.log" >&2; echo "sha512-mutations: build of $m failed" >&2; exit 1; }
 done
@@ -144,10 +164,23 @@ elif name == "switch-default":
     once(LOW,
          "  else do return switchChain (d.getD []) (← switchConds tt sc tag cs)\n",
          "  else do return d.getD [] ++ switchChain [] (← switchConds tt sc tag cs)\n")
-elif name == "rotate-amount":
-    go = "reference/go1.24.7/sha512/sha512block.go"
+elif name == "sigma0-rotate":
+    once("GoFips140Lean/Spec/SHA512.lean",
+         "ROTR 1 x ^^^ ROTR 8 x ^^^ SHR 7 x", "ROTR 1 x ^^^ ROTR 9 x ^^^ SHR 7 x")
+elif name == "k-constant":
+    once("GoFips140Lean/Spec/SHA512.lean", "0xefbe4786384f25e3,", "0xefbe4786384f25e4,")
+elif name == "pad-boundary":
+    once("GoFips140Lean/Spec/SHA512.lean",
+         "(239 - m.length % 128) % 128", "(240 - m.length % 128) % 128")
+elif name in ("rotate-amount", "write-buffer"):
+    if name == "rotate-amount":
+        go = "reference/go1.24.7/sha512/sha512block.go"
+        change = ("bits.RotateLeft64(e, -14)", "bits.RotateLeft64(e, -15)")
+    else:
+        go = "reference/go1.24.7/sha512/sha512.go"
+        change = ("d.nx = copy(d.x[:], p)\n", "d.nx = copy(d.x[:], p)\n\t\td.nx += 1\n")
     old_sha = hashlib.sha256(open(f"{copy}/{go}", "rb").read()).hexdigest()
-    once(go, "bits.RotateLeft64(e, -14)", "bits.RotateLeft64(e, -15)")
+    once(go, *change)
     new_sha = hashlib.sha256(open(f"{copy}/{go}", "rb").read()).hexdigest()
     once("tools/manifest.toml",
          f'path = "{go}"\nsha256 = "{old_sha}"\n', f'path = "{go}"\nsha256 = "{new_sha}"\n')
@@ -204,33 +237,46 @@ buildcopy() {
 # a bug may break, so its module cannot be built to run the known answers on.
 # After its own run, its `#guard` commands are deleted in the copy (each with
 # its indented continuation lines, nothing else) and the module is built.
-stripprog() {
-  python3 - "$COPY/GoFips140Lean/Phase2/SHA512Prog.lean" <<'PY'
+stripguards() {
+  python3 - "$1" <<'PY'
 import sys
 p = sys.argv[1]
 out, skip, n = [], False, 0
 for ln in open(p).read().split("\n"):
-    if ln.startswith("#guard "):
+    if ln == "#guard" or ln.startswith("#guard "):
         skip, n = True, n + 1
         continue
     if skip and ln.startswith((" ", "\t")):
         continue
     skip = False
     out.append(ln)
-assert n > 0, "no #guard in SHA512Prog.lean"
+assert n > 0, f"no #guard in {p}"
 open(p, "w").write("\n".join(out))
 PY
+}
+stripprog() {
+  stripguards "$COPY/GoFips140Lean/Phase2/SHA512Prog.lean"
   buildmod "$1" GoFips140Lean.Phase2.SHA512Prog
+}
+# The same for the reference, whose own guards (the standard's examples) a
+# bug in it breaks: Tests/SHA512Spec.lean runs on the module built without
+# them.
+stripspec() {
+  stripguards "$COPY/$SPEC"
+  buildmod "$1" GoFips140Lean.Spec.SHA512
 }
 
 PROG=GoFips140Lean/Phase2/SHA512Prog.lean
+SPEC=GoFips140Lean/Spec/SHA512.lean
 # The unchanged copy: every test file passes.
 fresh
 buildcopy baseline || { echo "sha512-mutations: the unchanged copy does not build" >&2; exit 1; }
-runtest baseline "$PROG"
-[[ "$OK" == 1 ]] || { echo "sha512-mutations: $PROG does not pass on the unchanged copy" >&2; exit 1; }
+for f in "$PROG" "$SPEC"; do
+  runtest baseline "$f"
+  [[ "$OK" == 1 ]] || { echo "sha512-mutations: $f does not pass on the unchanged copy" >&2; exit 1; }
+done
 stripprog baseline || { echo "sha512-mutations: the unchanged copy does not build" >&2; exit 1; }
-for f in Tests/SHA512KAT.lean Tests/SemanticsStmt.lean; do
+for f in Tests/SHA512KAT.lean Tests/SHA512Spec.lean Tests/SemanticsStmt.lean; do
   runtest baseline "$f"
   [[ "$OK" == 1 ]] || { echo "sha512-mutations: $f does not pass on the unchanged copy" >&2; exit 1; }
 done
@@ -239,24 +285,42 @@ BAD=0
 for name in "${SEL[@]}"; do
   fresh
   python3 "$TMP/plant.py" "$name" "$COPY"
-  if [[ "$name" == rotate-amount ]]; then
+  MARK=""
+  case "$name" in
+    rotate-amount) MARK='bits.RotateLeft64(e, -15)';;
+    write-buffer) MARK='d.nx = copy(d.x[:], p)\n\t\td.nx += 1';;
+  esac
+  if [[ -n "$MARK" ]]; then
     incopy "$TMP/$name.emit" python3 tools/normalize-go.py --emit
     [[ "$RC" == 0 ]] || { cat "$TMP/$name.emit" >&2; echo "sha512-mutations: $name: the normalizer refused the changed file" >&2; exit 1; }
     if cmp -s "$ROOT/GoFips140Lean/Phase1/Sha512Src.lean" "$COPY/GoFips140Lean/Phase1/Sha512Src.lean" \
-       || ! grep -q 'bits.RotateLeft64(e, -15)' "$COPY/GoFips140Lean/Phase1/Sha512Src.lean"; then
+       || ! grep -qF "$MARK" "$COPY/GoFips140Lean/Phase1/Sha512Src.lean"; then
       echo "sha512-mutations: $name: the normalizer did not carry the change into Sha512Src.lean" >&2; exit 1
     fi
     echo "sha512-mutations: $name: the normalizer wrote Sha512Src.lean from the changed file"
   fi
-  if ! buildcopy "$name"; then
-    echo "sha512-mutations: $name NOT CAUGHT: the copy with the bug does not build" >&2
-    BAD=1; continue
-  fi
+  # The three bugs in the reference change no module the program imports:
+  # they are caught by the reference's own guards and by the known answers
+  # run against it, and nothing else is rebuilt for them.
   TESTS=("$PROG" Tests/SHA512KAT.lean)
-  case "$name" in forcond-extra|append-past-cap) TESTS+=(Tests/SemanticsStmt.lean);; esac
+  case "$name" in
+    forcond-extra|append-past-cap) TESTS+=(Tests/SemanticsStmt.lean);;
+    sigma0-rotate|k-constant|pad-boundary) TESTS=("$SPEC" Tests/SHA512Spec.lean);;
+  esac
+  case "$name" in
+    sigma0-rotate|k-constant|pad-boundary) ;;
+    *) if ! buildcopy "$name"; then
+         echo "sha512-mutations: $name NOT CAUGHT: the copy with the bug does not build" >&2
+         BAD=1; continue
+       fi;;
+  esac
   for f in "${TESTS[@]}"; do
     if [[ "$f" == Tests/SHA512KAT.lean ]] && ! stripprog "$name"; then
       echo "sha512-mutations: $name: SHA512Prog without its guards does not build" >&2
+      BAD=1; continue
+    fi
+    if [[ "$f" == Tests/SHA512Spec.lean ]] && ! stripspec "$name"; then
+      echo "sha512-mutations: $name: Spec/SHA512 without its guards does not build" >&2
       BAD=1; continue
     fi
     runtest "$name" "$f"
