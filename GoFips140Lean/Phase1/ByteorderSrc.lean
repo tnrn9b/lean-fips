@@ -57,6 +57,8 @@
   |-------------|----------------------|-------------|
   | LEPutUint64 | byteorderLEPutUint64 | lowerProgFn |
   | BEPutUint64 | byteorderBEPutUint64 | lowerProgFn |
+  | BEUint32    | byteorderBEUint32    | lowerProgFn |
+  | BEPutUint32 | byteorderBEPutUint32 | lowerProgFn |
 -/
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Lower
@@ -114,6 +116,56 @@ def byteorderBEPutUint64SigSrc : String :=
 def byteorderBEPutUint64Sig : Go.Surface.SSig :=
   fromExternal go_sig "func BEPutUint64(b []byte, v uint64)"
 
+/-! ### `BEUint32` (byteorder.go) -/
+
+/-- `BEUint32`'s body, byte-exact from the pinned file. -/
+def byteorderBEUint32GoSrc : String :=
+  "\n\t_ = b[3] // bounds check hint to compiler; see golang.org/issue/14808\n\treturn uint32(b[3]) | uint32(b[2])<<8 | uint32(b[1])<<16 | uint32(b[0])<<24\n"
+
+/-- `BEUint32`'s body after mechanical normalization. -/
+def byteorderBEUint32Src : String :=
+  "_ = b[3];\nreturn uint32(b[3]) | uint32(b[2])<<8 | uint32(b[1])<<16 | uint32(b[0])<<24"
+
+set_option maxRecDepth 100000 in
+/-- `BEUint32`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `byteorderBEUint32Fn`, at the end. -/
+def byteorderBEUint32Surface : List Go.Surface.SStmt :=
+  fromExternal go "_ = b[3];\nreturn uint32(b[3]) | uint32(b[2])<<8 | uint32(b[1])<<16 | uint32(b[0])<<24"
+
+/-- `BEUint32`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py). -/
+def byteorderBEUint32SigSrc : String :=
+  "func BEUint32(b []byte) uint32"
+
+/-- `BEUint32`'s signature, parsed by the `go_sig` grammar. -/
+def byteorderBEUint32Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func BEUint32(b []byte) uint32"
+
+/-! ### `BEPutUint32` (byteorder.go) -/
+
+/-- `BEPutUint32`'s body, byte-exact from the pinned file. -/
+def byteorderBEPutUint32GoSrc : String :=
+  "\n\t_ = b[3] // early bounds check to guarantee safety of writes below\n\tb[0] = byte(v >> 24)\n\tb[1] = byte(v >> 16)\n\tb[2] = byte(v >> 8)\n\tb[3] = byte(v)\n"
+
+/-- `BEPutUint32`'s body after mechanical normalization. -/
+def byteorderBEPutUint32Src : String :=
+  "_ = b[3];\nb[0] = byte(v >> 24);\nb[1] = byte(v >> 16);\nb[2] = byte(v >> 8);\nb[3] = byte(v)"
+
+set_option maxRecDepth 100000 in
+/-- `BEPutUint32`'s body, parsed into the surface tree. `Go.lowerProgFn`
+    translates it with the signature into `byteorderBEPutUint32Fn`, at the end. -/
+def byteorderBEPutUint32Surface : List Go.Surface.SStmt :=
+  fromExternal go "_ = b[3];\nb[0] = byte(v >> 24);\nb[1] = byte(v >> 16);\nb[2] = byte(v >> 8);\nb[3] = byte(v)"
+
+/-- `BEPutUint32`'s head, from `func` to the body's `{`, after the mechanical
+    normalization of a declaration (`decl_text` in tools/normalize-go.py). -/
+def byteorderBEPutUint32SigSrc : String :=
+  "func BEPutUint32(b []byte, v uint32)"
+
+/-- `BEPutUint32`'s signature, parsed by the `go_sig` grammar. -/
+def byteorderBEPutUint32Sig : Go.Surface.SSig :=
+  fromExternal go_sig "func BEPutUint32(b []byte, v uint32)"
+
 /-! ## Linked functions
 
   Each link function (the manifest's `link` lists), translated whole with
@@ -145,7 +197,9 @@ set_option maxRecDepth 100000 in
 def internalByteorderLinkSigTable : Go.SigTable :=
   Go.sigTabled internalByteorderLinkTypeTable
     [ byteorderLEPutUint64Sig
-    , byteorderBEPutUint64Sig ]
+    , byteorderBEPutUint64Sig
+    , byteorderBEUint32Sig
+    , byteorderBEPutUint32Sig ]
     (by decide)
 
 /-- The 0 package-level declarations the whole and link functions use,
@@ -161,7 +215,9 @@ set_option maxRecDepth 100000 in
 def internalByteorderLinkPkg : Go.Pkg :=
   (Go.pkgOfd internalByteorderLinkTypeTable
     [ byteorderLEPutUint64Sig
-    , byteorderBEPutUint64Sig ]
+    , byteorderBEPutUint64Sig
+    , byteorderBEUint32Sig
+    , byteorderBEPutUint32Sig ]
     internalByteorderLinkDecls (by decide)).withName "byteorder"
 
 /-- The package variables with their initialisers, in declaration order. -/
@@ -180,5 +236,19 @@ set_option maxHeartbeats 800000 in
     in the source body. -/
 def byteorderBEPutUint64Fn : Go.GoFunc :=
   Go.loweredProgFn internalByteorderLinkPkg internalByteorderLinkTypeTable internalByteorderLinkSigTable byteorderBEPutUint64Sig byteorderBEPutUint64Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `BEUint32` (byteorder.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
+    in the source body. -/
+def byteorderBEUint32Fn : Go.GoFunc :=
+  Go.loweredProgFn internalByteorderLinkPkg internalByteorderLinkTypeTable internalByteorderLinkSigTable byteorderBEUint32Sig byteorderBEUint32Surface (by decide +kernel)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 800000 in
+/-- `BEPutUint32` (byteorder.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
+    in the source body. -/
+def byteorderBEPutUint32Fn : Go.GoFunc :=
+  Go.loweredProgFn internalByteorderLinkPkg internalByteorderLinkTypeTable internalByteorderLinkSigTable byteorderBEPutUint32Sig byteorderBEPutUint32Surface (by decide +kernel)
 
 end Go.Phase1.Byteorder

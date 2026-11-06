@@ -395,6 +395,8 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("math/bits.RotateLeft64", Go.Phase1.Bits.bitsRotateLeft64Surface)
   , ("internal/byteorder.LEPutUint64", Go.Phase1.Byteorder.byteorderLEPutUint64Surface)
   , ("internal/byteorder.BEPutUint64", Go.Phase1.Byteorder.byteorderBEPutUint64Surface)
+  , ("internal/byteorder.BEUint32", Go.Phase1.Byteorder.byteorderBEUint32Surface)
+  , ("internal/byteorder.BEPutUint32", Go.Phase1.Byteorder.byteorderBEPutUint32Surface)
   ]
 
 def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
@@ -630,6 +632,8 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   , ("math/bits.RotateLeft64", Go.Phase1.Bits.bitsRotateLeft64Sig)
   , ("internal/byteorder.LEPutUint64", Go.Phase1.Byteorder.byteorderLEPutUint64Sig)
   , ("internal/byteorder.BEPutUint64", Go.Phase1.Byteorder.byteorderBEPutUint64Sig)
+  , ("internal/byteorder.BEUint32", Go.Phase1.Byteorder.byteorderBEUint32Sig)
+  , ("internal/byteorder.BEPutUint32", Go.Phase1.Byteorder.byteorderBEPutUint32Sig)
   ]
 
 def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=

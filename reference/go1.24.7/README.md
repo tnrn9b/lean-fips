@@ -80,10 +80,12 @@ go1.24.7 one above: the file is byte-identical across the two releases.
 
 Like `math/bits/bits.go`, it sits at its path below `GOROOT/src` and is
 marked `std = true` in the manifest. It is pinned whole; only
-`LEPutUint64`, which the edwards25519 field's `Element.bytes` calls, and
-`BEPutUint64`, which sha512's `checkSum` calls, are derived, each translated
-whole as a function of the package `byteorder` (`byteorder.LEPutUint64`,
-`byteorder.BEPutUint64`). The copy was taken from a go1.24.13 GOROOT after
+`LEPutUint64`, which the edwards25519 field's `Element.bytes` calls,
+`BEPutUint64`, which sha512's `checkSum` calls, and `BEUint32` and
+`BEPutUint32`, which the AES block functions and key expansion call, are
+derived, each translated whole as a function of the package `byteorder`
+(`byteorder.LEPutUint64`, `byteorder.BEPutUint64`, `byteorder.BEUint32`,
+`byteorder.BEPutUint32`). The copy was taken from a go1.24.13 GOROOT after
 checking that its sha256 is the go1.24.7 one above, read from the
 `go1.24.7` tag: the file is byte-identical across the two releases.
 
@@ -121,6 +123,24 @@ SHA-512 hashing path compiles are pinned too: `sha512/sha512.go` and
 forwarding package `fips140deps/byteorder`, not copied here but with its
 sha256 recorded above, as for `edwards25519/field`. Each was checked
 against the go1.24.7 toolchain's own copy and matches its recorded sha256.
+
+## aes/const.go
+
+    file     crypto/internal/fips140/aes/const.go
+    go       go1.24.7
+    sha256   1e425707426f310a093c92512a88c134f508801dae0326b1deea4c7e135fdf38
+
+The AES constants: the reduction polynomial `poly`, the round-constant
+powers `powx`, the two S-boxes `sbox0` and `sbox1`, and the eight 256-word
+encryption and decryption tables `te0` to `te3` and `td0` to `td3`. It
+holds no function, so it contributes no derived definition of its own; the
+tables are the package-level data the pinned `aes_generic.go` reads. It
+sits beside the other `aes/` files, which were taken from the same go1.24.7
+GOROOT; this copy was too, and matches that toolchain's own file. The
+AES block functions reach `BEUint32` and `BEPutUint32` through the
+forwarding package `crypto/internal/fips140deps/byteorder`, whose sha256 is
+recorded above and whose functions are one-statement calls of
+`internal/byteorder`'s, as for the other users of that package.
 
 ## Licence
 

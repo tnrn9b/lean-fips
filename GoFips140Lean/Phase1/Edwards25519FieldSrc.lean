@@ -1270,7 +1270,9 @@ set_option maxRecDepth 100000 in
 def edwards25519FieldLinkImports : Go.PkgTable :=
   [ ("byteorder", Go.extTabled Go.Phase1.Byteorder.internalByteorderLinkTypeTable
       [ Go.Phase1.Byteorder.byteorderLEPutUint64Sig
-      , Go.Phase1.Byteorder.byteorderBEPutUint64Sig ]
+      , Go.Phase1.Byteorder.byteorderBEPutUint64Sig
+      , Go.Phase1.Byteorder.byteorderBEUint32Sig
+      , Go.Phase1.Byteorder.byteorderBEPutUint32Sig ]
       (by decide))
   , ("subtle", Go.extTabled Go.Fips140.Subtle.Src.subtleLinkTypeTable
       [ Go.Fips140.Subtle.Src.compareSig

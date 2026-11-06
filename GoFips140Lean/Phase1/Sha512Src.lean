@@ -621,7 +621,9 @@ def sha512LinkImports : Go.PkgTable :=
       (by decide))
   , ("byteorder", Go.extTabled Go.Phase1.Byteorder.internalByteorderLinkTypeTable
       [ Go.Phase1.Byteorder.byteorderLEPutUint64Sig
-      , Go.Phase1.Byteorder.byteorderBEPutUint64Sig ]
+      , Go.Phase1.Byteorder.byteorderBEPutUint64Sig
+      , Go.Phase1.Byteorder.byteorderBEUint32Sig
+      , Go.Phase1.Byteorder.byteorderBEPutUint32Sig ]
       (by decide)) ]
   ++ Go.Phase2.Indicator.fips140Imports
 

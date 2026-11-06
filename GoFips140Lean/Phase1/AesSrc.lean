@@ -13,6 +13,8 @@
       sha256 3f7a470932a6f1e2bc9fa5f03be3a60f7c2edd557ec4a58ecb25fcab71b83ddc
     reference/go1.24.7/aes/aes_generic.go
       sha256 a33d0a61c315c185f168987c7a2f4035d78b1059e9981cf750b7bdf15f91af08
+    reference/go1.24.7/aes/const.go
+      sha256 1e425707426f310a093c92512a88c134f508801dae0326b1deea4c7e135fdf38
     reference/go1.24.7/aes/aes_noasm.go
       sha256 8647ca404ea9300cce387f7d5419367f8c801e7e0c9a8dd263eb1f069a9e8b24
     reference/go1.24.7/aes/cbc.go

@@ -167,6 +167,15 @@ name = "rotw"
 prefix = "rotw"
 
 [[file]]
+path = "reference/go1.24.7/aes/const.go"
+sha256 = "1e425707426f310a093c92512a88c134f508801dae0326b1deea4c7e135fdf38"
+package = "aes"
+out = "GoFips140Lean/Phase1/AesSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesSrc"
+lean_namespace = "Go.Phase1.Aes.Src"
+translate = []
+
+[[file]]
 path = "reference/go1.24.7/aes/aes_noasm.go"
 sha256 = "8647ca404ea9300cce387f7d5419367f8c801e7e0c9a8dd263eb1f069a9e8b24"
 package = "aes"
@@ -2390,7 +2399,7 @@ out = "GoFips140Lean/Phase1/ByteorderSrc.lean"
 lean_module = "GoFips140Lean.Phase1.ByteorderSrc"
 lean_namespace = "Go.Phase1.Byteorder"
 translate = []
-link = ["LEPutUint64", "BEPutUint64"]
+link = ["LEPutUint64", "BEPutUint64", "BEUint32", "BEPutUint32"]
 link_name = "byteorder"
 
 [[file.function]]
@@ -2400,3 +2409,11 @@ prefix = "byteorderLEPutUint64"
 [[file.function]]
 name = "BEPutUint64"
 prefix = "byteorderBEPutUint64"
+
+[[file.function]]
+name = "BEUint32"
+prefix = "byteorderBEUint32"
+
+[[file.function]]
+name = "BEPutUint32"
+prefix = "byteorderBEPutUint32"
