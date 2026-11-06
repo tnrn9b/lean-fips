@@ -3614,6 +3614,12 @@ def l5Body : List SStmt := fromExternal go "return cmp((*E)(p), (*F)(p))"
 -- compare equal.
 #guard lpRefusal sigL5 (fromExternal go "s := new(S2);\ns.es = append(s.es, (*E)(p), (*F)(p));\nreturn true")
   = some ("assign", "append to a slice whose element type lowering does not know")
+-- The spread form onto such a slice is refused too: the source cannot be
+-- checked against an element type lowering does not have. With the
+-- element type known (`s []error`), a `[]error` source is accepted.
+#guard lpRefusal sigL5 (fromExternal go "s := new(S2);\nt := new(S2);\ns.es = append(s.es, t.es...);\nreturn true")
+  = some ("assign", "append(s, xs...) to a slice whose element type lowering does not know")
+#guard (lp sigAp (fromExternal go "t := new(S2);\ns = append(s, t.es...);\nreturn true")).isOk
 -- An append to a slice whose element type lowering knows is still checked
 -- element by element (`s = append(s, x)` above).
 
@@ -3696,6 +3702,82 @@ def declRefusal1 (d : STypeDecl) : Option (String × String) := declRefusal [d]
 -- A declared type over a predeclared one, and a name that merely contains
 -- one, are fine.
 #guard declRefusal (fromExternal go_typedecl "type E int; type B int8; type uint8x [4]uint8") = none
+
+/-! ### A function, constant or variable declared under a predeclared name
+
+Go lets a package declare `func min(a, b int) int`, `func uint8(x int) int`,
+`const len = 7` or `var make = 9`, and then reads the name as the
+declaration throughout the package; lowering reads a call of `min` as the
+builtin and `uint8(n)` as the conversion, and `len` and `make` as the
+builtins, without consulting the package. So every package-level
+declaration named like a predeclared identifier (the type names, `true`,
+`false`, `iota`, `nil`, and the builtin functions) is refused by name
+where the tables are built: `sigTable`, `pkgOf` and `extTable` for a
+function, `pkgOf` for a constant or a variable, `typeTable` for a type.
+(Accepted, `m(5, 3)` below would run as `min2 5 3 = 3`; tools/goprobe-
+predeclared prints `m(5, 3) 2`, `k(300) 301` and `lm() 16`.) A method may
+carry such a name: it shadows nothing. -/
+
+/-- The refusal of a declaration of kind `k` under the predeclared name `n`. -/
+def redeclaredIdent (c k n : String) : Option (String × String) :=
+  some (c, s!"{k} {n}, which redeclares a predeclared identifier (lowering reads the name as the predeclared one)")
+
+/-- `sigTable ttN sigs`, as construct and detail. -/
+def sigRefusal (sigs : List SSig) : Option (String × String) :=
+  match sigTable ttN sigs with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+/-- `pkgOf ttN sigs ds`, as construct and detail. -/
+def pkgRefusal (sigs : List SSig) (ds : List SStmt) : Option (String × String) :=
+  match pkgOf ttN sigs ds with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+/-- `extTable ttN sigs`, as construct and detail. -/
+def extRefusal (sigs : List SSig) : Option (String × String) :=
+  match extTable ttN sigs with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+def sigMin : SSig := fromExternal go_sig "func min(a int, b int) int"
+def sigM : SSig := fromExternal go_sig "func m(a int, b int) int"
+def sigUint8 : SSig := fromExternal go_sig "func uint8(x int) int"
+def sigLenM : SSig := fromExternal go_sig "func (t T) len() int"
+
+-- `func min` and `func uint8`, in each table of a package's functions.
+#guard sigRefusal [sigMin, sigM] = redeclaredIdent "func" "func" "min"
+#guard pkgRefusal [sigMin, sigM] [] = redeclaredIdent "func" "func" "min"
+#guard extRefusal [sigMin, sigM] = redeclaredIdent "func" "func" "min"
+#guard sigRefusal [sigM, sigUint8] = redeclaredIdent "func" "func" "uint8"
+#guard pkgRefusal [sigM, sigUint8] [] = redeclaredIdent "func" "func" "uint8"
+#guard extRefusal [sigUint8] = redeclaredIdent "func" "func" "uint8"
+-- Each other kind of predeclared identifier as a function name.
+#guard sigRefusal [fromExternal go_sig "func true() int"] = redeclaredIdent "func" "func" "true"
+#guard sigRefusal [fromExternal go_sig "func nil() int"] = redeclaredIdent "func" "func" "nil"
+#guard sigRefusal [fromExternal go_sig "func iota() int"] = redeclaredIdent "func" "func" "iota"
+#guard sigRefusal [fromExternal go_sig "func error() int"] = redeclaredIdent "func" "func" "error"
+#guard sigRefusal [fromExternal go_sig "func recover() int"] = redeclaredIdent "func" "func" "recover"
+-- Without the offending signature, `m` is fine; a method named `len` is
+-- fine too.
+#guard sigRefusal [sigM, sigLenM] = none
+#guard pkgRefusal [sigM, sigLenM] [] = none
+-- A package constant, untyped and typed, and a package variable.
+#guard pkgRefusal [] [.constDecl "len" (.lit 7)] = redeclaredIdent "constDecl" "const" "len"
+#guard pkgRefusal [] [.constDecl "iota" (.lit 7)] = redeclaredIdent "constDecl" "const" "iota"
+#guard pkgRefusal [] [.typedConst "max" (.basic "int") (.lit 7)] = redeclaredIdent "constDecl" "const" "max"
+#guard pkgRefusal [] [.varInit "make" (.lit 9)] = redeclaredIdent "varInit" "var" "make"
+#guard pkgRefusal [] [.varInit "nil" (.lit 9)] = redeclaredIdent "varInit" "var" "nil"
+#guard pkgRefusal [] [.define ["copy"] [.lit 9]] = redeclaredIdent "varInit" "var" "copy"
+-- The same declarations under other names are judged as before (a plain
+-- constant is accepted; an integer package variable is refused as such).
+#guard pkgRefusal [] [.constDecl "seven" (.lit 7)] = none
+#guard pkgRefusal [] [.varInit "nine" (.lit 9)]
+  = some ("varInit", "the package variable nine (want `var nine = &T{…}` for a struct type T)")
+-- A type declared under a predeclared identifier that is not a type name.
+#guard declRefusal1 (fromExternal go_typedecl "type len int") = redeclaredIdent "defn" "type" "len"
+#guard declRefusal1 (fromExternal go_typedecl "type cap = int") = redeclaredIdent "alias" "type" "cap"
+#guard declRefusal1 (fromExternal go_typedecl "type nil int") = redeclaredIdent "defn" "type" "nil"
 
 /-! ### `p == nil` for a pointer, and `nil` against an integer -/
 

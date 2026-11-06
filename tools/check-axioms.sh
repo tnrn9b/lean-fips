@@ -3604,6 +3604,29 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      4df8e998... 2026-11-06: every package-level declaration
+#                   named like one of go1.24.7's predeclared identifiers is
+#                   refused by name (`predeclaredIdent`, `declNameOk`): the
+#                   22 type names, `true`, `false`, `iota`, `nil`, and the
+#                   builtins `append`, `cap`, `clear`, `close`, `complex`,
+#                   `copy`, `delete`, `imag`, `len`, `make`, `max`, `min`,
+#                   `new`, `panic`, `print`, `println`, `real`, `recover`.
+#                   A plain function so named is refused in `sigKey`, which
+#                   every table of a package's functions goes through
+#                   (`sigTableOf`, `resultTableOf`, `variadicOf`,
+#                   `extTableOf`); a constant or variable in
+#                   `pkgDeclsFrom`; a type in `typeTableFrom` (the 22 type
+#                   names keep their earlier refusal). A method may carry
+#                   such a name: it shadows nothing. Go lets a package
+#                   shadow a predeclared identifier, and lowering reads
+#                   `min(a, b)`, `uint8(n)`, `len`, `make` as the builtin or
+#                   conversion without consulting the package. The spread
+#                   `append(s, xs...)` onto a slice whose element type
+#                   lowering does not know is refused (`appendParts`), as
+#                   the one-by-one form is, so now every argument and every
+#                   appended element or source is checked against a type
+#                   lowering has, or the call or `append` is refused. Every
+#                   derived tree is unchanged. Before that:
 #   Lower.lean      cac619da... 2026-11-06: a call of a function whose
 #                   signature is not in the signature table is refused,
 #                   whatever its arguments (`checkArgs`; a method's already
@@ -3625,9 +3648,15 @@ check_declared() {
 #                   included (`retSlot`), accepts only the nil error,
 #                   `errors.New`, a returned `errOf`, or a name or place
 #                   lowering knows to be an `error`; and every argument and
-#                   every appended element is checked against a type
-#                   lowering has, or the call or `append` is refused. Every
-#                   derived tree is unchanged. Before that:
+#                   every element appended one by one is checked against a
+#                   type lowering has, or the call or `append` is refused
+#                   (the spread `append(s, xs...)` onto a slice of unknown
+#                   element type still passed, unchecked: Go requires `xs`
+#                   to be assignable to `s`'s type, so no new value entered
+#                   an `error` that way). A package function, constant or
+#                   variable named like a predeclared identifier (`func
+#                   min`) was still accepted, and a call of it read as the
+#                   builtin. Every derived tree is unchanged. Before that:
 #   Lower.lean      2864ca05... 2026-11-06: `nonErrorArg` clears only a bool (a
 #                   comparison, `true`, `false`), `len`, `cap`, and a
 #                   PARAMETER, or a slice expression of one, whose type as
@@ -3967,7 +3996,7 @@ TRUSTED_SHA256=(
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "5344529cc3526978ed32d32f8a90eae142bebce8752818508129e32b0d6c0dbc  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "cac619dafa4b5273bc78472fad90ad57d56195ed9d216094d5112641f50025d9  GoFips140Lean/Go/Lower.lean"
+  "4df8e9985470654cac425b85c0399928e3c17a0df1a2cbeec4834920b5735c64  GoFips140Lean/Go/Lower.lean"
   "5b017c0a2c0b48eaa4c567b261ea67bdd404679f450c2c288c6b9a7f3ff8958a  GoFips140Lean/Go/Syntax.lean"
 )
 

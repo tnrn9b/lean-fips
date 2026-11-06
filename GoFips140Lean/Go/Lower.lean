@@ -614,11 +614,32 @@ def predeclaredTypeName (n : String) : Bool :=
    "float32", "float64", "complex64", "complex128",
    "any", "comparable"].contains n
 
+/-- The predeclared identifiers of go1.24.7's universe block: the type
+    names (`predeclaredTypeName`), the constants `true`, `false`, `iota`
+    and `nil`, and the builtin functions. A package-level declaration under
+    any of them shadows the predeclared meaning throughout the package;
+    lowering reads such a name as the predeclared type, constant or builtin
+    without consulting the package, so every such declaration is refused by
+    name (`declNameOk`). -/
+def predeclaredIdent (n : String) : Bool :=
+  predeclaredTypeName n ||
+  ["true", "false", "iota", "nil",
+   "append", "cap", "clear", "close", "complex", "copy", "delete", "imag", "len",
+   "make", "max", "min", "new", "panic", "print", "println", "real", "recover"].contains n
+
+/-- A package-level declaration of kind `kind` (`func`, `var`, `const`,
+    `type`) may not be named `n` when `n` is a predeclared identifier. -/
+def declNameOk (c kind n : String) : Except Refusal Unit :=
+  if predeclaredIdent n then
+    refuse c s!"{kind} {n}, which redeclares a predeclared identifier (lowering reads the name as the predeclared one)"
+  else .ok ()
+
 /-- The table for a declaration list from position `ds` on, each name with
     its resolved type. `all` is the whole list, which names may refer to. A
     declaration whose name is a predeclared type name
-    (`predeclaredTypeName`) is refused: lowering would keep reading the
-    name as the predeclared type, and Go reads it as the declaration. -/
+    (`predeclaredTypeName`), or any other predeclared identifier
+    (`declNameOk`), is refused: lowering would keep reading the name as the
+    predeclared one, and Go reads it as the declaration. -/
 def typeTableFrom (all : List STypeDecl) : List STypeDecl → Except Refusal TypeTable
   | [] => .ok []
   | d :: ds => do
@@ -627,8 +648,10 @@ def typeTableFrom (all : List STypeDecl) : List STypeDecl → Except Refusal Typ
         | .alias n t => ("alias", n, t)
       if predeclaredTypeName n then
         refuse c s!"type {n}, which redeclares a predeclared type name (lowering reads the name as the predeclared type)"
-      else if (declOf ds n).isSome then refuse c s!"type {n} declared more than once"
-      else return (n, ← resolveDecl all typeFuel t) :: (← typeTableFrom all ds)
+      else do
+        declNameOk c "type" n
+        if (declOf ds n).isSome then refuse c s!"type {n} declared more than once"
+        else return (n, ← resolveDecl all typeFuel t) :: (← typeTableFrom all ds)
 
 /-- The names in scope in a function body: the parameters, each with its
     surface type, and the locals declared so far, each with its declared
@@ -3350,7 +3373,11 @@ def appendParts (tt : TypeTable) (st : SigTable) (sc : Scope) (c : String) (spre
               let src' ← fexpr tt sc1 src
               match et with
               | some u => sliceOk tt sc1 c (some (.slice u)) src'
-              | none => pure ()
+              | none =>
+                  -- The element type is unknown, so the source cannot be
+                  -- checked against it (`sliceOk`): refused, as the
+                  -- element-by-element form is.
+                  refuse c "append(s, xs...) to a slice whose element type lowering does not know"
               return (pre, sc1, fun p => GoStmt.appendSpread p s' src', et)
           | _ => refuse c "append(s, xs...) with other than one argument after the slice"
         else do
@@ -4415,10 +4442,15 @@ def sigParams (sig : SSig) : List SParam :=
   | none => sig.params
 
 /-- How `Program` keys a function: its name, or `"S.M"` for a method on `*S`
-    or `S`. -/
+    or `S`. A plain function named like a predeclared identifier is refused
+    (`declNameOk`): Go lets `func min(…)` shadow the builtin throughout the
+    package, and lowering would still read a call of it as the builtin. A
+    method may carry such a name (it shadows nothing; `s.len()` is never
+    read as the builtin). Every table of a package's functions (`sigTableOf`,
+    `resultTableOf`, `variadicOf`, `extTableOf`) goes through this key. -/
 def sigKey (sig : SSig) : Except Refusal String :=
   match sig.recv with
-  | none => .ok sig.name
+  | none => do declNameOk "func" "func" sig.name; pure sig.name
   | some (_, .ptr (.named none s)) | some (_, .named none s) => .ok s!"{s}.{sig.name}"
   | some _ => refuse "recv" s!"the receiver of {sig.name} (want T or *T for a type T)"
 
@@ -4454,8 +4486,9 @@ def extTableOf (tt : TypeTable) : List SSig → Except Refusal (List (String × 
           -- to the slice parameter without packing them.
           if sig.variadic then return rest
           else do
+            let k ← sigKey sig
             let (ps, _) ← params tt sig.params
-            return (sig.name, (ps.map Prod.snd, ← resolveAll tt (sigResults sig))) :: rest
+            return (k, (ps.map Prod.snd, ← resolveAll tt (sigResults sig))) :: rest
 
 /-- The result table of a list of signatures, keyed as `Program` keys them. -/
 def resultTableOf : List SSig → Except Refusal (List (String × List SType))
@@ -4564,22 +4597,26 @@ def pkgVar (tt : TypeTable) (sc : Scope) (pk : Pkg) (x : String) (e : SExpr) :
   | .composite (some (.array n t)) elems => pkgTable tt sc pk x (.array n t) elems
   | _ => refuse "varInit" s!"the package variable {x} (want `var {x} = &T\{…}` for a struct type T)"
 
-/-- `pk` with the package declarations `ds` added, in order. -/
+/-- `pk` with the package declarations `ds` added, in order. A constant or
+    variable named like a predeclared identifier is refused first
+    (`declNameOk`), as a function or type so named is. -/
 def pkgDeclsFrom (tt : TypeTable) : Pkg → List SStmt → Except Refusal Pkg
   | pk, [] => .ok pk
   | pk, d :: ds => do
       let sc : Scope := { params := [], locals := [], pkg := pk }
       let pk' ← match d with
         | .constDecl x e => do
+            declNameOk "constDecl" "const" x
             nameOk tt sc "constDecl" x
             match ← foldConst x sc.constVals e with
             | .ofNat k => pure { pk with consts := (x, k, none) :: pk.consts }
             | k => refuse "constDecl" s!"the constant {x} is negative ({k})"
         | .typedConst x t e => do
+            declNameOk "constDecl" "const" x
             let sc' ← typedConstStep tt sc x t e
             pure sc'.pkg
-        | .varInit x e => pkgVar tt sc pk x e
-        | .define [x] [e] => pkgVar tt sc pk x e
+        | .varInit x e => do declNameOk "varInit" "var" x; pkgVar tt sc pk x e
+        | .define [x] [e] => do declNameOk "varInit" "var" x; pkgVar tt sc pk x e
         | _ =>
             refuse "pkgDecl"
               "a package declaration other than `const x = e`, `const x T = e` or `var x = &T{…}`"
