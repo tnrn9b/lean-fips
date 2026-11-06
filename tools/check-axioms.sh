@@ -3604,6 +3604,30 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      cac619da... 2026-11-06: a call of a function whose
+#                   signature is not in the signature table is refused,
+#                   whatever its arguments (`checkArgs`; a method's already
+#                   was, by `methodKey`), and so is an `append` to a slice
+#                   whose element type lowering does not know
+#                   (`appendParts`). `nonErrorArg`, `nonErrorType` and
+#                   `builtinScalar` are gone: no argument's translation
+#                   tells it apart from a typed error, since `(*T)(p)`
+#                   lowers to the bare `p`. A type declared under one of
+#                   Go's predeclared type names (`bool`, `byte`, `rune`,
+#                   `string`, `error`, `int`, `int8`..`int64`, `uint`,
+#                   `uint8`..`uint64`, `uintptr`, `float32`, `float64`,
+#                   `complex64`, `complex128`, `any`, `comparable`) is
+#                   refused by name when the type table is built
+#                   (`typeTableFrom`, `predeclaredTypeName`), since
+#                   `resolve` and `resolveDecl` read such a name as the
+#                   predeclared type. With the earlier entries: every place
+#                   that gives a value the type `error`, a returned result
+#                   included (`retSlot`), accepts only the nil error,
+#                   `errors.New`, a returned `errOf`, or a name or place
+#                   lowering knows to be an `error`; and every argument and
+#                   every appended element is checked against a type
+#                   lowering has, or the call or `append` is refused. Every
+#                   derived tree is unchanged. Before that:
 #   Lower.lean      2864ca05... 2026-11-06: `nonErrorArg` clears only a bool (a
 #                   comparison, `true`, `false`), `len`, `cap`, and a
 #                   PARAMETER, or a slice expression of one, whose type as
@@ -3612,15 +3636,15 @@ check_declared() {
 #                   (`nonErrorType`, `builtinScalar`). No local is cleared,
 #                   since a local's scope type may be rebuilt from a
 #                   resolved type, and no declared type is, even over a
-#                   predeclared one. So a call whose signature is not in the
-#                   signature table, and an `append` to a slice of unknown
-#                   element type, take nothing that could be an `error` of a
-#                   declared type. With the earlier entries: every place
-#                   that gives a value the type `error`, a returned result
-#                   included (`retSlot`), accepts only the nil error,
-#                   `errors.New`, a returned `errOf`, or a name or place
-#                   lowering knows to be an `error`. Every derived tree is
-#                   unchanged. Before that:
+#                   predeclared one. But a pointer conversion `(*T)(p)` is
+#                   lowered to the bare `p` (`ptrConv`), so `(*E)(p)`, `p` a
+#                   `*int` parameter, was cleared though `*E` may implement
+#                   `error`: a call whose signature is not in the signature
+#                   table, and an `append` to a slice of unknown element
+#                   type, could still take a typed error that way. And a
+#                   type declared under a predeclared name (`type int8 int`)
+#                   was accepted, and the name read as the predeclared
+#                   type. Every derived tree is unchanged. Before that:
 #   Lower.lean      f82f169f... 2026-11-06: the routes into an `error` that
 #                   `errOk` did not cover are checked: tuple `=` and a `:=`
 #                   redeclaring a block name from a call with several
@@ -3943,7 +3967,7 @@ TRUSTED_SHA256=(
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "5344529cc3526978ed32d32f8a90eae142bebce8752818508129e32b0d6c0dbc  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "2864ca0502437c567b4b5ff2c6b146e0b1b84f9e5da81fc4b1955d59ce23649d  GoFips140Lean/Go/Lower.lean"
+  "cac619dafa4b5273bc78472fad90ad57d56195ed9d216094d5112641f50025d9  GoFips140Lean/Go/Lower.lean"
   "5b017c0a2c0b48eaa4c567b261ea67bdd404679f450c2c288c6b9a7f3ff8958a  GoFips140Lean/Go/Syntax.lean"
 )
 

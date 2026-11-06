@@ -602,15 +602,32 @@ end
     (fiat's deepest is a struct of a named array of `uint64`, four steps). -/
 def typeFuel : Nat := 256
 
+/-- The type names of Go's universe block. A package may declare a type of
+    one of these names, which then shadows the predeclared type throughout
+    the package; `resolve` and `resolveDecl` read a basic name as the
+    predeclared type without consulting the table, so such a declaration is
+    refused (`typeTableFrom`) rather than silently ignored. -/
+def predeclaredTypeName (n : String) : Bool :=
+  ["bool", "byte", "rune", "string", "error",
+   "int", "int8", "int16", "int32", "int64",
+   "uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+   "float32", "float64", "complex64", "complex128",
+   "any", "comparable"].contains n
+
 /-- The table for a declaration list from position `ds` on, each name with
-    its resolved type. `all` is the whole list, which names may refer to. -/
+    its resolved type. `all` is the whole list, which names may refer to. A
+    declaration whose name is a predeclared type name
+    (`predeclaredTypeName`) is refused: lowering would keep reading the
+    name as the predeclared type, and Go reads it as the declaration. -/
 def typeTableFrom (all : List STypeDecl) : List STypeDecl → Except Refusal TypeTable
   | [] => .ok []
   | d :: ds => do
       let (c, n, t) := match d with
         | .defn n t => ("defn", n, t)
         | .alias n t => ("alias", n, t)
-      if (declOf ds n).isSome then refuse c s!"type {n} declared more than once"
+      if predeclaredTypeName n then
+        refuse c s!"type {n}, which redeclares a predeclared type name (lowering reads the name as the predeclared type)"
+      else if (declOf ds n).isSome then refuse c s!"type {n} declared more than once"
       else return (n, ← resolveDecl all typeFuel t) :: (← typeTableFrom all ds)
 
 /-- The names in scope in a function body: the parameters, each with its
@@ -2036,59 +2053,17 @@ def argsErrOk (tt : TypeTable) (sc : Scope) (c : String) :
       argsErrOk tt sc c ts gs
   | _, _ => .ok ()
 
-/-- Is the surface type, as written, a predeclared type other than
-    `error` (`bool`, `uint` or one of the eight basic types)? -/
-def builtinScalar : SType → Bool
-  | .basic n => (basicType? n).isSome || n == "uint" || n == "bool"
-  | .named none n => (basicType? n).isSome || n == "uint" || n == "bool"
-  | _ => false
-
-/-- Is the surface type, as written, one whose values can never be an
-    `error`'s dynamic value: a predeclared non-error type, an array or a
-    slice of one, or a pointer to one of those? None of these has methods.
-    A declared type has its own method set, so it is not, even when its
-    underlying type is one of these. -/
-def nonErrorType : SType → Bool
-  | .array _ u | .slice u => builtinScalar u
-  | .ptr (.array _ u) | .ptr (.slice u) => builtinScalar u
-  | .ptr u => builtinScalar u
-  | t => builtinScalar t
-
-/-- Is the translated argument a value that can never be passed where an
-    `error` is wanted, as far as lowering can tell? Only:
-    * a bool (a comparison, `true`, `false`), or an `int` from `len` or `cap`;
-    * a PARAMETER whose declared type, as the signature writes it, is a
-      `nonErrorType`, or a slice expression of one.
-    A parameter's type in the scope is its signature's syntax, never one
-    rebuilt from a resolved type; a local's may be rebuilt (a range value, a
-    `:=` from a call or a slice), and a rebuilt type has lost its declared
-    name, so no local is cleared. A conversion is not cleared either, since
-    `T(x)` for a declared integer type `T` is lowered as a conversion to the
-    underlying type. -/
-def nonErrorArg (sc : Scope) : GoExpr → Bool
-  | .var x => declaredParam x
-  | .slice (.var x) _ _ => declaredParam x
-  | .boolLit _ | .len _ | .cap _ => true
-  | .bin op _ _ =>
-      match op with
-      | .eq | .ne | .lt | .le | .gt | .ge => true
-      | _ => false
-  | _ => false
-where
-  /-- A parameter declared with a `nonErrorType`. -/
-  declaredParam (x : String) : Bool :=
-    match sc.params.lookup x with
-    | some t => nonErrorType t
-    | none => false
-
 /-- The arguments of a call of the package's function `k` against its
-    parameter types (from the signature table), when it has them: in a
-    program, the slice arguments and the arguments that are a field's value
-    or address (`argsSliceOk`, `argsPtrOk`); always, the arguments passed
-    where an `error` is wanted (`argsErrOk`). Without the signature, the
-    parameters' types are unknown, so any of them may be an `error`: every
-    argument must then be one that can never be an `error` (`nonErrorArg`),
-    and the call is refused otherwise. -/
+    parameter types (from the signature table): in a program, the slice
+    arguments and the arguments that are a field's value or address
+    (`argsSliceOk`, `argsPtrOk`); always, the arguments passed where an
+    `error` is wanted (`argsErrOk`). Without the signature, the parameters'
+    types are unknown, so any of them may be an `error`, and the call is
+    refused whatever its arguments: a pointer conversion lowers to its bare
+    operand, and a local's type may be rebuilt from a resolved one, so no
+    argument form can be told apart from a typed error by its translation
+    alone. (A method whose signature is missing is refused earlier, by
+    `methodKey`.) -/
 def checkArgs (tt : TypeTable) (sc : Scope) (st : SigTable) (c k : String)
     (gs : List GoExpr) : Except Refusal Unit :=
   match st.lookup k with
@@ -2098,9 +2073,7 @@ def checkArgs (tt : TypeTable) (sc : Scope) (st : SigTable) (c k : String)
         argsSliceOk tt sc c ts gs
         argsPtrOk tt sc c k ts gs
       else .ok ()
-  | none =>
-      if gs.all (nonErrorArg sc) then .ok ()
-      else refuse c s!"a call of {k}, whose signature is not in the signature table, with an argument lowering cannot tell is not passed where an error is wanted"
+  | none => refuse c s!"a call of {k}, whose signature is not in the signature table"
 
 /-- The function a call `p.F(…)` names in another package (`PkgTable`):
     its qualified name `p.F` and how a caller sees it, when `p` is a package
@@ -3388,10 +3361,10 @@ def appendParts (tt : TypeTable) (st : SigTable) (sc : Scope) (c : String) (spre
                 elemsErrOk tt sc1 c t xs
                 pure xs
             | none =>
-                -- The element type is unknown, so it may be `error`: each
-                -- element must be one that can never be an `error`.
-                if xs.all (nonErrorArg sc1) then pure xs
-                else refuse c "append to a slice whose element type lowering does not know, of an element lowering cannot tell is not an error"
+                -- The element type is unknown, so it may be `error`, and no
+                -- element's translation tells it apart from a typed error
+                -- (a pointer conversion lowers to its bare operand): refused.
+                refuse c "append to a slice whose element type lowering does not know"
           return (pre, sc1, fun p => GoStmt.appendTo p s' xs, et)
 
 /-- `liftTarget` over a list of targets, left to right. -/

@@ -16,7 +16,12 @@
 //   - `p == nil` and `nil != p` computed inside the program (isNil, notNil);
 //   - two typed errors compared (cmp): E(5) and F(5), of different dynamic
 //     types, are not equal, which is why lowering refuses to carry a typed
-//     error into an `error` as a bare integer.
+//     error into an `error` as a bare integer;
+//   - two pointer conversions of one *int compared as errors (l5, l6): *E
+//     and *F are different dynamic types, so they are not equal, which is
+//     why a call whose signature lowering lacks is refused outright (a
+//     pointer conversion lowers to its bare operand), and why so is an
+//     append to a slice whose element type lowering lacks (l7).
 //
 // Run: cd tools/goprobe-nil && go run .
 // Last run: go1.24.7 darwin/arm64, 2026-11-06 (GOTOOLCHAIN=local). The values
@@ -80,7 +85,30 @@ type F int
 
 func (e F) Error() string { return "F" }
 
+// l5 and l6 pass pointer conversions of a *int to cmp: *E and *F each
+// implement error (their method sets include E.Error and F.Error), and the
+// two dynamic types differ, so the errors are not equal even when both
+// pointers are one. Lowering translates (*E)(p) to the bare p, so it cannot
+// tell such an argument from one that is never an error; a call whose
+// signature it does not have is refused outright.
+func l5(p *int) bool { return cmp((*E)(p), (*F)(p)) }
+
+func l6(p *int, q *int) bool { return cmp((*E)(p), (*F)(q)) }
+
+// S2 holds a slice of errors; l7 appends the same two pointer conversions
+// to it through a field and compares the elements. Lowering does not know a
+// field's element type, so an append to it is refused rather than cleared.
+type S2 struct{ es []error }
+
+func l7(p *int) bool {
+	s := new(S2)
+	s.es = append(s.es, (*E)(p), (*F)(p))
+	return s.es[0] == s.es[1]
+}
+
 func main() {
+	x := 7
+	fmt.Printf("l5(&x) %v; l6(&x, &x) %v; l7(&x) %v\n", l5(&x), l6(&x, &x), l7(&x))
 	for _, n := range []int{5, 1} {
 		fmt.Printf("isNil(%d) %v; notNil(%d) %v\n", n, isNil(n), n, notNil(n))
 	}

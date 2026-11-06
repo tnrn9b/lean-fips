@@ -3358,7 +3358,7 @@ namespace NilErr
 
 /-- `nerr`'s types. -/
 def declsN : List STypeDecl :=
-  fromExternal go_typedecl "type T struct { x int }; type E int; type F int; type S struct { err error; n int }; type ES []int"
+  fromExternal go_typedecl "type T struct { x int }; type E int; type F int; type S struct { err error; n int }; type ES []int; type S2 struct { es []error }"
 #guard (typeTable declsN).isOk
 def ttN : TypeTable := typeTabled declsN (by decide)
 
@@ -3380,12 +3380,13 @@ def sigAp : SSig := fromExternal go_sig "func ap(s []error, n int) bool"
 def sigL2 : SSig := fromExternal go_sig "func l2(xs []E, ys []F) bool"
 def sigL3 : SSig := fromExternal go_sig "func l3(es ES) bool"
 def sigL4 : SSig := fromExternal go_sig "func l4(n int, b []byte) bool"
+def sigL5 : SSig := fromExternal go_sig "func l5(p *int) bool"
 
 /-- `nerr`'s signatures (`h`, `u`, `e1`, `p1`, `cmp`, `k` and `l` for the
     trees and the refusals). -/
 def sigsN : List SSig :=
   [sigF, sigG, sigH, sigU, sigE1, sigP1, sigIsNil, sigNotNil, sigCmp, sigK, sigL, sigGE, sigGF, sigVV, sigAp,
-   sigL2, sigL3, sigL4]
+   sigL2, sigL3, sigL4, sigL5]
 #guard (sigTable ttN sigsN).isOk
 def stN : SigTable := sigTabled ttN sigsN (by decide)
 #guard (pkgOf ttN sigsN []).isOk
@@ -3550,12 +3551,17 @@ is checked as an assignment is. -/
 /-! ### A call whose signature lowering does not have
 
 With the signature table missing the callee, its parameters' types are
-unknown and any of them may be an `error`, so the call is refused unless
-every argument is one that can never be an `error` (a name of a predeclared
-non-error type, a bool, a slice). -/
+unknown and any of them may be an `error`, so the call is refused, whatever
+its arguments. No argument's translation tells it apart from a typed error:
+a pointer conversion `(*E)(p)` lowers to the bare `p`, a declared `E(x)` to
+the same conversion as `int(x)`, and a local's type may be rebuilt from the
+resolved type, which reads `E` as `int`. (A method whose signature is
+missing was already refused, by `methodKey`.) Every shipped harness builds
+the signature table from the same list as the package's results table, so
+no library tree is affected. -/
 
 /-- `nerr`'s signature table without `cmp`, `g` and `u`. -/
-def sigsPart : List SSig := [sigL, sigIsNil, sigL2, sigL3, sigL4]
+def sigsPart : List SSig := [sigL, sigIsNil, sigL2, sigL3, sigL4, sigL5]
 #guard (sigTable ttN sigsPart).isOk
 def stPart : SigTable := sigTabled ttN sigsPart (by decide)
 
@@ -3563,25 +3569,57 @@ def stPart : SigTable := sigTabled ttN sigsPart (by decide)
 def lpPart (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
   Go.lowerProgFn pkN ttN stPart sig body
 
+/-- The refusal of a call whose signature is missing. -/
+def unknownCall (k : String) : String :=
+  s!"a call of {k}, whose signature is not in the signature table"
+
 -- Two typed errors passed to `cmp`, whose signature is missing: refused.
 -- (Accepted, `cmp(E(5), F(5))` would compare the integers and give `true`;
 -- go1.24.7 gives `false`.)
 #guard (match lpPart sigL (fromExternal go "x := E(n);\ny := F(n);\nreturn cmp(x, y)") with
-  | .error r => (r.construct, r.detail) ==
-      ("call", "a call of cmp, whose signature is not in the signature table, with an argument lowering cannot tell is not passed where an error is wanted")
+  | .error r => (r.construct, r.detail) == ("call", unknownCall "cmp")
   | .ok _ => false)
--- An `int` parameter passed to `g`, whose signature is missing: accepted.
-#guard (lpPart sigL (fromExternal go "k := g(n);\nreturn k == 0")).isOk
+-- An `int` parameter passed to `g`, whose signature is missing: refused
+-- too. (This call was accepted while arguments of a written predeclared
+-- type were cleared; the rule now refuses the call by its callee alone.)
+#guard (match lpPart sigL (fromExternal go "k := g(n);\nreturn k == 0") with
+  | .error r => (r.construct, r.detail) == ("call", unknownCall "g")
+  | .ok _ => false)
+-- A call with no arguments at all is refused too: the callee is unknown.
+#guard (match lpPart sigL (fromExternal go "k := g();\nreturn k == 0") with
+  | .error r => (r.construct, r.detail) == ("call", unknownCall "g")
+  | .ok _ => false)
+-- As a statement.
+#guard (match lpPart sigL (fromExternal go "u(n);\nreturn true") with
+  | .error r => (r.construct, r.detail) == ("exprStmt", unknownCall "u")
+  | .ok _ => false)
+-- With the signature, the same calls are accepted.
+#guard (lp sigL (fromExternal go "k := g(n);\nreturn k == 0")).isOk
+#guard (lp sigL (fromExternal go "u(n);\nreturn true")).isOk
 
-/-- The refusal of a call whose signature is missing. -/
-def unknownCall (k : String) : String :=
-  s!"a call of {k}, whose signature is not in the signature table, with an argument lowering cannot tell is not passed where an error is wanted"
+-- Two pointer conversions of one `*int` parameter passed to `cmp`. `*E` and
+-- `*F` implement `error`, and `(*E)(p)` lowers to the bare `p`. Without
+-- `cmp`'s signature the call is refused by its callee; with it, `errOk`
+-- refuses `p` where an `error` is wanted. (Accepted, the two pointers would
+-- compare equal and give `true`; tools/goprobe-nil prints `l5(&x) false`.)
+def l5Body : List SStmt := fromExternal go "return cmp((*E)(p), (*F)(p))"
+#guard (match lpPart sigL5 l5Body with
+  | .error r => (r.construct, r.detail) == ("call", unknownCall "cmp")
+  | .ok _ => false)
+#guard lpRefusal sigL5 l5Body = some ("call", notKnownError)
+-- The same two conversions appended to a slice held in a field: lowering
+-- does not know a field's element type, so the append is refused (it was
+-- cleared while a parameter of a written predeclared type was). The
+-- probe's `l7(&x)` is `false`; carried as bare pointers the elements would
+-- compare equal.
+#guard lpRefusal sigL5 (fromExternal go "s := new(S2);\ns.es = append(s.es, (*E)(p), (*F)(p));\nreturn true")
+  = some ("assign", "append to a slice whose element type lowering does not know")
+-- An append to a slice whose element type lowering knows is still checked
+-- element by element (`s = append(s, x)` above).
 
--- Only a parameter declared with a predeclared non-error type (or an array,
--- slice or pointer of one) is cleared, by its declaration as written. A
--- range value has a type lowering rebuilt from the resolved type, which
--- reads `E` as `int`: values of `E` and `F` ranged over, from array
--- literals or from `[]E` and `[]F` parameters, are refused. (Accepted,
+-- Values of `E` and `F` ranged over, from array literals or from `[]E` and
+-- `[]F` parameters, passed to `cmp`: refused with the full table by
+-- `errOk`, and without `cmp`'s signature by the callee. (Accepted,
 -- `cmp(e, f)` would compare the integers and give `true`; go1.24.7 gives
 -- `false`.)
 #guard lpRefusal sigL (fromExternal go "r := false;\nfor _, e := range [1]E{E(n)} {\n    for _, f := range [1]F{F(n)} {\n        r = cmp(e, f)\n    }\n};\nreturn r") = some ("call", notKnownError)
@@ -3592,16 +3630,72 @@ def unknownCall (k : String) : String :=
   | .error r => (r.construct, r.detail) == ("call", unknownCall "cmp")
   | .ok _ => false)
 -- A slice of a parameter of a declared slice type (`ES`, which may have an
--- `Error` method) is not cleared either.
+-- `Error` method).
 #guard (match lpPart sigL3 (fromExternal go "return cmp(es[:], es[:])") with
   | .error r => (r.construct, r.detail) == ("call", unknownCall "cmp")
   | .ok _ => false)
--- A local, even one of a predeclared type, is not cleared; a `[]byte`
--- parameter and a slice of it are.
+-- A local of a predeclared type, and a parameter of one: both calls are
+-- refused by their callee. (The second was accepted while a parameter of a
+-- written predeclared type was cleared.)
 #guard (match lpPart sigL4 (fromExternal go "k := n;\nj := g(k);\nreturn j == 0") with
   | .error r => (r.construct, r.detail) == ("call", unknownCall "g")
   | .ok _ => false)
-#guard (lpPart sigL4 (fromExternal go "j := u(n);\nk := len(b[1:]);\nreturn j == k")).isOk
+#guard (match lpPart sigL4 (fromExternal go "j := u(n);\nk := len(b[1:]);\nreturn j == k") with
+  | .error r => (r.construct, r.detail) == ("call", unknownCall "u")
+  | .ok _ => false)
+#guard (lp sigL4 (fromExternal go "j := u(n);\nk := len(b[1:]);\nreturn j == k")).isOk
+
+/-! ### A type declared under a predeclared name
+
+Go lets a package declare `type int8 int`, and then reads `int8` as that
+declaration throughout the package; lowering reads a basic type name as the
+predeclared type without consulting the table, so such a declaration is
+refused by name when the type table is built, for every type name of Go's
+universe block. (Accepted, `func w(a int8) int8 { return a + 100 }` would
+give `w(100)` as the 8-bit `-56`; tools/goprobe-predeclared prints
+`w(100) 200`.) -/
+
+/-- The refusal of a type declared under the predeclared name `n`. -/
+def redeclared (c n : String) : Option (String × String) :=
+  some (c, s!"type {n}, which redeclares a predeclared type name (lowering reads the name as the predeclared type)")
+
+/-- `typeTable` on declarations, as construct and detail. -/
+def declRefusal (ds : List STypeDecl) : Option (String × String) :=
+  match typeTable ds with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+/-- `declRefusal` on one declaration. -/
+def declRefusal1 (d : STypeDecl) : Option (String × String) := declRefusal [d]
+
+#guard declRefusal1 (fromExternal go_typedecl "type int8 int") = redeclared "defn" "int8"
+#guard declRefusal (fromExternal go_typedecl "type T struct { x int }; type int8 int") = redeclared "defn" "int8"
+#guard declRefusal1 (fromExternal go_typedecl "type bool int") = redeclared "defn" "bool"
+#guard declRefusal1 (fromExternal go_typedecl "type byte int") = redeclared "defn" "byte"
+#guard declRefusal1 (fromExternal go_typedecl "type rune int") = redeclared "defn" "rune"
+#guard declRefusal1 (fromExternal go_typedecl "type string int") = redeclared "defn" "string"
+#guard declRefusal1 (fromExternal go_typedecl "type error int") = redeclared "defn" "error"
+#guard declRefusal1 (fromExternal go_typedecl "type int int") = redeclared "defn" "int"
+#guard declRefusal1 (fromExternal go_typedecl "type int16 int") = redeclared "defn" "int16"
+#guard declRefusal1 (fromExternal go_typedecl "type int32 int") = redeclared "defn" "int32"
+#guard declRefusal1 (fromExternal go_typedecl "type int64 int") = redeclared "defn" "int64"
+#guard declRefusal1 (fromExternal go_typedecl "type uint int") = redeclared "defn" "uint"
+#guard declRefusal1 (fromExternal go_typedecl "type uint8 int") = redeclared "defn" "uint8"
+#guard declRefusal1 (fromExternal go_typedecl "type uint16 int") = redeclared "defn" "uint16"
+#guard declRefusal1 (fromExternal go_typedecl "type uint32 int") = redeclared "defn" "uint32"
+#guard declRefusal1 (fromExternal go_typedecl "type uint64 int") = redeclared "defn" "uint64"
+#guard declRefusal1 (fromExternal go_typedecl "type uintptr int") = redeclared "defn" "uintptr"
+#guard declRefusal1 (fromExternal go_typedecl "type float32 int") = redeclared "defn" "float32"
+#guard declRefusal1 (fromExternal go_typedecl "type float64 int") = redeclared "defn" "float64"
+#guard declRefusal1 (fromExternal go_typedecl "type complex64 int") = redeclared "defn" "complex64"
+#guard declRefusal1 (fromExternal go_typedecl "type complex128 int") = redeclared "defn" "complex128"
+#guard declRefusal1 (fromExternal go_typedecl "type any int") = redeclared "defn" "any"
+#guard declRefusal1 (fromExternal go_typedecl "type comparable int") = redeclared "defn" "comparable"
+-- An alias under a predeclared name is refused the same way.
+#guard declRefusal1 (fromExternal go_typedecl "type byte = uint8") = redeclared "alias" "byte"
+-- A declared type over a predeclared one, and a name that merely contains
+-- one, are fine.
+#guard declRefusal (fromExternal go_typedecl "type E int; type B int8; type uint8x [4]uint8") = none
 
 /-! ### `p == nil` for a pointer, and `nil` against an integer -/
 
