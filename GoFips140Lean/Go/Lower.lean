@@ -1439,10 +1439,13 @@ def keyedErrOk (tt : TypeTable) (sc : Scope) :
     against `nilPtr` (the evaluator gives `nilPtr == nilPtr` true and a
     pointer to a location never equal to it). Compared with a value whose
     type lowering knows to be an integer type or `bool`, which Go refuses,
-    it is refused. Anything else is unchanged. -/
+    it is refused, and so is `nil == nil` (or `!=`), which Go refuses too.
+    Anything else is unchanged. -/
 def nilCmp (tt : TypeTable) (sc : Scope) (op : String) (l r : GoExpr) :
     Except Refusal (GoExpr × GoExpr) :=
   if !(op == "==" || op == "!=") then .ok (l, r)
+  else if isNil l && isNil r then
+    refuse "binop" s!"nil {op} nil (Go refuses it: the operator is not defined on untyped nil)"
   else
     let other : Option GoExpr :=
       if isNil r then some l else if isNil l then some r else none
@@ -2014,17 +2017,62 @@ def valuePtrOk (tt : TypeTable) (sc : Scope) (c : String) :
       | none => .ok ()
   | _, _ => .ok ()
 
-/-- `errOk` for call arguments against the parameter types. -/
+/-- `errOk` on each value of a list given the type `t`. -/
+def elemsErrOk (tt : TypeTable) (sc : Scope) (c : String) (t : GoType) :
+    List GoExpr → Except Refusal Unit
+  | [] => .ok ()
+  | g :: gs => do errOk tt sc c t g; elemsErrOk tt sc c t gs
+
+/-- `errOk` for call arguments against the parameter types. A variadic
+    call's trailing arguments, which `callArgsP` packs into one slice
+    literal, are checked one by one against the element type. -/
 def argsErrOk (tt : TypeTable) (sc : Scope) (c : String) :
     List GoType → List GoExpr → Except Refusal Unit
-  | t :: ts, g :: gs => do errOk tt sc c t g; argsErrOk tt sc c ts gs
+  | t :: ts, g :: gs => do
+      errOk tt sc c t g
+      match t, g with
+      | .slice u, .sliceLit _ rs => elemsErrOk tt sc c u rs
+      | _, _ => pure ()
+      argsErrOk tt sc c ts gs
   | _, _ => .ok ()
+
+/-- Is the surface type one whose values can never be an `error`'s dynamic
+    value: a predeclared type other than `error`, an array or a slice type
+    (none has methods), or a pointer to such a type? A declared type, or a
+    pointer to one, may have an `Error` method, so it is not. -/
+def nonErrorType : SType → Bool
+  | .basic _ => true
+  | .named none n => (basicType? n).isSome || n == "uint" || n == "bool"
+  | .array _ _ | .slice _ => true
+  | .ptr t => nonErrorType t
+  | _ => false
+
+/-- Is the translated argument a value that can never be passed where an
+    `error` is wanted, as far as lowering can tell: a name declared with a
+    `nonErrorType`, a bool (a comparison, `true`, `false`), an `int` from
+    `len` or `cap`, or a slice built in place. A conversion is not, since
+    `T(x)` for a declared integer type `T` is lowered as a conversion to the
+    underlying type, which looks the same. -/
+def nonErrorArg (sc : Scope) : GoExpr → Bool
+  | .var x =>
+      match sc.find x with
+      | some (some t) => nonErrorType t
+      | _ => false
+  | .boolLit _ | .len _ | .cap _ | .slice _ _ _ | .makeSlice _ _ | .sliceLit _ _ => true
+  | .bin op _ _ =>
+      match op with
+      | .eq | .ne | .lt | .le | .gt | .ge => true
+      | _ => false
+  | _ => false
 
 /-- The arguments of a call of the package's function `k` against its
     parameter types (from the signature table), when it has them: in a
     program, the slice arguments and the arguments that are a field's value
     or address (`argsSliceOk`, `argsPtrOk`); always, the arguments passed
-    where an `error` is wanted (`argsErrOk`). -/
+    where an `error` is wanted (`argsErrOk`). Without the signature, the
+    parameters' types are unknown, so any of them may be an `error`: every
+    argument must then be one that can never be an `error` (`nonErrorArg`),
+    and the call is refused otherwise. -/
 def checkArgs (tt : TypeTable) (sc : Scope) (st : SigTable) (c k : String)
     (gs : List GoExpr) : Except Refusal Unit :=
   match st.lookup k with
@@ -2034,7 +2082,9 @@ def checkArgs (tt : TypeTable) (sc : Scope) (st : SigTable) (c k : String)
         argsSliceOk tt sc c ts gs
         argsPtrOk tt sc c k ts gs
       else .ok ()
-  | none => .ok ()
+  | none =>
+      if gs.all (nonErrorArg sc) then .ok ()
+      else refuse c s!"a call of {k}, whose signature is not in the signature table, with an argument lowering cannot tell is not passed where an error is wanted"
 
 /-- The function a call `p.F(…)` names in another package (`PkgTable`):
     its qualified name `p.F` and how a caller sees it, when `p` is a package
@@ -2730,6 +2780,7 @@ def rangeOperand (tt : TypeTable) (st : SigTable) (sc : Scope) (e : SExpr) :
           else do
             let (pre, sc1, vals) ← liftIfList tt st sc (elems.map (·.2))
             let gs ← typedLits "forRange" g (← fexprs tt sc1 vals)
+            elemsErrOk tt sc1 "forRange" g gs
             let (tmp, sc2) := sc1.fresh ty
             return (pre ++ GoStmt.varDecl tmp (.array n g) :: storesAt tmp 0 gs, sc2, .var tmp,
               some g)
@@ -3072,7 +3123,8 @@ def unpackDefine (tt : TypeTable) (tmp : String) :
       let v := GoExpr.load (.fld (.var tmp) (resField i))
       if x == "_" then unpackDefine tt tmp sc xs ts (i + 1)
       else if sc.inBlock x then do
-        let (p, _) ← target tt sc (.ident x)
+        let (p, pt) ← target tt sc (.ident x)
+        errOkOpt tt sc "define" pt v
         let g := match p with
           | .var y => GoStmt.assign y v
           | p => .store p v
@@ -3092,7 +3144,8 @@ def unpackAssign (tt : TypeTable) (sc : Scope) (tmp : String) :
   | .ident "_" :: ls, i => unpackAssign tt sc tmp ls (i + 1)
   | l :: ls, i => do
       let v := GoExpr.load (.fld (.var tmp) (resField i))
-      let (p, _) ← target tt sc l
+      let (p, pt) ← target tt sc l
+      errOkOpt tt sc "assign" pt v
       let g := match p with
         | .var y => GoStmt.assign y v
         | p => .store p v
@@ -3314,8 +3367,15 @@ def appendParts (tt : TypeTable) (st : SigTable) (sc : Scope) (c : String) (spre
         else do
           let xs ← fexprs tt sc1 rest
           let xs ← match et with
-            | some t => typedLits c t xs
-            | none => pure xs
+            | some t => do
+                let xs ← typedLits c t xs
+                elemsErrOk tt sc1 c t xs
+                pure xs
+            | none =>
+                -- The element type is unknown, so it may be `error`: each
+                -- element must be one that can never be an `error`.
+                if xs.all (nonErrorArg sc1) then pure xs
+                else refuse c "append to a slice whose element type lowering does not know, of an element lowering cannot tell is not an error"
           return (pre, sc1, fun p => GoStmt.appendTo p s' xs, et)
 
 /-- `liftTarget` over a list of targets, left to right. -/

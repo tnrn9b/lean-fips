@@ -266,14 +266,15 @@ discovering them.
   `Tests/Rejection.lean` is the parse-level corpus. The later sections list
   the known over-refusals, places where Go gives a meaning and the model
   gives none.
-- **The Go↔Lean correspondence is trusted at the seven pinned files under
+- **The Go↔Lean correspondence is trusted at the eight pinned files under
   `Go/`**: `Prelude.lean` (types, conversions, assumptions A1-A5: 64-bit
   `int`, wrapping signed arithmetic, arithmetic/logical `>>`, conversions,
   `/` and `%`), `Semantics.lean` (the evaluator, its operator records and
   shift rules), `Value.lean` (values, the store, frames and the heap),
   `Bits.lean` (the `math/bits` built-ins, which Gate/Bits.lean proves equal
   to the lowered Go source, so they are about Go's source and not its
-  compiled intrinsics), `Analysis.lean`, `Program.lean` and `Lower.lean`.
+  compiled intrinsics), `Analysis.lean`, `Program.lean`, `Lower.lean` and
+  `Syntax.lean`.
   The harness steps outside them, such as nistec's `loadState`, are checked
   by `#guard`s, and values taken from Go (package variables) are checked
   through translated functions. Prelude declares no operator, and
@@ -4898,7 +4899,7 @@ although only `b < p` is used; the generic theorem needs one operand below
 
 ### What they rest on
 
-* The evaluator (Go/Semantics.lean) and the seven pinned files under
+* The evaluator (Go/Semantics.lean) and the eight pinned files under
   GoFips140Lean/Go/, whose sha256 the gate checks.
 * The Prelude's conversion rules (Go/Prelude.lean).
 

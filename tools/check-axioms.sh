@@ -3604,19 +3604,42 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
-#   Lower.lean      a38b587d... 2026-11-06: every place that gives a value the
-#                   type `error` other than a returned result (a call
-#                   argument, of this package or another, a typed `var`, an
-#                   assignment, a `:=` to a name of the block, a struct
-#                   field, keyed or positional) accepts only the nil error,
+#   Lower.lean      f82f169f... 2026-11-06: the routes into an `error` that
+#                   `errOk` did not cover are checked: tuple `=` and a `:=`
+#                   redeclaring a block name from a call with several
+#                   results (`unpackAssign`, `unpackDefine`), a variadic
+#                   call's trailing arguments one by one (`argsErrOk`),
+#                   `append` elements, and the elements of an array literal
+#                   ranged over (`rangeOperand`). A call whose signature is
+#                   not in the signature table, whose parameters may be
+#                   `error`s, is refused unless every argument can never be
+#                   an `error` (`nonErrorArg`: a name of a predeclared
+#                   non-error, array, slice or pointer-to-such type, a bool,
+#                   `len`, `cap`, a slice built in place), and so is an
+#                   `append` to a slice whose element type lowering does not
+#                   know, of any other element. So every place that gives a
+#                   value the type `error`, a returned result included
+#                   (`retSlot`), now accepts only the nil error,
+#                   `errors.New`, a returned `errOf`, or a name or place
+#                   lowering knows to be an `error`. `nil == nil` and
+#                   `nil != nil` are refused (`nilCmp`). Every derived tree
+#                   is unchanged. Before that:
+#   Lower.lean      a38b587d... 2026-11-06: `errOk` refuses, where a value is
+#                   given the type `error`, anything but the nil error,
 #                   `errors.New`, or a name or place lowering knows to be an
-#                   `error` (`errOk`): a value of a declared non-error type
-#                   or an integer type reached the `error` as the bare
-#                   integer before, so two errors of different dynamic types
-#                   compared equal. `p == nil` and `p != nil`, `p` known to
-#                   be a pointer, compare against `nilPtr` (`nilCmp`); `nil`
-#                   against a value known to be an integer or a `bool` is
-#                   refused. Every derived tree is unchanged. Before that:
+#                   `error`, at these places: a call argument of this
+#                   package when its signature is known, of another
+#                   package, a typed `var`, `=` to a name, field or element
+#                   (one, two or more targets), a `:=` redeclaring a block
+#                   name from values, and a struct field, keyed or
+#                   positional. It did not cover a call whose signature is
+#                   unknown, tuple `=` and `:=` from a call with several
+#                   results, variadic trailing arguments, `append` elements
+#                   or the elements of an array literal ranged over.
+#                   `p == nil` and `p != nil`, `p` known to be a pointer,
+#                   compare against `nilPtr` (`nilCmp`); `nil` against a
+#                   value known to be an integer or a `bool` is refused.
+#                   Every derived tree is unchanged. Before that:
 #   Lower.lean      1242d782... 2026-11-06: each returned result is checked
 #                   against its result type (`retSlot`, in `retValues`,
 #                   `retOne` and a guarded return): `nil` where a pointer is
@@ -3904,7 +3927,7 @@ TRUSTED_SHA256=(
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "5344529cc3526978ed32d32f8a90eae142bebce8752818508129e32b0d6c0dbc  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "a38b587d670029dbf3c416c858a7127c62609b3aad50287cd349d7327b1d84c1  GoFips140Lean/Go/Lower.lean"
+  "f82f169fc901ef12256215e8a67e7fd9194c1a6c0cfb60a5ab0f135a5c965364  GoFips140Lean/Go/Lower.lean"
   "5b017c0a2c0b48eaa4c567b261ea67bdd404679f450c2c288c6b9a7f3ff8958a  GoFips140Lean/Go/Syntax.lean"
 )
 

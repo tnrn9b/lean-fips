@@ -367,7 +367,7 @@ theorem literal_lower_eq :
 -- `&e.x` on `e : *S` is the address of the field through the pointer, and
 -- `&x` of a local is the local's address.
 theorem addrField_lower_eq :
-    Go.lowerFn tt [] sigM
+    Go.lowerFn tt [("g", [.ptr (.array 4 .uint64), .ptr .uint64])] sigM
         [ .varDecl "z" (.basic "uint64")
         , .exprStmt (.call (.ident "g") [.addrOf (.sel (.ident "e") "x"), .addrOf (.ident "z")])
         , .ret [.ident "e"] ]
@@ -380,7 +380,7 @@ theorem addrField_lower_eq :
 -- A pointer conversion `(*B)(&e.x)` between types with one underlying type
 -- is erased: `B` and `A` are both `[4]uint64`.
 theorem ptrConv_lower_eq :
-    Go.lowerFn tt [] sigM
+    Go.lowerFn tt [("g", [.ptr (.array 4 .uint64)])] sigM
         [ .exprStmt (.call (.ident "g")
             [.call (.deref (.ident "B")) [.addrOf (.sel (.ident "t") "x")]])
         , .ret [.ident "e"] ]
@@ -408,7 +408,7 @@ theorem tuple_lower_eq :
 
 -- `f(args)` as a statement is a call of `f`.
 theorem call_lower_eq :
-    Go.lowerFn tt [] sigF [.exprStmt (.call (.ident "g") [.ident "out1", .ident "c"])]
+    Go.lowerFn tt [("g", [.ptr (.array 4 .uint64), .uint64])] sigF [.exprStmt (.call (.ident "g") [.ident "out1", .ident "c"])]
       = .ok { params := paramsF, body := [.call "g" [.var "out1", .var "c"]] } := by
   rfl
 
@@ -426,6 +426,14 @@ def fnRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
   | .error r => some (r.construct, r.detail)
   | .ok _ => none
 
+/-- `fnRefusal` with the signature table `st`, for a body that calls a
+    function `g` whose signature lowering must have (a call whose signature
+    is unknown is refused unless no argument could be an `error`). -/
+def fnRefusalIn (st : SigTable) (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match Go.lowerFn tt st sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
 /-! ### Refusals, one per reason -/
 
 -- A user call in expression position: `lowerFn` knows no package and lifts
@@ -438,9 +446,9 @@ def fnRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 -- A loop whose body makes a call and takes the address of the variable its
 -- bound reads: the call could move the bound through it. Without the
 -- address the call cannot reach the bound's variable, and the loop lowers.
-#guard fnRefusal sigF [.forCount "i" (.ident "c") [.exprStmt (.call (.ident "g") [.addrOf (.ident "c")])]]
+#guard fnRefusalIn [("g", [.ptr .uint64])] sigF [.forCount "i" (.ident "c") [.exprStmt (.call (.ident "g") [.addrOf (.ident "c")])]]
   = some ("forCount", "a loop body that makes a call or writes through a pointer and takes the address of a variable its bound reads")
-#guard fnRefusal sigF [.forCount "i" (.ident "c") [.exprStmt (.call (.ident "g") [.ident "out1"])]]
+#guard fnRefusalIn [("g", [.ptr (.array 4 .uint64)])] sigF [.forCount "i" (.ident "c") [.exprStmt (.call (.ident "g") [.ident "out1"])]]
   = none
 -- A type outside the table: in the signature, and in a declaration.
 #guard fnRefusal { sigF with params := [{ names := ["p"], ty := .ptr (.named (some "nistec") "P") }] } []
@@ -463,7 +471,7 @@ def fnRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 #guard fnRefusal sigM [.varDecl "z" (.basic "uint64"), .ret [.addrOf (.ident "z")]]
   = some ("ret", "the address of a local (it would outlive the call)")
 -- An addressed name declared twice, which the evaluator refuses.
-#guard fnRefusal sigF
+#guard fnRefusalIn [("g", [.ptr .uint64])] sigF
     [ .varDecl "z" (.basic "uint64"), .exprStmt (.call (.ident "g") [.addrOf (.ident "z")])
     , .varDecl "z" (.basic "uint64") ]
   = some ("func", "a name whose address is taken is declared more than once, or two parameters share a name")
@@ -591,7 +599,7 @@ theorem slice_lower_eq :
 
 -- `&v.f` of a local struct is the field's address in place.
 theorem localStruct_lower_eq :
-    Go.lowerFn tt [] sigL
+    Go.lowerFn tt [("g", [.ptr (.array 4 .uint64)])] sigL
         [ .varDecl "v" (.named none "S")
         , .exprStmt (.call (.ident "g") [.addrOf (.sel (.ident "v") "x")]) ]
       = .ok { params := paramsL,
@@ -601,7 +609,7 @@ theorem localStruct_lower_eq :
 
 -- The `(*[4]uint64)(e)` spelling of a pointer conversion is erased too.
 theorem ptrConvType_lower_eq :
-    Go.lowerFn tt [] sigM
+    Go.lowerFn tt [("g", [.ptr (.array 4 .uint64)])] sigM
         [ .exprStmt (.call (.ident "g")
             [.call (.typeExpr (.ptr (.array 4 (.basic "uint64"))))
               [.addrOf (.sel (.ident "t") "x")]])
@@ -1138,7 +1146,10 @@ def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 
 -- A loop whose body takes its counter's address: a call could change the
 -- counter through it. The evaluator's own check refuses it too.
-#guard lpRefusal sigNeg (fromExternal go "for i := 0; i < 4; i++ { g(&i) }; return v")
+#guard (match Go.lowerProgFn pkE ttE (stE ++ [("g", [.ptr .int])]) sigNeg
+    (fromExternal go "for i := 0; i < 4; i++ { g(&i) }; return v") with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none)
   = some ("forCount", "a loop body that takes the address of its counter")
 #guard loopBoundSafe "i" (.conv .int (.lit 4)) [.call "g" [.addr (.var "i")]] = false
 #guard loopBoundSafe "i" (.conv .int (.lit 4)) [.call "g" [.addr (.var "t")]] = true
@@ -3362,10 +3373,15 @@ def sigNotNil : SSig := fromExternal go_sig "func notNil(n int) bool"
 def sigCmp : SSig := fromExternal go_sig "func cmp(a error, b error) bool"
 def sigK : SSig := fromExternal go_sig "func k(n int) bool"
 def sigL : SSig := fromExternal go_sig "func l(n int) bool"
+def sigGE : SSig := fromExternal go_sig "func gE(n int) (E, int)"
+def sigGF : SSig := fromExternal go_sig "func gF(n int) (F, int)"
+def sigVV : SSig := fromExternal go_sig "func vv(es ...error) bool"
+def sigAp : SSig := fromExternal go_sig "func ap(s []error, n int) bool"
 
 /-- `nerr`'s signatures (`h`, `u`, `e1`, `p1`, `cmp`, `k` and `l` for the
     trees and the refusals). -/
-def sigsN : List SSig := [sigF, sigG, sigH, sigU, sigE1, sigP1, sigIsNil, sigNotNil, sigCmp, sigK, sigL]
+def sigsN : List SSig :=
+  [sigF, sigG, sigH, sigU, sigE1, sigP1, sigIsNil, sigNotNil, sigCmp, sigK, sigL, sigGE, sigGF, sigVV, sigAp]
 #guard (sigTable ttN sigsN).isOk
 def stN : SigTable := sigTabled ttN sigsN (by decide)
 #guard (pkgOf ttN sigsN []).isOk
@@ -3496,6 +3512,62 @@ def notKnownError : String :=
 #guard (lp sigCmp (fromExternal go "return a == b")).isOk
 #guard (lp sigL (fromExternal go "e := e1(n);\nreturn cmp(e, nil)")).isOk
 #guard (lp sigL (fromExternal go "s := S{err: nil, n: 1};\nreturn true")).isOk
+
+/-! ### Refusals: the other routes into an `error`
+
+Tuple assignment and `:=` redeclaration from a call with several results,
+a variadic call's trailing arguments, `append` elements and the elements of
+an array literal ranged over each give a value the type `error`, and each
+is checked as an assignment is. -/
+
+-- Tuple `=` into `error` variables and into an `error` field, and `:=`
+-- redeclaring an `error` variable of the block, from results of type `E`.
+#guard lpRefusal sigL (fromExternal go "var e, f error;\nvar k int;\ne, k = gE(n);\nf, k = gF(n);\nreturn e == f")
+  = some ("assign", notKnownError)
+#guard lpRefusal sigL (fromExternal go "var s S;\nvar k int;\ns.err, k = gE(n);\nreturn true")
+  = some ("assign", notKnownError)
+#guard lpRefusal sigL (fromExternal go "var e error;\ne, k := gE(n);\nreturn k == 0")
+  = some ("define", notKnownError)
+-- Variadic `...error` trailing arguments of types `E` and `F`; `nil` passes.
+#guard lpRefusal sigL (fromExternal go "x := E(n);\ny := F(n);\nreturn vv(x, y)") = some ("call", notKnownError)
+#guard (lp sigL (fromExternal go "return vv(nil, nil)")).isOk
+-- An element of type `E` appended to a `[]error`; `nil` passes.
+#guard lpRefusal sigAp (fromExternal go "x := E(n);\ns = append(s, x);\nreturn true") = some ("assign", notKnownError)
+#guard (lp sigAp (fromExternal go "s = append(s, nil);\nreturn true")).isOk
+-- The elements of a `[2]error` literal ranged over.
+#guard lpRefusal sigL (fromExternal go "x := E(n);\ny := F(n);\nr := false;\nfor _, e := range [2]error{x, y} {\n    r = cmp(e, e)\n};\nreturn r")
+  = some ("forRange", notKnownError)
+-- `nil == nil` and `nil != nil` (not Go).
+#guard lpRefusal sigL (fromExternal go "return nil == nil")
+  = some ("binop", "nil == nil (Go refuses it: the operator is not defined on untyped nil)")
+#guard lpRefusal sigL (fromExternal go "return nil != nil")
+  = some ("binop", "nil != nil (Go refuses it: the operator is not defined on untyped nil)")
+
+/-! ### A call whose signature lowering does not have
+
+With the signature table missing the callee, its parameters' types are
+unknown and any of them may be an `error`, so the call is refused unless
+every argument is one that can never be an `error` (a name of a predeclared
+non-error type, a bool, a slice). -/
+
+/-- `nerr`'s signature table without `cmp`, `g` and `u`. -/
+def sigsPart : List SSig := [sigL, sigIsNil]
+#guard (sigTable ttN sigsPart).isOk
+def stPart : SigTable := sigTabled ttN sigsPart (by decide)
+
+/-- `lowerProgFn` in `nerr` with the partial signature table. -/
+def lpPart (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerProgFn pkN ttN stPart sig body
+
+-- Two typed errors passed to `cmp`, whose signature is missing: refused.
+-- (Accepted, `cmp(E(5), F(5))` would compare the integers and give `true`;
+-- go1.24.7 gives `false`.)
+#guard (match lpPart sigL (fromExternal go "x := E(n);\ny := F(n);\nreturn cmp(x, y)") with
+  | .error r => (r.construct, r.detail) ==
+      ("call", "a call of cmp, whose signature is not in the signature table, with an argument lowering cannot tell is not passed where an error is wanted")
+  | .ok _ => false)
+-- An `int` parameter passed to `g`, whose signature is missing: accepted.
+#guard (lpPart sigL (fromExternal go "k := g(n);\nreturn k == 0")).isOk
 
 /-! ### `p == nil` for a pointer, and `nil` against an integer -/
 
