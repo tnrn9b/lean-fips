@@ -22,7 +22,8 @@
 //     that one is present but not stressed. The last three, int_to_u64,
 //     u64_to_u8 and u8_to_u64, are check4, at their boundary values, and
 //     the twelfth, u8_to_int, is check5. The ten int8 conversions are
-//     check6, with int8's operators and shifts.
+//     check6, with int8's operators and shifts. u32_to_u8 (uint8(x) and
+//     byte(x) of a uint32) is check7, alone and after shifts by 8, 16, 24.
 //
 // The cases that matter most are the ones where Lean DISAGREES with Go: a shift
 // at or beyond the operand width. Lean's `>>>` reduces the count modulo the
@@ -38,7 +39,11 @@
 // "fix" the probe into a program that no longer tests anything.
 //
 // Run: cd tools/goprobe-shift && go run .
-// Last run: go1.24.7 linux/amd64, 2026-10-30, the whole program, including
+// Last run: go1.24.7 darwin/arm64, 2026-11-05 (GOTOOLCHAIN=local), the
+// whole program, for check7 (uint32 to uint8, alone and shifted), whose
+// values are pinned by Tests/Prelude.lean and Tests/SemanticsExpr.lean;
+// check7 has been run on that platform only. Before that:
+// go1.24.7 linux/amd64, 2026-10-30, the whole program, including
 // check3 (A1 sizes and A5) and check4 (int_to_u64, u64_to_u8, u8_to_u64),
 // whose values are pinned by Tests/Prelude.lean. check4 was also run on
 // go1.24.13 darwin/arm64 (2026-10-30, GOTOOLCHAIN=local), with the same
@@ -115,6 +120,23 @@ func main() {
 	check4()
 	check5()
 	check6()
+	check7()
+}
+
+// check7 probes the conversion Prelude added for the AES block cipher:
+// uint32 to uint8 (truncation to the low byte), alone (`uint8(s3)`) and
+// after a right shift (`uint8(s0>>24)`, `byte(v >> 24)`), as the rounds and
+// byteorder.BEPutUint32 use it. Variables, not constants, so nothing is
+// folded at compile time.
+func check7() {
+	fmt.Println("-- round 7: uint32->uint8 --")
+	for _, x := range []uint32{0, 0x100, 0x00102030, 0xa1b2c3d4, 0xffffffff} {
+		fmt.Printf("uint8(uint32(%#x)) = %#x\n", x, uint8(x))
+		fmt.Printf("byte(uint32(%#x)) = %#x\n", x, byte(x))
+		fmt.Printf("uint8(uint32(%#x) >> 8) = %#x\n", x, uint8(x>>8))
+		fmt.Printf("uint8(uint32(%#x) >> 16) = %#x\n", x, uint8(x>>16))
+		fmt.Printf("byte(uint32(%#x) >> 24) = %#x\n", x, byte(x>>24))
+	}
 }
 
 // check6 probes int8: every operator at -128, -1, 0, 1 and 127 (each pair;

@@ -98,9 +98,37 @@ def byteEqBody : GoExpr :=
   = some (GoValue.u8 0xff)
 #guard evalExpr { st0 with env := [("v", .u8 255)] } (.conv .uint64 (.var "v"))
   = some (GoValue.u64 255)
--- Their neighbours stay outside the fragment: `uint32(int)` and `uint8(uint32)`.
+-- Their neighbours stay outside the fragment: `uint32(int)` and `uint8(int32)`.
 #guard evalExpr { st0 with env := [("v", .i64 (-1))] } (.conv .uint32 (.var "v")) = none
-#guard evalExpr { st0 with env := [("v", .u32 5)] } (.conv .uint8 (.var "v")) = none
+#guard evalExpr { st0 with env := [("v", .i32 5)] } (.conv .uint8 (.var "v")) = none
+-- RE-PINNED on 2026-11-05, when Prelude gained `u32_to_u8` (for the AES
+-- block cipher): `uint8(uint32)` was the second neighbour above, `none`,
+-- until then; `uint8(int32)` took its place there.
+--
+-- Go `uint8(x)` and `byte(x)` for `x : uint32`, the low byte, alone and
+-- after a right shift, at the values tools/goprobe-shift's check7 printed
+-- on go1.24.7 darwin/arm64: `uint8(s3)` and `uint8(s0>>24)` in the rounds,
+-- `byte(v >> 24)` in byteorder.BEPutUint32.
+#guard evalExpr { st0 with env := [("v", .u32 0x00102030)] } (.conv .uint8 (.var "v"))
+  = some (GoValue.u8 0x30)
+#guard evalExpr { st0 with env := [("v", .u32 0xffffffff)] } (.conv .byte (.var "v"))
+  = some (GoValue.u8 0xff)
+#guard evalExpr { st0 with env := [("v", .u32 0x100)] } (.conv .uint8 (.var "v"))
+  = some (GoValue.u8 0)
+#guard evalExpr st0 (.conv .uint8 (.bin .shr (.conv .uint32 (.lit 0xa1b2c3d4)) (.lit 24)))
+  = some (GoValue.u8 0xa1)
+#guard evalExpr st0 (.conv .byte (.bin .shr (.conv .uint32 (.lit 0xa1b2c3d4)) (.lit 24)))
+  = some (GoValue.u8 0xa1)
+#guard evalExpr st0 (.conv .uint8 (.bin .shr (.conv .uint32 (.lit 0xa1b2c3d4)) (.lit 16)))
+  = some (GoValue.u8 0xb2)
+#guard evalExpr st0 (.conv .uint8 (.bin .shr (.conv .uint32 (.lit 0xa1b2c3d4)) (.lit 8)))
+  = some (GoValue.u8 0xc3)
+#guard evalExpr st0 (.conv .uint8 (.conv .uint32 (.lit 0xa1b2c3d4)))
+  = some (GoValue.u8 0xd4)
+#guard evalExpr { st0 with env := [("v", .u32 0x00102030)] }
+    (.conv .byte (.bin .shr (.var "v") (.lit 24))) = some (GoValue.u8 0)
+#guard Go.convVal .uint8 (.u32 0xffffffff) = some (.u8 0xff)
+#guard Go.convVal .byte (.u32 0x00102030) = some (.u8 0x30)
 
 -- Clause 2: the sibling operand types the literal, on either side, at each
 -- width. `a : uint32 = 5`, `b : uint8 = 1`, `px : int32 = 5`, `i1 : int64 = 1`.
@@ -404,7 +432,6 @@ def byteEqBody : GoExpr :=
 
 -- Pairs Prelude does NOT define are `none`, so the trusted surface cannot be
 -- extended by accident here.
-#guard evalExpr stV (.conv .uint8 (.var "a")) = none    -- uint8(uint32) narrowing
 #guard evalExpr stV (.conv .uint32 (.var "c")) = none   -- uint32(uint64)
 #guard evalExpr stV (.conv .int32 (.var "a")) = none    -- int32(uint32)
 -- RE-PINNED on 2026-10-30, when Prelude gained `u64_to_u8`, `int_to_u64` and
@@ -414,6 +441,9 @@ def byteEqBody : GoExpr :=
 #guard evalExpr stV (.conv .uint64 (.var "ni"))                          -- uint64(int64)
   = some (GoValue.u64 18446744073709551608)
 #guard evalExpr stV (.conv .uint64 (.var "b")) = some (GoValue.u64 1)   -- uint64(uint8)
+-- RE-PINNED on 2026-11-05, when Prelude gained `u32_to_u8` (for the AES
+-- block cipher): `uint8(uint32)` was `none` here until then.
+#guard evalExpr stV (.conv .uint8 (.var "a")) = some (GoValue.u8 5)     -- uint8(uint32)
 #guard evalExpr stV (.conv .int (.var "flag")) = none
 #guard evalExpr stV (.conv .int (.var "s")) = none
 #guard evalExpr stV (.conv (.slice .byte) (.var "a")) = none

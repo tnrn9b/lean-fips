@@ -85,3 +85,25 @@ linux/amd64, and on go1.24.13 darwin/arm64 (see its "Last run" line). -/
 #guard Go.u8_to_int 127 = 127
 #guard Go.u8_to_int 128 = 128
 #guard Go.u8_to_int 255 = 255
+
+/-! ## (A4): the conversion added for the AES block cipher
+
+Go `uint8(x)` (and `byte(x)`) for `x : uint32`: truncation to the low byte.
+Each value is what `tools/goprobe-shift`'s check7 printed on go1.24.7
+darwin/arm64 (see its "Last run" line), the shifted forms as the shift of
+the word first, then the conversion. -/
+
+#guard Go.u32_to_u8 0 = 0
+#guard Go.u32_to_u8 0x100 = 0
+#guard Go.u32_to_u8 0x00102030 = 0x30
+#guard Go.u32_to_u8 0xa1b2c3d4 = 0xd4
+#guard Go.u32_to_u8 0xffffffff = 0xff
+-- `uint8(x >> 8)`, `uint8(x >> 16)` and `byte(x >> 24)`.
+#guard Go.u32_to_u8 ((0x100 : Go.uint32) >>> 8) = 0x1
+#guard Go.u32_to_u8 ((0x00102030 : Go.uint32) >>> 8) = 0x20
+#guard Go.u32_to_u8 ((0x00102030 : Go.uint32) >>> 16) = 0x10
+#guard Go.u32_to_u8 ((0x00102030 : Go.uint32) >>> 24) = 0
+#guard Go.u32_to_u8 ((0xa1b2c3d4 : Go.uint32) >>> 8) = 0xc3
+#guard Go.u32_to_u8 ((0xa1b2c3d4 : Go.uint32) >>> 16) = 0xb2
+#guard Go.u32_to_u8 ((0xa1b2c3d4 : Go.uint32) >>> 24) = 0xa1
+#guard Go.u32_to_u8 ((0xffffffff : Go.uint32) >>> 24) = 0xff

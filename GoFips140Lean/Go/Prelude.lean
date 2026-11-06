@@ -7,13 +7,14 @@
   Lean's notation happening to agree with Go's.
 
   The rules are checked empirically by tools/goprobe-shift. Platforms
-  actually probed: every case in the probe (including every case behind (A5)
+  actually probed: every case in the probe but check7 (including every case behind (A5)
   and the three conversions added later) has been run on go1.24.7
   linux/amd64. Those were also run on go1.24.13 darwin/arm64, with the same
-  values. Nothing has been re-run on darwin-arm64 at go1.24.7; the earlier
-  darwin-arm64 runs were on other Go releases (see the probe's "Last run"
-  line). The probe does not cover every case of A1-A4; its header says which
-  it does.
+  values. The earlier darwin-arm64 runs were on other Go releases (see the
+  probe's "Last run" line). On 2026-11-05 the whole program was run on
+  go1.24.7 darwin/arm64, for check7 (`u32_to_u8`, added then), which has
+  been run on that platform only. The probe does not cover every case of
+  A1-A4; its header says which it does.
 
   TRUSTED ASSUMPTIONS
   (A1) Target is a 64-bit platform, so Go `int` and `uint` are 64 bits.
@@ -28,7 +29,7 @@
        operands; Lean's `>>>` on IntN/UIntN agrees.
   (A4) Conversions between integer types truncate or extend according to the
        SOURCE type's signedness, then reinterpret into the target.
-       Twenty-two conversions are named below. Three (`int_to_u64`, `u64_to_u8`,
+       Twenty-three conversions are named below. Three (`int_to_u64`, `u64_to_u8`,
        `u8_to_u64`) were added on 2026-10-30 for the nistec fiat code
        (`Select`, `ToBytes`, `FromBytes`); tools/goprobe-shift tests each at
        its boundary values, and was run on go1.24.7 linux/amd64 and on
@@ -47,6 +48,13 @@
        (A3) and (A5): every operator at each pair of -128, -1, 0, 1, 127,
        `-128 / -1 = -128` and `-128 % -1 = 0` included, and shifts by 0,
        1, 7 and 8.
+       The twenty-third, `u32_to_u8` (Go `uint8(x)` and `byte(x)` of a
+       `uint32`, the low byte), was added on 2026-11-05 for the AES block
+       cipher (`uint8(s0>>24)`, `uint8(s3)` in the rounds, `byte(v >> 24)`
+       in byteorder.BEPutUint32). Its probe (check7: 0, 0x100, 0x00102030,
+       0xa1b2c3d4 and 0xffffffff, each alone and shifted right by 8, 16
+       and 24 first) was run on go1.24.7 darwin/arm64; Tests/Prelude.lean
+       and Tests/SemanticsExpr.lean pin its values.
   (A5) For a nonzero divisor, Go's `/` and `%` on each fragment integer type
        (uint8/byte, uint16, uint32, uint64, uint, int8, int32, and int,
        which is the 64-bit `Int64`) agree with Lean's `/`
@@ -136,6 +144,9 @@ abbrev slice (α : Type) := Array α
 @[inline] def u8_to_u64  (x : uint8)  : uint64 := x.toUInt64
 /-- Go `int(x)` for `x : uint8`. Zero-extend into 64 bits, then reinterpret. -/
 @[inline] def u8_to_int  (x : uint8)  : int    := x.toUInt64.toInt64
+/-- Go `uint8(x)` (and `byte(x)`) for `x : uint32`. Truncate to the low 8
+    bits. -/
+@[inline] def u32_to_u8  (x : uint32) : uint8  := x.toUInt8
 
 /-! ### `int8`
 

@@ -3269,6 +3269,15 @@ check_declared() {
 # is recorded in the same commit. A docstring-only change still costs
 # one line here; that is the price of the file being unable to move silently.
 #
+#   Prelude.lean    7bfb7e58... 2026-11-05: a twenty-third conversion,
+#                   `u32_to_u8` (Go `uint8(x)` and `byte(x)` of a `uint32`,
+#                   the low byte), for the AES block cipher's rounds and
+#                   byteorder.BEPutUint32; the header's probe provenance
+#                   says check7 was run on go1.24.7 darwin/arm64 only.
+#                   Probed by tools/goprobe-shift check7 (0, 0x100,
+#                   0x00102030, 0xa1b2c3d4, 0xffffffff, alone and shifted
+#                   right by 8, 16, 24) on go1.24.7 darwin/arm64;
+#                   Tests/Prelude.lean pins its values. Before that:
 #   Prelude.lean    33786b9f... 2026-11-01: `int8` (the alias) and ten
 #                   conversions to and from it, `i8_to_u8`, `i8_to_u32`,
 #                   `i8_to_u64`, `i8_to_i32`, `i8_to_int`, `u8_to_i8`,
@@ -3303,6 +3312,13 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  9f6674cc... 2026-11-05: `convVal` gains `.byte, .u32`
+#                   and `.uint8, .u32`, Prelude's `u32_to_u8` (the low
+#                   byte); the comments count twenty-three conversions.
+#                   Tests/SemanticsExpr.lean pins it at check7's values,
+#                   with and without a shift, and re-pins the two guards
+#                   that held `uint8(uint32)` to `none`. No other case
+#                   changes. Before that:
 #   Semantics.lean  88881300... 2026-11-05: comment-only. The loop-fuel
 #                   note says a `forCond` nested in a counted loop can run
 #                   out of fuel; the `append` note lists every source of an
@@ -3778,8 +3794,8 @@ check_declared() {
 #
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
-  "33786b9f9622a535d9c6f6436ccb0c87e05faaee2cd2d0460ceb9ccc29d9cb01  GoFips140Lean/Go/Prelude.lean"
-  "8888130001ed65493595d441deb3bd0d614fa8443964b09f66d676039c3e6495  GoFips140Lean/Go/Semantics.lean"
+  "7bfb7e5830c6a05044ceab1fb6c3cee416d44517b01666235f121db0f4bf3173  GoFips140Lean/Go/Prelude.lean"
+  "9f6674ccde77bf0605b38f2a8b7314bc2971534c91a1eb703bb725ad1b9bf89a  GoFips140Lean/Go/Semantics.lean"
   "f7d8f01b951de49f129a50037879caa1e20a5d9621e4b7c43ba88134fabb4257  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "3a139c08106c0e20ba7c3ff92727237873500c99ae23c7f16989f9b18fc0ed88  GoFips140Lean/Go/Analysis.lean"
