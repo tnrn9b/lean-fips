@@ -67,7 +67,10 @@
     * how heap slices behave: what may be sliced, the bound checks, and
       `copy` through a temporary — the "Heap slices" section. A slice is
       made only from a heap cell, never from a frame location;
-    * what an `error` is and the one comparison on it, with `nil` — `binVal`;
+    * what an `error` is (the nil error, an `errors.New` error, an error of
+      a declared integer type) and the one comparison on it, with `nil` —
+      `binVal`; the nil pointer, which is returned and compared and names no
+      location — `evalExpr`, `resolvePlace`;
     * which values `==` compares, field by field and element by element,
       and which it refuses as not comparable — `eqComparable`; and `&&`,
       evaluated on both operands — `binVal`;
@@ -264,6 +267,8 @@ def coerceLit (n : Nat) : GoValue → Option GoValue
   -- nor to a heap slice or an error.
   | .hslice _ _ _ _ _ => none
   | .err _ => none
+  | .nilPtr => none
+  | .errVal _ _ => none
 
 /-- Give the untyped constant `n` the Go type `t`, as `conv t (.lit n)` does.
     `byte` and `uint8` are the same type, and `int` is `int64` on a 64-bit
@@ -348,7 +353,8 @@ def countOf : GoValue → Option Nat
   | .i64 v => if v.toInt < 0 then none else some v.toInt.toNat
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _
+  | .nilPtr | .errVal _ _ => none
 
 /-- Go `x << k`. The result has the type of `x`; a count at or beyond the
     operand's width gives zero at every type. -/
@@ -363,7 +369,8 @@ def shlVal (x : GoValue) (k : Nat) : Option GoValue :=
   -- Go has no shift on slices or bools.
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _
+  | .nilPtr | .errVal _ _ => none
 
 /-- Go `x >> k`. Logical on an unsigned `x`, arithmetic on a signed one
     (Prelude A3). A count at or beyond the operand's width gives zero for an
@@ -385,7 +392,8 @@ def shrVal (x : GoValue) (k : Nat) : Option GoValue :=
                   else v >>> Int64.ofNat k))
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _
+  | .nilPtr | .errVal _ _ => none
 
 /-! ## Conversions
 
@@ -449,7 +457,8 @@ def bnotVal : GoValue → Option GoValue
   | .i64 v => some (.i64 (i64Ops.not v))
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _
+  | .nilPtr | .errVal _ _ => none
 
 /-- Go `-x`, unary minus, which the spec defines as `0 - x` and which
     therefore wraps two's-complement at every width (Prelude A2). -/
@@ -462,7 +471,8 @@ def negVal : GoValue → Option GoValue
   | .i64 v => some (.i64 (i64Ops.sub 0 v))
   | .sl _ => none
   | .bool _ => none
-  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _ => none
+  | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _
+  | .nilPtr | .errVal _ _ => none
 
 /-! ## Binary operators
 
@@ -556,6 +566,9 @@ def eqComparable : GoValue → GoValue → Option Bool
   | .ptr p, .ptr q => some (p == q)
   | .hptr c p, .hptr d q => some (c == d && p == q)
   | .ptr _, .hptr _ _ | .hptr _ _, .ptr _ => some false
+  -- The nil pointer equals itself and no pointer to a location.
+  | .nilPtr, .nilPtr => some true
+  | .nilPtr, .ptr _ | .nilPtr, .hptr _ _ | .ptr _, .nilPtr | .hptr _ _, .nilPtr => some false
   | .arr xs, .arr ys => eqComparableList xs ys
   | .strct fs, .strct gs => eqComparableFields fs gs
   | _, _ => none
@@ -624,6 +637,20 @@ def binVal (op : GoBinOp) : GoValue → GoValue → Option GoValue
       | .eq, none, w | .eq, w, none => some (.bool w.isNone)
       | .ne, none, w | .ne, w, none => some (.bool w.isSome)
       | _, _, _ => none
+  -- An error of a declared integer type is never the nil error (go1.24.7,
+  -- tools/goprobe-nil: `err == nil` is false). Like an `errors.New` error
+  -- it is compared with `nil` only; any other comparison is refused.
+  | .errVal _ _, .err w | .err w, .errVal _ _ =>
+      match op, w with
+      | .eq, none => some (.bool false)
+      | .ne, none => some (.bool true)
+      | _, _ => none
+  -- The nil pointer, against itself or a pointer (`eqComparable`).
+  | .nilPtr, .nilPtr => eqOp op (eqComparable .nilPtr .nilPtr)
+  | .nilPtr, .ptr q => eqOp op (eqComparable .nilPtr (.ptr q))
+  | .nilPtr, .hptr d q => eqOp op (eqComparable .nilPtr (.hptr d q))
+  | .ptr p, .nilPtr => eqOp op (eqComparable (.ptr p) .nilPtr)
+  | .hptr c p, .nilPtr => eqOp op (eqComparable (.hptr c p) .nilPtr)
   -- Arrays, structs and pointers: `==` and `!=` only, and only on values of
   -- one comparable type (`eqComparable`).
   | .arr xs, .arr ys => eqOp op (eqComparableList xs ys)
@@ -770,6 +797,11 @@ def sameKind : GoValue → GoValue → Bool
   | .sl _, .sl _ | .bool _, .bool _ | .ptr _, .ptr _
   | .ptr _, .hptr _ _ | .hptr _ _, .ptr _ | .hptr _ _, .hptr _ _
   | .hslice _ _ _ _ _, .hslice _ _ _ _ _ | .err _, .err _ => true
+  -- The nil pointer is a pointer, and an error of a declared integer type
+  -- an error.
+  | .nilPtr, .nilPtr | .nilPtr, .ptr _ | .nilPtr, .hptr _ _
+  | .ptr _, .nilPtr | .hptr _ _, .nilPtr => true
+  | .errVal _ _, .errVal _ _ | .errVal _ _, .err _ | .err _, .errVal _ _ => true
   | .arr xs, .arr ys => sameKindList xs ys
   | .strct fs, .strct gs => sameKindFields fs gs
   | _, _ => false
@@ -800,6 +832,9 @@ def GoValue.ptrsBelow (k : Nat) : GoValue → Bool
   | .strct fs => GoValue.ptrsBelowFields k fs
   | .u8 _ | .u32 _ | .u64 _ | .i8 _ | .i32 _ | .i64 _ | .sl _ | .bool _ | .hptr _ _
   | .hslice _ _ _ _ _ | .err _ => true
+  -- The nil pointer points into no frame; an error of a declared integer
+  -- type holds an integer (`evalExpr`'s `errOf` arm builds no other).
+  | .nilPtr | .errVal _ _ => true
 
 /-- `GoValue.ptrsBelow` over a list of values. -/
 def GoValue.ptrsBelowList (k : Nat) : List GoValue → Bool
@@ -903,7 +938,7 @@ mutual
 /-- The Go zero value of a declared type, as `var x T` produces.
 
     `slice` is REFUSED rather than given an empty slice header. Go's zero
-    value for a slice is `nil`, and the fragment has no `nil`: the nearest
+    value for a slice is `nil`, and the fragment has no nil slice: the nearest
     representable thing, `SliceRef.mk 0 0 0`, is a genuine zero-length slice
     over backing array 0, which `binVal`'s structural slice equality would
     then report as equal to a real empty slice over that array. Refusing keeps
@@ -1306,6 +1341,21 @@ def evalExpr (st : State) : GoExpr → Option GoValue
   -- integer constant they need no sibling to type them, since `bool` is the
   -- only type they can have in the fragment.
   | .boolLit b => some (.bool b)
+  -- The nil pointer: a value, which names no location, so `resolvePlace`
+  -- gives none for a dereference of it (Go's nil-dereference panic).
+  | .nilPtr => some .nilPtr
+  -- `t(e)` as an `error`, `t` a declared type over an integer: the integer
+  -- value of `e` (which lowering writes as a conversion to the underlying
+  -- type) under the type's name. Anything but an integer is refused.
+  | .errOf t e => do
+      match ← evalExpr st e with
+      | .u8 v => some (.errVal t (.u8 v))
+      | .u32 v => some (.errVal t (.u32 v))
+      | .u64 v => some (.errVal t (.u64 v))
+      | .i8 v => some (.errVal t (.i8 v))
+      | .i32 v => some (.errVal t (.i32 v))
+      | .i64 v => some (.errVal t (.i64 v))
+      | _ => none
   | .convPtr t e => do convPtrVal st t (← evalExpr st e)
   | .min2 a b =>
       match litLike a, litLike b with
@@ -1362,6 +1412,9 @@ def resolvePlace (st : State) : GoPlace → Option Loc
       match ← evalExpr st e with
       | .ptr q => some (.frame q)
       | .hptr c path => some (.heap c path)
+      -- A dereference of the nil pointer, to read or to store, names no
+      -- location: the run stops, where Go panics.
+      | .nilPtr => none
       | _ => none
   -- `s[i]` for a heap slice `s`: a heap location, after checking `i < len`.
   | .sliceIdx s i => do

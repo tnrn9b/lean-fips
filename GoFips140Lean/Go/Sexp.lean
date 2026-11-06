@@ -167,6 +167,8 @@ def GoExpr.toSexp : GoExpr → String
   | .convPtr t e => "(convptr " ++ t.toSexp ++ " " ++ e.toSexp ++ ")"
   | .sliceLit t es => "(slicelit " ++ t.toSexp ++ " (" ++ GoExpr.listItems es ++ "))"
   | .boolLit b => if b then "(boollit true)" else "(boollit false)"
+  | .nilPtr => "(nilptr)"
+  | .errOf t e => "(errof " ++ sexpQuote t ++ " " ++ e.toSexp ++ ")"
 
 def GoPlace.toSexp : GoPlace → String
   | .var x => "(pvar " ++ sexpQuote x ++ ")"

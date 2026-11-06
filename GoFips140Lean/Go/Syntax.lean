@@ -181,7 +181,16 @@ mutual
     is allowed only as a whole right-hand side.
 
     `boolLit b` is Go's predeclared constant `true` or `false`, a value of
-    type `bool`. It is last, so every earlier constructor keeps its index.
+    type `bool`.
+
+    `nilPtr` is `nil` where a returned result of pointer type is wanted: a
+    pointer to nothing, which may be returned and compared and stops the
+    run when dereferenced. `errOf t e` is the conversion `t(e)` to a
+    declared type `t` whose underlying type is an integer, where an `error`
+    is wanted (a returned result of type `error`): the error whose dynamic
+    type is `t` and whose value is `e`'s, which lowering writes as
+    `conv u e`, `u` the underlying type. Both come after `boolLit`, so
+    every earlier constructor keeps its index.
 
     The nested field list of `strctLit` makes `GoExpr` a nested inductive,
     which Lean's `deriving DecidableEq` does not support, so `DecidableEq` is
@@ -209,6 +218,8 @@ inductive GoExpr where
   | convPtr (t : GoType) (e : GoExpr)
   | sliceLit (t : GoType) (es : List GoExpr)
   | boolLit (b : Bool)
+  | nilPtr
+  | errOf (t : String) (e : GoExpr)
   deriving Repr
 
 /-- Addressable locations: a local, an array element, a struct field, or the
@@ -392,6 +403,18 @@ def GoExpr.eqDec : (a b : GoExpr) → Decidable (a = b)
       case boolLit x' =>
         exact decidable_of_iff (x = x')
           ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .nilPtr, b => by
+      cases b
+      case nilPtr => exact isTrue rfl
+      all_goals exact isFalse nofun
+  | .errOf t e, b => by
+      cases b
+      case errOf t' e' =>
+        exact match decEq t t', GoExpr.eqDec e e' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro q; injection q with q1 q2; exact h q1)
+          | _, isFalse h => isFalse (by intro q; injection q with q1 q2; exact h q2)
       all_goals exact isFalse nofun
 termination_by structural a => a
 

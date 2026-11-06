@@ -1597,3 +1597,62 @@ def ptrTarget : List GoStmt :=
 #guard GoStmt.isLoop (.storeN [] []) = false
 
 end AppendN
+
+/-! ## The nil pointer and an error of a declared integer type
+
+  The Go side is tools/goprobe-nil, run on go1.24.7: its `f(5)` returns a
+  nil pointer (`p == nil true`) and an error that is not nil (`err == nil
+  false`) whose dynamic type is `E` and whose value is 5 (`err.(E) == E(5)
+  true; value 5`), and reading a field through that pointer panics (`deref
+  panics true`). A Go panic is a stopped run here (`.typeError`). -/
+
+namespace NilErr
+
+/-- A frame holding the nil pointer `p` and the error `E(5)` as `e`. -/
+def stP : State :=
+  { env := [("p", .nilPtr), ("e", .errVal "E" (.i64 5))], store := store0 }
+
+/-- A frame holding a heap pointer `q` to a struct `{x: 1}`. -/
+def stH : State :=
+  { env := [("q", .hptr 0 [])], store := store0, heap := [.strct [("x", .i64 1)]] }
+
+-- The two forms evaluate to the two values.
+#guard evalExpr est .nilPtr = some .nilPtr
+#guard evalExpr est (.errOf "E" (.conv .int (.lit 5))) = some (.errVal "E" (.i64 5))
+#guard evalExpr est (.errOf "E" (.conv .uint32 (.lit 7))) = some (.errVal "E" (.u32 7))
+-- `errOf` of anything but an integer is refused.
+#guard evalExpr est (.errOf "E" (.boolLit true)) = none
+#guard evalExpr est (.errOf "E" .errNil) = none
+#guard evalExpr est (.errOf "E" .nilPtr) = none
+-- probe: `err == nil false`. The typed error is not the nil error, either way
+-- round.
+#guard evalExpr est (.bin .eq (.errOf "E" (.conv .int (.lit 5))) .errNil) = some (.bool false)
+#guard evalExpr est (.bin .ne (.errOf "E" (.conv .int (.lit 5))) .errNil) = some (.bool true)
+#guard evalExpr est (.bin .eq .errNil (.errOf "E" (.conv .int (.lit 5)))) = some (.bool false)
+#guard evalExpr stP (.bin .ne (.var "e") .errNil) = some (.bool true)
+-- Compared with anything but `nil` it is refused, as an `errors.New` error is.
+#guard evalExpr stP (.bin .eq (.var "e") (.var "e")) = none
+#guard evalExpr stP (.bin .eq (.var "e") (.errNew "m")) = none
+#guard evalExpr stP (.bin .lt (.var "e") .errNil) = none
+-- probe: `p == nil true` is the nil pointer equal to itself; it is not a
+-- pointer to a location.
+#guard evalExpr est (.bin .eq .nilPtr .nilPtr) = some (.bool true)
+#guard evalExpr est (.bin .ne .nilPtr .nilPtr) = some (.bool false)
+#guard evalExpr stH (.bin .eq (.var "q") .nilPtr) = some (.bool false)
+#guard evalExpr stH (.bin .ne .nilPtr (.var "q")) = some (.bool true)
+-- The nil pointer is not the nil error: comparing them is refused.
+#guard evalExpr est (.bin .eq .nilPtr .errNil) = none
+-- probe: `deref panics true`. A read through the nil pointer names no
+-- location, and stops a run; so does a store through it.
+#guard (resolvePlace stP (.deref (.var "p"))).isNone
+#guard evalExpr stP (.load (.fld (.deref (.var "p")) "x")) = none
+#guard sPanOf (evalStmts stP [.ret (.load (.fld (.deref (.var "p")) "x"))]) = some GoPanic.typeError
+#guard sPanOf (evalStmts stP [.store (.fld (.deref (.var "p")) "x") (.conv .int (.lit 1))])
+  = some GoPanic.typeError
+-- The same read through a heap pointer is the field.
+#guard sRetOf (evalStmts stH [.ret (.load (.fld (.deref (.var "q")) "x"))]) = some (some (.i64 1))
+-- Both may be returned.
+#guard sRetOf (evalStmts est [.ret (.strctLit [("%r0", .nilPtr), ("%r1", .errOf "E" (.conv .int (.lit 5)))])])
+  = some (some (.strct [("%r0", .nilPtr), ("%r1", .errVal "E" (.i64 5))]))
+
+end NilErr

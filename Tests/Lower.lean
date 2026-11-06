@@ -3327,4 +3327,179 @@ def resOf : Except GoPanic (Option GoValue × State) → Option GoValue
 
 end Emb
 
+/-! ## A nil pointer result and an error of a declared integer type
+
+`nerr`'s `f` and `g` are the functions of tools/goprobe-nil/main.go, and
+every expected value of a run is that program's output on go1.24.7, quoted
+beside it. `f` has the shape of aes's `newOutlined`: a nil `*T` and `E(n)`,
+`type E int`, on a bad argument.
+
+Before these were modelled, `return nil, E(n)` was accepted as the struct
+`{%r0 := errNil, %r1 := int(n)}`: `nil` where a `*T` is wanted became the nil
+`error`, and the conversion to `E` where an `error` is wanted a plain `int`.
+Neither is Go's value. Each result slot is now checked against its result
+type: `nil` is the nil pointer only as a returned result of pointer type,
+`E(n)` is an `error` only as a returned result of type `error`, and `nil`,
+an integer-valued conversion or a name lowering does not know to be an error
+anywhere else a type is given is refused. -/
+
+namespace NilErr
+
+/-- `nerr`'s types. -/
+def declsN : List STypeDecl := fromExternal go_typedecl "type T struct { x int }; type E int"
+#guard (typeTable declsN).isOk
+def ttN : TypeTable := typeTabled declsN (by decide)
+
+def sigF : SSig := fromExternal go_sig "func f(n int) (*T, error)"
+def sigG : SSig := fromExternal go_sig "func g(n int) int"
+def sigH : SSig := fromExternal go_sig "func h(n int) (int, error)"
+def sigU : SSig := fromExternal go_sig "func u(n int) int"
+def sigE1 : SSig := fromExternal go_sig "func e1(n int) error"
+def sigP1 : SSig := fromExternal go_sig "func p1() *T"
+
+/-- `nerr`'s signatures (`h`, `u`, `e1` and `p1` for the trees and the
+    refusals). -/
+def sigsN : List SSig := [sigF, sigG, sigH, sigU, sigE1, sigP1]
+#guard (sigTable ttN sigsN).isOk
+def stN : SigTable := sigTabled ttN sigsN (by decide)
+#guard (pkgOf ttN sigsN []).isOk
+def pkN : Pkg := ((pkgOfd ttN sigsN [] (by decide)).withTypes declsN).withName "nerr"
+
+/-- `lowerProgFn` in `nerr`. -/
+def lp (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerProgFn pkN ttN stN sig body
+
+/-- `lp sig body` refuses with exactly this construct and detail. -/
+def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match lp sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+/-- `lp sig body` translates to exactly this body. -/
+def lpBody (sig : SSig) (body : List SStmt) : Option (List GoStmt) :=
+  match lp sig body with
+  | .ok f => some f.body
+  | .error _ => none
+
+def fBody : List SStmt := fromExternal go "if n != 1 {
+    return nil, E(n)
+};
+return new(T), nil"
+def gBody : List SStmt := fromExternal go "p, err := f(n);
+if err != nil {
+    return p.x
+};
+return 0"
+
+/-! ### The trees -/
+
+-- `f`: the nil `*T` is `nilPtr`, and `E(n)` is `errOf "E" (int(n))`.
+#guard lpBody sigF fBody ==
+  some [ .ifReturn (.bin .ne (.var "n") (.lit 1))
+           (.strctLit [("%r0", .nilPtr), ("%r1", .errOf "E" (.conv .int (.var "n")))])
+       , .define "%t0" (.newObj (.strct [("x", .int)]))
+       , .ret (.strctLit [("%r0", .var "%t0"), ("%r1", .errNil)]) ]
+-- `g`: the results read back, compared with `nil`, and the field read
+-- through the pointer.
+#guard lpBody sigG gBody ==
+  some [ .callTo (some (.var "%t0")) "nerr.f" [.var "n"]
+       , .define "p" (.load (.fld (.var "%t0") "%r0"))
+       , .define "err" (.load (.fld (.var "%t0") "%r1"))
+       , .ifReturn (.bin .ne (.var "err") .errNil) (.load (.fld (.deref (.var "p")) "x"))
+       , .ret (.conv .int (.lit 0)) ]
+-- One result of each kind, under `lowerProgFn` and `lowerFn`.
+#guard lpBody sigE1 (fromExternal go "return E(n)") == some [.ret (.errOf "E" (.conv .int (.var "n")))]
+#guard lpBody sigP1 (fromExternal go "return nil") == some [.ret .nilPtr]
+#guard (match Go.lowerFn ttN stN sigE1 (fromExternal go "return E(n)") with
+  | .ok f => f.body == [.ret (.errOf "E" (.conv .int (.var "n")))]
+  | .error _ => false)
+#guard (match Go.lowerFn ttN stN sigP1 (fromExternal go "return nil") with
+  | .ok f => f.body == [.ret .nilPtr]
+  | .error _ => false)
+-- `E(n)` as the error of an `(int, error)` result, and a constant one.
+#guard lpBody sigH (fromExternal go "return 0, E(n)") ==
+  some [.ret (.strctLit [("%r0", .conv .int (.lit 0)), ("%r1", .errOf "E" (.conv .int (.var "n")))])]
+#guard lpBody sigH (fromExternal go "return 0, E(3)") ==
+  some [.ret (.strctLit [("%r0", .conv .int (.lit 0)), ("%r1", .errOf "E" (.conv .int (.lit 3)))])]
+-- Both nils of `(*T, error)`.
+#guard lpBody sigF (fromExternal go "return nil, nil") ==
+  some [.ret (.strctLit [("%r0", .nilPtr), ("%r1", .errNil)])]
+-- A name known to be an `error` is still returned as one.
+#guard (lp sigH (fromExternal go "_, err := h(n);\nreturn 0, err")).isOk
+#guard (lp sigH (fromExternal go "var e error;\nreturn 0, e")).isOk
+#guard (lp sigH (fromExternal go "return 0, e1(n)")).isOk
+
+/-! ### Refusals: `nil` and integer values where Go has neither -/
+
+/-- The refusal for `nil` where a type other than `error` is given. -/
+def nilElsewhere : String :=
+  "nil or an error where a value of a type other than error is wanted (a nil pointer is lowered only as a returned result)"
+/-- The refusal for a value whose form is not an error's where an error is
+    wanted. -/
+def notAnError : String :=
+  "a value that is not an error (a conversion, an operator, a bool, an address or an allocation) where an error is wanted"
+
+-- `nil` as an `int` result.
+#guard lpRefusal sigH (fromExternal go "return nil, nil") = some ("ret", nilElsewhere)
+-- An `int` as an `error` result: a conversion to a basic type, and a local
+-- whose type (`E`, over `int`) lowering knows is not `error`.
+#guard lpRefusal sigH (fromExternal go "return 0, int(n)") = some ("ret", notAnError)
+#guard lpRefusal sigH (fromExternal go "x := E(n);\nreturn 0, x")
+  = some ("ret", "a value that lowering does not know to be an error where an error is wanted")
+#guard lpRefusal sigF (fromExternal go "x := 3;\nreturn nil, x")
+  = some ("ret", "a value that lowering does not know to be an error where an error is wanted")
+-- `nil` assigned to an `int`, and passed as one.
+#guard lpRefusal sigG (fromExternal go "var x int;\nx = nil;\nreturn x") = some ("assign", nilElsewhere)
+#guard lpRefusal sigG (fromExternal go "x := u(nil);\nreturn x") = some ("exprStmt", nilElsewhere)
+-- `E(n)` and an integer conversion as an `error` anywhere but a returned
+-- result.
+#guard lpRefusal sigG (fromExternal go "var e error = E(n);\nreturn 0") = some ("varSpec", notAnError)
+#guard lpRefusal sigG (fromExternal go "var e error;\ne = E(n);\nreturn 0") = some ("assign", notAnError)
+#guard lpRefusal sigG (fromExternal go "var e error;\ne = uint32(n);\nreturn 0") = some ("assign", notAnError)
+
+/-! ### `nerr`, linked and run -/
+
+/-- A translation's function, or the empty function when it refuses (each
+    is checked above to translate). -/
+def fnOf : Except Refusal GoFunc → GoFunc
+  | .ok f => f
+  | .error _ => { params := [], body := [] }
+
+/-- The program: `nerr`'s `f` and `g`. -/
+def pkgsN : List GoPackage :=
+  [{ name := "nerr", funcs := [("f", fnOf (lp sigF fBody)), ("g", fnOf (lp sigG gBody))] }]
+
+/-- Run a function of `nerr` from an empty state. -/
+def runF (f : String) (args : List GoValue := []) : Except GoPanic (Option GoValue × State) :=
+  runPkgs pkgsN 40 f args { env := [], store := { arrays := fun _ => #[] } }
+
+/-- The value a run returned, if it returned. -/
+def resOf : Except GoPanic (Option GoValue × State) → Option GoValue
+  | .ok (v, _) => v
+  | .error _ => none
+
+/-- How a run stopped, if it stopped. -/
+def panOf : Except GoPanic (Option GoValue × State) → Option GoPanic
+  | .ok _ => none
+  | .error p => some p
+
+-- probe: `f(5): p == nil true; err == nil false; err.(E) ok true;
+-- err.(E) == E(5) true; value 5`.
+#guard resOf (runF "nerr.f" [.i64 5]) == some (.strct [("%r0", .nilPtr), ("%r1", .errVal "E" (.i64 5))])
+-- probe: `f(0)` and `f(16)`: nil, and `E(0)`, `E(16)`.
+#guard resOf (runF "nerr.f" [.i64 0]) == some (.strct [("%r0", .nilPtr), ("%r1", .errVal "E" (.i64 0))])
+#guard resOf (runF "nerr.f" [.i64 16]) == some (.strct [("%r0", .nilPtr), ("%r1", .errVal "E" (.i64 16))])
+-- probe: `f(1): p == nil false; err == nil true`: a heap pointer (a fresh
+-- cell) and the nil error.
+#guard resOf (runF "nerr.f" [.i64 1]) == some (.strct [("%r0", .hptr 0 []), ("%r1", .err none)])
+-- probe: `deref panics true` for 5, 0 and 16: `g` reads `p.x` through the
+-- nil pointer, and the run stops.
+#guard panOf (runF "nerr.g" [.i64 5]) == some .typeError
+#guard panOf (runF "nerr.g" [.i64 0]) == some .typeError
+#guard panOf (runF "nerr.g" [.i64 16]) == some .typeError
+-- probe: `deref panics false` for 1: `err != nil` is false and `g` returns 0.
+#guard resOf (runF "nerr.g" [.i64 1]) == some (.i64 0)
+
+end NilErr
+
 end Tests.Lower

@@ -821,7 +821,17 @@ def litFits (t : GoType) (n : Nat) : Bool :=
     converted to `t`, as Go converts it implicitly, since the evaluator gives
     a bare constant no value of its own (only a sibling operand or a
     conversion types it). A constant out of range for `t` is refused, as Go
-    refuses it at compile time. Any other value is unchanged. -/
+    refuses it at compile time.
+
+    The nil error and the other error forms go only where an `error` is
+    wanted: `nil` anywhere else (a pointer, a slice, an integer) is refused
+    here, since the evaluator's only `nil` value of that kind is the nil
+    pointer, which lowering writes for a returned result alone
+    (`retSlot`). And where an `error` is wanted, a value whose form shows it
+    is not one (a conversion, an operator, a bool, an address, an
+    allocation, a literal) is refused: a conversion to a declared integer
+    type is an `error` only as a returned result (`retSlot`). Any other
+    value is unchanged. -/
 def typedLit (construct : String) (t : GoType) (g : GoExpr) : Except Refusal GoExpr :=
   match g with
   | .lit n =>
@@ -829,7 +839,27 @@ def typedLit (construct : String) (t : GoType) (g : GoExpr) : Except Refusal GoE
         refuse construct "an untyped constant where a value of a non-integer type is wanted"
       else if litFits t n then .ok (.conv t g)
       else refuse construct s!"the constant {n} is out of range for its type"
-  | _ => .ok g
+  | _ =>
+      match t with
+      | .error =>
+          if notErrorForm g then
+            refuse construct "a value that is not an error (a conversion, an operator, a bool, an address or an allocation) where an error is wanted"
+          else .ok g
+      | _ =>
+          if errorForm g then
+            refuse construct "nil or an error where a value of a type other than error is wanted (a nil pointer is lowered only as a returned result)"
+          else .ok g
+where
+  /-- The forms of the nil error and of the errors lowering builds. -/
+  errorForm : GoExpr → Bool
+    | .errNil | .errNew _ | .errOf _ _ => true
+    | _ => false
+  /-- The forms whose value is never an `error`. -/
+  notErrorForm : GoExpr → Bool
+    | .conv _ _ | .bin _ _ _ | .bnot _ | .neg _ | .len _ | .cap _ | .min2 _ _
+    | .boolLit _ | .addr _ | .newObj _ | .slice _ _ _ | .makeSlice _ _
+    | .sliceLit _ _ | .convPtr _ _ | .strctLit _ | .nilPtr => true
+    | _ => false
 
 /-- `typedLit` where the type may be unknown; a bare constant then refuses. -/
 def typedLitOpt (construct : String) : Option GoType → GoExpr → Except Refusal GoExpr
@@ -837,6 +867,15 @@ def typedLitOpt (construct : String) : Option GoType → GoExpr → Except Refus
   | none, g =>
       if isLit g then refuse construct "an untyped constant where the type wanted is not known"
       else .ok g
+
+/-- A value that takes the type it has, where nothing gives it one (`x :=
+    e`, `var x = e`, `_ = e`): a bare untyped constant gets Go's default
+    type for an integer constant, `int` (`typedLit`); any other value is
+    unchanged. -/
+def defaultLit (construct : String) (g : GoExpr) : Except Refusal GoExpr :=
+  match g with
+  | .lit _ => typedLit construct .int g
+  | _ => .ok g
 
 /-- Is the translated call argument an untyped constant: a bare one, `lit n`,
     or a negated one, `neg (lit n)` (Go's `-19`, which `fexpr` leaves as the
@@ -1380,9 +1419,11 @@ def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
             | some (k, some t) => .ok (.conv t (.lit k))
             | some (k, none) => .ok (.lit k)
             | none =>
-              -- `nil`, not shadowed, is the nil `error`: the only nil the
-              -- evaluator has. Compared with or stored where another
-              -- type's nil is meant, the evaluator refuses it.
+              -- `nil`, not shadowed, is the nil `error`. Where a value is
+              -- given a type other than `error` it is refused (`typedLit`),
+              -- except as a returned result of pointer type, where it
+              -- becomes the nil pointer (`retSlot`). Compared with a value
+              -- of another type, the evaluator refuses it.
               if x == "nil" then .ok .errNil
               -- `true` and `false`, not shadowed, are Go's predeclared
               -- constants of type `bool`.
@@ -1948,13 +1989,20 @@ def typedArgs (f : String) : List GoType → List GoExpr → Except Refusal (Lis
 
 /-- The arguments of a call of `f`, translated. When one is an untyped
     constant, bare or negated (`isConstArg`), `f`'s parameter types from the
-    signature table type it; without them it is refused. -/
+    signature table type it; without them it is refused. So is `nil`
+    (`isNil`), which is refused where the parameter is not an `error`
+    (`typedLit`). -/
 def callArgs (st : SigTable) (f : String) (as : List GoExpr) : Except Refusal (List GoExpr) :=
   if as.any isConstArg then
     match st.lookup f with
     | some ts => typedArgs f ts as
     | none => refuse "exprStmt"
         s!"an untyped constant argument to {f}, whose signature is not in the signature table"
+  else if as.any isNil then
+    match st.lookup f with
+    | some ts => typedArgs f ts as
+    | none => refuse "exprStmt"
+        s!"nil as an argument to {f}, whose signature is not in the signature table"
   else .ok as
 
 /-- Values given the type `t`, a bare constant converted (`typedLit`). -/
@@ -2666,7 +2714,7 @@ def defineMany (tt : TypeTable) :
       if x == "_" then do
         let (tmp, sc1) := sc.freshAny
         let (rest, sc2) ← defineMany tt sc1 xs vs
-        return (.define tmp (← typedLit "define" .int v) :: rest, sc2)
+        return (.define tmp (← defaultLit "define" v) :: rest, sc2)
       else if sc.inBlock x then do
         let (p, t) ← target tt sc (.ident x)
         let v' ← typedLitOpt "define" t v
@@ -2679,7 +2727,7 @@ def defineMany (tt : TypeTable) :
       else do
         nameOk tt sc "define" x
         let (rest, sc2) ← defineMany tt (sc.declare x ty) xs vs
-        return (.define x (← typedLit "define" .int v) :: rest, sc2)
+        return (.define x (← defaultLit "define" v) :: rest, sc2)
   | _, _, _ => refuse "define" "a number of names other than the number of values"
 
 /-! ### Reads after a call
@@ -2755,8 +2803,9 @@ def eraseRes (t : String) : GoExpr → GoExpr
   | .cap e => .cap (eraseRes t e)
   | .convPtr ty e => .convPtr ty (eraseRes t e)
   | .sliceLit ty es => .sliceLit ty (eraseResList t es)
+  | .errOf ty e => .errOf ty (eraseRes t e)
   | e@(.lit _) | e@(.var _) | e@(.newObj _) | e@(.global _) | e@(.makeSlice _ _)
-  | e@(.errNew _) | e@.errNil | e@(.boolLit _) => e
+  | e@(.errNew _) | e@.errNil | e@(.boolLit _) | e@.nilPtr => e
 
 /-- `eraseRes` on a place's operands. -/
 def eraseResPlace (t : String) : GoPlace → GoPlace
@@ -2852,8 +2901,8 @@ def stable (addr : List String) : GoExpr → Bool
   | .addr p => stablePlace addr p
   | .strctLit fs => stableFields addr fs
   | .slice s lo hi => stable addr s && stable addr lo && stable addr hi
-  | .cap e | .convPtr _ e => stable addr e
-  | .makeSlice _ _ | .errNew _ | .errNil | .boolLit _ => true
+  | .cap e | .convPtr _ e | .errOf _ e => stable addr e
+  | .makeSlice _ _ | .errNew _ | .errNil | .boolLit _ | .nilPtr => true
   -- A slice literal allocates a fresh array; its elements are read.
   | .sliceLit _ es => stableList addr es
 
@@ -2978,14 +3027,61 @@ def resultsOf (sc : Scope) (c k : String) (n : Nat) : Except Refusal (List SType
 def packResults (vs : List GoExpr) : GoExpr :=
   .strctLit (resFields 0 vs)
 
+/-- A returned value `v` (translated from `e`) against its result type `t`,
+    each result slot checked against the result types:
+
+    * `nil` where a pointer is wanted is the nil pointer, `nilPtr`; the one
+      place lowering writes it;
+    * `T(a)`, `T` a declared type whose underlying type `u` is an integer,
+      where an `error` is wanted, is the error of dynamic type `T` and value
+      `u(a)`, `errOf "T" (conv u a)`; the one place lowering writes it;
+    * otherwise the value is given its type (`typedLit`, which refuses `nil`
+      where anything but an error or, here, a pointer is wanted, and any
+      value whose form is not an error's where an error is wanted), and a
+      name or place whose type lowering knows is refused when one of the
+      two types is `error` and the other is not.
+
+    So the two values that are not Go's, `nil` where a pointer is wanted as
+    the nil error and `T(a)` where an error is wanted as a plain integer,
+    are never written. -/
+def retSlot (tt : TypeTable) (sc : Scope) (c : String) (t : GoType) (e : SExpr) (v : GoExpr) :
+    Except Refusal GoExpr :=
+  match t, v, e with
+  | .ptr _, .errNil, _ => .ok .nilPtr
+  | .error, .conv u a, .call (.ident n) [_] =>
+      match basicType? n, tt.lookup n with
+      | none, some u' =>
+          if isIntType u' && u' == u then .ok (.errOf n (.conv u a))
+          else typedLit c t v
+      | _, _ => typedLit c t v
+  | _, _, _ => do
+      let v ← typedLit c t v
+      match t with
+      | .error =>
+          match v with
+          | .errNil | .errNew _ | .errOf _ _ => .ok v
+          | _ =>
+              if exprType? tt sc v == some .error then .ok v
+              else refuse c "a value that lowering does not know to be an error where an error is wanted"
+      | _ =>
+          if exprType? tt sc v == some .error then
+            refuse c "an error where a value of a type other than error is wanted"
+          else .ok v
+
+/-- `retSlot` where the result type may be unknown (`typedLitOpt`). -/
+def retSlotOpt (tt : TypeTable) (sc : Scope) (c : String) :
+    Option GoType → SExpr → GoExpr → Except Refusal GoExpr
+  | some t, e, v => retSlot tt sc c t e v
+  | none, _, v => typedLitOpt c none v
+
 /-- Several returned values, each lifted in turn, given its result type and
-    checked as a returned value. -/
+    checked as a returned value (`retSlot`). -/
 def retValues (tt : TypeTable) (st : SigTable) :
     Scope → List GoType → List SExpr → Except Refusal (List GoStmt × Scope × List GoExpr)
   | sc, [], [] => .ok ([], sc, [])
   | sc, t :: ts, e :: es => do
       let (s1, sc, e) ← liftIf tt st sc e
-      let v ← typedLit "ret" t (← retValue tt sc e)
+      let v ← retSlot tt sc "ret" t e (← retValue tt sc e)
       let (s2, sc, vs) ← retValues tt st sc ts es
       return (s1 ++ s2, sc, v :: vs)
   | _, _, _ => refuse "ret" "a number of returned values other than the number of results"
@@ -3267,12 +3363,12 @@ def defineOne (tt : TypeTable) (st : SigTable) (sc : Scope) (x : String) (e : SE
             else refuse "define" "T{} for a struct with a pointer or a slice in it (its zero value is nil)"
         | _ => do
           let (pre, sc1, v, ty) ← rhs tt st sc "define" e
-          let v ← typedLit "define" .int v
+          let v ← defaultLit "define" v
           return (pre ++ [.define x v], sc1.declare x ty)
     | _ => do
       -- A bare constant gets Go's default type for an integer constant.
       let (pre, sc1, v, ty) ← rhs tt st sc "define" e
-      let v ← typedLit "define" .int v
+      let v ← defaultLit "define" v
       return (pre ++ [.define x v], sc1.declare x ty)
 where
   /-- `x := append(…)` from `appendParts`' result. -/
@@ -3317,7 +3413,7 @@ def assignOne (tt : TypeTable) (st : SigTable) (sc : Scope) (l e : SExpr) :
       | .ident "_" =>
           if sc1.prog then do
             let (tmp, sc2) := sc1.freshAny
-            return (pre ++ [.define tmp (← typedLit "assign" .int v)], sc2)
+            return (pre ++ [.define tmp (← defaultLit "assign" v)], sc2)
           else refuse "assign" "assignment to the blank identifier (the evaluated tree has no discard)"
       | .index (.ident x) i =>
           match nameType tt sc1 x with
@@ -3581,7 +3677,7 @@ def retOne (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) (e
             return (pre ++ [GoStmt.callTo (some (.var tmp)) (sc.pkg.qual k) gs, .ret (.var tmp)], sc2)
       | none => do
           let (pre, sc1, e') ← liftIf tt st sc e
-          let v ← typedLitOpt "ret" rt (← retValue tt sc1 e')
+          let v ← retSlotOpt tt sc1 "ret" rt e' (← retValue tt sc1 e')
           sliceOk tt sc1 "ret" rt v
           valuePtrOk tt sc1 "ret" rt v
           return (pre ++ [.ret v], sc1)
@@ -3637,7 +3733,7 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
       else
         nameOk tt sc "varInit" x
         let (pre, sc1, v, ty) ← rhs tt st sc "varInit" e
-        let v ← typedLit "varInit" .int v
+        let v ← defaultLit "varInit" v
         return (pre ++ [.define x v], sc1.declare x ty)
   -- A local constant yields no statement, so `fstmts` folds it before a
   -- statement reaches here; see `constStep`.
@@ -3715,7 +3811,7 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
         refuse "ifReturn" "a call, new(T) or package variable in a guarded return's value (it would be evaluated whether or not the guard holds)"
       else
         return (pre ++ [.ifReturn (← fexpr tt sc1 c')
-          (← typedLitOpt "ifReturn" rt (← retValue tt sc1 e))], sc1)
+          (← retSlotOpt tt sc1 "ifReturn" rt e (← retValue tt sc1 e))], sc1)
   | .ifReturn c es => do
       if sc.prog && es.length == sc.resTypes.length && es.length ≥ 2 then do
         let (pre, sc1, c') ← liftIf tt st sc c
@@ -3947,6 +4043,8 @@ def promoteE (h : List String) : GoExpr → GoExpr
   | .boolLit b => .boolLit b
   | .convPtr t e => .convPtr t (promoteE h e)
   | .sliceLit t es => .sliceLit t (promoteEs h es)
+  | .nilPtr => .nilPtr
+  | .errOf t e => .errOf t (promoteE h e)
 
 /-- The place with each promoted name `x` as `*x`. -/
 def promoteP (h : List String) : GoPlace → GoPlace

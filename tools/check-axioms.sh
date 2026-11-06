@@ -3312,6 +3312,22 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  d8afc8ee... 2026-11-06: the nil pointer and an error of a
+#                   declared integer type. `evalExpr` of `nilPtr` is the
+#                   value `nilPtr`, and of `errOf t e` the value `errVal t v`
+#                   for `e`'s integer value `v` (anything else refused);
+#                   `resolvePlace` of a dereference of `nilPtr` is `none`,
+#                   so a read or a store through it stops the run (Go's
+#                   nil-dereference panic). `binVal` compares an `errVal`
+#                   with the nil error only (never equal; any other
+#                   comparison refused) and `eqComparable` the nil pointer
+#                   with itself (equal) and with a pointer to a location
+#                   (not equal). `sameKind` counts the nil pointer a pointer
+#                   and `errVal` an error; `ptrsBelow` passes both. Every
+#                   other value match refuses the two. Probed by
+#                   tools/goprobe-nil on go1.24.7 darwin/arm64;
+#                   Tests/SemanticsStmt.lean and Tests/Lower.lean pin it. No
+#                   existing case changes. Before that:
 #   Semantics.lean  9f6674cc... 2026-11-05: `convVal` gains `.byte, .u32`
 #                   and `.uint8, .u32`, Prelude's `u32_to_u8` (the low
 #                   byte); the comments count twenty-three conversions.
@@ -3464,6 +3480,12 @@ check_declared() {
 #                   (no stored pointer, no dangling return). It was
 #                   360ad512... before that, behaviourally identical to 349babf
 #                   (5172b56f...) apart from header/docstring text.
+#   Value.lean      0357ee03... 2026-11-06: `GoValue.nilPtr` (Go's nil
+#                   pointer) and `GoValue.errVal t v` (an error whose dynamic
+#                   type is the declared integer type `t` and whose value is
+#                   `v`), after `err`, with their arms of the hand-written
+#                   `DecidableEq`; probed by tools/goprobe-nil on go1.24.7
+#                   darwin/arm64. Before that:
 #   Value.lean      f7d8f01b... 2026-11-01: `GoValue.i8` (an `int8`), with
 #                   its arm of the hand-written `DecidableEq`. Before that:
 #   Value.lean      fc7ce3db... 2026-10-31: `GoValue.hslice` (a slice of a
@@ -3480,6 +3502,10 @@ check_declared() {
 #                   Before that:
 #   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
 #                   `math/bits` stand-ins, as they stand.
+#   Analysis.lean   5344529c... 2026-11-06: arms for the expressions `nilPtr`
+#                   (reads nothing) and `errOf` (reads its operand) in
+#                   `vars`, `readsStore`, `addrRoots` and `slicedRoots`. No
+#                   existing arm changes. Before that:
 #   Analysis.lean   db7f045c... 2026-11-05: `writesStore` of a `storeN` whose
 #                   targets are all bare variables is `false`: it rebinds
 #                   those names in the current frame, which `assigned`
@@ -3570,6 +3596,26 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      1242d782... 2026-11-06: each returned result is checked
+#                   against its result type (`retSlot`, in `retValues`,
+#                   `retOne` and a guarded return): `nil` where a pointer is
+#                   wanted is `nilPtr`, and `T(e)`, `T` a declared type over
+#                   an integer type `u`, where an `error` is wanted is
+#                   `errOf "T" (conv u e)`. Both were accepted before as
+#                   values Go does not have (the nil error, a plain
+#                   integer). Any other value in an `error` slot must be an
+#                   error form or a name known to be an `error`, and a name
+#                   known to be an `error` is refused in any other slot.
+#                   `typedLit` refuses `nil` and the error forms wherever a
+#                   type other than `error` is given, and a form that is not
+#                   an error's (a conversion, an operator, a bool, an
+#                   address, an allocation) wherever an `error` is;
+#                   `defaultLit` keeps the six places that only give an
+#                   untyped constant Go's default type (`x := e`, `var x =
+#                   e`, `_ = e`) as they were; `callArgs` gives a call's
+#                   `nil` arguments their parameter types. Arms for the two
+#                   new expressions in `eraseRes`, `stable` and `promoteE`.
+#                   Every derived tree is unchanged. Before that:
 #   Lower.lean      db5b2ff2... 2026-11-06: the promoted-field search refuses
 #                   an embedded field whose type is not declared as a struct
 #                   type written out (`type A B`, `type A = B`, a non-struct
@@ -3832,12 +3878,12 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "7bfb7e5830c6a05044ceab1fb6c3cee416d44517b01666235f121db0f4bf3173  GoFips140Lean/Go/Prelude.lean"
-  "9f6674ccde77bf0605b38f2a8b7314bc2971534c91a1eb703bb725ad1b9bf89a  GoFips140Lean/Go/Semantics.lean"
-  "f7d8f01b951de49f129a50037879caa1e20a5d9621e4b7c43ba88134fabb4257  GoFips140Lean/Go/Value.lean"
+  "d8afc8ee09d40c6c409938a9256b402867c5294c199f1011d58f03e0e73cc32b  GoFips140Lean/Go/Semantics.lean"
+  "0357ee03c091d7384e130e9aa1d5faa25adefb835a44a42e7c79863a9e0e1b28  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
-  "db7f045ca3215f0b442217d0df6090a4ecb9d694a8c2057964332272116260c2  GoFips140Lean/Go/Analysis.lean"
+  "5344529cc3526978ed32d32f8a90eae142bebce8752818508129e32b0d6c0dbc  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "db5b2ff2ab29ed21a659990b28bfe1a820629bb403376b41c056f2d45966218a  GoFips140Lean/Go/Lower.lean"
+  "1242d7824b84ce9196177623900eec54e0585c2c100d59d88f9dd562d2b1f46f  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

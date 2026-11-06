@@ -41,7 +41,10 @@ structure Ptr where
     order. A `ptr` names a location in a call frame (see `Ptr`). An `hptr`
     names heap cell `cell` of `State.heap`, then `path` into its value; heap
     cells are never freed, so an `hptr` stays valid for the rest of the run.
-    There is no `nil` pointer or slice.
+    `nilPtr` is Go's nil pointer, written by lowering only for `nil` as a
+    returned result of pointer type: it may be returned and compared, and a
+    dereference or a store through it names no location, so it stops the
+    run (Go's nil-dereference panic). There is no nil slice.
 
     Two kinds of slice. `sl` is a byte slice over the store (`SliceRef`),
     used by the embedded `subtle` functions. `hslice cell path off len cap`
@@ -52,7 +55,13 @@ structure Ptr where
     `hptr` does.
 
     `err msg` is a value of Go's `error` interface: `none` is the nil error
-    and `some m` an error made by `errors.New(m)`.
+    and `some m` an error made by `errors.New(m)`. `errVal t v` is another
+    value of `error`: one whose dynamic type is the declared type `t`, whose
+    underlying type is an integer, and whose value is the integer `v`
+    (`KeySizeError(n)` in aes). It is never the nil error.
+
+    `nilPtr` and `errVal` follow `err`, so every earlier constructor keeps
+    its index. Both were checked against go1.24.7 by tools/goprobe-nil.
 
     `GoValue` is a nested inductive (`arr` holds a `List GoValue`), so
     `DecidableEq` is written by hand below, as for `GoStmt`. -/
@@ -71,6 +80,8 @@ inductive GoValue where
   | hptr (cell : Nat) (path : List Step)
   | hslice (cell : Nat) (path : List Step) (off len cap : Nat)
   | err (msg : Option String)
+  | nilPtr
+  | errVal (t : String) (v : GoValue)
   deriving Repr
 
 /-! ### `DecidableEq GoValue`
@@ -169,6 +180,18 @@ def GoValue.eqDec : (a b : GoValue) → Decidable (a = b)
       case err m' =>
         exact decidable_of_iff (m = m')
           ⟨fun h => by subst h; rfl, fun h => by injection h⟩
+      all_goals exact isFalse nofun
+  | .nilPtr, b => by
+      cases b
+      case nilPtr => exact isTrue rfl
+      all_goals exact isFalse nofun
+  | .errVal t v, b => by
+      cases b
+      case errVal t' v' =>
+        exact match decEq t t', GoValue.eqDec v v' with
+          | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
+          | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
+          | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
       all_goals exact isFalse nofun
 
 def GoValue.eqDecList : (as bs : List GoValue) → Decidable (as = bs)
