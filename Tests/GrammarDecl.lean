@@ -108,15 +108,54 @@ private def ptrN (n : String) : SType := .ptr (.named none n)
 -- A head with one unnamed result has no named results.
 #guard (fromExternal go_sig "func (e *P256Element) One() *P256Element" : SSig).namedResults = []
 
+/-! ### Unnamed result lists
+
+  A parenthesized list of unnamed results, as crypto/internal/fips140/aes
+  writes `func New(key []byte) (*Block, error)`: the types go in `results`,
+  in order, and `namedResults` stays empty. With and without parameters,
+  for a function and a method; a bare name is a type here (`error`), as
+  go/parser reads it. -/
+
+#guard (fromExternal go_sig "func f() (*T, error)" : SSig) =
+  { recv := none, name := "f", params := [],
+    results := [ptrN "T", .named none "error"] }
+
+#guard (fromExternal go_sig "func New(key []byte) (*Block, error)" : SSig) =
+  { recv := none, name := "New", params := [{ names := ["key"], ty := .slice (.basic "byte") }],
+    results := [ptrN "Block", .named none "error"] }
+
+#guard (fromExternal go_sig "func newOutlined(b *Block, key []byte) (*Block, error)" : SSig) =
+  { recv := none, name := "newOutlined",
+    params := [{ names := ["b"], ty := ptrN "Block" }, { names := ["key"], ty := .slice (.basic "byte") }],
+    results := [ptrN "Block", .named none "error"] }
+
+#guard (fromExternal go_sig "func (c *Block) f() (int, []byte, pkg.T, [4]uint32)" : SSig) =
+  { recv := some ("c", ptrN "Block"), name := "f", params := [],
+    results := [.basic "int", .slice (.basic "byte"), .named (some "pkg") "T",
+                .array 4 (.basic "uint32")] }
+
+#guard (fromExternal go_sig "func (c *Block) f(a, b int) (*T, error)" : SSig) =
+  { recv := some ("c", ptrN "Block"), name := "f",
+    params := [{ names := ["a", "b"], ty := .basic "int" }],
+    results := [ptrN "T", .named none "error"] }
+
+-- Named results with no parameters, which had no rule before.
+#guard (fromExternal go_sig "func f() (x int, err error)" : SSig) =
+  { recv := none, name := "f", params := [], results := [],
+    namedResults := [{ names := ["x"], ty := .basic "int" }, { names := ["err"], ty := .named none "error" }] }
+
 /-! ### Refused heads
 
   Each is outside what the fiat files need, and each fails loudly. -/
 
--- Parameters with no names: a list that ends in a bare name. (The result
--- type is an outParam, printed without its metavariable number.)
-set_option pp.mvars false in
-/-- error: Type mismatch when filling in blank 'ps': failed to synthesize
-  ParamRight SExpr ?_
+-- Parameters with no names: a list that ends in a bare name.
+-- RE-PINNED for unnamed result lists (the AES block cipher path). Before:
+-- "Type mismatch when filling in blank 'ps': failed to synthesize
+-- ParamRight SExpr ?_" (no right operand could be a bare name). Now the comma
+-- builds `a, b` as a list of unnamed types (`UTypes`), which a result list
+-- takes, and a parameter list has no instance for it: still refused.
+/-- error: failed to synthesize
+  ParamList UTypes
 
 Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
 #guard_msgs(error) in
@@ -129,10 +168,29 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #guard_msgs(error) in
 #check (fromExternal go_sig "func f(int)" : SSig)
 
--- A parenthesized result list has no rule.
-/-- error: Syntax error in input: unexpected trailing characters (int, int) -/
+-- A parenthesized list of unnamed results. RE-PINNED for the AES block
+-- cipher path, whose `New` returns `(*Block, error)`. Before: "Syntax error
+-- in input: unexpected trailing characters (int, int)" (no rule). Now the
+-- list's types go in `results`, in order, as go/parser reads them.
+#guard (fromExternal go_sig "func f() (int, int)" : SSig) =
+  { recv := none, name := "f", params := [], results := [.basic "int", .basic "int"] }
+
+-- A single type in parentheses, and a list that mixes a named result with a
+-- bare type (which Go refuses), have no instance.
+/-- error: failed to synthesize
+  ResultList SExpr
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
 #guard_msgs(error) in
-#check (fromExternal go_sig "func f() (int, int)" : SSig)
+#check (fromExternal go_sig "func f() (int)" : SSig)
+
+set_option pp.mvars false in
+/-- error: Type mismatch when filling in blank 'rs': failed to synthesize
+  ParamRight (SExpr.ident "error") ParamKind.named ?_
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
+#guard_msgs(error) in
+#check (fromExternal go_sig "func f() (x int, error)" : SSig)
 
 -- A keyword is not a type, here as in a `var` declaration.
 /-- error: Type mismatch when filling in blank 'ps': failed to synthesize
@@ -172,6 +230,44 @@ Hint: Additional diagnostic information may be available using the `set_option d
     .alias "p256UntypedFieldElement" (.array 4 (.basic "uint64")) ]
 
 #guard (fromExternal go_typedecl "type E struct {}" : STypeDecl) = .defn "E" (.strct [])
+
+/-! ### Embedded fields
+
+  An embedded field is the field named by its type (Go's specification),
+  as crypto/internal/fips140/aes declares `type Block struct { block }` and
+  `type block struct { blockExpanded }`; alone, first, last, or several in a
+  list. -/
+
+#guard (fromExternal go_typedecl "type A struct { B }" : STypeDecl) =
+  .defn "A" (.strct [("B", .named none "B")])
+
+#guard (fromExternal go_typedecl "type A struct { B; x int }" : STypeDecl) =
+  .defn "A" (.strct [("B", .named none "B"), ("x", .basic "int")])
+
+#guard (fromExternal go_typedecl "type A struct { x int; B; C }" : STypeDecl) =
+  .defn "A" (.strct [("x", .basic "int"), ("B", .named none "B"), ("C", .named none "C")])
+
+#guard (fromExternal go_typedecl
+    "type Block struct { block }; type block struct { blockExpanded }; type blockExpanded struct { rounds int; enc [60]uint32; dec [60]uint32 }"
+    : List STypeDecl) =
+  [ .defn "Block" (.strct [("block", .named none "block")]),
+    .defn "block" (.strct [("blockExpanded", .named none "blockExpanded")]),
+    .defn "blockExpanded" (.strct [("rounds", .basic "int"), ("enc", .array 60 (.basic "uint32")),
+      ("dec", .array 60 (.basic "uint32"))]) ]
+
+-- The tree of `struct { B }` is the tree of `struct { B B }`: lowering takes
+-- a field named by its own named type for an embedded one, and
+-- `go-oracle asts` refuses the spelling `B B` in a pinned declaration.
+#guard (fromExternal go_typedecl "type A struct { B }" : STypeDecl) =
+  (fromExternal go_typedecl "type A struct { B B }" : STypeDecl)
+
+-- An embedded pointer `*B` and a qualified `p.B` are not embedded fields
+-- here: each becomes a field whose type no Go type has, which the type
+-- table refuses (`Tests/Rejection.lean`).
+#guard (fromExternal go_typedecl "type A struct { *B }" : STypeDecl) =
+  .defn "A" (.strct [("", Go.Surface.notEmbeddable)])
+#guard (fromExternal go_typedecl "type A struct { p.B; x int }" : STypeDecl) =
+  .defn "A" (.strct [("", Go.Surface.notEmbeddable), ("x", .basic "int")])
 
 /-! ### Refused struct forms -/
 

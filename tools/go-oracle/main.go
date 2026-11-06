@@ -376,8 +376,9 @@ func recvBase(fn *ast.FuncDecl) string {
 }
 
 // sig renders a function's head. The grammar admits one named receiver,
-// named parameters, and either at most one unnamed result or named results;
-// anything else is refused.
+// named parameters, and either unnamed results (one type, or a
+// parenthesized list of two or more) or named results; anything else is
+// refused.
 func (c *converter) sig(fn *ast.FuncDecl) string {
 	if fn.Type.TypeParams != nil {
 		c.refuse(fn, "type parameters")
@@ -431,10 +432,18 @@ func (c *converter) sig(fn *ast.FuncDecl) string {
 			}
 			named = " (" + strings.Join(groups, " ") + ")"
 		} else {
-			if len(rl) != 1 {
-				c.refuse(fn.Type.Results, "results (want at most one unnamed result, or named results)")
+			// Unnamed results: one type, or a parenthesized list of two or
+			// more, each a field with no name (Go.Surface.ResultList). A
+			// single type in parentheses, `(int)`, has no grammar rule.
+			if len(rl) == 1 && fn.Type.Results.Opening.IsValid() {
+				c.refuse(fn.Type.Results, "a single unnamed result in parentheses")
 			}
-			results = append(results, c.typ(rl[0].Type))
+			for _, r := range rl {
+				if len(r.Names) != 0 {
+					c.refuse(r, "named result among unnamed results")
+				}
+				results = append(results, c.typ(r.Type))
+			}
 		}
 	}
 	name := fn.Name.Name
@@ -509,7 +518,8 @@ func (c *converter) typeDeclsDrop(f *ast.File, drop []string, hits *int) []strin
 	return out
 }
 
-// declType is typ, and a struct type: named fields, no tags. A field that
+// declType is typ, and a struct type: named fields and embedded fields named
+// by an identifier, no tags. A field that
 // declares several names (`lo, hi uint64`) renders as one field per name,
 // the same type by the Go specification; the normalizer writes it that way
 // (`split_field_names` in tools/normalize-go.py), and the pinned file's
@@ -521,11 +531,30 @@ func (c *converter) declType(e ast.Expr) string {
 	}
 	fields := []string{}
 	for _, fl := range st.Fields.List {
-		if len(fl.Names) == 0 {
-			c.refuse(fl, "struct field (want a name and a type)")
-		}
 		if fl.Tag != nil {
 			c.refuse(fl, "struct field tag")
+		}
+		// An embedded field `T` is the field named by its type, `T T`, as
+		// Go.Surface.embedField reads it. Only an identifier is embedded
+		// (not `*T` or `pkg.T`).
+		if len(fl.Names) == 0 {
+			id, ok := fl.Type.(*ast.Ident)
+			if !ok || id.Name == "_" {
+				c.refuse(fl, "embedded field (want an identifier)")
+			}
+			fields = append(fields, "("+quote(id.Name)+" "+c.typ(id)+")")
+			continue
+		}
+		// A named field spelled like an embedded one, `T T`, would print as
+		// one, and Go.lowerProgFn would promote its fields
+		// (Lower.promoted?), which Go does not; refused, so that every field
+		// printed as `T T` is embedded.
+		if id, ok := fl.Type.(*ast.Ident); ok {
+			for _, n := range fl.Names {
+				if n.Name == id.Name {
+					c.refuse(fl, "named field "+n.Name+" of its own type name (it would read as an embedded field)")
+				}
+			}
 		}
 		for _, n := range fl.Names {
 			fields = append(fields, "("+quote(c.name(n, "field name"))+" "+c.typ(fl.Type)+")")
@@ -1399,31 +1428,64 @@ func (c *converter) stmt(s ast.Stmt) string {
 			}
 			return "(forcond " + c.expr(s.Cond) + " " + c.stmts(s.Body.List) + ")"
 		}
-		init, ok := s.Init.(*ast.AssignStmt)
-		if !ok || init.Tok != token.DEFINE || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
-			c.refuse(s, "for (want `for i := 0; i < b; i++`)")
+		// The three-clause header, as Go.Surface.mkForCount reads it. The
+		// counted loop `for i := k; i < bound; i++`, k an integer literal and
+		// the three names one, is (forcount ...) for k = 0 and
+		// (forfrom "i" k ...) otherwise, as `for i := 1; i < 5; i++` in
+		// Pow22523; any other header is the general three-clause loop,
+		// (forthree (init) cond (post) (body)), as Go.Surface.mkForThree
+		// builds it: the init empty, one `x := e` or one `x = e`; a
+		// condition; the post statement `x++`, `x--` or `x += e`. A missing
+		// condition or post statement, and any other init or post, are
+		// refused: the grammar has no rule for them.
+		if s.Cond == nil || s.Post == nil {
+			c.refuse(s, "for (want a condition and a post statement)")
 		}
-		i := c.name(init.Lhs[0], "loop variable")
-		// `i := 0` is (forcount ...); any other integer literal start, as
-		// `for i := 1; i < 5; i++` in Pow22523, is (forfrom "i" k ...), as
-		// Go.Surface.mkForCount builds them.
-		start, ok := init.Rhs[0].(*ast.BasicLit)
-		if !ok || start.Kind != token.INT {
-			c.refuse(init, "for init (want `i := k` for an integer literal k)")
+		if len(s.Body.List) == 0 {
+			c.refuse(s, "for with an empty block")
 		}
-		k := c.intValue(start)
-		cond, ok := s.Cond.(*ast.BinaryExpr)
-		if !ok || cond.Op != token.LSS || c.ident(cond.X, "loop condition") != i {
-			c.refuse(s, "for condition (want `i < bound`)")
+		if init, ok := s.Init.(*ast.AssignStmt); ok && init.Tok == token.DEFINE &&
+			len(init.Lhs) == 1 && len(init.Rhs) == 1 {
+			start, isLit := unparen(init.Rhs[0]).(*ast.BasicLit)
+			cond, isBin := unparen(s.Cond).(*ast.BinaryExpr)
+			post, isInc := s.Post.(*ast.IncDecStmt)
+			if i, isId := init.Lhs[0].(*ast.Ident); isId && isLit && start.Kind == token.INT &&
+				isBin && cond.Op == token.LSS && sameIdent(cond.X, i.Name) &&
+				isInc && post.Tok == token.INC && sameIdent(post.X, i.Name) {
+				name := c.name(i, "loop variable")
+				k := c.intValue(start)
+				if k.Sign() == 0 {
+					return "(forcount " + quote(name) + " " + c.expr(cond.Y) + " " + c.stmts(s.Body.List) + ")"
+				}
+				return "(forfrom " + quote(name) + " " + k.String() + " " + c.expr(cond.Y) + " " +
+					c.stmts(s.Body.List) + ")"
+			}
 		}
-		post, ok := s.Post.(*ast.IncDecStmt)
-		if !ok || post.Tok != token.INC || c.ident(post.X, "loop increment") != i {
-			c.refuse(s, "for post statement (want `i++`)")
+		init := ""
+		if s.Init != nil {
+			a, ok := s.Init.(*ast.AssignStmt)
+			if !ok || (a.Tok != token.DEFINE && a.Tok != token.ASSIGN) || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
+				c.refuse(s.Init, "for init (want nothing, one `x := e` or one `x = e`)")
+			}
+			if _, isId := a.Lhs[0].(*ast.Ident); !isId {
+				c.refuse(s.Init, "for init (want a name on the left)")
+			}
+			init = c.stmt(a)
 		}
-		if k.Sign() == 0 {
-			return "(forcount " + quote(i) + " " + c.expr(cond.Y) + " " + c.stmts(s.Body.List) + ")"
+		switch p := s.Post.(type) {
+		case *ast.IncDecStmt:
+			if _, isId := unparen(p.X).(*ast.Ident); !isId {
+				c.refuse(p, "for post statement (want `x++`, `x--` or `x += e` on a name)")
+			}
+		case *ast.AssignStmt:
+			if _, isId := unparen(p.Lhs[0]).(*ast.Ident); !isId || p.Tok != token.ADD_ASSIGN ||
+				len(p.Lhs) != 1 || len(p.Rhs) != 1 {
+				c.refuse(p, "for post statement (want `x++`, `x--` or `x += e` on a name)")
+			}
+		default:
+			c.refuse(s.Post, "for post statement (want `x++`, `x--` or `x += e` on a name)")
 		}
-		return "(forfrom " + quote(i) + " " + k.String() + " " + c.expr(cond.Y) + " " +
+		return "(forthree (" + init + ") " + c.expr(s.Cond) + " (" + c.stmt(s.Post) + ") " +
 			c.stmts(s.Body.List) + ")"
 	case *ast.RangeStmt:
 		// `for k := range e` and `for k, v := range e`, as
@@ -1514,6 +1576,25 @@ func (c *converter) intValue(lit *ast.BasicLit) *big.Int {
 		c.refuse(lit, "integer literal "+lit.Value)
 	}
 	return n
+}
+
+// unparen strips the parentheses around an expression, as the grammar does
+// (Go.Surface.paren is the identity on an expression).
+func unparen(e ast.Expr) ast.Expr {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			return e
+		}
+		e = p.X
+	}
+}
+
+// sameIdent reports whether e, its parentheses stripped, is the identifier
+// name.
+func sameIdent(e ast.Expr, name string) bool {
+	id, ok := unparen(e).(*ast.Ident)
+	return ok && id.Name == name
 }
 
 func (c *converter) expr(e ast.Expr) string {

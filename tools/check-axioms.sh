@@ -3480,6 +3480,13 @@ check_declared() {
 #                   Before that:
 #   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
 #                   `math/bits` stand-ins, as they stand.
+#   Analysis.lean   db7f045c... 2026-11-05: `writesStore` of a `storeN` whose
+#                   targets are all bare variables is `false`: it rebinds
+#                   those names in the current frame, which `assigned`
+#                   counts, and writes no location (as `assign`); with any
+#                   other target it is still a store write. `GoPlace.isVar`
+#                   is new. So a counted loop bounded by a field may end its
+#                   body in `s0, s1, s2, s3 = t0, t1, t2, t3`. Before that:
 #   Analysis.lean   3a139c08... 2026-11-05: comment-only. `addrShadowFree`'s
 #                   docstring says lowering's heap move of a sliced `:=`
 #                   array relies on it. No definition changes. Before that:
@@ -3563,6 +3570,27 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      bd925b8b... 2026-11-05: for crypto/internal/fips140/aes.
+#                   Promoted fields: a selector, `&x.f` or a target `x.f` not
+#                   found among the struct's own fields is resolved through
+#                   its embedded fields (a field named by its own named
+#                   type) at the shallowest depth, the place spelled out one
+#                   direct selection per step; two candidates at that depth
+#                   are refused (`promoted?`, `selPath`, `selField`,
+#                   `promotedSel`). The new surface form `forThree` (the
+#                   three-clause loop that is not the counted loop) is
+#                   refused by `stmt` and translated by `fstmt` as a block
+#                   holding the init and a condition loop whose body ends in
+#                   the post statement (`x++` as `x += 1`); a condition that
+#                   needs lifting is lifted to the top of the loop body
+#                   behind `if c {} else { break }`, as is a counted loop's
+#                   bound that needs lifting; a body that declares a name the
+#                   post statement reads, and a loop that takes the address
+#                   of a name its init declares, are refused (`threeLoop`,
+#                   `postStmt`, `compoundVar`, `lateThree`). `return f(…)`
+#                   of a call with several results, in a function with the
+#                   same result types, through a temporary holding the
+#                   struct of results (`retOne`). Before that:
 #   Lower.lean      85a4e2db... 2026-11-05: comment-only. `stmtReads`' notes
 #                   say which new forms lowering emits (`defineN` never);
 #                   `splitDef`'s docstring says its rewrite relies on
@@ -3798,9 +3826,9 @@ TRUSTED_SHA256=(
   "9f6674ccde77bf0605b38f2a8b7314bc2971534c91a1eb703bb725ad1b9bf89a  GoFips140Lean/Go/Semantics.lean"
   "f7d8f01b951de49f129a50037879caa1e20a5d9621e4b7c43ba88134fabb4257  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
-  "3a139c08106c0e20ba7c3ff92727237873500c99ae23c7f16989f9b18fc0ed88  GoFips140Lean/Go/Analysis.lean"
+  "db7f045ca3215f0b442217d0df6090a4ecb9d694a8c2057964332272116260c2  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "85a4e2db65587957cce30758647359e0e4b6176e16985d7c6e3ed80502bae909  GoFips140Lean/Go/Lower.lean"
+  "bd925b8bd81e3d6a57c4e4af0fb4add3f61fd6ee4e5e0903e52a782eb8df721d  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

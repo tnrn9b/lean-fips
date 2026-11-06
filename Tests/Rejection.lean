@@ -540,9 +540,15 @@ Hint: Additional diagnostic information may be available using the `set_option d
   it fails with "some (expected forbidden token)": the `for` rule is a
   header rule (`header := true`), its init slot is parsed with `{`
   forbidden, and the parser stops at that `{`. Still a parse failure; only
-  the message moved. -/
+  the message moved.
 
-/-- error: Syntax error in input: some (expected forbidden token) -/
+  RE-PINNED for the three-clause loop with no init (the AES block cipher
+  path), whose rule `"for" ";" cnd …` also starts with `for`. Before:
+  "some (expected forbidden token)". Now the parser reports both rules'
+  expectations at the `{`: "some (expected ';' or forbidden token)". Still a
+  parse failure; only the message moved. -/
+
+/-- error: Syntax error in input: some (expected ';' or forbidden token) -/
 #guard_msgs(error) in
 #check (fromExternal go "for { v = q }" : List Go.Surface.SStmt)
 
@@ -790,7 +796,14 @@ but is expected to have type
 
   **Why it matters.** `for i := 0; i <= n; i++` runs one more iteration than
   `forCount` models. Reading it as `forCount` would be a silent disagreement
-  with Go on an ACCEPTED program — the worst outcome available. -/
+  with Go on an ACCEPTED program — the worst outcome available.
+
+  Since the AES block cipher path a near-miss header whose clauses
+  `SStmt.forThree` holds parses as the general three-clause loop, never as
+  `forCount`: `Go.lower` (and so `GoTest.ls` below) still refuses it, by
+  the name `forThree`, and `Go.lowerProgFn` translates it as a condition
+  loop with Go's meaning (`Tests/Lower.lean`, "Embedded fields, unnamed
+  results, three-clause loops …"). Every guard below still holds. -/
 
 -- The real header is accepted and runs.
 #guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i++ { v |= q }")) = false
@@ -844,11 +857,16 @@ but is expected to have type
   clause fails `mkForCount`'s check, and the loop becomes `rejectStmt`,
   which `lower` refuses (class 2, like every other near-miss header above);
   the truncated header fails to parse wanting the body's `{`. Still refused
-  in every case; the decrement is still never read as the counted loop. -/
+  in every case; the decrement is still never read as the counted loop.
+
+  RE-PINNED for the AES block cipher path. Before: `lower` refused `i--` and
+  `i += 2` as `rejectStmt`. Now they are post statements of the general
+  three-clause loop (`SStmt.forThree`), which `lower` refuses by that name;
+  `Go.lowerProgFn` translates them with Go's meaning (`Tests/Lower.lean`). -/
 
 #guard (GoTest.ls (fromExternal go "for i := 0; i < n; i-- { v = q }")) = [Go.rejectStmt]
 #guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i-- { v = q }")) = true
-#guard refusedAs (fromExternal go "for i := 0; i < n; i-- { v = q }") "rejectStmt"
+#guard refusedAs (fromExternal go "for i := 0; i < n; i-- { v = q }") "forThree"
 
 /-- error: Syntax error in input: some (unexpected end of input; expected '{') -/
 #guard_msgs(error) in
@@ -856,13 +874,15 @@ but is expected to have type
 
 #guard (GoTest.ls (fromExternal go "for i := 0; i < n; i += 2 { v = q }")) = [Go.rejectStmt]
 #guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i += 2 { v = q }")) = true
-#guard refusedAs (fromExternal go "for i := 0; i < n; i += 2 { v = q }") "rejectStmt"
+#guard refusedAs (fromExternal go "for i := 0; i < n; i += 2 { v = q }") "forThree"
 
 -- `refusedAs … "rejectStmt"`: `lower` names `Go.Surface.rejectStmt` (the
 -- empty `define`) apart from `define` since it was reclassified; until then
--- these three guards and those below read `"define"`. An assignment in the
--- post clause is refused the same way.
+-- the guards below read `"define"`. An assignment in the post clause is
+-- refused the same way, and is not a post statement `forThree` holds, so it
+-- is still `rejectStmt`.
 #guard rRefused (GoTest.ls (fromExternal go "for i := 0; i < n; i = i + 1 { v = q }")) = true
+#guard refusedAs (fromExternal go "for i := 0; i < n; i = i + 1 { v = q }") "rejectStmt"
 
 /-! ## A loop body holds `;`-separated statements, and cannot be empty
 
@@ -1991,3 +2011,96 @@ Hint: Additional diagnostic information may be available using the `set_option d
 #check (fromExternal go "select {\ncase c <- 1:\n}" : List SStmt)
 
 end GoTest.ControlRefusals
+
+/-! ## Embedded fields, unnamed results and three-clause loops that stay refused
+
+  Embedded fields, parenthesized unnamed result lists and the general
+  three-clause loop parse, and `lowerProgFn` translates them
+  (Tests/Lower.lean, "Embedded fields, unnamed results, three-clause loops
+  …"). These near misses stay refused, each by the grammar, the type table
+  or the translation, with its reason. -/
+
+namespace GoTest.EmbedRefusals
+
+open Go Go.Surface
+
+/-! ### `continue` in a three-clause loop
+
+  Refused by name, as everywhere: the condition-loop translation runs the
+  post statement at the end of the body, which a `continue` would skip. -/
+
+#guard Tests.Lower.Emb.lpRefusal Tests.Lower.Emb.sigFill
+    (fromExternal go "for i := 0; i < n; i++ {\n    if i > 2 {\n        continue\n    };\n    n = n - 1\n};\nreturn n")
+  = some ("cont", "continue (only break leaves a loop early)")
+#guard Tests.Lower.Emb.lpRefusal Tests.Lower.Emb.sigFill
+    (fromExternal go "for ; n > 0; n += 1 {\n    continue\n};\nreturn n")
+  = some ("cont", "continue (only break leaves a loop early)")
+
+/-! ### A three-clause header with an empty clause
+
+  A slot cannot be empty: a missing post statement has no rule (the post
+  slot, a header slot, meets the forbidden `{`). -/
+
+/-- error: Syntax error in input: some (expected forbidden token) -/
+#guard_msgs(error) in
+#check (fromExternal go "for i := 0; i < n; { x = 1 }" : List SStmt)
+
+/-! ### An embedded pointer field, a qualified embedded field, a tag
+
+  Only an identifier is an embedded field. `*B` and `p.B` parse into a field
+  whose type no Go type has, which the type table refuses; a tag has no rule
+  (no string constant parses in the `go_typedecl` category). -/
+
+#guard (match typeTable (fromExternal go_typedecl "type B struct { x int }; type A struct { *B }") with
+  | .error r => (r.construct, r.detail)
+      == ("basic", "type (embedded field that is not a type name) (want one of the eight basic types)")
+  | .ok _ => false)
+#guard (match typeTable (fromExternal go_typedecl "type A struct { p.B; x int }; type C struct { y int }") with
+  | .error r => (r.construct, r.detail)
+      == ("basic", "type (embedded field that is not a type name) (want one of the eight basic types)")
+  | .ok _ => false)
+
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go_typedecl "type A struct { x int \"tag\" }" : STypeDecl)
+
+/-- error: Syntax error in input: some (expected '}') -/
+#guard_msgs(error) in
+#check (fromExternal go_typedecl "type A struct { B \"tag\" }" : STypeDecl)
+
+/-! ### An ambiguous promoted field
+
+  Go's selector rule takes the field at the shallowest depth and makes the
+  selector illegal when that depth has two: `R` embeds `P` and `Q`, which
+  both have `f`. Refused, at every form that selects a field. -/
+
+def tys : List STypeDecl :=
+  fromExternal go_typedecl "type P struct { f int }; type Q struct { f int }; type R struct { P; Q }; type S struct { R; g int }"
+
+def tt : TypeTable := typeTabled tys (by decide)
+
+def sigH : SSig := fromExternal go_sig "func h(s *S) int"
+def sigK : SSig := fromExternal go_sig "func k(r *R) int"
+def sigs : List SSig := [sigH, sigK]
+
+def st : SigTable := sigTabled tt sigs (by decide)
+
+def pk : Pkg := (pkgOfd tt sigs [] (by decide)).withTypes tys
+
+/-- `lowerProgFn` of `sig` with this body: the refusal, if any. -/
+def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match Go.lowerProgFn pk tt st sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+def ambiguous (c : String) : Option (String × String) :=
+  some (c, "the selector .f, ambiguous: more than one embedded field at the shallowest depth has a field f")
+
+#guard lpRefusal sigK (fromExternal go "return r.f") = ambiguous "sel"
+#guard lpRefusal sigH (fromExternal go "return s.f") = ambiguous "sel"
+#guard lpRefusal sigH (fromExternal go "s.f = 1;\nreturn 0") = ambiguous "assign"
+#guard lpRefusal sigH (fromExternal go "return k(&s.R)") = none
+-- The field each embedded struct has, named through it, is not ambiguous.
+#guard lpRefusal sigH (fromExternal go "return s.P.f + s.Q.f + s.g") = none
+
+end GoTest.EmbedRefusals

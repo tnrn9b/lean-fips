@@ -13,6 +13,16 @@
 // through the buffer, `Sum` appending a copy's checksum), but is not that
 // package and computes no hash.
 //
+// The functions after `wr0` are the Go text of a second miniature package,
+// `emb` in Tests/Lower.lean ("Embedded fields, unnamed results, three-clause
+// loops and returned multi-result calls"), for the forms the grammar and
+// `Go.lowerProgFn` gained for crypto/internal/fips140/aes: promoted fields
+// two embedded levels deep, the three-clause loop with an assigned init, no
+// init and a step of 4, a condition (and a counted loop's bound) holding a
+// call whose value changes inside the loop, `return f(…)` of a call with
+// two results, and a counted loop bounded by a field whose body ends in a
+// four-way assignment of bare variables.
+//
 // Run with the pinned toolchain:
 //
 //	GOTOOLCHAIN=local ~/sdk/go1.24.7/bin/go run .
@@ -27,6 +37,11 @@
 //	grow [9 7 8 0 5] 5
 //	sw 231
 //	wr0 0
+//	emb fillI 5
+//	emb run1 50873625
+//	emb count1 3
+//	emb r4 127
+//	emb enc 7 8 31 101 334 0 0 0
 //
 // `Sum` declares its checksum `var hash [4]byte; hash = d0.check()` where
 // the pinned sha512.Digest.Sum writes `hash := d0.checkSum()`: an array bound
@@ -226,6 +241,127 @@ func wr0() int {
 	return nn
 }
 
+// The miniature package `emb` of Tests/Lower.lean ("Embedded fields,
+// unnamed results, three-clause loops and returned multi-result calls"),
+// shaped like crypto/internal/fips140/aes at go1.24.7 (a struct embedded two
+// levels deep, its round count and round keys reached through promoted
+// fields, the key expansion's three loop shapes, `New` returning a call's two
+// results), but not that package; it computes no cipher.
+
+type inner struct {
+	rounds int
+	enc    [8]uint32
+}
+
+type mid struct {
+	inner
+}
+
+type Outer struct {
+	mid
+}
+
+func (b *inner) size() int {
+	return (b.rounds + 1) * 2
+}
+
+// fill: `for i = 0; …` assigns an outer `i`, which the second loop, with no
+// init, continues from; its condition calls a method whose value changes
+// during the loop (the body sets c.rounds at i == 4).
+func fill(c *inner, n int) int {
+	c.rounds = n
+	var i int
+	v := uint32(7)
+	for i = 0; i < 2; i++ {
+		c.enc[i] = v
+		v += 1
+	}
+	for ; i < c.size(); i++ {
+		c.enc[i] = c.enc[i-1]*3 + c.enc[i-2]
+		if i == 4 {
+			c.rounds = 1
+		}
+	}
+	return i
+}
+
+// sched: a loop stepping by 4 around a counted loop.
+func sched(c *inner) uint32 {
+	n := 8
+	var s uint32
+	for i := 0; i < n; i += 4 {
+		for j := 0; j < 4; j++ {
+			s = s*5 + c.enc[i+j]
+		}
+	}
+	return s
+}
+
+// rounds4: a counted loop bounded by a field, its body ending in a four-way
+// assignment of bare variables.
+func rounds4(c *inner) uint32 {
+	s0, s1, s2, s3 := uint32(1), uint32(2), uint32(3), uint32(4)
+	var t0, t1, t2, t3 uint32
+	for r := 0; r < c.rounds-1; r++ {
+		t0 = s1 ^ c.enc[r]
+		t1 = s2 + s0
+		t2 = s3 * 3
+		t3 = s0 + 1
+		s0, s1, s2, s3 = t0, t1, t2, t3
+	}
+	return s0 ^ s1 ^ s2 ^ s3
+}
+
+// build: the address of a field promoted from two levels down.
+func build(c *Outer, n int) (*Outer, error) {
+	fill(&c.inner, n)
+	c.rounds = c.rounds + 4
+	return c, nil
+}
+
+// newO: a returned call with two results.
+func newO(n int) (*Outer, error) {
+	return build(&Outer{}, n)
+}
+
+func fillI() int {
+	c := new(inner)
+	return fill(c, 3)
+}
+
+func run1() int {
+	o, err := newO(3)
+	if err != nil {
+		return 1000
+	}
+	s := int(sched(&o.inner))
+	return o.rounds*10000000 + s
+}
+
+// count1: a counted loop whose bound is a call; the body changes its value.
+func count1() int {
+	c := new(inner)
+	c.rounds = 3
+	k := 0
+	for i := 0; i < c.size(); i++ {
+		k += i
+		if i == 2 {
+			c.rounds = 0
+		}
+	}
+	return k
+}
+
+func r4() uint32 {
+	o, _ := newO(3)
+	return rounds4(&o.inner)
+}
+
+func encAt(k int) uint32 {
+	o, _ := newO(3)
+	return o.enc[k]
+}
+
 func main() {
 	fmt.Println("r1", r1())
 	fmt.Println("r2a", r2a())
@@ -239,4 +375,9 @@ func main() {
 	fmt.Println("grow", g, len(g))
 	fmt.Println("sw", sw())
 	fmt.Println("wr0", wr0())
+	fmt.Println("emb fillI", fillI())
+	fmt.Println("emb run1", run1())
+	fmt.Println("emb count1", count1())
+	fmt.Println("emb r4", r4())
+	fmt.Println("emb enc", encAt(0), encAt(1), encAt(2), encAt(3), encAt(4), encAt(5), encAt(6), encAt(7))
 }

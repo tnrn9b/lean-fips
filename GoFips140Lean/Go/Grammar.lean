@@ -999,8 +999,22 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- composite-literal braces above do
   -- not take it, because an element list is not a statement list. See the note above
   -- `Precedence.stmtLevel` for why no previously accepted tree changes.
+  --
+  -- Since the AES block cipher path, a header that is not the counted loop
+  -- is the general three-clause loop (`SStmt.forThree`) when its clauses
+  -- are ones it holds, and `rejectStmt` otherwise (`Go.Surface.mkForThree`).
   "for" init ";" cnd ";" post "{" body "}"
     <==> Go.Surface.mkForCount init cnd post body
+    ; (precedence := stmtLevel) (header := true) (blockBody := true)
+
+  -- `for ; cond ; post { body }`: the three-clause loop with no init, as
+  -- `expandKeyGeneric`'s second loop continues from the first's counter. A
+  -- slot cannot be empty, so it is a rule of its own; it is never the counted
+  -- loop (`Go.Surface.mkForNoInit`). On any other header it fails at the
+  -- `;` after `for`, where no other rule of the `go` table starts.
+  -- `header` and `blockBody` as on the rule above.
+  "for" ";" cnd ";" post "{" body "}"
+    <==> Go.Surface.mkForNoInit cnd post body
     ; (precedence := stmtLevel) (header := true) (blockBody := true)
 
   -- `for k, v := range e { body }` and `for k := range e { body }`. The
@@ -1159,8 +1173,8 @@ external go_sig (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SE
   -- `func name(params) result` and `func (r T) name(params) result`, with
   -- the parameter list and the one unnamed result each optional: eight
   -- rules, since a slot cannot be empty. A parenthesized list of unnamed
-  -- results, `(*P256Element, error)`, has no rule; no in-scope function has
-  -- one, and `go-oracle asts` refuses it.
+  -- results, `(*Block, error)`, is read by the parenthesized result rules
+  -- below.
   -- A rule with a parameter list builds the head with `Go.Surface.sigOf`,
   -- which takes the variadic mark from the list (`x ...T` last).
   "func" n "(" ")" <==> Go.Surface.SSig.mk none (Go.Surface.identName n) [] [] [] false
@@ -1186,28 +1200,39 @@ external go_sig (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SE
       [Go.Surface.typeOf r] []
     ; (precedence := typeDeclLevel)
 
-  -- Named results, `func Add64(x, y, carry uint64) (sum, carryOut uint64)`:
-  -- the result list is a parameter list in parentheses, grouped by the same
-  -- comma rule, and goes in `namedResults`. Two rules, for a function and a
-  -- method, each with a parameter list (every in-scope head with named
-  -- results has one). A result slot cannot begin with `(` otherwise, since
-  -- no type rule here opens with one, so these do not compete with the
-  -- unnamed-result rules above. A list of bare types, `(int, int)`, has no
-  -- `ParamList` instance and is refused here, as it is by go-oracle.
+  -- A parenthesized result list: named results, `func Add64(x, y, carry
+  -- uint64) (sum, carryOut uint64)`, a parameter list in parentheses,
+  -- grouped by the same comma rule, which go in `namedResults`; or, since
+  -- the AES block cipher path, a list of unnamed result types, `func New(key
+  -- []byte) (*Block, error)`, which the comma builds as an `UTypes` and which
+  -- go in `results` (`Go.Surface.ResultList`). Four rules, for a function and
+  -- a method, each with and without a parameter list. A result slot cannot
+  -- begin with `(` otherwise, since no type rule here opens with one, so
+  -- these do not compete with the unnamed-result rules above. A single type
+  -- in parentheses, `(int)`, has no `ResultList` instance and is refused, as
+  -- is a list that mixes names and bare types.
   "func" n "(" ps ")" "(" rs ")" <==>
-    Go.Surface.sigOf none (Go.Surface.identName n) ps []
-      (Go.Surface.paramList rs)
+    Go.Surface.sigWith none (Go.Surface.identName n) ps rs
     ; (precedence := typeDeclLevel)
   "func" "(" rv ")" n "(" ps ")" "(" rs ")" <==>
-    Go.Surface.sigOf (Go.Surface.recvOf rv) (Go.Surface.identName n) ps []
-      (Go.Surface.paramList rs)
+    Go.Surface.sigWith (Go.Surface.recvOf rv) (Go.Surface.identName n) ps rs
+    ; (precedence := typeDeclLevel)
+  "func" n "(" ")" "(" rs ")" <==>
+    Go.Surface.sigWith0 none (Go.Surface.identName n) rs
+    ; (precedence := typeDeclLevel)
+  "func" "(" rv ")" n "(" ")" "(" rs ")" <==>
+    Go.Surface.sigWith0 (Go.Surface.recvOf rv) (Go.Surface.identName n) rs
     ; (precedence := typeDeclLevel)
 
 external go_typedecl (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.ident) (numberSyntax := "go") (lexicalSyntax := "go") where
   -- Types, as in `go`, and `struct { … }`, whose fields are `x T` items
-  -- separated by `;`, as a struct written on one line separates them. A
-  -- field list of several names (`a, b T`), an embedded field and a tag have
-  -- no rule; no pinned struct has one, and `go-oracle asts` refuses them.
+  -- separated by `;`, as a struct written on one line separates them. An
+  -- embedded field, `struct { block }`, is a bare identifier among them,
+  -- which needs no rule: DSLean hands it over as `SExpr.ident`, and the
+  -- field-list builders read it as the field `block block`
+  -- (`Go.Surface.embedField`, since the AES block cipher path). A field list
+  -- of several names (`a, b T`) and a tag have no rule; no pinned struct has
+  -- one, and `go-oracle asts` refuses them.
   -- The braces carry `blockBody` (DSLean change 10): the field list's nodes
   -- sit below the delimited floor of 60 (see `Precedence.typeSepLevel`), and
   -- the option's first alternative parses the slot at 0 when `}` follows.

@@ -35,6 +35,7 @@ import GoFips140Lean.Go.Surface
              | (ret (expr ...))
              | (ifthen expr (stmt ...)) | (ifelse expr (stmt ...) (stmt ...))
              | (forcond expr (stmt ...)) | (panic "msg")
+             | (forthree (stmt ...) expr (stmt ...) (stmt ...))
              | (switch expr (clause ...))
     clause ::= (case (expr ...) (stmt ...)) | (default (stmt ...))
 
@@ -384,6 +385,9 @@ def SStmt.toSexp : SStmt → String
   | .ifElse c t e =>
       "(ifelse " ++ c.toSexp ++ " (" ++ SStmt.listItems t ++ ") (" ++ SStmt.listItems e ++ "))"
   | .forCond c body => "(forcond " ++ c.toSexp ++ " (" ++ SStmt.listItems body ++ "))"
+  | .forThree i c p body =>
+      "(forthree (" ++ SStmt.listItems i ++ ") " ++ c.toSexp ++ " (" ++ SStmt.listItems p
+        ++ ") (" ++ SStmt.listItems body ++ "))"
   | .switch tag body => "(switch " ++ tag.toSexp ++ " (" ++ SStmt.listItems body ++ "))"
   | .caseOf es body =>
       "(case (" ++ SExpr.listItems es ++ ") (" ++ SStmt.listItems body ++ "))"

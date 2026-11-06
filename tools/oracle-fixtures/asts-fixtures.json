@@ -180,5 +180,17 @@
   {"name": "forFromReadsCounter", "signature": "()", "fragment": "for i := 16; i < 80; i++ {\n    v1 := w[i-2];\n    w[i] = v1 + w[i-16]\n}"},
   {"name": "pkgArrayLiteral", "signature": "()", "fragment": "_K := [4]uint64{ 0x428a2f98d728ae22, 0x7137449123ef65cd, 3, 4, }"},
   {"name": "constLenWritten", "signature": "()", "fragment": "var tmp [144]byte;\npadlen := tmp[:t+16]"},
-  {"name": "tableReadAfterCalls", "signature": "()", "fragment": "t1 := h + (bits.RotateLeft64(e, -14) ^ bits.RotateLeft64(e, -18)) + ((e & f) ^ (^e & g)) + _K[i] + w[i]"}
+  {"name": "tableReadAfterCalls", "signature": "()", "fragment": "t1 := h + (bits.RotateLeft64(e, -14) ^ bits.RotateLeft64(e, -18)) + ((e & f) ^ (^e & g)) + _K[i] + w[i]"},
+  {"name": "forAssignInit", "signature": "()", "fragment": "var i int;\nfor i = 0; i < nk; i++ {\n    c.enc[i] = byteorder.BEUint32(key[4*i:])\n};\nreturn i"},
+  {"name": "forNoInit", "signature": "()", "fragment": "for ; i < c.roundKeysSize(); i++ {\n    t := c.enc[i-1];\n    c.enc[i] = c.enc[i-nk] ^ t\n}"},
+  {"name": "forStep4", "signature": "()", "fragment": "for i := 0; i < n; i += 4 {\n    ei := n - i - 4;\n    for j := 0; j < 4; j++ {\n        x = c.enc[ei+j]\n    }\n}"},
+  {"name": "forCallBound", "signature": "()", "fragment": "for i := 0; i < g(); i++ {\n    k += i\n}"},
+  {"name": "forDec", "signature": "()", "fragment": "for i := n; i > 0; i-- {\n    k += i\n}"},
+  {"name": "forOtherCond", "signature": "()", "fragment": "for i := 0; j < n; i++ {\n    j = j + 2\n}"},
+  {"name": "forTypedStart", "signature": "()", "fragment": "for i := int(0); i <= n; i++ {\n    k += i\n}"},
+  {"name": "forParenHeader", "signature": "()", "fragment": "for i := (0); (i) < n; i++ {\n    k += i\n}"},
+  {"name": "returnPair", "signature": "(key []byte) (*Block, error)", "fragment": "return newOutlined(&Block{}, key)"},
+  {"name": "unnamedResults", "signature": "(n int) (*Outer, error)", "fragment": "return nil, nil", "sigsrc": "func newOuter(n int) (*Outer, error)", "sigfile": "tools/oracle-fixtures/decls.go"},
+  {"name": "unnamedResults3", "signature": "() (int, []byte, *Outer)", "fragment": "return 0, nil, nil", "sigsrc": "func pair() (int, []byte, *Outer)", "sigfile": "tools/oracle-fixtures/decls.go"},
+  {"name": "embedded", "decls": "type inner struct { rounds int; enc [8]uint32 }; type mid struct { inner }; type Outer struct { mid; n int }", "package": "package fixtures", "declfiles": ["tools/oracle-fixtures/decls.go"]}
 ]

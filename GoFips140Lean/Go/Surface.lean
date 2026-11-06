@@ -227,6 +227,10 @@ inductive SStmt where
   | ifElse (c : SExpr) (t e : List SStmt)
   /-- `for c { body }`, the condition loop. -/
   | forCond (c : SExpr) (body : List SStmt)
+  /-- `for init; c; post { body }` when it is not the counted loop
+      (`forCount`, `forFrom`): `init` is empty, one `x := e` or one
+      `x = e`; `post` is one `x++`, `x--` or `x += e` (`mkForCount`). -/
+  | forThree (init : List SStmt) (c : SExpr) (post : List SStmt) (body : List SStmt)
   /-- `switch tag { clauses }` with no init statement. Each clause is a
       `caseOf` or a `dflt`, in source order, as go/parser's `CaseClause`s.
       `lower` refuses two `dflt`s and any other statement among them. -/
@@ -597,6 +601,23 @@ def SStmt.eqDec : (a b : SStmt) → Decidable (a = b)
           | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
           | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
           | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+      all_goals exact isFalse nofun
+  | .forThree i c p body, b => by
+      cases b
+      case forThree i' c' p' body' =>
+        exact
+          match SStmt.eqDecList i i', decEq c c', SStmt.eqDecList p p',
+            SStmt.eqDecList body body' with
+          | isTrue h1, isTrue h2, isTrue h3, isTrue h4 =>
+              isTrue (by subst h1 h2 h3 h4; rfl)
+          | isFalse h, _, _, _ =>
+              isFalse (by intro e; injection e with e1 e2 e3 e4; exact h e1)
+          | _, isFalse h, _, _ =>
+              isFalse (by intro e; injection e with e1 e2 e3 e4; exact h e2)
+          | _, _, isFalse h, _ =>
+              isFalse (by intro e; injection e with e1 e2 e3 e4; exact h e3)
+          | _, _, _, isFalse h =>
+              isFalse (by intro e; injection e with e1 e2 e3 e4; exact h e4)
       all_goals exact isFalse nofun
   | .switch tag body, b => by
       cases b

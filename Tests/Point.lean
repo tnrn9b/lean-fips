@@ -51,11 +51,15 @@ private def zeroEl : SExpr := .composite (some (.named none "Element")) []
 
 -- No bare name may join the variadic group: Go's type checker refuses
 -- `b, c ...uint64` ("can only use ... with final parameter in list"), though
--- go/parser reads it, and so does the grammar (`JoinOk`); go-oracle refuses
--- such a head too.
+-- go/parser reads it, and so does the grammar (`ParamRight`); go-oracle
+-- refuses such a head too. RE-PINNED for unnamed result lists (the AES
+-- block cipher path), which replaced the class `JoinOk` by a `ParamRight`
+-- indexed by the left item's kind. Before: "failed to synthesize JoinOk true
+-- VarParam". Still refused: no `ParamRight` instance lets a bare name join
+-- the variadic parameter.
 set_option pp.mvars false in
 /-- error: Type mismatch when filling in blank 'ps': Type mismatch when filling in blank 'b': failed to synthesize
-  JoinOk true VarParam
+  ParamRight (varParam (SExpr.ident "c") (SExpr.ident "uint64")) ParamKind.bare ?_
 
 Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command. -/
 #guard_msgs(error) in

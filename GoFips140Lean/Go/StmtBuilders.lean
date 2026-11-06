@@ -1012,10 +1012,19 @@ def mkDefault {β : Type} (s : β) [hs : ToStmts β] : List SStmt := .dflt [] ::
   (`paramJoin`) builds the groups from the right: a `NameType` on the left
   opens a new group, and a bare name on the left joins the group that starts
   its right-hand side. So the bare names before a typed name join that
-  name's group, which is Go's rule. A list that ENDS in a bare name (`(a,
-  b)`, `(int)`: parameters with no names) has no `ParamRight` or `ParamList`
-  instance and fails to elaborate; the fiat files have none, and
-  `go-oracle asts` refuses them too. -/
+  name's group, which is Go's rule.
+
+  **Unnamed results.** A list of bare types, `(*Block, error)`, is a list of
+  unnamed results (go/parser reads `(a, b)` as two fields with no names,
+  `a` and `b` types). The comma builds it as an `UTypes`: a type on the
+  right that is not a `x T` (an identifier, `pkg.T`, `*T` or a `TypeE`)
+  starts one, and a bare name or another such type on its left joins it as
+  a type. An `UTypes` is accepted as a result list (`ResultList`) and as
+  nothing else: it has no `ParamList` instance, so a parameter list of bare
+  types (`func f(a, b)`, `(int)`: parameters with no names) still fails to
+  elaborate; the pinned files have none, and `go-oracle asts` refuses them
+  too. A type followed by a named item, or a named item by a type (`(x int,
+  error)`, which Go refuses), has no `ParamRight` instance. -/
 
 /-- The name an identifier spells, where only a name may stand: a function,
     parameter, receiver, field, type or package name. Any other expression
@@ -1050,25 +1059,40 @@ def nameType (x : SExpr) [h : IdentName x] {α : Type} (t : α) [ht : TypeOf t f
     NameType :=
   ⟨h.name, ht.toSType⟩
 
-/-- An item on the LEFT of a parameter comma: a bare name, or a name with its
-    type. -/
+/-- An item on the LEFT of a parameter comma: a bare name, a name with its
+    type, or a type that is not a bare name (an unnamed result). -/
 inductive ParamItem where
   | name (n : String)
   | named (p : NameType)
+  | ty (t : SType)
+
+/-- Which kind of item a left operand of a parameter comma is (`ParamLeft`):
+    a bare name, a `NameType`, or a type that is not a bare name. -/
+inductive ParamKind where
+  | bare
+  | named
+  | type
 
 /-- What the left operand of a parameter comma may be: an identifier (a bare
-    name, which joins the group to its right) or a `NameType` (which opens a
-    group of its own). Anything else has no instance. `bare` says which. -/
-class ParamLeft {α : Type} (a : α) (bare : outParam Bool) where
+    name, which joins the group to its right, or the first of a list of
+    unnamed result types), a `NameType` (which opens a group of its own), or
+    a type that is not an identifier, `pkg.T`, `*T` or a `TypeE` (an unnamed
+    result type). Anything else has no instance. `kind` says which. -/
+class ParamLeft {α : Type} (a : α) (kind : outParam ParamKind) where
   item : ParamItem
 
-instance (x : String) : ParamLeft (SExpr.ident x) true := ⟨.name x⟩
-instance (p : NameType) : ParamLeft p false := ⟨.named p⟩
+instance (x : String) : ParamLeft (SExpr.ident x) .bare := ⟨.name x⟩
+instance (p : NameType) : ParamLeft p .named := ⟨.named p⟩
+instance (p f : String) : ParamLeft (SExpr.sel (SExpr.ident p) f) .type :=
+  ⟨.ty (.named (some p) f)⟩
+instance (e : SExpr) [h : TypeOf (star e : SExpr) false] : ParamLeft (star e : SExpr) .type :=
+  ⟨.ty h.toSType⟩
+instance (t : TypeE) : ParamLeft t .type := ⟨.ty t.t⟩
 
 /-- A variadic parameter, `x ...T`: the name and the element type `T`. It
     may stand only last in a parameter list, alone in its group: it has a
     `ParamRight` and a `ParamList` instance, no `ParamLeft` one, and no bare
-    name may join it (`JoinOk`). -/
+    name may join it (`ParamRight`). -/
 structure VarParam where
   name : String
   elem : SType
@@ -1083,50 +1107,86 @@ def varParam (x : SExpr) [h : IdentName x] {α : Type} (t : α) [ht : TypeOf t f
 structure VarParams where
   groups : List SParam
 
-/-- May a left operand join the right one? A `NameType` always may. A bare
-    name joins the first group on its right, so it may join any right
-    operand whose first group is plain, and not the variadic parameter
-    itself: in Go only the final parameter may be variadic, and `a, b ...T`
-    would make `a` variadic too (go/parser reads it; the type checker
-    refuses it, "can only use ... with final parameter in list"), so
-    `JoinOk true VarParam` has no instance. A `VarParams` was built by a
-    join, so its first group is the left item's and is plain
-    (`a, b int, c ...T` is Go). A class in `Type`, not `Prop`, so its
-    instances are definitions and not theorems for the axiom gate to list. -/
-class JoinOk (bare : Bool) (β : Type) : Type where
+/-- A list of unnamed result types, `(*Block, error)`, as the comma builds
+    it (see "Unnamed results" above). Never empty. -/
+structure UTypes where
+  tys : List SType
 
-instance {β : Type} : JoinOk false β := ⟨⟩
-instance : JoinOk true NameType := ⟨⟩
-instance : JoinOk true (List SParam) := ⟨⟩
-instance : JoinOk true VarParams := ⟨⟩
+/-- A left item joined onto parameter groups: a bare name joins the first
+    group, a `NameType` is a group of its own. The other cases cannot arise
+    (`ParamRight` has no instance that reaches them) and return the empty
+    list. -/
+def joinGroups (gs : List SParam) : ParamItem → List SParam
+  | .name x =>
+      match gs with
+      | g :: gs => ⟨x :: g.names, g.ty⟩ :: gs
+      | [] => []
+  | .named p => ⟨[p.name], p.ty⟩ :: gs
+  | .ty _ => []
 
-/-- What the right operand of a parameter comma may be: a `NameType`, or the
-    groups a comma to its right already built, and the same two ending in a
-    variadic parameter. Never a bare name: a list that ends in one has no
-    instance. `groups` is never empty. `γ` is what the join builds: plain
-    groups, or `VarParams` once a variadic parameter is at the end. A
-    variadic parameter's group holds the slice type `[]T` (see
-    `Surface.SSig.variadic`). -/
-class ParamRight (β : Type) (γ : outParam Type) where
-  groups : β → List SParam
-  wrap : List SParam → γ
+/-- A left item joined onto unnamed result types: a bare name or a type is
+    one more type. A `NameType` cannot arise (`ParamRight` has no instance
+    that reaches it) and gives the empty list. -/
+def joinTypes (ts : List SType) : ParamItem → UTypes
+  | .name x => ⟨identType x :: ts⟩
+  | .ty t => ⟨t :: ts⟩
+  | .named _ => ⟨[]⟩
 
-instance : ParamRight NameType (List SParam) := ⟨fun p => [⟨[p.name], p.ty⟩], id⟩
-instance : ParamRight (List SParam) (List SParam) := ⟨id, id⟩
-instance : ParamRight VarParam VarParams := ⟨fun p => [⟨[p.name], .slice p.elem⟩], VarParams.mk⟩
-instance : ParamRight VarParams VarParams := ⟨VarParams.groups, VarParams.mk⟩
+/-- The left kinds that may join a list of unnamed result types: a bare name
+    and a type. A class in `Type`, not `Prop`, so its instances are
+    definitions and not theorems for the axiom gate to list. -/
+class TypeKind (k : ParamKind) : Type where
 
-/-- The parameter comma's target. A bare name on the left joins the first
-    group on the right; a `NameType` on the left is a group of its own. The
-    `[]` case cannot arise (`ParamRight.groups` is never empty) and returns
-    the empty list. -/
-def paramJoin {α : Type} {bare : Bool} (a : α) [ha : ParamLeft a bare] {β γ : Type} (b : β)
-    [hb : ParamRight β γ] [JoinOk bare β] : γ :=
-  hb.wrap <|
-    match ha.item, hb.groups b with
-    | .name x, g :: gs => ⟨x :: g.names, g.ty⟩ :: gs
-    | .name _, [] => []
-    | .named p, gs => ⟨[p.name], p.ty⟩ :: gs
+instance : TypeKind .bare := ⟨⟩
+instance : TypeKind .type := ⟨⟩
+
+/-- What the right operand of a parameter comma may be, given the kind of
+    the left one, and what the join builds (`γ`): parameter groups, groups
+    ending in a variadic parameter (`VarParams`), or unnamed result types
+    (`UTypes`).
+
+    * A `NameType`, or the groups a comma to its right already built: any
+      left name joins (a bare name the first group, a `NameType` as a group
+      of its own), and no type. A variadic parameter at the end gives
+      `VarParams`. A bare name may not join the variadic parameter itself:
+      in Go only the final parameter may be variadic, and `a, b ...T` would
+      make `a` variadic too (go/parser reads it; the type checker refuses
+      it, "can only use ... with final parameter in list"), so
+      `ParamRight (p : VarParam) .bare _` has no instance. A `VarParams` was
+      built by a join, so its first group is the left item's and is plain
+      (`a, b int, c ...T` is Go). A variadic parameter's group holds the
+      slice type `[]T` (see `Surface.SSig.variadic`).
+    * A type that is not a `x T` (an identifier, `pkg.T`, `*T`, a `TypeE`),
+      or the unnamed result types a comma to its right already built: a bare
+      name or a type joins as one more type (`TypeKind`), and no
+      `NameType`. -/
+class ParamRight {β : Type} (b : β) (kind : ParamKind) (γ : outParam Type) where
+  join : ParamItem → γ
+
+instance (p : NameType) : ParamRight p .bare (List SParam) := ⟨joinGroups [⟨[p.name], p.ty⟩]⟩
+instance (p : NameType) : ParamRight p .named (List SParam) := ⟨joinGroups [⟨[p.name], p.ty⟩]⟩
+instance (gs : List SParam) : ParamRight gs .bare (List SParam) := ⟨joinGroups gs⟩
+instance (gs : List SParam) : ParamRight gs .named (List SParam) := ⟨joinGroups gs⟩
+instance (p : VarParam) : ParamRight p .named VarParams :=
+  ⟨fun i => ⟨joinGroups [⟨[p.name], .slice p.elem⟩] i⟩⟩
+instance (v : VarParams) : ParamRight v .bare VarParams := ⟨fun i => ⟨joinGroups v.groups i⟩⟩
+instance (v : VarParams) : ParamRight v .named VarParams := ⟨fun i => ⟨joinGroups v.groups i⟩⟩
+instance {k : ParamKind} [TypeKind k] (x : String) : ParamRight (SExpr.ident x) k UTypes :=
+  ⟨joinTypes [identType x]⟩
+instance {k : ParamKind} [TypeKind k] (p f : String) :
+    ParamRight (SExpr.sel (SExpr.ident p) f) k UTypes :=
+  ⟨joinTypes [.named (some p) f]⟩
+instance {k : ParamKind} [TypeKind k] (e : SExpr) [h : TypeOf (star e : SExpr) false] :
+    ParamRight (star e : SExpr) k UTypes :=
+  ⟨joinTypes [h.toSType]⟩
+instance {k : ParamKind} [TypeKind k] (t : TypeE) : ParamRight t k UTypes := ⟨joinTypes [t.t]⟩
+instance {k : ParamKind} [TypeKind k] (u : UTypes) : ParamRight u k UTypes := ⟨joinTypes u.tys⟩
+
+/-- The parameter comma's target: the left item joined onto the right
+    operand (`ParamRight`). -/
+def paramJoin {α : Type} {k : ParamKind} (a : α) [ha : ParamLeft a k] {β γ : Type} (b : β)
+    [hb : ParamRight b k γ] : γ :=
+  hb.join ha.item
 
 /-- What a signature's parameter list may be: one `x T`, or the groups the
     comma built, either of them possibly ending in a variadic parameter
@@ -1152,8 +1212,67 @@ def sigOf (recv : Option (String × SType)) (name : String) {α : Type} (ps : α
   { recv := recv, name := name, params := h.params ps, results := results,
     namedResults := named, variadic := h.variadic ps }
 
+/-- What a parenthesized result list may be: named results (one `x T`, or
+    the groups the comma built), or unnamed result types (`UTypes`). A
+    variadic parameter, a bare name alone and a mixed list have no
+    instance. -/
+class ResultList (α : Type) where
+  results : α → List SType
+  named : α → List SParam
+
+instance : ResultList NameType := ⟨fun _ => [], fun p => [⟨[p.name], p.ty⟩]⟩
+instance : ResultList (List SParam) := ⟨fun _ => [], id⟩
+instance : ResultList UTypes := ⟨UTypes.tys, fun _ => []⟩
+
+/-- A head with a parameter list and a parenthesized result list
+    (`ResultList`): its unnamed results or its named results. -/
+def sigWith (recv : Option (String × SType)) (name : String) {α : Type} (ps : α)
+    [h : ParamList α] {ρ : Type} (rs : ρ) [hr : ResultList ρ] : SSig :=
+  sigOf recv name ps (hr.results rs) (hr.named rs)
+
+/-- A head with no parameters and a parenthesized result list. -/
+def sigWith0 (recv : Option (String × SType)) (name : String) {ρ : Type} (rs : ρ)
+    [hr : ResultList ρ] : SSig :=
+  { recv := recv, name := name, params := [], results := hr.results rs,
+    namedResults := hr.named rs, variadic := false }
+
 /-- A receiver, `(e *P256Element)`: exactly one `x T`. -/
 def recvOf (r : NameType) : Option (String × SType) := some (r.name, r.ty)
+
+/-! ### Embedded fields
+
+  `struct { block }` declares an embedded field: Go's specification names it
+  by its type, so it is the field `block` of type `block`, and its fields and
+  methods are promoted. In the grammar an embedded field is an operand that
+  is not a `x T` juxtaposition: a bare identifier, which DSLean hands over as
+  `SExpr.ident`. `embedField` reads it as the field `T T`, the tree the
+  specification's reading gives, and `go-oracle asts` prints the same tree
+  for it.
+
+  Only an identifier is an embedded field here. Go also embeds `*T`,
+  `pkg.T` and `*pkg.T`; the grammar parses them as `SExpr`s too (the `*`
+  rule's `star`, the selector rule), so they reach the same instances, and
+  `embedField` gives them a field whose type is the basic type name below,
+  which no Go type has: `Go.typeTable` refuses it ("type … (want one of the
+  eight basic types)"), so a struct holding one never translates.
+  `go-oracle asts` refuses them as well.
+
+  **Telling an embedded field from a named one.** The tree of `struct { T }`
+  is the tree of `struct { T T }`, so `Go.lowerProgFn`, which promotes the
+  fields of embedded fields (`Lower.promoted?`), takes a field whose name is
+  its own named type's name for an embedded one. A pinned declaration with
+  an explicitly named field `T T` would be read wrongly, so `go-oracle asts`
+  refuses that spelling: every pinned declaration goes through it, and no
+  pinned struct has such a field. -/
+
+/-- The type `embedField` gives an embedded field that is not an
+    identifier (see the note above). -/
+def notEmbeddable : SType := .basic "(embedded field that is not a type name)"
+
+/-- An embedded field, `T`: the field `T` of type `T` (see the note above). -/
+def embedField : SExpr → NameType
+  | .ident x => ⟨x, identType x⟩
+  | _ => ⟨"", notEmbeddable⟩
 
 /-- What the `;` of the type-declaration category joins: struct fields
     (`x T; y U`) into a field list, and declarations into a declaration
@@ -1164,6 +1283,10 @@ class DeclJoin (α β : Type) (γ : outParam Type) where
 
 instance : DeclJoin NameType NameType (List NameType) := ⟨fun a b => [a, b]⟩
 instance : DeclJoin (List NameType) NameType (List NameType) := ⟨fun as b => as ++ [b]⟩
+instance : DeclJoin SExpr NameType (List NameType) := ⟨fun a b => [embedField a, b]⟩
+instance : DeclJoin NameType SExpr (List NameType) := ⟨fun a b => [a, embedField b]⟩
+instance : DeclJoin SExpr SExpr (List NameType) := ⟨fun a b => [embedField a, embedField b]⟩
+instance : DeclJoin (List NameType) SExpr (List NameType) := ⟨fun as b => as ++ [embedField b]⟩
 instance : DeclJoin STypeDecl STypeDecl (List STypeDecl) := ⟨fun a b => [a, b]⟩
 instance : DeclJoin (List STypeDecl) STypeDecl (List STypeDecl) := ⟨fun as b => as ++ [b]⟩
 
@@ -1177,6 +1300,8 @@ class StructFields (α : Type) where
 
 instance : StructFields NameType := ⟨fun f => [f]⟩
 instance : StructFields (List NameType) := ⟨id⟩
+/-- One embedded field, `struct { T }` (`embedField`). -/
+instance : StructFields SExpr := ⟨fun e => [embedField e]⟩
 
 /-- `struct { … }`: a `TypeE`, so it stands where a type may and nowhere
     else. -/
@@ -1210,47 +1335,80 @@ end Surface
 
   So the rule parses the three clauses generically — the init as a statement
   list, the condition as an expression, the post variable as a name — and
-  `Surface.mkForCount` checks them. Anything that is not the counted loop
-  becomes `Surface.rejectStmt`, which `lower` refuses wherever it sits.
+  `Surface.mkForCount` checks them. Until the AES block cipher path,
+  anything that was not the counted loop became `Surface.rejectStmt`, which
+  `lower` refuses wherever it sits.
 
-  **Why a refusal rather than an approximation.** `for i := 0; i <= n; i++`
-  runs one more iteration than `forCount` models and `for i := 0; i < n; i--`
-  does not terminate where `forCount` does. Reading either as `forCount`
-  would be a silent disagreement with Go on an accepted program, which is the
-  one outcome the fragment must never produce. `Tests/Rejection.lean` pins
-  every near-miss header. -/
+  **Why not an approximation.** `for i := 0; i <= n; i++` runs one more
+  iteration than `forCount` models and `for i := 0; i < n; i--` does not
+  terminate where `forCount` does. Reading either as `forCount` would be a
+  silent disagreement with Go on an accepted program, which is the one
+  outcome the fragment must never produce. So such a header is never the
+  counted loop: since the AES block cipher path it is the general
+  three-clause loop, `SStmt.forThree`, which `Go.lowerFn` and
+  `Go.lowerProgFn` translate as a condition loop that tests the condition
+  before every iteration and runs the post statement after the body, as Go
+  does (`Lower.fstmt`), and which `Go.lower` refuses. A header whose clauses
+  are outside what `forThree` holds (a post statement other than `x++`,
+  `x--` or `x += e`, an init other than one `x := e` or `x = e`) is still
+  `rejectStmt`. `Tests/Rejection.lean` pins every near-miss header. -/
+
+/-- The general three-clause loop, `for init; cnd; post { body }`, when its
+    clauses are ones `SStmt.forThree` holds: `init` empty, one `x := e` or
+    one `x = e`, each with one name or target and one value; `post` one
+    `x++`, `x--` or `x += e` on a name. Anything else is
+    `Surface.rejectStmt`. -/
+def Surface.mkForThree (init : List Surface.SStmt) (cnd : Surface.SExpr)
+    (post body : List Surface.SStmt) : List Surface.SStmt :=
+  let initOk := match init with
+    | [] | [.define [_] [_]] | [.assign [.ident _] [_]] => true
+    | _ => false
+  let postOk := match post with
+    | [.incDec (.ident _) _] | [.compound "+=" (.ident _) _] => true
+    | _ => false
+  if initOk && postOk then [.forThree init cnd post body] else [Surface.rejectStmt]
 
 /-- `for init ; cond ; post { body }` as a `forCount`, if and only if it
     really is the counted loop: `init` is `i := 0`, `cond` is `i < bound` for
-    that same `i`, and `post` is `i++` for that same `i`. Otherwise
-    `Surface.rejectStmt`.
+    that same `i`, and `post` is `i++` for that same `i`. Otherwise the
+    general three-clause loop or `Surface.rejectStmt` (`mkForThree`).
 
     Since Phase 1, the post clause is a statement, parsed by the
     increment rule like any other `x++`, and checked here; until then the
     rule named `"++"` itself and took the post variable as an expression.
     The two cannot coexist: the post slot is delimited, so it would take
     `i++` whole as a statement and then fail at the `"++"` the old rule still
-    wanted. So `i--` and `i += 2` in the post position now parse and are
-    refused here, where they were refused by the parser. The body is a
+    wanted. So `i--` and `i += 2` in the post position now parse; they were
+    refused here until the AES block cipher path, and since then make the
+    general three-clause loop (`mkForThree`). The body is a
     statement list or an expression (`ToStmts`).
 
     The `.lit 0` test is on the UNTYPED literal, which is what `0` parses to —
     Go's `i := 0` gives `i` the type of `len(x)` (`int`) by inference, and
     `forCount` binds the counter as `GoValue.i64` for exactly that reason
     (the hand-off from the expression evaluator). A typed `i := int(0)` is therefore NOT this loop
-    and is refused; `constant_time.go` writes the untyped form. -/
+    (it is the general three-clause loop); `constant_time.go` writes the untyped form. -/
 def Surface.mkForCount {β : Type} (init : List Surface.SStmt) (cnd : Surface.SExpr)
     (post : List Surface.SStmt) (body : β) [hb : Surface.ToStmts β] :
     List Surface.SStmt :=
   match init, cnd, post with
   | [.define [i] [.lit 0]], .binop "<" (.ident j) bound, [.incDec (.ident k) true] =>
-      if i == j && i == k then [.forCount i bound (hb.toStmts body)] else [Surface.rejectStmt]
+      if i == j && i == k then [.forCount i bound (hb.toStmts body)]
+      else Surface.mkForThree init cnd post (hb.toStmts body)
   -- A constant start other than 0, `for i := 1; i < 5; i++`, is a loop of its
   -- own (`forFrom`), which `Go.lower` refuses and `Go.lowerFn` translates
   -- only when the body does not read the counter.
   | [.define [i] [.lit n]], .binop "<" (.ident j) bound, [.incDec (.ident k) true] =>
-      if i == j && i == k then [.forFrom i n bound (hb.toStmts body)] else [Surface.rejectStmt]
-  | _, _, _ => [Surface.rejectStmt]
+      if i == j && i == k then [.forFrom i n bound (hb.toStmts body)]
+      else Surface.mkForThree init cnd post (hb.toStmts body)
+  | _, _, _ => Surface.mkForThree init cnd post (hb.toStmts body)
+
+/-- `for ; cond ; post { body }`, the three-clause loop with no init: never
+    the counted loop, so `forThree` with an empty init, or `rejectStmt`
+    (`Surface.mkForThree`). -/
+def Surface.mkForNoInit {β : Type} (cnd : Surface.SExpr) (post : List Surface.SStmt) (body : β)
+    [hb : Surface.ToStmts β] : List Surface.SStmt :=
+  Surface.mkForThree [] cnd post (hb.toStmts body)
 
 /-! # Finding the refusals the evaluator would never reach
 

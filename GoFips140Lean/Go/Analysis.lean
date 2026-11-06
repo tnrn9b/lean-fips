@@ -81,6 +81,12 @@ def GoPlace.root? : GoPlace → Option String
   -- An element of a heap slice lives in a heap cell, like a place under `*`.
   | .sliceIdx _ _ => none
 
+/-- Is the place a bare variable, `x`? A write to one rebinds `x` in the
+    current frame and writes no other location. -/
+def GoPlace.isVar : GoPlace → Bool
+  | .var _ => true
+  | _ => false
+
 /-! ### Reading the store
 
   A second axis, independent of `GoExpr.vars`, and the loop guard needs both.
@@ -289,10 +295,14 @@ def GoStmt.writesStore : GoStmt → Bool
   -- Whatever either branch, or a condition loop's body, writes.
   | .ifElse _ t e => GoStmt.writesStoreList t || GoStmt.writesStoreList e
   | .forCond _ body => GoStmt.writesStoreList body
-  -- An `append` writes array elements in place or allocates a cell, and an
-  -- n-way assignment writes locations: store writes. An n-way definition
-  -- binds names only.
-  | .appendTo _ _ _ | .appendSpread _ _ _ | .storeN _ _ => true
+  -- An `append` writes array elements in place or allocates a cell: a store
+  -- write. An n-way assignment writes locations, a store write, unless
+  -- every target is a bare variable (`s0, s1, s2, s3 = t0, t1, t2, t3`):
+  -- then it rebinds those names in the current frame and writes no
+  -- location, as `assign` does, and `GoStmt.assigned` counts the names. An
+  -- n-way definition binds names only.
+  | .appendTo _ _ _ | .appendSpread _ _ _ => true
+  | .storeN ps _ => !ps.all GoPlace.isVar
   | .defineN _ _ => false
 
 /-- `GoStmt.writesStore` over a statement list. -/

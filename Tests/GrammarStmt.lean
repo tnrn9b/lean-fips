@@ -868,10 +868,13 @@ open Go.Surface
 -- `in` as a parameter name, as `Sum(in []byte)` declares it.
 #guard (fromExternal go_sig "func (d *Digest) Sum(in []byte) []byte" : SSig).params
   = [{ names := ["in"], ty := .slice (.basic "byte") }]
--- Only as a parameter name: a named result called `in` still fails to parse.
-/-- error: Syntax error in input: unexpected trailing characters (in int) -/
-#guard_msgs(error) in
-#check (fromExternal go_sig "func f() (in int)" : SSig)
+-- A named result called `in`. RE-PINNED for parenthesized result lists on a
+-- head with no parameters (the AES block cipher path). Before: "Syntax error
+-- in input: unexpected trailing characters (in int)", because such a head had
+-- no result-list rule at all, not because of `in`. Now it parses, as Go reads
+-- it (`in` is not a Go keyword).
+#guard (fromExternal go_sig "func f() (in int)" : SSig).namedResults
+  = [{ names := ["in"], ty := .basic "int" }]
 
 -- `lower`, which knows no names in scope, refuses each new form by name;
 -- `lowerFn` and `lowerProgFn` translate them (Tests/Lower.lean).
@@ -881,3 +884,60 @@ open Go.Surface
 #guard GoTest.ls (fromExternal go "panic(\"boom\")") = [Go.rejectStmt]
 
 end GeneralControl
+
+/-! ## The three-clause loop
+
+  The surface trees of the loop headers `expandKeyGeneric` (crypto/internal/
+  fips140/aes at go1.24.7) writes, and their near relations, each as
+  go/parser reads it (the same texts are fixtures of `tools/oracle-check.sh
+  asts`). A header that is the counted loop keeps its tree (`forCount`,
+  `forFrom`); any other header whose clauses `SStmt.forThree` holds is
+  `forThree` (`Go.Surface.mkForThree`). `Tests/Lower.lean` ("Embedded
+  fields, unnamed results, three-clause loops …") lowers and runs them;
+  `Tests/Rejection.lean` pins the headers that stay refused. -/
+
+section ThreeClause
+open Go.Surface
+
+-- An init that assigns a variable declared before the loop.
+#guard (fromExternal go "for i = 0; i < nk; i++ { x = 1 }" : List SStmt)
+  = [.forThree [.assign [.ident "i"] [.lit 0]] (.binop "<" (.ident "i") (.ident "nk"))
+      [.incDec (.ident "i") true] [.assign [.ident "x"] [.lit 1]]]
+-- No init, a method call in the condition.
+#guard (fromExternal go "for ; i < c.roundKeysSize(); i++ { x = 1 }" : List SStmt)
+  = [.forThree [] (.binop "<" (.ident "i") (.call (.sel (.ident "c") "roundKeysSize") []))
+      [.incDec (.ident "i") true] [.assign [.ident "x"] [.lit 1]]]
+-- A step of 4.
+#guard (fromExternal go "for i := 0; i < n; i += 4 { x = 1 }" : List SStmt)
+  = [.forThree [.define ["i"] [.lit 0]] (.binop "<" (.ident "i") (.ident "n"))
+      [.compound "+=" (.ident "i") (.lit 4)] [.assign [.ident "x"] [.lit 1]]]
+-- A call in the bound of the counted loop is still the counted loop's tree;
+-- `Go.lowerProgFn` translates it as a three-clause loop (the bound is
+-- evaluated before every iteration).
+#guard (fromExternal go "for i := 0; i < g(); i++ { x = 1 }" : List SStmt)
+  = [.forCount "i" (.call (.ident "g") []) [.assign [.ident "x"] [.lit 1]]]
+-- A decrement, another condition, a typed start.
+#guard (fromExternal go "for i := n; i > 0; i-- { x = 1 }" : List SStmt)
+  = [.forThree [.define ["i"] [.ident "n"]] (.binop ">" (.ident "i") (.lit 0))
+      [.incDec (.ident "i") false] [.assign [.ident "x"] [.lit 1]]]
+#guard (fromExternal go "for i := 0; j < n; i++ { x = 1 }" : List SStmt)
+  = [.forThree [.define ["i"] [.lit 0]] (.binop "<" (.ident "j") (.ident "n"))
+      [.incDec (.ident "i") true] [.assign [.ident "x"] [.lit 1]]]
+#guard (fromExternal go "for i := int(0); i < n; i++ { x = 1 }" : List SStmt)
+  = [.forThree [.define ["i"] [.call (.ident "int") [.lit 0]]] (.binop "<" (.ident "i") (.ident "n"))
+      [.incDec (.ident "i") true] [.assign [.ident "x"] [.lit 1]]]
+-- The counted loops keep their trees.
+#guard (fromExternal go "for i := 0; i < n; i++ { x = 1 }" : List SStmt)
+  = [.forCount "i" (.ident "n") [.assign [.ident "x"] [.lit 1]]]
+#guard (fromExternal go "for i := 1; i < n; i++ { x = 1 }" : List SStmt)
+  = [.forFrom "i" 1 (.ident "n") [.assign [.ident "x"] [.lit 1]]]
+-- A post statement or an init outside what `forThree` holds is still
+-- `rejectStmt`.
+#guard (fromExternal go "for i := 0; i < n; i = i + 1 { x = 1 }" : List SStmt) = [Go.Surface.rejectStmt]
+#guard (fromExternal go "for i := 0; i < n; i -= 1 { x = 1 }" : List SStmt) = [Go.Surface.rejectStmt]
+#guard (fromExternal go "for i, j := 0, 0; i < n; i++ { x = 1 }" : List SStmt) = [Go.Surface.rejectStmt]
+#guard (fromExternal go "for x[0] = 0; i < n; i++ { x = 1 }" : List SStmt) = [Go.Surface.rejectStmt]
+-- `Go.lower`, which knows no names in scope, refuses it by name.
+#guard GoTest.ls (fromExternal go "for i := 0; i < n; i += 4 { x = 1 }") = [Go.rejectStmt]
+
+end ThreeClause

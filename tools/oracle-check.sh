@@ -259,9 +259,18 @@ PY
   # with `Go.Surface.stmtsToSexp`, from a file generated here from the same
   # JSON, so the two sides cannot drift apart. Returns 1 when they disagree or
   # either side refuses an entry.
+  #
+  # A fixture entry may also carry a head (`sigsrc`, with the pinned file
+  # `sigfile` that declares it) or be a package entry (`decls`, `package`
+  # and `declfiles`, no fragment), for the declaration grammar: go-oracle
+  # checks each against its file under tools/oracle-fixtures and prints its
+  # `#sig`, or `#types` and `#package`, lines, and the Lean side prints the
+  # same lines from `fromExternal go_sig`, `go_typedecl` (a list of two or
+  # more declarations) and `go_package`, in go-oracle's order. The paths are
+  # relative to the repository root, where go-oracle runs.
   compare_fixtures() {
     local fx="$ROOT/tools/oracle-fixtures/asts-fixtures.json"
-    "$tmp/go-oracle" asts "$fx" > "$tmp/fx-oracle.txt" 2> "$tmp/fx-oracle.err" \
+    ( cd "$ROOT" && "$tmp/go-oracle" asts "$fx" ) > "$tmp/fx-oracle.txt" 2> "$tmp/fx-oracle.err" \
       || { echo "oracle-check: go-oracle asts refused a fixture:" >&2; head -n 20 "$tmp/fx-oracle.err" >&2; return 1; }
     python3 - "$fx" > "$tmp/Fixtures.lean" <<'PY' \
       || { echo "oracle-check: cannot read $fx" >&2; return 1; }
@@ -276,6 +285,8 @@ if os.environ.get("ASTS_MUTATE_FIXTURE") == "1":
     # silent no-op.
     num = re.compile(r"(?<![\w.])([0-9]+)(?![\w.])")
     for e in entries:
+        if "fragment" not in e:
+            continue
         f = e["fragment"]
         m = None if ('"' in f or "'" in f) else num.search(f)
         if m and not (len(m.group(1)) > 1 and m.group(1).startswith("0")):
@@ -287,12 +298,24 @@ if os.environ.get("ASTS_MUTATE_FIXTURE") == "1":
         sys.exit("oracle-check: ASTS_MUTATE_FIXTURE=1 but no fixture literal to change")
 print("import GoFips140Lean.Go.Grammar")
 print("import GoFips140Lean.Go.Sexp")
-for e in entries:
+def q(s):
     # JSON string escapes are a subset of Lean's (\" \\ \n \t \uXXXX).
-    name = json.dumps(e["name"] + "\t", ensure_ascii=True)
-    frag = json.dumps(e["fragment"], ensure_ascii=True)
+    return json.dumps(s, ensure_ascii=True)
+for e in entries:
+    if "decls" in e:
+        continue
     print("#eval IO.print (%s ++ Go.Surface.stmtsToSexp (fromExternal go %s : List Go.Surface.SStmt) ++ \"\\n\")"
-          % (name, frag))
+          % (q(e["name"] + "\t"), q(e["fragment"])))
+for e in entries:
+    if "sigsrc" in e:
+        print("#eval IO.print (%s ++ Go.Surface.SSig.toSexp (fromExternal go_sig %s : Go.Surface.SSig) ++ \"\\n\")"
+              % (q(e["name"] + "#sig\t"), q(e["sigsrc"])))
+for e in entries:
+    if "decls" in e:
+        print("#eval IO.print (%s ++ Go.Surface.typeDeclsToSexp (fromExternal go_typedecl %s : List Go.Surface.STypeDecl) ++ \"\\n\")"
+              % (q(e["name"] + "#types\t"), q(e["decls"])))
+        print("#eval IO.print (%s ++ Go.sexpQuote (fromExternal go_package %s : String) ++ \"\\n\")"
+              % (q(e["name"] + "#package\t"), q(e["package"])))
 PY
     ( cd "$ROOT" && lake env lean "$tmp/Fixtures.lean" ) > "$tmp/fx-lean.txt" 2> "$tmp/fx-lean.err" \
       || { echo "oracle-check: the grammar refused a fixture:" >&2; head -n 20 "$tmp/fx-lean.txt" "$tmp/fx-lean.err" >&2; return 1; }

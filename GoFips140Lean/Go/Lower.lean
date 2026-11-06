@@ -216,6 +216,8 @@ def stmt : SStmt → Except Refusal GoStmt
   | .ifThen _ _ => refuse "ifThen" "an `if` block (only `lowerFn` translates `if c { break }`)"
   | .ifElse _ _ _ => refuse "ifElse" "an `if` with an `else` (only `lowerFn` translates one)"
   | .forCond _ _ => refuse "forCond" "a condition loop (only `lowerFn` translates one)"
+  | .forThree _ _ _ _ =>
+      refuse "forThree" "a three-clause loop that is not the counted loop (only `lowerFn` translates one)"
   | .switch _ _ => refuse "switch" "a `switch` (only `lowerFn` translates one)"
   | .caseOf _ _ => refuse "caseOf" "a `case` clause outside a `switch`"
   | .dflt _ => refuse "dflt" "a `default` clause outside a `switch`"
@@ -1201,7 +1203,7 @@ def cmpOk (tt : TypeTable) (sc : Scope) (op : String) (l r : GoExpr) : Except Re
     written, from the package's declarations (`Pkg.decls`). The field's
     declared type must resolve to the type the type table gives it, by
     which the rest of lowering and the evaluator's values go. -/
-def selField (tt : TypeTable) (sc : Scope) (c : String) :
+def selDirect (tt : TypeTable) (sc : Scope) (c : String) :
     GoPlace × SType → String → Except Refusal (GoPlace × SType)
   | (p, t), f => do
       let (p, t) := match t with
@@ -1218,6 +1220,113 @@ def selField (tt : TypeTable) (sc : Scope) (c : String) :
               | _, _ => refuse c s!"the selector .{f} of an operand that the type table does not give a struct type"
           | none => refuse c s!"the selector .{f}, which is not a field of its operand's struct"
       | none => refuse c s!"the selector .{f} of an operand whose struct type lowering does not know"
+
+/-! ### Promoted fields
+
+  A field of an embedded field is promoted: in `type Block struct { block }`,
+  `type block struct { blockExpanded }`, a `*Block` `c` has `c.blockExpanded`,
+  which is `c.block.blockExpanded`. Go's rule (the specification's
+  "Selectors"): `x.f` denotes the field at the shallowest depth at which a
+  field named `f` exists among `x`'s fields and, through each embedded field,
+  theirs; it is illegal when that depth holds more than one. Lowering finds
+  that field by depth (`promoted?`) and spells the place out, one direct
+  selection per step (`selPath`), so the evaluator sees only the ordinary
+  places `fld`. More than one candidate at the shallowest depth is refused.
+
+  An embedded field is a field whose name is its own named type's name, as
+  `go_typedecl` reads `struct { T }` (`Surface.embedField`); `go-oracle asts`
+  refuses an explicitly named field spelled that way in a pinned
+  declaration, so no named field is taken for an embedded one there. Only
+  fields of a value type are embedded (the grammar's builders give `*T` a
+  type that does not resolve). A method is not looked for: lowering only
+  ever reads the selector as a field, and a selector that Go resolves to a
+  method at a shallower depth is not a field Go lets a program read or
+  address. The search stops at `typeFuel` depths, refusing past it. -/
+
+/-- The embedded fields among a struct's fields, each with its type. -/
+def embeddedOf (fs : List (String × SType)) : List (String × SType) :=
+  fs.filter fun (n, t) =>
+    match t with
+    | .named none m => n == m
+    | _ => false
+
+/-- One depth of the search for `f`: the paths (field names from the
+    operand) to a field `f` in the structs of `fr`, and the next frontier,
+    the embedded fields of those structs. -/
+def promoteStep (pk : Pkg) (f : String) :
+    List (List String × SType) → List (List String) × List (List String × SType)
+  | [] => ([], [])
+  | (path, t) :: rest =>
+      let (hits, next) := promoteStep pk f rest
+      match structFields? pk t with
+      | some fs =>
+          ((if (fs.lookup f).isSome then [path ++ [f]] else []) ++ hits,
+           (embeddedOf fs).map (fun (n, u) => (path ++ [n], u)) ++ next)
+      | none => (hits, next)
+
+/-- The search for `f`, depth by depth from the frontier `fr`, at most `k`
+    depths: the path to the one field at the shallowest depth that has one,
+    `none` when no depth has one. -/
+def promotedAux (pk : Pkg) (c f : String) : Nat → List (List String × SType) →
+    Except Refusal (Option (List String))
+  | _, [] => .ok none
+  | 0, _ :: _ => refuse c s!"the selector .{f}, through embedded fields nested deeper than the bound"
+  | k + 1, fr =>
+      match promoteStep pk f fr with
+      | ([], next) => promotedAux pk c f k next
+      | ([p], _) => .ok (some p)
+      | (_, _) => refuse c s!"the selector .{f}, ambiguous: more than one embedded field at the shallowest depth has a field {f}"
+
+/-- The path to the field `f` promoted into the struct type `t` (through a
+    pointer when `t` is one), from its first embedded field to `f`; `none`
+    when `t` has no field `f` at any depth. The caller has looked among
+    `t`'s own fields first. -/
+def promoted? (pk : Pkg) (c : String) (t : SType) (f : String) :
+    Except Refusal (Option (List String)) :=
+  let u := match t with
+    | .ptr u => u
+    | _ => t
+  match structFields? pk u with
+  | some fs => promotedAux pk c f typeFuel ((embeddedOf fs).map (fun (n, v) => ([n], v)))
+  | none => .ok none
+
+/-- The place reached from `(p, t)` by selecting the fields `fs` in turn,
+    each directly (`selDirect`). -/
+def selPath (tt : TypeTable) (sc : Scope) (c : String) :
+    GoPlace × SType → List String → Except Refusal (GoPlace × SType)
+  | pt, [] => .ok pt
+  | pt, f :: fs => do selPath tt sc c (← selDirect tt sc c pt f) fs
+
+/-- The field `f` of the place `p` of surface type `t`: a field of `t`'s
+    struct itself (`selDirect`), or one promoted from an embedded field
+    (`promoted?`, `selPath`). Neither, it is `selDirect`'s refusal. -/
+def selField (tt : TypeTable) (sc : Scope) (c : String) :
+    GoPlace × SType → String → Except Refusal (GoPlace × SType)
+  | (p, t), f => do
+      let u := match t with
+        | .ptr u => u
+        | _ => t
+      match structFields? sc.pkg u with
+      | some fs =>
+          if (fs.lookup f).isSome then selDirect tt sc c (p, t) f
+          else match ← promoted? sc.pkg c t f with
+            | some path => selPath tt sc c (p, t) path
+            | none => selDirect tt sc c (p, t) f
+      | none => selDirect tt sc c (p, t) f
+
+/-- The place of `x.f` for a parameter or local `x` of known type when `f`
+    is a promoted field (`promoted?`): `none` when `x`'s type is not known
+    or has no field `f` at any depth. For the forms that look a field up in
+    the resolved type first (`x.f` as a value, `&x.f`, `x.f` as a target),
+    which reach here only when it is not there. -/
+def promotedSel (tt : TypeTable) (sc : Scope) (c x f : String) :
+    Except Refusal (Option (GoPlace × SType)) :=
+  match sc.find x with
+  | some (some t) => do
+      match ← promoted? sc.pkg c t f with
+      | some path => return some (← selPath tt sc c (.var x, t) path)
+      | none => return none
+  | _ => .ok none
 
 /-- The length of the array the surface expression `s` names, when it is a
     name of an array type or of a pointer to one: `len(s)` is then that
@@ -1383,10 +1492,16 @@ def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
           match nameType tt sc x with
           | some (.ptr (.strct fs)) =>
               if (fs.lookup f).isSome then .ok (.load (.fld (.deref (.var x)) f))
-              else refuse "sel" s!"{x}.{f}, which is not a field"
+              else do
+                match ← promotedSel tt sc "sel" x f with
+                | some (p, _) => return .load p
+                | none => refuse "sel" s!"{x}.{f}, which is not a field"
           | some (.strct fs) =>
               if (fs.lookup f).isSome then .ok (.load (.fld (.var x) f))
-              else refuse "sel" s!"{x}.{f}, which is not a field"
+              else do
+                match ← promotedSel tt sc "sel" x f with
+                | some (p, _) => return .load p
+                | none => refuse "sel" s!"{x}.{f}, which is not a field"
           | _ => refuse "sel" s!"selector .{f} as a value (want {x} a struct or a pointer to one)"
       -- A field of a field or of an element, `a.f.g` or `a[i].f`: the place
       -- followed by its declared types (`splace`).
@@ -1403,10 +1518,16 @@ def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
           match nameType tt sc r with
           | some (.ptr (.strct fs)) =>
               if (fs.lookup f).isSome then .ok (.addr (.fld (.deref (.var r)) f))
-              else refuse "addrOf" s!"address of {r}.{f}, which is not a field"
+              else do
+                match ← promotedSel tt sc "addrOf" r f with
+                | some (p, _) => return .addr p
+                | none => refuse "addrOf" s!"address of {r}.{f}, which is not a field"
           | some (.strct fs) =>
               if (fs.lookup f).isSome then .ok (.addr (.fld (.var r) f))
-              else refuse "addrOf" s!"address of {r}.{f}, which is not a field"
+              else do
+                match ← promotedSel tt sc "addrOf" r f with
+                | some (p, _) => return .addr p
+                | none => refuse "addrOf" s!"address of {r}.{f}, which is not a field"
           | _ => refuse "addrOf" s!"address of {r}.{f} (want {r} a struct or a pointer to one)"
       -- `&a.f.g`, `&a[i].f` and `&a.f[i]`: the place followed by its
       -- declared types (`splace`).
@@ -1644,11 +1765,11 @@ def target (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal (GoPlace × 
       | some (.ptr (.strct fs)) =>
           match fs.lookup f with
           | some t => .ok (.fld (.deref (.var x)) f, some t)
-          | none => refuse "assign" s!"{x}.{f}, which is not a field"
+          | none => promotedTarget x f
       | some (.strct fs) =>
           match fs.lookup f with
           | some t => .ok (.fld (.var x) f, some t)
-          | none => refuse "assign" s!"{x}.{f}, which is not a field"
+          | none => promotedTarget x f
       | _ => refuse "assign" s!"field {f} of {x} (want {x} a struct or a pointer to one)"
   -- An element of a field or of an element, or a field of one (`d.h[0]`,
   -- `a[i][j]`, `v.X.l0`): the place followed through the declared types
@@ -1660,6 +1781,16 @@ def target (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal (GoPlace × 
         | .ok g => some g
         | .error _ => none)
   | _ => refuse "assign" "target (want a name, x[i] or *p)"
+where
+  /-- `x.f` as a target when `f` is not a field of `x`'s own struct: a
+      promoted field (`promotedSel`), or refused. -/
+  promotedTarget (x f : String) : Except Refusal (GoPlace × Option GoType) := do
+    match ← promotedSel tt sc "assign" x f with
+    | some (p, t) =>
+        return (p, match resolve tt t with
+          | .ok g => some g
+          | .error _ => none)
+    | none => refuse "assign" s!"{x}.{f}, which is not a field"
 
 /-- A tuple target: `_` is `none`. -/
 def tupleTarget (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal (Option GoPlace)
@@ -3301,6 +3432,95 @@ def assignRest (tt : TypeTable) (st : SigTable) (sc : Scope) :
         let (qs, vs) ← storeParts tt sc1 ls es
         return (p0 ++ p1 ++ [.storeN qs vs], sc1)
 
+/-- `x op= e` for a name `x`: its operator, `x` not a pointer, the value's
+    calls lifted first. -/
+def compoundVar (tt : TypeTable) (st : SigTable) (sc : Scope) (op x : String) (e : SExpr) :
+    Except Refusal (List GoStmt × Scope) :=
+  match compoundOp? op with
+  | some o => do
+      match nameType tt sc x with
+      | some (.ptr _) => refuse "compound" s!"compound assignment to the pointer {x}"
+      | _ => do
+          let _ ← target tt sc (.ident x)
+          let (pre, sc1, e') ← liftIf tt st sc e
+          return (pre ++ [.compound o x (← fvalue tt sc1 "compound" e')], sc1)
+  | none => refuse "compound" s!"operator {op}"
+
+/-! ### The three-clause loop
+
+  `for init; c; post { body }` when it is not the counted loop
+  (`SStmt.forThree`), as `expandKeyGeneric` writes `for i = 0; i < nk; i++`,
+  `for ; i < c.roundKeysSize(); i++` and `for i := 0; i < n; i += 4`. Go's
+  specification: the init runs once; the condition is evaluated before each
+  iteration and the loop ends when it is false; the post statement runs
+  after each execution of the body. Without `continue`, which the fragment
+  refuses, that is exactly
+
+      { init; for c { body; post } }
+
+  a block (so `init`'s names are gone after the loop, while an outer
+  variable that `init` assigns keeps its final value) holding a condition
+  loop whose body ends in the post statement. The block is
+  `ifElse (boolLit true) [init, loop] []`, the one block form the evaluated
+  tree has. A `break` in the body leaves the loop before the post
+  statement, as in Go. When the condition holds a call (or another operand
+  that must be lifted), Go evaluates it before every iteration, so its
+  lifted statements go at the top of the loop body instead:
+
+      { init; for true { calls; if c {} else { break }; body; post } }
+
+  Two things would make either form differ from Go, and each is refused:
+
+  * The post statement runs in the body's scope after the body's own
+    statements, where Go runs it in the loop's scope: a body that declares
+    a name the post statement reads would shadow it. Refused.
+  * Since Go 1.22 a variable that `init` declares is a fresh copy in each
+    iteration, which a program can observe only through its address. A loop
+    whose condition, body or post statement takes the address of (or
+    slices) a name `init` declares is refused.
+
+  `i++` and `i--` are `i += 1` and `i -= 1`, as the specification defines
+  them, translated as `x op= e` is (`compoundVar`). -/
+
+/-- The post statement of a three-clause loop: `x++`, `x--` or `x += e`
+    (`Surface.mkForThree`). -/
+def postStmt (tt : TypeTable) (st : SigTable) (sc : Scope) :
+    List SStmt → Except Refusal (List GoStmt × Scope)
+  | [.incDec (.ident x) true] => compoundVar tt st sc "+=" x (.lit 1)
+  | [.incDec (.ident x) false] => compoundVar tt st sc "-=" x (.lit 1)
+  | [.compound op (.ident x) e] => compoundVar tt st sc op x e
+  | _ => refuse "forThree" "a post statement other than x++, x-- or x += e"
+
+/-- The names `init` declared: the locals of the scope `sc'` it left that
+    the scope `sc` before it does not have, temporaries apart. -/
+def declaredSince (sc sc' : Scope) : List String :=
+  ((sc'.locals.take (sc'.locals.length - sc.locals.length)).map Prod.fst).filter
+    (fun x => !sc'.temps.contains x)
+
+/-- The three-clause loop from its translated parts (see the note above):
+    `init'` and the scope `scI` it left; `pre` and `g`, the condition's
+    lifted statements and value; `body'` and `post'`; `bodyNames`, the names
+    the body declared in its block; and `initNames`, the names `init`
+    declared. -/
+def threeLoop (init' pre : List GoStmt) (g : GoExpr) (body' post' : List GoStmt)
+    (bodyNames initNames : List String) : Except Refusal (List GoStmt) :=
+  if bodyNames.any (fun x => stmtsMention x post') then
+    refuse "forThree" "a loop body that declares a name its post statement reads (Go runs the post statement in the loop's scope)"
+  else if initNames.any (fun x => (heapArrays (pre ++ [.forCond g (body' ++ post')])).contains x) then
+    refuse "forThree" "a loop that takes the address of a variable its init declares (each iteration has its own copy in Go)"
+  else
+    let loop := if pre.isEmpty then GoStmt.forCond g (body' ++ post')
+      else GoStmt.forCond (.boolLit true) (pre ++ [.ifElse g [] [.brk]] ++ body' ++ post')
+    .ok [.ifElse (.boolLit true) (init' ++ [loop]) []]
+
+/-- The scope after a three-clause loop with the reads that its condition's
+    and its post statement's lifted calls moved added to `late`, for the
+    order check (`lateReads`): the loop is one statement to `fstmts`, which
+    sees neither, and each is a statement of its own in Go, evaluated before
+    every iteration and after the body. -/
+def Scope.lateThree (sc : Scope) (pre : List GoStmt) (g : GoExpr) (post' : List GoStmt) : Scope :=
+  { sc with late := sc.late ++ lateReads (pre ++ [.ifElse g [] [.brk]]) ++ lateReads post' }
+
 /-- `return e`, one result. -/
 def retOne (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) (e : SExpr) :
     Except Refusal (List GoStmt × Scope) :=
@@ -3309,12 +3529,32 @@ def retOne (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) (e
   | .call (.ident "append") args => retAppend false args
   | .callSpread (.ident "append") args => retAppend true args
   | _ => do
-      let (pre, sc1, e') ← liftIf tt st sc e
-      let v ← typedLitOpt "ret" rt (← retValue tt sc1 e')
-      sliceOk tt sc1 "ret" rt v
-      valuePtrOk tt sc1 "ret" rt v
-      return (pre ++ [.ret v], sc1)
+      -- `return f(…)` of a call with several results, in a function with
+      -- several results: the call into a temporary holding the struct of its
+      -- results (as `a, b := f(…)` does), which is returned whole; that
+      -- struct is the struct of results `packResults` would build from the
+      -- values read out of it. The callee's result types must be the
+      -- function's own.
+      match ← (if sc.prog && sc.resTypes.length ≥ 2 then topCall tt st sc "ret" e
+               else .ok none) with
+      | some (pre, sc1, k, gs) => do
+          let ts ← resultsOf sc1 "ret" k sc.resTypes.length
+          if (← resolveAll ts) != sc.resTypes then
+            refuse "ret" s!"a returned call of {k}, whose result types are not the function's"
+          else
+            let (tmp, sc2) := sc1.fresh (.strct (resFields 0 ts))
+            return (pre ++ [GoStmt.callTo (some (.var tmp)) (sc.pkg.qual k) gs, .ret (.var tmp)], sc2)
+      | none => do
+          let (pre, sc1, e') ← liftIf tt st sc e
+          let v ← typedLitOpt "ret" rt (← retValue tt sc1 e')
+          sliceOk tt sc1 "ret" rt v
+          valuePtrOk tt sc1 "ret" rt v
+          return (pre ++ [.ret v], sc1)
 where
+  /-- The result types `ts` resolved. -/
+  resolveAll : List SType → Except Refusal (List GoType)
+    | [] => .ok []
+    | t :: ts => return (← resolve tt t) :: (← resolveAll ts)
   /-- `return append(…)`. -/
   retAppend (spread : Bool) (args : List SExpr) : Except Refusal (List GoStmt × Scope) := do
     let (pre, sc1, mk, et) ← appendParts tt st sc "ret" spread args rt
@@ -3453,10 +3693,27 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
       let (pre, sc1, c') ← liftIf tt st sc c
       return (pre ++ [.ifPanic (← fexpr tt sc1 c') msg], sc1)
   | .forCount i bound body => do
-      let (sc0, b) ← loopHead tt sc "forCount" i 0 bound
-      let (body', scB) ← fstmts tt st rt sc0 body
-      let g ← loopStmt "forCount" i b body'
-      return ([g], { sc with next := scB.next, temps := scB.temps, late := scB.late })
+      if sc.prog && needsLift tt sc bound then do
+        -- A bound holding a call (or another operand that must be
+        -- lifted): Go evaluates `i < bound` before every iteration, so this
+        -- is the three-clause loop `{ i := 0; for true { calls; if i < b {}
+        -- else { break }; body; i += 1 } }`, as `forThree` is translated
+        -- (see "The three-clause loop"), not `forCount`, which evaluates its
+        -- bound once.
+        let sc0 := sc.block
+        let (init', scI) ← defineOne tt st sc0 i (.lit 0)
+        let (pre, scC, c') ← liftIf tt st { scI.block with loop := true }
+          (.binop "<" (.ident i) bound)
+        let g ← fexpr tt scC c'
+        let (body', scB) ← fstmts tt st rt scC body
+        let (post', scP) ← postStmt tt st (scC.after scB) [.incDec (.ident i) true]
+        let gs ← threeLoop init' pre g body' post' (declaredSince scC scB) (declaredSince sc0 scI)
+        return (gs, (sc.after scP).lateThree pre g post')
+      else do
+        let (sc0, b) ← loopHead tt sc "forCount" i 0 bound
+        let (body', scB) ← fstmts tt st rt sc0 body
+        let g ← loopStmt "forCount" i b body'
+        return ([g], { sc with next := scB.next, temps := scB.temps, late := scB.late })
   | .forFrom i k bound body => do
       let (sc0, b) ← loopHead tt sc "forFrom" i k bound
       let (body', scB) ← fstmts tt st rt sc0 body
@@ -3541,6 +3798,17 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
       let g ← loopCond tt sc c
       let (body', scB) ← fstmts tt st rt { sc.block with loop := true } body
       return ([.forCond g body'], sc.after scB)
+  -- `for init; c; post { body }` that is not the counted loop: a block
+  -- holding `init` and a condition loop; see "The three-clause loop".
+  | .forThree init c post body => do
+      let sc0 := sc.block
+      let (init', scI) ← fstmts tt st rt sc0 init
+      let (pre, scC, c') ← liftIf tt st { scI.block with loop := true } c
+      let g ← fexpr tt scC c'
+      let (body', scB) ← fstmts tt st rt scC body
+      let (post', scP) ← postStmt tt st (scC.after scB) post
+      let gs ← threeLoop init' pre g body' post' (declaredSince scC scB) (declaredSince sc0 scI)
+      return (gs, (sc.after scP).lateThree pre g post')
   -- `switch`: an `if` chain; see "`append`, n-way assignment, `switch` and
   -- a bare `return`".
   | .switch tag clauses => do

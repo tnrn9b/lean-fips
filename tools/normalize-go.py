@@ -4745,15 +4745,16 @@ def selftest_manifest(failures, expect):
 
     # selftest_manifest_roundtrip
     files = mf.load_manifest(os.path.join(ROOT, "tools", "manifest.toml"))
-    expect("selftest_manifest_roundtrip: file count", len(files), 60)
+    expect("selftest_manifest_roundtrip: file count", len(files), 61)
     expect("selftest_manifest_roundtrip: a standard-library file's path below GOROOT/src",
            [pf.set_path for pf in files if pf.std],
            ["math/bits/bits.go", "internal/byteorder/byteorder.go"])
     expect("selftest_manifest_roundtrip: function count (the Phase 1 set, the Phase 0 "
            "derivation, the accepted callees, checkInitialized among them, the seven "
-           "deferred nistec callees, sha512's RotateLeft64 and BEPutUint64, and the five "
-           "functions of sha512's hashing path outside the set)",
-           sum(len(pf.functions) for pf in files), 354)
+           "deferred nistec callees, sha512's RotateLeft64 and BEPutUint64, the five "
+           "functions of sha512's hashing path outside the set, and aes's BEUint32 and "
+           "BEPutUint32)",
+           sum(len(pf.functions) for pf in files), 356)
     expect("selftest_manifest_roundtrip: functions",
            [f.name for f in files[0].functions],
            ["ConstantTimeCompare", "ConstantTimeSelect", "ConstantTimeByteEq",
@@ -4819,7 +4820,7 @@ def selftest_manifest(failures, expect):
                                     [p for p in files if p.out is not None]], ROOT))
     fr_pkgs = [e for e in fr if "fragment" not in e]
     fr = [e for e in fr if "fragment" in e]
-    expect("selftest_fragments: one entry per function", len(fr), 354)
+    expect("selftest_fragments: one entry per function", len(fr), 356)
     expect("selftest_fragments: keys", sorted(fr[0]),
            ["fragment", "name", "original", "rewrites", "sigfile", "signature", "sigsrc"])
     fiat_add = [e for e in fr if e["name"] == "nistec/fiat.P256Element.Add"]
@@ -4838,7 +4839,7 @@ def selftest_manifest(failures, expect):
             [e["name"] for e in fr if e["name"].startswith("edwards25519/field.Element.")
              and "sigsrc" not in e],
             [e["name"] for e in fr if e["name"].startswith("nistec.") and "sigsrc" not in e]),
-           (92 + 31 + 18 + 2 + 2 + 26 + 6 + 43 + 12, True, [],
+           (92 + 31 + 18 + 2 + 4 + 26 + 6 + 43 + 12, True, [],
             ["nistec.boothW5", "nistec.boothW6"]))
     expect("selftest_fragments: a nistec head with its qualified types written away, and the "
            "qualifier the entry carries for go-oracle's reading of the pinned head",
@@ -5391,7 +5392,7 @@ def selftest_manifest(failures, expect):
             [("ConstantTimeCompare", "compare"), ("ConstantTimeSelect", "select"),
              ("ConstantTimeByteEq", "byteEq"), ("ConstantTimeEq", "eq"),
              ("ConstantTimeCopy", "copy"), ("ConstantTimeLessOrEq", "lessOrEq")]])
-    expect("selftest_ast_table: one entry per manifest function", len(entries), 354)
+    expect("selftest_ast_table: one entry per manifest function", len(entries), 356)
     expect("selftest_ast_table: a method, package-qualified",
            '("nistec/fiat.P256Element.Add", Go.Phase1.NistecFiat.Src.p256ElementAddSurface)'
            in entries, True)
@@ -5399,12 +5400,12 @@ def selftest_manifest(failures, expect):
            table.count("import GoFips140Lean.Phase1.NistecFiatSrc\n"), 1)
     expect("selftest_ast_table: one signature per nistec/fiat and math/bits function, "
            "per whole edwards25519 function (25 field, 18 scalar) and per link function "
-           "(6 field, 2 subtle, 2 byteorder; the fiat ones and RotateLeft64 are among its 92), "
+           "(6 field, 2 subtle, 4 byteorder; the fiat ones and RotateLeft64 are among its 92), "
            "and per function "
            "of the point file (25 targets and checkInitialized) and of the table file (6), "
            "and per nistec function (45) but boothW5 and boothW6 (SIG_DEFERRED)",
            len([l for l in table.splitlines() if l.endswith("Sig)")]),
-           92 + 31 + 18 + 2 + 2 + 26 + 6 + 43 + 12)
+           92 + 31 + 18 + 2 + 4 + 26 + 6 + 43 + 12)
     expect("selftest_ast_table: the table file's type declarations are the link files' own, "
            "with no entry of their own",
            ('("edwards25519#link", Go.Phase1.Edwards25519.Src.edwards25519LinkOwnTypes)' in table,

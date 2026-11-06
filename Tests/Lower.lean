@@ -133,8 +133,14 @@ builders used to turn each into `Go.rejectStmt`, refused only when executed;
 -- `"rejectStmt"`, no longer as `"define"`.
 #guard refusedAs (fromExternal go "a + b := c") "rejectStmt"
 #guard refusedAs (fromExternal go "a + b |= c") "compound"
--- A near-miss loop header: the builder's refusal, `Surface.rejectStmt`.
-#guard refusedAs (fromExternal go "for i := 0; i <= n; i++ { v |= q }") "rejectStmt"
+-- A near-miss loop header. RE-PINNED for the AES block cipher path. Before:
+-- the builder's refusal, `Surface.rejectStmt`. Now the general three-clause
+-- loop, `SStmt.forThree`, which `lower` refuses by name (`lowerProgFn`
+-- translates it with Go's meaning; "Embedded fields, unnamed results,
+-- three-clause loops …" below). A header `forThree` does not hold is still
+-- the builder's refusal.
+#guard refusedAs (fromExternal go "for i := 0; i <= n; i++ { v |= q }") "forThree"
+#guard refusedAs (fromExternal go "for i := 0; i <= n; i = i + 2 { v |= q }") "rejectStmt"
 -- Dead code after a `return`, and a zero-trip loop body: still refused.
 #guard refusedAs (fromExternal go "return int(7); a + b = c") "assign"
 #guard refusedAs (fromExternal go "for i := 0; i < len(e); i++ { a + b = c }") "assign"
@@ -2936,5 +2942,304 @@ def dxFrom (lo : Nat) : GoExpr := .slice (.addr (.fld (.deref (.var "d")) "x")) 
   = some ("sliceExpr", "a sliced field or element that is not a slice, an array or a pointer to an array")
 
 end Sh
+
+/-! ## Embedded fields, unnamed results, three-clause loops and returned multi-result calls
+
+`Go.lowerProgFn` on the forms the grammar and lowering gained for
+crypto/internal/fips140/aes at go1.24.7, in a miniature package `emb`
+shaped like it: `Outer` embeds `mid`, which embeds `inner`, whose round
+count and round keys are reached through promoted fields (`&c.inner`,
+`c.rounds`, `o.enc[k]`); `fill` has the key expansion's first two loop
+shapes, `for i = 0; i < 2; i++` assigning an outer `i` and `for ; i <
+c.size(); i++` continuing from it, with a call in the condition whose value
+the body changes; `sched` steps by 4 around a counted loop; `count1` is a
+counted loop whose bound is a call the body changes; `rounds4` is a counted
+loop bounded by a field whose body ends in a four-way assignment of bare
+variables; `newO` returns a call with two results. It computes no cipher.
+Each function is the Go text of the same function in
+tools/goprobe-lowering/main.go (after `wr0`), and every expected value below
+is that program's output on go1.24.7, quoted beside it. The package is
+lowered, linked and run. -/
+
+namespace Emb
+
+/-- `emb`'s types, as declared: two levels of embedding. -/
+def declsEmb : List STypeDecl :=
+  fromExternal go_typedecl "type inner struct { rounds int; enc [8]uint32 }; type mid struct { inner }; type Outer struct { mid }"
+#guard (typeTable declsEmb).isOk
+def ttEmb : TypeTable := typeTabled declsEmb (by decide)
+
+def sigSize : SSig := fromExternal go_sig "func (b *inner) size() int"
+def sigFill : SSig := fromExternal go_sig "func fill(c *inner, n int) int"
+def sigSched : SSig := fromExternal go_sig "func sched(c *inner) uint32"
+def sigRounds4 : SSig := fromExternal go_sig "func rounds4(c *inner) uint32"
+def sigBuild : SSig := fromExternal go_sig "func build(c *Outer, n int) (*Outer, error)"
+def sigNewO : SSig := fromExternal go_sig "func newO(n int) (*Outer, error)"
+def sigFillI : SSig := fromExternal go_sig "func fillI() int"
+def sigRun1 : SSig := fromExternal go_sig "func run1() int"
+def sigCount1 : SSig := fromExternal go_sig "func count1() int"
+def sigR4 : SSig := fromExternal go_sig "func r4() uint32"
+def sigEncAt : SSig := fromExternal go_sig "func encAt(k int) uint32"
+def sigTk : SSig := fromExternal go_sig "func tk(p *int) int"
+def sigOne : SSig := fromExternal go_sig "func one() (int, uint64)"
+
+/-- `emb`'s signatures (`tk` and `one` only for the refusals). -/
+def sigsEmb : List SSig :=
+  [sigSize, sigFill, sigSched, sigRounds4, sigBuild, sigNewO, sigFillI, sigRun1, sigCount1, sigR4,
+   sigEncAt, sigTk, sigOne]
+#guard (sigTable ttEmb sigsEmb).isOk
+def stEmb : SigTable := sigTabled ttEmb sigsEmb (by decide)
+#guard (pkgOf ttEmb sigsEmb []).isOk
+/-- `emb`, its fields followed by name (`withTypes`). -/
+def pkEmb : Pkg := ((pkgOfd ttEmb sigsEmb [] (by decide)).withTypes declsEmb).withName "emb"
+
+/-- `lowerProgFn` in `emb`. -/
+def lp (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerProgFn pkEmb ttEmb stEmb sig body
+
+/-- `lp sig body` refuses with exactly this construct and detail. -/
+def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match lp sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+def sizeBody : List SStmt := fromExternal go "return (b.rounds + 1) * 2"
+def fillBody : List SStmt := fromExternal go "c.rounds = n;
+var i int;
+v := uint32(7);
+for i = 0; i < 2; i++ {
+    c.enc[i] = v;
+    v += 1
+};
+for ; i < c.size(); i++ {
+    c.enc[i] = c.enc[i-1]*3 + c.enc[i-2];
+    if i == 4 {
+        c.rounds = 1
+    }
+};
+return i"
+def schedBody : List SStmt := fromExternal go "n := 8;
+var s uint32;
+for i := 0; i < n; i += 4 {
+    for j := 0; j < 4; j++ {
+        s = s*5 + c.enc[i+j]
+    }
+};
+return s"
+def rounds4Body : List SStmt := fromExternal go "s0, s1, s2, s3 := uint32(1), uint32(2), uint32(3), uint32(4);
+var t0, t1, t2, t3 uint32;
+for r := 0; r < c.rounds-1; r++ {
+    t0 = s1 ^ c.enc[r];
+    t1 = s2 + s0;
+    t2 = s3 * 3;
+    t3 = s0 + 1;
+    s0, s1, s2, s3 = t0, t1, t2, t3
+};
+return s0 ^ s1 ^ s2 ^ s3"
+def buildBody : List SStmt := fromExternal go "fill(&c.inner, n);
+c.rounds = c.rounds + 4;
+return c, nil"
+def newOBody : List SStmt := fromExternal go "return build(&Outer{}, n)"
+def fillIBody : List SStmt := fromExternal go "c := new(inner);
+return fill(c, 3)"
+def run1Body : List SStmt := fromExternal go "o, err := newO(3);
+if err != nil {
+    return 1000
+};
+s := int(sched(&o.inner));
+return o.rounds*10000000 + s"
+def count1Body : List SStmt := fromExternal go "c := new(inner);
+c.rounds = 3;
+k := 0;
+for i := 0; i < c.size(); i++ {
+    k += i;
+    if i == 2 {
+        c.rounds = 0
+    }
+};
+return k"
+def r4Body : List SStmt := fromExternal go "o, _ := newO(3);
+return rounds4(&o.inner)"
+def encAtBody : List SStmt := fromExternal go "o, _ := newO(3);
+return o.enc[k]"
+
+/-- Each function of `emb`: its key, signature and body. -/
+def fnsEmb : List (String × SSig × List SStmt) :=
+  [("inner.size", sigSize, sizeBody), ("fill", sigFill, fillBody), ("sched", sigSched, schedBody),
+   ("rounds4", sigRounds4, rounds4Body), ("build", sigBuild, buildBody), ("newO", sigNewO, newOBody),
+   ("fillI", sigFillI, fillIBody), ("run1", sigRun1, run1Body), ("count1", sigCount1, count1Body),
+   ("r4", sigR4, r4Body), ("encAt", sigEncAt, encAtBody)]
+
+-- Every function translates.
+#guard fnsEmb.all fun (_, s, b) => (lp s b).isOk
+
+/-- `c.f`, through the pointer `c`. -/
+def cF (f : String) : GoPlace := .fld (.deref (.var "c")) f
+/-- `c.enc[e]`. -/
+def encAt' (e : GoExpr) : GoPlace := .idx (cF "enc") e
+/-- `int(k)`. -/
+def intLit (k : Nat) : GoExpr := .conv .int (.lit k)
+
+-- `fill`: each three-clause loop is a block holding its init and a
+-- condition loop whose body ends in the post statement (`i++` is
+-- `i += 1`). The first assigns the outer `i`, declared before it, so the
+-- second continues from its final value; the second has no init, and its
+-- condition's call is lifted to the top of the loop body, evaluated before
+-- every iteration, with `if c {} else { break }` after it.
+#guard (match lp sigFill fillBody with
+  | .ok f => f.body.drop 3 ==
+      [ .ifElse (.boolLit true)
+          [ .assign "i" (intLit 0)
+          , .forCond (.bin .lt (.var "i") (.lit 2))
+              [ .store (encAt' (.var "i")) (.var "v")
+              , .compound .add "v" (.lit 1)
+              , .compound .add "i" (.lit 1) ] ]
+          []
+      , .ifElse (.boolLit true)
+          [ .forCond (.boolLit true)
+              [ .callTo (some (.var "%t0")) "emb.inner.size" [.var "c"]
+              , .ifElse (.bin .lt (.var "i") (.var "%t0")) [] [.brk]
+              , .store (encAt' (.var "i"))
+                  (.bin .add (.bin .mul (.load (encAt' (.bin .sub (.var "i") (.lit 1)))) (.lit 3))
+                    (.load (encAt' (.bin .sub (.var "i") (.lit 2)))))
+              , .ifElse (.bin .eq (.var "i") (.lit 4)) [.store (cF "rounds") (intLit 1)] []
+              , .compound .add "i" (.lit 1) ] ]
+          []
+      , .ret (.var "i") ]
+  | .error _ => false)
+
+-- `sched`: the step of 4 is the post statement `i += 4`; the counted loop
+-- inside keeps its tree.
+#guard (match lp sigSched schedBody with
+  | .ok f => f.body.drop 2 ==
+      [ .ifElse (.boolLit true)
+          [ .define "i" (intLit 0)
+          , .forCond (.bin .lt (.var "i") (.var "n"))
+              [ .forCount "j" (intLit 4)
+                  [.assign "s" (.bin .add (.bin .mul (.var "s") (.lit 5))
+                    (.load (encAt' (.bin .add (.var "i") (.var "j")))))]
+              , .compound .add "i" (.lit 4) ] ]
+          []
+      , .ret (.var "s") ]
+  | .error _ => false)
+
+-- `count1`: a counted loop whose bound is a call is the three-clause loop,
+-- not `forCount` (which would evaluate the bound once).
+#guard (match lp sigCount1 count1Body with
+  | .ok f => (f.body.drop 3).take 1 ==
+      [ .ifElse (.boolLit true)
+          [ .define "i" (intLit 0)
+          , .forCond (.boolLit true)
+              [ .callTo (some (.var "%t0")) "emb.inner.size" [.var "c"]
+              , .ifElse (.bin .lt (.var "i") (.var "%t0")) [] [.brk]
+              , .compound .add "k" (.var "i")
+              , .ifElse (.bin .eq (.var "i") (.lit 2)) [.store (cF "rounds") (intLit 0)] []
+              , .compound .add "i" (.lit 1) ] ]
+          [] ]
+  | .error _ => false)
+
+-- `rounds4`: the loop bounded by `c.rounds - 1`, a load through a pointer,
+-- is `forCount`: its body's four-way assignment of bare variables rebinds
+-- names and writes no location (`GoStmt.writesStore`), so the bound check
+-- accepts it.
+#guard (match lp sigRounds4 rounds4Body with
+  | .ok f =>
+      (match f.body.dropWhile (fun s => match s with | .forCount _ _ _ => false | _ => true) with
+        | .forCount "r" b body :: _ =>
+            b == .bin .sub (.load (cF "rounds")) (.lit 1) &&
+            body.getLast? == some (.storeN [.var "s0", .var "s1", .var "s2", .var "s3"]
+              [.var "t0", .var "t1", .var "t2", .var "t3"])
+        | _ => false)
+  | .error _ => false)
+
+-- `build`: `&c.inner` and `c.rounds` are promoted from two levels down,
+-- the places spelled out through each embedded field.
+#guard (match lp sigBuild buildBody with
+  | .ok f => f.body ==
+      [ .call "emb.fill" [.addr (.fld (cF "mid") "inner"), .var "n"]
+      , .store (.fld (.fld (cF "mid") "inner") "rounds")
+          (.bin .add (.load (.fld (.fld (cF "mid") "inner") "rounds")) (.lit 4))
+      , .ret (.strctLit [("%r0", .var "c"), ("%r1", .errNil)]) ]
+  | .error _ => false)
+
+-- `newO`: `return build(…)`, a call with two results, through a temporary
+-- holding the struct of its results, returned whole.
+#guard (match lp sigNewO newOBody with
+  | .ok f => f.body.drop 1 ==
+      [ .callTo (some (.var "%t1")) "emb.build" [.var "%t0", .var "n"]
+      , .ret (.var "%t1") ]
+  | .error _ => false)
+
+/-! ### `emb`, linked and run -/
+
+/-- A translation's function, or the empty function when it refuses (each
+    is checked above to translate). -/
+def fnOf : Except Refusal GoFunc → GoFunc
+  | .ok f => f
+  | .error _ => { params := [], body := [] }
+
+/-- The program: `emb`. -/
+def pkgsEmb : List GoPackage :=
+  [{ name := "emb", funcs := fnsEmb.map fun (n, s, b) => (n, fnOf (lp s b)) }]
+
+/-- Run a function of `emb` from an empty state. -/
+def runF (f : String) (args : List GoValue := []) : Except GoPanic (Option GoValue × State) :=
+  runPkgs pkgsEmb 40 f args { env := [], store := { arrays := fun _ => #[] } }
+
+/-- The value a run returned, if it returned. -/
+def resOf : Except GoPanic (Option GoValue × State) → Option GoValue
+  | .ok (v, _) => v
+  | .error _ => none
+
+-- probe: `emb fillI 5`: the second loop continued from the first's `i`
+-- (2) and stopped when the call's value fell to 4 (at `i` = 5), where a
+-- condition evaluated once would have run to 8.
+#guard resOf (runF "emb.fillI") == some (.i64 5)
+-- probe: `emb run1 50873625`: `o.rounds` (promoted, 1 + 4) and `sched`
+-- over the round keys `fill` wrote through `&c.inner`.
+#guard resOf (runF "emb.run1") == some (.i64 50873625)
+-- probe: `emb count1 3`: the bound call re-evaluated each iteration.
+#guard resOf (runF "emb.count1") == some (.i64 3)
+-- probe: `emb r4 127`.
+#guard resOf (runF "emb.r4") == some (.u32 127)
+-- probe: `emb enc 7 8 31 101 334 0 0 0`: `o.enc[k]`, promoted, through
+-- `newO`'s returned results.
+#guard (List.range 8).map (fun k => resOf (runF "emb.encAt" [.i64 (Int64.ofNat k)]))
+  == [7, 8, 31, 101, 334, 0, 0, 0].map (fun v => some (.u32 (UInt32.ofNat v)))
+
+/-! ### Refusals, one per reason -/
+
+-- `continue` in a three-clause loop: refused, so the post statement can
+-- never be skipped where Go would run it.
+#guard lpRefusal sigFill (fromExternal go "for i := 0; i < n; i += 1 {\n    continue\n};\nreturn 0")
+  = some ("cont", "continue (only break leaves a loop early)")
+-- A body that declares a name its post statement reads.
+#guard lpRefusal sigFill (fromExternal go "k := 1;\nfor i := 0; i < n; i += k {\n    k := 2;\n    k = k + 1\n};\nreturn k")
+  = some ("forThree", "a loop body that declares a name its post statement reads (Go runs the post statement in the loop's scope)")
+-- The address of a variable the init declares (each iteration has its own
+-- copy in Go).
+#guard lpRefusal sigFill (fromExternal go "for i := 0; i < n; i += 1 {\n    tk(&i)\n};\nreturn 0")
+  = some ("forThree", "a loop that takes the address of a variable its init declares (each iteration has its own copy in Go)")
+-- A promoted field: a selector that no depth has keeps its refusal.
+#guard lpRefusal sigBuild (fromExternal go "c.zz = 1;\nreturn c, nil")
+  = some ("assign", "c.zz, which is not a field")
+#guard lpRefusal sigBuild (fromExternal go "x := c.zz;\nreturn c, nil")
+  = some ("sel", "c.zz, which is not a field")
+-- A returned call whose result types are not the function's.
+#guard lpRefusal sigNewO (fromExternal go "return one()")
+  = some ("ret", "a returned call of one, whose result types are not the function's")
+-- A counted loop bounded by a field whose body writes a location (here a
+-- four-way assignment with an element among its targets) stays refused.
+#guard lpRefusal sigRounds4 (fromExternal go "var t0, t1 uint32;\nfor r := 0; r < c.rounds-1; r++ {\n    c.enc[0], t0, t1 = t1, t0, 1\n};\nreturn t0")
+  = some ("forCount", "a loop whose body may write memory its bound reads")
+-- `Go.lowerFn` translates the three-clause loop too, and refuses a call in
+-- its condition (it lifts nothing).
+#guard (Go.lowerFn ttEmb stEmb sigSched (fromExternal go "var s uint32;\nfor i := 0; i < 8; i += 4 {\n    s = s + 1\n};\nreturn s")).isOk
+#guard (match Go.lowerFn ttEmb stEmb sigFill
+    (fromExternal go "k := 0;\nfor i := 0; i < tk(&k); i += 1 {\n    k = k + 1\n};\nreturn k") with
+  | .error r => r.construct == "call"
+  | .ok _ => false)
+
+end Emb
 
 end Tests.Lower
