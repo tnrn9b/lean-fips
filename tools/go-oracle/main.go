@@ -1478,8 +1478,10 @@ func (c *converter) stmt(s ast.Stmt) string {
 				c.refuse(p, "for post statement (want `x++`, `x--` or `x += e` on a name)")
 			}
 		case *ast.AssignStmt:
-			if _, isId := unparen(p.Lhs[0]).(*ast.Ident); !isId || p.Tok != token.ADD_ASSIGN ||
-				len(p.Lhs) != 1 || len(p.Rhs) != 1 {
+			if len(p.Lhs) != 1 || len(p.Rhs) != 1 || p.Tok != token.ADD_ASSIGN {
+				c.refuse(p, "for post statement (want `x++`, `x--` or `x += e` on a name)")
+			}
+			if _, isId := unparen(p.Lhs[0]).(*ast.Ident); !isId {
 				c.refuse(p, "for post statement (want `x++`, `x--` or `x += e` on a name)")
 			}
 		default:

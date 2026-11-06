@@ -2982,11 +2982,18 @@ def sigR4 : SSig := fromExternal go_sig "func r4() uint32"
 def sigEncAt : SSig := fromExternal go_sig "func encAt(k int) uint32"
 def sigTk : SSig := fromExternal go_sig "func tk(p *int) int"
 def sigOne : SSig := fromExternal go_sig "func one() (int, uint64)"
+def sigBrk1 : SSig := fromExternal go_sig "func brk1() int"
+def sigBrk2 : SSig := fromExternal go_sig "func brk2() int"
+def sigDec1 : SSig := fromExternal go_sig "func dec1() int"
+def sigLe1 : SSig := fromExternal go_sig "func le1() int"
+def sigOther1 : SSig := fromExternal go_sig "func other1() int"
+def sigStep : SSig := fromExternal go_sig "func step(i int) int"
+def sigPostCall1 : SSig := fromExternal go_sig "func postCall1() int"
 
 /-- `emb`'s signatures (`tk` and `one` only for the refusals). -/
 def sigsEmb : List SSig :=
   [sigSize, sigFill, sigSched, sigRounds4, sigBuild, sigNewO, sigFillI, sigRun1, sigCount1, sigR4,
-   sigEncAt, sigTk, sigOne]
+   sigEncAt, sigTk, sigOne, sigBrk1, sigBrk2, sigDec1, sigLe1, sigOther1, sigStep, sigPostCall1]
 #guard (sigTable ttEmb sigsEmb).isOk
 def stEmb : SigTable := sigTabled ttEmb sigsEmb (by decide)
 #guard (pkgOf ttEmb sigsEmb []).isOk
@@ -3062,13 +3069,57 @@ def r4Body : List SStmt := fromExternal go "o, _ := newO(3);
 return rounds4(&o.inner)"
 def encAtBody : List SStmt := fromExternal go "o, _ := newO(3);
 return o.enc[k]"
+def brk1Body : List SStmt := fromExternal go "k := 0;
+for i := 0; i < 10; i += 1 {
+    if i == 3 {
+        break
+    };
+    k += i
+};
+return k"
+def brk2Body : List SStmt := fromExternal go "c := new(inner);
+c.rounds = 9;
+k := 0;
+for i := 0; i < c.size(); i += 2 {
+    if i == 6 {
+        break
+    };
+    k = k*10 + i
+};
+return k"
+def dec1Body : List SStmt := fromExternal go "k := 0;
+for i := 5; i > 0; i-- {
+    k = k*10 + i
+};
+return k"
+def le1Body : List SStmt := fromExternal go "k := 0;
+for i := 0; i <= 4; i++ {
+    k += i
+};
+return k"
+def other1Body : List SStmt := fromExternal go "k := 0;
+j := 0;
+for i := 0; j < 10; i++ {
+    j += i;
+    k = i
+};
+return k*100 + j"
+def stepBody : List SStmt := fromExternal go "return i + 1"
+def postCall1Body : List SStmt := fromExternal go "k := 0;
+for i := 0; i < 20; i += step(i) {
+    k += i
+};
+return k"
 
 /-- Each function of `emb`: its key, signature and body. -/
 def fnsEmb : List (String × SSig × List SStmt) :=
   [("inner.size", sigSize, sizeBody), ("fill", sigFill, fillBody), ("sched", sigSched, schedBody),
    ("rounds4", sigRounds4, rounds4Body), ("build", sigBuild, buildBody), ("newO", sigNewO, newOBody),
    ("fillI", sigFillI, fillIBody), ("run1", sigRun1, run1Body), ("count1", sigCount1, count1Body),
-   ("r4", sigR4, r4Body), ("encAt", sigEncAt, encAtBody)]
+   ("r4", sigR4, r4Body), ("encAt", sigEncAt, encAtBody), ("brk1", sigBrk1, brk1Body),
+   ("brk2", sigBrk2, brk2Body), ("dec1", sigDec1, dec1Body), ("le1", sigLe1, le1Body),
+   ("other1", sigOther1, other1Body), ("step", sigStep, stepBody),
+   ("postCall1", sigPostCall1, postCall1Body)]
 
 -- Every function translates.
 #guard fnsEmb.all fun (_, s, b) => (lp s b).isOk
@@ -3206,6 +3257,40 @@ def resOf : Except GoPanic (Option GoValue × State) → Option GoValue
 -- `newO`'s returned results.
 #guard (List.range 8).map (fun k => resOf (runF "emb.encAt" [.i64 (Int64.ofNat k)]))
   == [7, 8, 31, 101, 334, 0, 0, 0].map (fun v => some (.u32 (UInt32.ofNat v)))
+-- probe: `emb brk 3 24`: a `break` leaves the loop before the post
+-- statement, with a plain condition and with a call in it.
+#guard resOf (runF "emb.brk1") == some (.i64 3)
+#guard resOf (runF "emb.brk2") == some (.i64 24)
+-- probe: `emb loops 54321 10 410 26`: `i--`, `<=`, a condition on another
+-- variable, and a post statement holding a call (lifted into the post
+-- statement, run after every iteration).
+#guard resOf (runF "emb.dec1") == some (.i64 54321)
+#guard resOf (runF "emb.le1") == some (.i64 10)
+#guard resOf (runF "emb.other1") == some (.i64 410)
+#guard resOf (runF "emb.postCall1") == some (.i64 26)
+
+-- The trees: `break` stays in the body, before the post statement; a post
+-- statement's call is lifted into it, after the body.
+#guard (match lp sigBrk1 brk1Body with
+  | .ok f => (f.body.drop 1).take 1 ==
+      [ .ifElse (.boolLit true)
+          [ .define "i" (intLit 0)
+          , .forCond (.bin .lt (.var "i") (.lit 10))
+              [ .brkIf (.bin .eq (.var "i") (.lit 3))
+              , .compound .add "k" (.var "i")
+              , .compound .add "i" (.lit 1) ] ]
+          [] ]
+  | .error _ => false)
+#guard (match lp sigPostCall1 postCall1Body with
+  | .ok f => (f.body.drop 1).take 1 ==
+      [ .ifElse (.boolLit true)
+          [ .define "i" (intLit 0)
+          , .forCond (.bin .lt (.var "i") (.lit 20))
+              [ .compound .add "k" (.var "i")
+              , .callTo (some (.var "%t0")) "emb.step" [.var "i"]
+              , .compound .add "i" (.var "%t0") ] ]
+          [] ]
+  | .error _ => false)
 
 /-! ### Refusals, one per reason -/
 

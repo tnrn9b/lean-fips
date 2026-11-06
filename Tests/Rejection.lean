@@ -2077,14 +2077,18 @@ open Go Go.Surface
 def tys : List STypeDecl :=
   fromExternal go_typedecl "type P struct { f int }; type Q struct { f int }; type R struct { P; Q }; type S struct { R; g int }"
 
+#guard (typeTable tys).isOk
 def tt : TypeTable := typeTabled tys (by decide)
 
 def sigH : SSig := fromExternal go_sig "func h(s *S) int"
 def sigK : SSig := fromExternal go_sig "func k(r *R) int"
-def sigs : List SSig := [sigH, sigK]
+def sigP : SSig := fromExternal go_sig "func p(x *int) int"
+def sigs : List SSig := [sigH, sigK, sigP]
 
+#guard (sigTable tt sigs).isOk
 def st : SigTable := sigTabled tt sigs (by decide)
 
+#guard (pkgOf tt sigs []).isOk
 def pk : Pkg := (pkgOfd tt sigs [] (by decide)).withTypes tys
 
 /-- `lowerProgFn` of `sig` with this body: the refusal, if any. -/
@@ -2099,8 +2103,64 @@ def ambiguous (c : String) : Option (String × String) :=
 #guard lpRefusal sigK (fromExternal go "return r.f") = ambiguous "sel"
 #guard lpRefusal sigH (fromExternal go "return s.f") = ambiguous "sel"
 #guard lpRefusal sigH (fromExternal go "s.f = 1;\nreturn 0") = ambiguous "assign"
+#guard lpRefusal sigH (fromExternal go "return p(&s.f)") = ambiguous "addrOf"
+#guard lpRefusal sigK (fromExternal go "return p(&r.f)") = ambiguous "addrOf"
 #guard lpRefusal sigH (fromExternal go "return k(&s.R)") = none
 -- The field each embedded struct has, named through it, is not ambiguous.
 #guard lpRefusal sigH (fromExternal go "return s.P.f + s.Q.f + s.g") = none
+
+/-! ### Promotion through a defined or alias type name
+
+  An embedded field whose type is declared as another type name, `type A B`
+  or `type A = B` with `B` a struct, has `B`'s fields in Go, promoted at the
+  embedded field's depth. Lowering does not follow the name: it refuses the
+  promotion. Skipping the field would be wrong. With `S { A; C }`, `A`
+  over `struct { f int }` and `C` embedding `D` embedding `E struct { f int }`,
+  go1.24.7 selects `s.A.f` (depth 1), where a search that skipped `A` would
+  take `s.C.D.E.f` (depth 3). go-oracle accepts these declarations (an
+  embedded identifier field, a definition and an alias are parses it
+  checks); the refusal is lowering's, at every form that selects a field.
+  Named through embedded fields declared as struct types written out, the
+  deep field is accepted. -/
+
+/-- The counterexample, with `A` a definition (`defn`) or an alias. -/
+def tysChain (alias : Bool) : List STypeDecl :=
+  (fromExternal go_typedecl "type B struct { f int }; type E struct { f int }; type D struct { E }; type C struct { D }; type S struct { A; C }" : List STypeDecl)
+    ++ [if alias then .alias "A" (.named none "B") else .defn "A" (.named none "B")]
+
+#guard (typeTable (tysChain false)).isOk
+#guard (typeTable (tysChain true)).isOk
+#guard (typeTable (fromExternal go_typedecl "type B struct { f int }; type A B" : List STypeDecl)).isOk
+#guard (fromExternal go_typedecl "type A B" : STypeDecl) = .defn "A" (.named none "B")
+#guard (fromExternal go_typedecl "type A = B" : STypeDecl) = .alias "A" (.named none "B")
+
+/-- `lowerProgFn` of `func g(s *S) int` with this body, over `tysChain`. -/
+def chainRefusal (alias : Bool) (body : List SStmt) : Option (String × String) :=
+  let ds := tysChain alias
+  let sig : SSig := fromExternal go_sig "func g(s *S) int"
+  let sigP' : SSig := fromExternal go_sig "func p(x *int) int"
+  match typeTable ds with
+  | .error r => some (r.construct, r.detail)
+  | .ok tt =>
+    match sigTable tt [sig, sigP'] with
+    | .error r => some (r.construct, r.detail)
+    | .ok st =>
+      match pkgOf tt [sig, sigP'] [] with
+      | .error r => some (r.construct, r.detail)
+      | .ok pk =>
+        match Go.lowerProgFn (pk.withTypes ds) tt st sig body with
+        | .error r => some (r.construct, r.detail)
+        | .ok _ => none
+
+def throughA (c : String) : Option (String × String) :=
+  some (c, "the selector .f, looked for through the embedded field A, whose type is not declared as a struct type written out (promotion through a defined or alias type name is not followed)")
+
+#guard chainRefusal false (fromExternal go "return s.f") = throughA "sel"
+#guard chainRefusal true (fromExternal go "return s.f") = throughA "sel"
+#guard chainRefusal false (fromExternal go "s.f = 1;\nreturn 0") = throughA "assign"
+#guard chainRefusal true (fromExternal go "return p(&s.f)") = throughA "addrOf"
+-- Named through the struct types written out, the deep field is accepted.
+#guard chainRefusal false (fromExternal go "return s.C.D.E.f") = none
+#guard chainRefusal true (fromExternal go "return s.C.f") = none
 
 end GoTest.EmbedRefusals

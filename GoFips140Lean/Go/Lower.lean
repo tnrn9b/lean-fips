@@ -1233,6 +1233,14 @@ def selDirect (tt : TypeTable) (sc : Scope) (c : String) :
   selection per step (`selPath`), so the evaluator sees only the ordinary
   places `fld`. More than one candidate at the shallowest depth is refused.
 
+  The search follows an embedded field only when its type is declared as a
+  struct type written out (`type block struct { … }`). An embedded field of
+  any other type it meets (`type A B` or `type A = B` over a struct, a
+  non-struct type, a type the package does not declare) is refused rather
+  than skipped or followed by name: skipping it could take a deeper field
+  where Go takes one of its own (`S { A; C }` with `type A B`, `B` and a
+  field three levels down `C` both having `f`).
+
   An embedded field is a field whose name is its own named type's name, as
   `go_typedecl` reads `struct { T }` (`Surface.embedField`); `go-oracle asts`
   refuses an explicitly named field spelled that way in a pinned
@@ -1252,17 +1260,23 @@ def embeddedOf (fs : List (String × SType)) : List (String × SType) :=
 
 /-- One depth of the search for `f`: the paths (field names from the
     operand) to a field `f` in the structs of `fr`, and the next frontier,
-    the embedded fields of those structs. -/
-def promoteStep (pk : Pkg) (f : String) :
-    List (List String × SType) → List (List String) × List (List String × SType)
-  | [] => ([], [])
-  | (path, t) :: rest =>
-      let (hits, next) := promoteStep pk f rest
+    the embedded fields of those structs. Each entry of `fr` is an embedded
+    field; one whose type is not declared as a struct type written out
+    (`type A B` or `type A = B` over a struct, a non-struct type, a type the
+    package does not declare) is refused: its fields, if any, are not
+    followed, and skipping it would let a deeper field be taken where Go
+    takes one of its own. -/
+def promoteStep (pk : Pkg) (c f : String) :
+    List (List String × SType) → Except Refusal (List (List String) × List (List String × SType))
+  | [] => .ok ([], [])
+  | (path, t) :: rest => do
+      let (hits, next) ← promoteStep pk c f rest
       match structFields? pk t with
       | some fs =>
-          ((if (fs.lookup f).isSome then [path ++ [f]] else []) ++ hits,
-           (embeddedOf fs).map (fun (n, u) => (path ++ [n], u)) ++ next)
-      | none => (hits, next)
+          return ((if (fs.lookup f).isSome then [path ++ [f]] else []) ++ hits,
+            (embeddedOf fs).map (fun (n, u) => (path ++ [n], u)) ++ next)
+      | none =>
+          refuse c s!"the selector .{f}, looked for through the embedded field {".".intercalate path}, whose type is not declared as a struct type written out (promotion through a defined or alias type name is not followed)"
 
 /-- The search for `f`, depth by depth from the frontier `fr`, at most `k`
     depths: the path to the one field at the shallowest depth that has one,
@@ -1271,8 +1285,8 @@ def promotedAux (pk : Pkg) (c f : String) : Nat → List (List String × SType) 
     Except Refusal (Option (List String))
   | _, [] => .ok none
   | 0, _ :: _ => refuse c s!"the selector .{f}, through embedded fields nested deeper than the bound"
-  | k + 1, fr =>
-      match promoteStep pk f fr with
+  | k + 1, fr => do
+      match ← promoteStep pk c f fr with
       | ([], next) => promotedAux pk c f k next
       | ([p], _) => .ok (some p)
       | (_, _) => refuse c s!"the selector .{f}, ambiguous: more than one embedded field at the shallowest depth has a field {f}"
@@ -3521,6 +3535,27 @@ def threeLoop (init' pre : List GoStmt) (g : GoExpr) (body' post' : List GoStmt)
 def Scope.lateThree (sc : Scope) (pre : List GoStmt) (g : GoExpr) (post' : List GoStmt) : Scope :=
   { sc with late := sc.late ++ lateReads (pre ++ [.ifElse g [] [.brk]]) ++ lateReads post' }
 
+/-- The condition of a three-clause loop, from the scope `scI` its init
+    left: its lifted statements (`liftIf`, in the loop body's block, where
+    they run before every iteration), the body's scope, and its value. -/
+def threeCond (tt : TypeTable) (st : SigTable) (scI : Scope) (c : SExpr) :
+    Except Refusal (List GoStmt × Scope × GoExpr) := do
+  let (pre, scC, c') ← liftIf tt st { scI.block with loop := true } c
+  return (pre, scC, ← fexpr tt scC c')
+
+/-- A three-clause loop from its parts: the scope `sc` before it and `sc0`,
+    the block it opens; `init'` and the scope `scI` it left; the condition's
+    `pre`, scope `scC` and value `g` (`threeCond`); `body'` and the scope
+    `scB` it left; and the surface post statement. The post statement is
+    lowered in the loop's scope, the loop assembled (`threeLoop`), and the
+    scope after it returned with the order check's reads (`lateThree`). -/
+def threeFinish (tt : TypeTable) (st : SigTable) (sc sc0 scI : Scope) (init' pre : List GoStmt)
+    (g : GoExpr) (scC : Scope) (body' : List GoStmt) (scB : Scope) (post : List SStmt) :
+    Except Refusal (List GoStmt × Scope) := do
+  let (post', scP) ← postStmt tt st (scC.after scB) post
+  let gs ← threeLoop init' pre g body' post' (declaredSince scC scB) (declaredSince sc0 scI)
+  return (gs, (sc.after scP).lateThree pre g post')
+
 /-- `return e`, one result. -/
 def retOne (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) (e : SExpr) :
     Except Refusal (List GoStmt × Scope) :=
@@ -3702,13 +3737,9 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
         -- bound once.
         let sc0 := sc.block
         let (init', scI) ← defineOne tt st sc0 i (.lit 0)
-        let (pre, scC, c') ← liftIf tt st { scI.block with loop := true }
-          (.binop "<" (.ident i) bound)
-        let g ← fexpr tt scC c'
+        let (pre, scC, g) ← threeCond tt st scI (.binop "<" (.ident i) bound)
         let (body', scB) ← fstmts tt st rt scC body
-        let (post', scP) ← postStmt tt st (scC.after scB) [.incDec (.ident i) true]
-        let gs ← threeLoop init' pre g body' post' (declaredSince scC scB) (declaredSince sc0 scI)
-        return (gs, (sc.after scP).lateThree pre g post')
+        threeFinish tt st sc sc0 scI init' pre g scC body' scB [.incDec (.ident i) true]
       else do
         let (sc0, b) ← loopHead tt sc "forCount" i 0 bound
         let (body', scB) ← fstmts tt st rt sc0 body
@@ -3803,12 +3834,9 @@ def fstmt (tt : TypeTable) (st : SigTable) (rt : Option GoType) (sc : Scope) :
   | .forThree init c post body => do
       let sc0 := sc.block
       let (init', scI) ← fstmts tt st rt sc0 init
-      let (pre, scC, c') ← liftIf tt st { scI.block with loop := true } c
-      let g ← fexpr tt scC c'
+      let (pre, scC, g) ← threeCond tt st scI c
       let (body', scB) ← fstmts tt st rt scC body
-      let (post', scP) ← postStmt tt st (scC.after scB) post
-      let gs ← threeLoop init' pre g body' post' (declaredSince scC scB) (declaredSince sc0 scI)
-      return (gs, (sc.after scP).lateThree pre g post')
+      threeFinish tt st sc sc0 scI init' pre g scC body' scB post
   -- `switch`: an `if` chain; see "`append`, n-way assignment, `switch` and
   -- a bare `return`".
   | .switch tag clauses => do

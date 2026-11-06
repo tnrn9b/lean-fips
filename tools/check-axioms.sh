@@ -3570,6 +3570,15 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      db5b2ff2... 2026-11-06: the promoted-field search refuses
+#                   an embedded field whose type is not declared as a struct
+#                   type written out (`type A B`, `type A = B`, a non-struct
+#                   or undeclared type), where it skipped it: skipping could
+#                   take a deeper field where Go takes the shallower one
+#                   through it (`promoteStep`). The three-clause loop's
+#                   assembly, shared by `forThree` and a counted loop with a
+#                   lifted bound, is one pair of helpers (`threeCond`,
+#                   `threeFinish`); the trees are unchanged. Before that:
 #   Lower.lean      bd925b8b... 2026-11-05: for crypto/internal/fips140/aes.
 #                   Promoted fields: a selector, `&x.f` or a target `x.f` not
 #                   found among the struct's own fields is resolved through
@@ -3828,7 +3837,7 @@ TRUSTED_SHA256=(
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "db7f045ca3215f0b442217d0df6090a4ecb9d694a8c2057964332272116260c2  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "bd925b8bd81e3d6a57c4e4af0fb4add3f61fd6ee4e5e0903e52a782eb8df721d  GoFips140Lean/Go/Lower.lean"
+  "db5b2ff2ab29ed21a659990b28bfe1a820629bb403376b41c056f2d45966218a  GoFips140Lean/Go/Lower.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

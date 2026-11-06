@@ -20,8 +20,10 @@
 // two embedded levels deep, the three-clause loop with an assigned init, no
 // init and a step of 4, a condition (and a counted loop's bound) holding a
 // call whose value changes inside the loop, `return f(…)` of a call with
-// two results, and a counted loop bounded by a field whose body ends in a
-// four-way assignment of bare variables.
+// two results, a counted loop bounded by a field whose body ends in a
+// four-way assignment of bare variables, `break` in a three-clause loop
+// (with and without a call in the condition), `i--`, `<=`, a condition on
+// another variable, and a post statement holding a call.
 //
 // Run with the pinned toolchain:
 //
@@ -42,6 +44,8 @@
 //	emb count1 3
 //	emb r4 127
 //	emb enc 7 8 31 101 334 0 0 0
+//	emb brk 3 24
+//	emb loops 54321 10 410 26
 //
 // `Sum` declares its checksum `var hash [4]byte; hash = d0.check()` where
 // the pinned sha512.Digest.Sum writes `hash := d0.checkSum()`: an array bound
@@ -362,6 +366,72 @@ func encAt(k int) uint32 {
 	return o.enc[k]
 }
 
+// brk1: a `break` in a three-clause loop leaves it before the post
+// statement; brk2: the same with a call in the condition.
+func brk1() int {
+	k := 0
+	for i := 0; i < 10; i += 1 {
+		if i == 3 {
+			break
+		}
+		k += i
+	}
+	return k
+}
+
+func brk2() int {
+	c := new(inner)
+	c.rounds = 9
+	k := 0
+	for i := 0; i < c.size(); i += 2 {
+		if i == 6 {
+			break
+		}
+		k = k*10 + i
+	}
+	return k
+}
+
+// dec1: `i--`; le1: `<=`; other1: a condition on another variable.
+func dec1() int {
+	k := 0
+	for i := 5; i > 0; i-- {
+		k = k*10 + i
+	}
+	return k
+}
+
+func le1() int {
+	k := 0
+	for i := 0; i <= 4; i++ {
+		k += i
+	}
+	return k
+}
+
+func other1() int {
+	k := 0
+	j := 0
+	for i := 0; j < 10; i++ {
+		j += i
+		k = i
+	}
+	return k*100 + j
+}
+
+// postCall1: a post statement holding a call.
+func step(i int) int {
+	return i + 1
+}
+
+func postCall1() int {
+	k := 0
+	for i := 0; i < 20; i += step(i) {
+		k += i
+	}
+	return k
+}
+
 func main() {
 	fmt.Println("r1", r1())
 	fmt.Println("r2a", r2a())
@@ -380,4 +450,6 @@ func main() {
 	fmt.Println("emb count1", count1())
 	fmt.Println("emb r4", r4())
 	fmt.Println("emb enc", encAt(0), encAt(1), encAt(2), encAt(3), encAt(4), encAt(5), encAt(6), encAt(7))
+	fmt.Println("emb brk", brk1(), brk2())
+	fmt.Println("emb loops", dec1(), le1(), other1(), postCall1())
 }
