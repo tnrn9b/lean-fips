@@ -3358,7 +3358,7 @@ namespace NilErr
 
 /-- `nerr`'s types. -/
 def declsN : List STypeDecl :=
-  fromExternal go_typedecl "type T struct { x int }; type E int; type F int; type S struct { err error; n int }"
+  fromExternal go_typedecl "type T struct { x int }; type E int; type F int; type S struct { err error; n int }; type ES []int"
 #guard (typeTable declsN).isOk
 def ttN : TypeTable := typeTabled declsN (by decide)
 
@@ -3377,11 +3377,15 @@ def sigGE : SSig := fromExternal go_sig "func gE(n int) (E, int)"
 def sigGF : SSig := fromExternal go_sig "func gF(n int) (F, int)"
 def sigVV : SSig := fromExternal go_sig "func vv(es ...error) bool"
 def sigAp : SSig := fromExternal go_sig "func ap(s []error, n int) bool"
+def sigL2 : SSig := fromExternal go_sig "func l2(xs []E, ys []F) bool"
+def sigL3 : SSig := fromExternal go_sig "func l3(es ES) bool"
+def sigL4 : SSig := fromExternal go_sig "func l4(n int, b []byte) bool"
 
 /-- `nerr`'s signatures (`h`, `u`, `e1`, `p1`, `cmp`, `k` and `l` for the
     trees and the refusals). -/
 def sigsN : List SSig :=
-  [sigF, sigG, sigH, sigU, sigE1, sigP1, sigIsNil, sigNotNil, sigCmp, sigK, sigL, sigGE, sigGF, sigVV, sigAp]
+  [sigF, sigG, sigH, sigU, sigE1, sigP1, sigIsNil, sigNotNil, sigCmp, sigK, sigL, sigGE, sigGF, sigVV, sigAp,
+   sigL2, sigL3, sigL4]
 #guard (sigTable ttN sigsN).isOk
 def stN : SigTable := sigTabled ttN sigsN (by decide)
 #guard (pkgOf ttN sigsN []).isOk
@@ -3551,7 +3555,7 @@ every argument is one that can never be an `error` (a name of a predeclared
 non-error type, a bool, a slice). -/
 
 /-- `nerr`'s signature table without `cmp`, `g` and `u`. -/
-def sigsPart : List SSig := [sigL, sigIsNil]
+def sigsPart : List SSig := [sigL, sigIsNil, sigL2, sigL3, sigL4]
 #guard (sigTable ttN sigsPart).isOk
 def stPart : SigTable := sigTabled ttN sigsPart (by decide)
 
@@ -3568,6 +3572,36 @@ def lpPart (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
   | .ok _ => false)
 -- An `int` parameter passed to `g`, whose signature is missing: accepted.
 #guard (lpPart sigL (fromExternal go "k := g(n);\nreturn k == 0")).isOk
+
+/-- The refusal of a call whose signature is missing. -/
+def unknownCall (k : String) : String :=
+  s!"a call of {k}, whose signature is not in the signature table, with an argument lowering cannot tell is not passed where an error is wanted"
+
+-- Only a parameter declared with a predeclared non-error type (or an array,
+-- slice or pointer of one) is cleared, by its declaration as written. A
+-- range value has a type lowering rebuilt from the resolved type, which
+-- reads `E` as `int`: values of `E` and `F` ranged over, from array
+-- literals or from `[]E` and `[]F` parameters, are refused. (Accepted,
+-- `cmp(e, f)` would compare the integers and give `true`; go1.24.7 gives
+-- `false`.)
+#guard lpRefusal sigL (fromExternal go "r := false;\nfor _, e := range [1]E{E(n)} {\n    for _, f := range [1]F{F(n)} {\n        r = cmp(e, f)\n    }\n};\nreturn r") = some ("call", notKnownError)
+#guard (match lpPart sigL (fromExternal go "r := false;\nfor _, e := range [1]E{E(n)} {\n    for _, f := range [1]F{F(n)} {\n        r = cmp(e, f)\n    }\n};\nreturn r") with
+  | .error r => (r.construct, r.detail) == ("call", unknownCall "cmp")
+  | .ok _ => false)
+#guard (match lpPart sigL2 (fromExternal go "for _, e := range xs {\n    for _, f := range ys {\n        return cmp(e, f)\n    }\n};\nreturn false") with
+  | .error r => (r.construct, r.detail) == ("call", unknownCall "cmp")
+  | .ok _ => false)
+-- A slice of a parameter of a declared slice type (`ES`, which may have an
+-- `Error` method) is not cleared either.
+#guard (match lpPart sigL3 (fromExternal go "return cmp(es[:], es[:])") with
+  | .error r => (r.construct, r.detail) == ("call", unknownCall "cmp")
+  | .ok _ => false)
+-- A local, even one of a predeclared type, is not cleared; a `[]byte`
+-- parameter and a slice of it are.
+#guard (match lpPart sigL4 (fromExternal go "k := n;\nj := g(k);\nreturn j == 0") with
+  | .error r => (r.construct, r.detail) == ("call", unknownCall "g")
+  | .ok _ => false)
+#guard (lpPart sigL4 (fromExternal go "j := u(n);\nk := len(b[1:]);\nreturn j == k")).isOk
 
 /-! ### `p == nil` for a pointer, and `nil` against an integer -/
 

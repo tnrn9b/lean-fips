@@ -2036,34 +2036,50 @@ def argsErrOk (tt : TypeTable) (sc : Scope) (c : String) :
       argsErrOk tt sc c ts gs
   | _, _ => .ok ()
 
-/-- Is the surface type one whose values can never be an `error`'s dynamic
-    value: a predeclared type other than `error`, an array or a slice type
-    (none has methods), or a pointer to such a type? A declared type, or a
-    pointer to one, may have an `Error` method, so it is not. -/
-def nonErrorType : SType → Bool
-  | .basic _ => true
+/-- Is the surface type, as written, a predeclared type other than
+    `error` (`bool`, `uint` or one of the eight basic types)? -/
+def builtinScalar : SType → Bool
+  | .basic n => (basicType? n).isSome || n == "uint" || n == "bool"
   | .named none n => (basicType? n).isSome || n == "uint" || n == "bool"
-  | .array _ _ | .slice _ => true
-  | .ptr t => nonErrorType t
   | _ => false
 
+/-- Is the surface type, as written, one whose values can never be an
+    `error`'s dynamic value: a predeclared non-error type, an array or a
+    slice of one, or a pointer to one of those? None of these has methods.
+    A declared type has its own method set, so it is not, even when its
+    underlying type is one of these. -/
+def nonErrorType : SType → Bool
+  | .array _ u | .slice u => builtinScalar u
+  | .ptr (.array _ u) | .ptr (.slice u) => builtinScalar u
+  | .ptr u => builtinScalar u
+  | t => builtinScalar t
+
 /-- Is the translated argument a value that can never be passed where an
-    `error` is wanted, as far as lowering can tell: a name declared with a
-    `nonErrorType`, a bool (a comparison, `true`, `false`), an `int` from
-    `len` or `cap`, or a slice built in place. A conversion is not, since
+    `error` is wanted, as far as lowering can tell? Only:
+    * a bool (a comparison, `true`, `false`), or an `int` from `len` or `cap`;
+    * a PARAMETER whose declared type, as the signature writes it, is a
+      `nonErrorType`, or a slice expression of one.
+    A parameter's type in the scope is its signature's syntax, never one
+    rebuilt from a resolved type; a local's may be rebuilt (a range value, a
+    `:=` from a call or a slice), and a rebuilt type has lost its declared
+    name, so no local is cleared. A conversion is not cleared either, since
     `T(x)` for a declared integer type `T` is lowered as a conversion to the
-    underlying type, which looks the same. -/
+    underlying type. -/
 def nonErrorArg (sc : Scope) : GoExpr → Bool
-  | .var x =>
-      match sc.find x with
-      | some (some t) => nonErrorType t
-      | _ => false
-  | .boolLit _ | .len _ | .cap _ | .slice _ _ _ | .makeSlice _ _ | .sliceLit _ _ => true
+  | .var x => declaredParam x
+  | .slice (.var x) _ _ => declaredParam x
+  | .boolLit _ | .len _ | .cap _ => true
   | .bin op _ _ =>
       match op with
       | .eq | .ne | .lt | .le | .gt | .ge => true
       | _ => false
   | _ => false
+where
+  /-- A parameter declared with a `nonErrorType`. -/
+  declaredParam (x : String) : Bool :=
+    match sc.params.lookup x with
+    | some t => nonErrorType t
+    | none => false
 
 /-- The arguments of a call of the package's function `k` against its
     parameter types (from the signature table), when it has them: in a

@@ -3604,24 +3604,40 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      2864ca05... 2026-11-06: `nonErrorArg` clears only a bool (a
+#                   comparison, `true`, `false`), `len`, `cap`, and a
+#                   PARAMETER, or a slice expression of one, whose type as
+#                   the signature writes it is a predeclared non-error type,
+#                   an array or slice of one, or a pointer to one of those
+#                   (`nonErrorType`, `builtinScalar`). No local is cleared,
+#                   since a local's scope type may be rebuilt from a
+#                   resolved type, and no declared type is, even over a
+#                   predeclared one. So a call whose signature is not in the
+#                   signature table, and an `append` to a slice of unknown
+#                   element type, take nothing that could be an `error` of a
+#                   declared type. With the earlier entries: every place
+#                   that gives a value the type `error`, a returned result
+#                   included (`retSlot`), accepts only the nil error,
+#                   `errors.New`, a returned `errOf`, or a name or place
+#                   lowering knows to be an `error`. Every derived tree is
+#                   unchanged. Before that:
 #   Lower.lean      f82f169f... 2026-11-06: the routes into an `error` that
 #                   `errOk` did not cover are checked: tuple `=` and a `:=`
 #                   redeclaring a block name from a call with several
 #                   results (`unpackAssign`, `unpackDefine`), a variadic
 #                   call's trailing arguments one by one (`argsErrOk`),
-#                   `append` elements, and the elements of an array literal
-#                   ranged over (`rangeOperand`). A call whose signature is
-#                   not in the signature table, whose parameters may be
-#                   `error`s, is refused unless every argument can never be
-#                   an `error` (`nonErrorArg`: a name of a predeclared
-#                   non-error, array, slice or pointer-to-such type, a bool,
-#                   `len`, `cap`, a slice built in place), and so is an
-#                   `append` to a slice whose element type lowering does not
-#                   know, of any other element. So every place that gives a
-#                   value the type `error`, a returned result included
-#                   (`retSlot`), now accepts only the nil error,
-#                   `errors.New`, a returned `errOf`, or a name or place
-#                   lowering knows to be an `error`. `nil == nil` and
+#                   `append` elements of a known element type, and the
+#                   elements of an array literal ranged over
+#                   (`rangeOperand`). A call whose signature is not in the
+#                   signature table, and an `append` to a slice whose
+#                   element type lowering does not know, admit only the
+#                   arguments or elements `nonErrorArg` clears; but
+#                   `nonErrorArg` read a name's type from the scope, which
+#                   for a range value, a `:=` from a call or a slice, and a
+#                   table temporary is rebuilt from the resolved type and
+#                   reads a declared `E` as `int`, and it cleared any slice
+#                   expression; so a value of a declared type with an
+#                   `Error` method could still pass there. `nil == nil` and
 #                   `nil != nil` are refused (`nilCmp`). Every derived tree
 #                   is unchanged. Before that:
 #   Lower.lean      a38b587d... 2026-11-06: `errOk` refuses, where a value is
@@ -3927,7 +3943,7 @@ TRUSTED_SHA256=(
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "5344529cc3526978ed32d32f8a90eae142bebce8752818508129e32b0d6c0dbc  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "f82f169fc901ef12256215e8a67e7fd9194c1a6c0cfb60a5ab0f135a5c965364  GoFips140Lean/Go/Lower.lean"
+  "2864ca0502437c567b4b5ff2c6b146e0b1b84f9e5da81fc4b1955d59ce23649d  GoFips140Lean/Go/Lower.lean"
   "5b017c0a2c0b48eaa4c567b261ea67bdd404679f450c2c288c6b9a7f3ff8958a  GoFips140Lean/Go/Syntax.lean"
 )
 
