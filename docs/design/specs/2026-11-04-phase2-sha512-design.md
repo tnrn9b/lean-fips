@@ -1,8 +1,8 @@
 # Phase 2: SHA-384/512, run and proved
 
 Date: 2026-11-04
-Status: plan 1 implemented on feat/sha512, with the amendments below; plan 2
-not started.
+Status: plans 1 and 2 implemented (plan 1 on feat/sha512, plan 2 on
+feat/sha512-proofs), each with the amendments below.
 
 ## Plan 1 status and amendments
 
@@ -68,6 +68,72 @@ Amendments to the design as written:
 9. **Go's growth policy.** The design's wording is kept as amended during
    plan 1: a grown slice's capacity is unknown, and anything depending on
    it is refused, so no value depends on gc's choice.
+
+## Plan 2 status and amendments
+
+Plan 2 is done: GoFips140Lean/Spec/SHA512.lean is the reference, written
+from FIPS 180-4 and checked against the standard's examples and the 1428
+known answers; theorems 1 to 4 are proved (`blockGeneric_one`,
+`blockGeneric_many`, `write_streaming`, `sha_hash` with `sha384_hash`,
+`sha512_hash`, `sha512_224_hash` and `sha512_256_hash`), with plan 1's
+deferred items: Go's rotation equal to FIPS 180-4's ROTR (through
+`BitVec.rotateRight`) at the ten counts the block uses, `BEPutUint64` at
+any offset and length, `Sum` stated by the bytes it returns, and an empty
+heap slice for `nil`. The gate passes over 2300 library and 118 `Tests/`
+theorems; NOTES.md, "SHA-384/512 proved against FIPS 180-4", has the
+architecture and the measurements.
+
+Amendments to the design as written:
+
+1. **Theorem 4's loop fuel is a hypothesis on the pieces.** "Loop fuel
+   given by an explicit bound in the message length" is delivered as the
+   hypothesis that every `Write` piece has at most 2^39 bytes (2^32 blocks
+   of 128), beside `m.length < 2^61`. The loop fuel is a parameter of the
+   statement evaluator that a call does not pass on: every callee's
+   condition loop gets the default 2^32, so it cannot be made a parameter
+   of a theorem about the program, and a single `Write` of more than 2^32
+   blocks stops with `outOfFuel`.
+2. **The kernel lemmas are stated at the two call depths the hashing path
+   uses.** `blockGeneric` is reached with three frames below its own inside
+   `Write` (harness, `Write`, `block`) and five inside `Sum` (harness,
+   `Sum`, `checkSum`, `Write`, `block`); a frame-array place (`w[i]`)
+   resolves by comparing a frame number with the number of frames, which
+   the kernel decides only for a literal. So the schedule and round lemmas
+   are generated at depths 3 and 5, and theorems 1 and 2 take the caller's
+   frames as 2 or 4. A general frame-shift theorem is the way to lift that
+   if a later caller needs another depth.
+3. **Theorems 1 to 3 assume `_K` heads the globals.** Their hypothesis is
+   `st.globals = ("_K", 0) :: g` (with `_K`'s cell at heap index 0), not
+   only `lookup "_K" = some 0`: the kernel lemmas cannot reduce a lookup in
+   a free list. On the real path the globals are always `[("_K", 0)]`, so
+   theorem 4 loses nothing.
+4. **Decision 3 is narrowed for the declared `fips140.RecordApproved`.**
+   "Named by no theorem statement" becomes "named only by allowlisted
+   theorems": exactly one theorem, `lookup_recordApproved` (the program's
+   entry for it is the declared `recordApprovedFn`), names it, and that
+   pair is listed in tools/check-axioms.sh's new `ALLOW_DECLARED_USE`,
+   which fails on an unlisted use and on a stale entry. `Sum` calls
+   `RecordApproved`, so `sum_eq` and theorem 4 rest on the declared no-op;
+   their docstrings say so.
+5. **`block` and one block iteration are stated as the evaluator runs
+   them.** `block_eq` is the exact unfolding (`blockGeneric` runs from
+   `block`'s frame, one frame deeper, which is then popped), and
+   `block_heap` carries a `blockGeneric` result through it. `blockIter_eq`
+   is stated over one iteration of the condition loop (`condStep`), since
+   running the loop body as a statement list alone leaves the eight
+   working variables `a`–`h` bound in the frame.
+6. **Theorem 4 covers `New`, the writes, then one trailing `Sum`.** A
+   `Write` after `Sum`, or a second `Sum`, is not covered by the theorem
+   (the known answers test both).
+7. **The planted bugs as built.** σ₀'s ROTR 8 becomes 9; K₁₇ (0-based, the
+   eighteenth constant, `0xefbe4786384f25e3`) has its last digit changed;
+   the reference's pad writes its zero count as `(239 - len % 128) % 128`
+   (it has no literal 112), and the bug makes it 240, one zero too many at
+   every length; `Write` keeps one byte too many, planted in sha512.go as
+   `d.nx += 1` after `d.nx = copy(d.x[:], p)`. The one-line form
+   `d.nx = copy(d.x[:], p) + 1` drove the elaboration of the generated
+   source module past 7 GB despite `-M 6000` (stopped only by the 16 GB
+   watchdog); NOTES.md records it as a known issue.
 
 ## Why
 

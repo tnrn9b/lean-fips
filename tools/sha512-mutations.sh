@@ -23,8 +23,10 @@
 # (each with its indented continuation lines; nothing else changes) and the
 # module is built for Tests/SHA512KAT.lean to run on.
 #
-# The unchanged copy comes first: every guard of the three test files must
-# pass there, so a failure under a bug is the bug's doing.
+# The unchanged copy comes first: every guard of the five test files
+# (SHA512Prog.lean, Spec/SHA512.lean, Tests/SHA512KAT.lean,
+# Tests/SHA512Spec.lean and Tests/SemanticsStmt.lean) must pass there, so a
+# failure under a bug is the bug's doing.
 #
 # The bugs:
 #   forcond-extra    the evaluator (GoFips140Lean/Go/Semantics.lean,
@@ -50,8 +52,12 @@
 #                    0xefbe4786384f25e3, ends in e4 instead of e3
 #   pad-boundary     the reference's `pad`: the count of zero bytes is
 #                    (240 - len % 128) % 128 instead of (239 - len % 128)
-#                    % 128, the same off-by-one as 113 for 112 (the
-#                    definition writes 111 + 128 = 239, not 112)
+#                    % 128 (the definition writes 111 + 128 = 239, not
+#                    112), so the zero count is one too many at every
+#                    length, not only at the 112-byte boundary; the
+#                    reference's guards that every padded length is a whole
+#                    number of blocks, and that 111 and 112 bytes pad to one
+#                    and two blocks, catch it directly
 #   write-buffer     the pinned sha512.go: `Write` keeps one byte more than
 #                    it copied (`d.nx = copy(d.x[:], p)` is followed by
 #                    `d.nx += 1`; the one-line form `copy(...) + 1` makes the
@@ -74,6 +80,11 @@
 # reproduces its table).
 # Every Lean step runs one at a time. Where /usr/bin/time -l works (macOS),
 # each step's peak memory is printed with its exit code.
+#
+# A full run (the unchanged copy and all eight bugs) took 10 minutes from a
+# warm build, but every bug rebuilds modules in its copy, and a run that
+# starts less warm can pass the watchdog's default 20-minute limit; run it
+# under the watchdog with WD_SECS=5400 (90 minutes).
 #
 # Usage:  tools/sha512-mutations.sh
 #         MUTATIONS="rotate-amount" tools/sha512-mutations.sh
@@ -288,7 +299,7 @@ for name in "${SEL[@]}"; do
   MARK=""
   case "$name" in
     rotate-amount) MARK='bits.RotateLeft64(e, -15)';;
-    write-buffer) MARK='d.nx = copy(d.x[:], p)\n\t\td.nx += 1';;
+    write-buffer) MARK='d.nx += 1';;
   esac
   if [[ -n "$MARK" ]]; then
     incopy "$TMP/$name.emit" python3 tools/normalize-go.py --emit

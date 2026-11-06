@@ -33,7 +33,7 @@ translated from source. **22 are translations of the syntax only** (the
 of `fips140` (but the declared `RecordApproved`), `mlkem`, `sha3`, `hmac`,
 `rsa`, `ecdh`, `tls13`, `pbkdf2` or `alias` translates.
 
-**Proved.** The axiom gate passes over **1992 library theorems and 118
+**Proved.** The axiom gate passes over **2300 library theorems and 118
 `Tests/` theorems** with an empty `ALLOW_NATIVE`; every footprint is within
 `{propext, Classical.choice, Quot.sound}`. In substance:
 
@@ -93,9 +93,24 @@ of `fips140` (but the declared `RecordApproved`), `mlkem`, `sha3`, `hmac`,
   bytes of every word, at two fixed shapes only: the slice `a[0:8]` of an
   eight-byte array (`bePutUint64_source`) and the window `a[1:10]` of a
   ten-byte array, the bytes outside it unchanged (`bePutUint64_window`),
-  for all contents of the array (Gate/Sha512Deps.lean). A symbolic length
-  or offset is not covered, and `rotateLeft64Go` is not yet proved equal to
-  `BitVec.rotateLeft`.
+  for all contents of the array (Gate/Sha512Deps.lean). With the proofs
+  below, `BEPutUint64` at any offset and length into any heap cell
+  (`bePutUint64_any`, Gate/Sha512Put.lean), and the rotation equal to FIPS
+  180-4's `ROTR` (`BitVec.rotateRight`) at the ten counts SHA-512 uses
+  (`rotR_eq_ROTR_<n>`, Gate/Sha512Words.lean).
+* **SHA-384, SHA-512, SHA-512/224 and SHA-512/256**: from the harness's
+  canonical state, the constructor, the message written in any number of
+  pieces of at most 2^39 bytes each, then one `Sum`, return the hash of a
+  reference written from FIPS 180-4 (GoFips140Lean/Spec/SHA512.lean), for
+  every message shorter than 2^61 bytes (`sha_hash` and `sha384_hash`,
+  `sha512_hash`, `sha512_224_hash`, `sha512_256_hash`,
+  Gate/Sha512Hash.lean). On the way: `blockGeneric` from any state on one
+  block and on many (`blockGeneric_one`, `blockGeneric_many`), `Write` on
+  the streaming model (`write_streaming`), `checkSum` and `Sum`. The
+  schedule and the rounds are kernel checks over free words; the rest is
+  rewriting over a symbolic state. `Sum` calls the declared
+  `RecordApproved`, so these rest on it being a no-op ("SHA-384/512 proved
+  against FIPS 180-4").
 * **`Tests/`**: 84 theorems pin the tree lowering gives chosen functions
   (`*_lower_eq`; 38 of them pin the 31 translated nistec functions and
   seven of their callees), 17 re-check known answers and package-variable
@@ -104,9 +119,9 @@ of `fips140` (but the declared `RecordApproved`), `mlkem`, `sha3`, `hmac`,
   addition's Z by `grind` (Tests/Compose.lean).
 
 Not proved: the other fiat functions, edwards25519, scalar multiplication,
-the SHA-384/512 hashing path (its functions, `Write`, `Sum` and the
-compression included) and every nistec function that runs `Invert` or `Sqrt` have no theorem over
-all inputs; their evidence is below. Nor is associativity: the point
+SHA-384/512's `Write` after `Sum` and second `Sum`, and every nistec
+function that runs `Invert` or `Sqrt` have no theorem over all inputs;
+their evidence is below. Nor is associativity: the point
 functions are proved to agree with affine addition, not that affine
 addition makes the curve's points a group.
 
@@ -129,8 +144,9 @@ about those inputs only:
 | SHA-384, SHA-512, SHA-512/224, SHA-512/256 | Tests/SHA512KAT.lean | 1428 | none |
 | `bits.RotateLeft64`, `byteorder.BEPutUint64`, their callers' texts | Tests/Sha512DepsKAT.lean | 393 guards | none |
 
-No hash is checked in the kernel: every SHA-384/512 vector is a `#guard`
-only ("Kernel re-checks: dropped, over budget").
+No known-answer hash is re-checked in the kernel: every SHA-384/512 vector
+is a `#guard` only ("Kernel re-checks: dropped, over budget"). The hashing
+path is instead proved for all inputs (above).
 
 Package variables whose values come from Go's initialisers (edwards25519's
 points, nistec's `_pNNNB`) are checked through translated functions, in
@@ -139,8 +155,10 @@ Tests/PointVars.lean and Tests/NistecVars.lean.
 **Declared**: two definitions, `XORBytes.result` (below) and
 `fips140.RecordApproved` (`recordApprovedFn`, GoFips140Lean/Phase2/Indicator.lean:
 a no-op on the modelled state, since it sets only the runtime's
-per-goroutine service indicator, which nothing modelled reads), and no
-theorem statement names either.
+per-goroutine service indicator, which nothing modelled reads). No theorem
+statement names either, except one listed in the gate's
+`ALLOW_DECLARED_USE`: `lookup_recordApproved`, the program's entry for
+`RecordApproved`, on which the SHA-384/512 `Sum` and hash theorems rest.
 
 | Function | Modelled | Spec theorem (what, and under which hypotheses) | KAT vectors |
 |---|---|---|---|
@@ -154,8 +172,9 @@ theorem statement names either.
 
 **Checks and trust.** `tools/normalize-go.py --check` and `--check-scope`,
 `tools/shallow-go.py --check`, `tools/gen-elem-any.py --check`,
-`tools/gen-p521-rows.py --check`, `tools/gen-formula-kat.py --check` and
-`tools/gen-certs.py --check` pass, as does `tools/gen-sha512-deps-kat.sh
+`tools/gen-p521-rows.py --check`, `tools/gen-formula-kat.py --check`,
+`tools/gen-certs.py --check` and `tools/gen-sha512-kernel.py --check`
+pass, as does `tools/gen-sha512-deps-kat.sh
 --check`, and `tools/gen-sha512-kat.sh` run on go1.24.7 reproduces
 Tests/SHA512KAT.lean's table byte for byte. The Go-to-Lean correspondence is
 trusted at seven files under GoFips140Lean/Go/ (`Prelude`, `Semantics`,
@@ -209,14 +228,17 @@ discovering them.
 - **`XORBytes` is declared, not modelled** (above). Anything this repository
   appears to say about it is the documented precondition and a hand-written
   statement of the documented result.
-- **SHA-384/512 is tested, not proved, and no hash is kernel-checked.**
-  The hashing path runs and agrees with go1.24.7 on 1428 known answers,
-  each checked by `#guard` (evaluation by Lean's compiled code), not by the
-  kernel: a kernel re-check of even the one-block "abc" digest is over the
-  4 GB budget ("Kernel re-checks: dropped, over budget"). No theorem says
-  the translated code computes SHA-384 or SHA-512 on any input. Nor does
-  anything model the FIPS service indicator: `fips140.RecordApproved` is
-  declared a no-op.
+- **SHA-384/512 is proved under stated hypotheses, for one use of the
+  digest.** `sha_hash` covers the constructor, writes, then one `Sum`,
+  from the harness's canonical state, for messages shorter than 2^61 bytes
+  written in pieces of at most 2^39 bytes (the second a limit of the
+  model's loop fuel, not of Go). `Write` after `Sum` and a second `Sum`
+  are tested by the known answers only. The theorems rest on
+  `fips140.RecordApproved` being a no-op, as it is declared; nothing
+  models the FIPS service indicator. No known-answer hash is re-checked in
+  the kernel (over the 4 GB budget, "Kernel re-checks: dropped, over
+  budget"); the kernel checks the schedule and the rounds over free words
+  instead ("SHA-384/512 proved against FIPS 180-4").
 - **The modelled fragment is bounded.** The evaluator has the integer types
   `uint8`, `uint32`, `uint64`, `int8`, `int32`, `int64` and `int`, `bool`,
   arrays, structs, pointers into frames and into a heap that is never freed,
@@ -312,6 +334,13 @@ discovering them.
   model genuinely disagrees with the transliteration beyond it (a counter
   past `2^63` wraps negative). Unreachable in fact (8 exabytes); recorded
   because dropping it would make the theorem false.
+- **The `< 2^61` message bound of SHA-384/512.** Go counts a digest's
+  bytes in a `uint64` and `checkSum` shifts the count left by 3, so beyond
+  2^61 bytes the bit length written into the padding wraps and Go's result
+  is no longer FIPS 180-4's hash; `sha_hash` carries the bound, and it is
+  real, not a proof convenience. Beside it, each `Write` piece of at most
+  2^39 bytes (2^32 blocks, the loop fuel of a callee's condition loop), and
+  `blockGeneric_many`'s `128 * n < 2^63` (the slice length as an `int`).
 - **The grammar is not proved injective.** `(a)` and `a` parse to one tree, and
   the print direction (`toExternal`) cannot round-trip the fragment. A rule that
   parses correctly but non-injectively would be caught by neither the
@@ -4025,6 +4054,20 @@ covers both the library theorems and the `Tests/` theorems (each `Tests/`
 check file emits its own pairs). It reads the theorem's statement only: it does
 not reach through other definitions, so a wrapper `def` around a declared
 constant would hide it from the check.
+
+Today there are two declared definitions (`DECLARED_COUNT` 2; the second is
+`fips140.RecordApproved`'s `recordApprovedFn`), and one exception to the
+"names one" half. SHA-384/512's `Sum` calls `RecordApproved`, so the hash
+theorems inherently rest on the declared no-op; rather than hide that
+behind a statement written by value, the one theorem that names it,
+`Go.Gate.Sha512Hash.lookup_recordApproved` (the program's entry for the
+name is `recordApprovedFn`), is listed with the constant as a pair in
+`ALLOW_DECLARED_USE`. The check subtracts the listed pairs, fails on any
+unlisted pair as before, and fails on a listed pair that no statement
+contains any more (a stale entry). Both failures were seen on scratch
+copies of the script, one with the pair removed and one with an extra pair
+added. On success it prints `2 declared definition(s); no theorem
+STATEMENT names one except the 1 pair(s) in ALLOW_DECLARED_USE`.
 
 ### A list is not a gate unless it is complete
 
@@ -8007,7 +8050,9 @@ there pins a refusal.
   a call (a callee's loops get the default). Go/Program.lean's runners
   pass none, so a program run has 2^32 per loop; a theorem that wants the
   fuel as an explicit bound in the message length will need a runner that
-  threads it. Same probe and guards.
+  threads it. (The proofs took the other way: the bound is a hypothesis on
+  each `Write` piece, "SHA-384/512 proved against FIPS 180-4".) Same probe
+  and guards.
 * **`appendTo lhs s xs` and `appendSpread lhs s src`** (`lhs =
   append(s, x1, …)`, `lhs = append(s, src...)`): every new element is
   evaluated (a spread source read whole) before any write, so overlapping
@@ -8163,7 +8208,10 @@ of the cost is the evaluator's statements themselves, about 2300 per block.
 The budget was not raised, and the evaluator was not reworked for the
 kernel's speed. Kernel checks of the hashing path are planned with its
 proofs, as lemmas over one schedule step and one round each; that these
-fit the budget is expected, not measured.
+fit the budget is expected, not measured. (They did: the whole schedule
+loop and the whole round loop over free words are each one check of
+about 5 to 6 s and under 2.5 GB, "SHA-384/512 proved against FIPS
+180-4".)
 
 ### `bits.RotateLeft64` and `byteorder.BEPutUint64`
 
@@ -8175,8 +8223,10 @@ for either. Gate/Sha512Deps.lean proves, each `kernel_rfl` after
 
 * `rotateLeft64_source`: for every word `x` and every `int` count `k`,
   the call returns `rotateLeft64Go x k`, the source's formula
-  (`x<<s | x>>(64-s)` with `s = uint(k) & 63`) written in Lean. That
-  formula is not yet proved equal to `BitVec.rotateLeft`.
+  (`x<<s | x>>(64-s)` with `s = uint(k) & 63`) written in Lean. Here that
+  formula was not yet related to `BitVec`'s rotation; the proofs relate
+  it, as FIPS 180-4's `ROTR` through `BitVec.rotateRight`, at the ten
+  counts SHA-512 uses (Gate/Sha512Words.lean).
 * `bePutUint64_source`: for every word and every contents of an eight-byte
   array, `BEPutUint64(a[0:8], v)` returns normally and leaves the
   big-endian bytes of `v`.
@@ -8186,7 +8236,8 @@ for either. Gate/Sha512Deps.lean proves, each `kernel_rfl` after
 
 Those are the only shapes proved: a symbolic slice length or offset needs
 the evaluator unfolded over a symbolic heap, not evaluated, and is left to
-the proofs of the hashing path. Tests/Sha512DepsKAT.lean checks both
+the proofs of the hashing path (done there: `bePutUint64_any`,
+Gate/Sha512Put.lean). Tests/Sha512DepsKAT.lean checks both
 functions against Go inside the real sha512 package (393 guards, counts
 from the least to the greatest `int`, and slices shorter than 8 bytes,
 which panic).
@@ -8259,3 +8310,366 @@ From the warm build, every Lean step under the watchdog, one at a time:
 - tools/sha512-mutations.sh, tools/points-mutations.sh,
   tools/nistec-mutations.sh and tools/formula-mutations.sh: PASS, every
   planted bug caught.
+
+## SHA-384/512 proved against FIPS 180-4
+
+The translated hashing path of "The SHA-384/512 hashing path, translated
+and run" (GoFips140Lean/Phase2/SHA512Prog.lean) is proved equal to a
+reference written from FIPS 180-4 alone, for all four variants, on every
+message shorter than 2^61 bytes written in any number of pieces of at most
+2^39 bytes each. Design: docs/design/specs/2026-11-04-phase2-sha512-design.md,
+the part on the proofs against FIPS 180-4, with its amendments. No trusted file under `Go/` changed (`TRUSTED_SHA256` is as
+it was), and no existing statement, guard or known answer changed.
+
+### What is proved
+
+* **The reference** (GoFips140Lean/Spec/SHA512.lean, namespace
+  `Go.Spec.SHA512`): `ROTR` (through `BitVec.rotateRight`), `SHR`, `Ch`,
+  `Maj`, `bigSigma0`/`bigSigma1`, `sigma0`/`sigma1`, the 80 constants `K`,
+  the four initial values, `round`, `schedule`, `compress`, `be64`,
+  `parseBlock`, `chunks`, `absorb`, `pad`, `hashWords`, `varsBytes` and
+  `hash a m`, with `sha384`, `sha512`, `sha512_224` and `sha512_256`. Each
+  definition names the section of the standard it transcribes; the
+  constants, initial values and example digests were extracted from the
+  text of FIPS 180-4 and NIST's example documents by a script, not
+  retyped, and cross-checked (K as the cube roots of the first 80 primes,
+  the SHA-512 and SHA-384 initial values as square roots, every example
+  digest against OpenSSL). Its `#guard`s: the standard's "abc" and
+  two-block examples for all four variants, the §5.1.2 padding example, a
+  whole number of blocks for every length 0 to 300, and the §5.3.6
+  generation of the SHA-512/t initial values. Tests/SHA512Spec.lean checks
+  it against all 1428 go1.24.7 known answers, used as a check only.
+* **Theorem 1, one block** (`blockGeneric_one`, Gate/Sha512Block.lean):
+  for any state whose globals are `("_K", 0) :: g` with `_K`'s table in
+  heap cell 0, a digest `digestValue H xs nx len size` in cell `cd`, the
+  128 bytes `bs` readable at `(c, q, off)` (any cell, any field path, any
+  offset) and two or four frames below the call, `blockGeneric(&cd,
+  p)` returns with the digest's words replaced by `compress H (parseBlock
+  bs)` and nothing else changed.
+* **Theorem 2, many blocks** (`blockGeneric_many`): the same for
+  `128 * n` bytes, `n ≤ 2^32`, giving `absorb H bs`, the compression
+  folded over the 128-byte chunks.
+* **Theorem 3, `Write`** (`write_streaming`, Gate/Sha512Write.lean): a
+  digest on the streaming model of a message `msg` (`Streaming a msg H xs
+  nx len`: `H` the absorption of `msg`'s whole blocks from the variant's
+  initial value, the rest buffered at the front of the 128-byte `x`,
+  `nx = msg.length % 128`, `len = msg.length`) is on the model of
+  `msg ++ piece` after `Write(piece)`, for any piece of at most 2^39 bytes
+  not in the digest's cell, called with zero or two frames below; `Write`
+  returns `(len(piece), nil)`. No bound on the message is needed (the
+  digest's `len` field wraps as Go's does; the model counts in `Nat`).
+* **`checkSum` and `Sum`** (`checkSum_eq`, `sum_eq`, Gate/Sha512Hash.lean):
+  on a digest on the model of `msg`, `msg.length < 2^61`, `checkSum`
+  returns the FIPS 180-4 digest bytes (`digestBytes`, SHA-384's truncated
+  and zero-filled as Go's array is), changing no cell of the caller's but
+  the digest's; `Sum` on an empty heap slice returns a slice whose bytes
+  (`sliceBytes?`) are `hash a msg`, with every cell of the caller's heap,
+  the digest's included, unchanged. `padT_bounds` and `pad_arith` pin the
+  112-byte boundary; `padlen_eq` is the padding `checkSum` writes against
+  the reference's `pad`.
+* **Theorem 4, the hash from the harness** (`sha_hash`): for each variant
+  `v` and pieces each of at most 2^39 bytes whose concatenation is shorter
+  than 2^61 bytes, `shaRun v (pieces.map .write ++ [.sum]) = some [hash
+  v.alg pieces.flatten]`: the constructor, the writes, then one `Sum`,
+  from the harness's canonical state. The corollaries `sha384_hash`,
+  `sha512_hash`, `sha512_224_hash` and `sha512_256_hash` name the four
+  reference functions. `steps_hash` is the induction behind it, from any
+  digest on the model in cell 1.
+* **The items the run left open**: Go's rotation is FIPS 180-4's `ROTR` at
+  every count the block uses (`rotR_eq_ROTR_<n>` for 1, 8, 14, 18, 19, 28,
+  34, 39, 41, 61, from one lemma `rotR_of_countOk`; `bigSigma0_go` and the
+  other five function lemmas, Gate/Sha512Words.lean); `BEPutUint64` at any
+  offset and length into any heap cell and path (`bePutUint64_any`,
+  `bePutUint64_any'`: the eight big-endian bytes, nothing else written;
+  `bePutUint64_short`: a slice shorter than 8 panics; Gate/Sha512Put.lean);
+  `Sum` stated by the bytes it returns; and `nil` as an empty heap slice.
+
+### How it is proved
+
+* **The evaluator's loops.** `forCount` evaluates its bound once and runs
+  `iterate`; `forCond` re-tests its condition and runs `iterCond` under the
+  loop fuel, a parameter of `evalStmt` that a call does not pass on, so
+  every callee's condition loop gets `defaultLoopFuel = 2^32`. Go/Loop.lean's
+  fold theorems are stated with the default calls and fuel, so
+  Compose/LoopFold.lean restates them with both as parameters
+  (`loopStepC`, `forCount_iterate_calls`, `forCount_pure_eq_foldl_calls`)
+  and gives the condition loop its first fold theorem (`condOf`,
+  `condStep`, `iterCond_pure_eq` with a measure and an invariant,
+  `forCond_pure_eq`) and its converse (`iterCond_pure_outOfFuel`). The
+  condition is tested before fuel is spent, so k iterations need exactly k
+  units; the countdown loop `for n > 0 { n = n - 1 }` from 2 is the worked
+  instance (`countdown_fold`, `countdown_outOfFuel`), and guards pin fuel 2
+  succeeding and fuel 1 giving `outOfFuel`.
+* **Statement lemmas over a symbolic state** (Compose/Slices.lean, 68
+  theorems): for each statement form the path uses (`define`, `assign`,
+  `compound`, stores through a pointer, a field or a slice index,
+  `storeN`, `copyTo`, `appendSpread` onto an empty slice, `varDecl`,
+  `varDeclHeap`, `ifElse`, `ifPanic`, `call`, `callTo`, `ret`) and each
+  expression over heap slices and struct fields (`len`, index, slicing a
+  slice, a field or a heap local, `load`), a lemma with hypotheses on
+  `env.lookup`, `nth? st.heap`, `readRange` and `writeRange`, and the
+  result spelled out; `writeRange_splice` turns a range write into one
+  splice, `invoke_eq` and `callWith_succ` take a call apart. Everything
+  outside `blockGeneric`'s two inner loops (the message load, `block`,
+  `Write`, `checkSum`, `Sum`, `BEPutUint64`) is proved by rewriting with
+  these, with the frames symbolic, not by the kernel.
+* **The bodies pinned** (Gate/Sha512Body.lean): each lowered body of the
+  path is pinned as a literal statement list by `kernel_rfl`
+  (`blockGenericFn_eq`, `blockFn_eq`, `digestWriteFn_eq`, …), and each
+  program lookup by name (`lookup_blockGeneric`, …), so no later check
+  reduces the translation. `startState_eq` pins the canonical state
+  (`canonSt`, `kCell`). `roundBody` has 18 statements (three rotation
+  calls on `e`, the two table temporaries, `t1`, three rotation calls on
+  `a`, `t2`, eight assignments).
+* **The rotation stub** (Gate/Sha512Kernel.lean). A call through
+  `callWith` pushes `st.frames ++ [st.env]` and pops it with `unsnoc?`,
+  stuck on free frames, so the kernel checks run with `stubbed sha512Prog
+  rotStubs (m + 1)` (Compose/Calls.lean): `rotStub` answers
+  `bits.RotateLeft64` on `[.u64 x, .i64 k]` with `rotateLeft64Go x k` and
+  the state unchanged, and DECLINES every other argument shape (guards on
+  a byte word, a missing count, a count of the wrong kind, an extra
+  argument and no arguments), so the body runs there. `rotStub_sound :
+  StubSound sha512Prog rotStubs` is proved once (from the pinned body and
+  `rot_body`), and `rotCalls_eq` turns the real calls into the stub.
+* **What the kernel checks** (Gate/Sha512Kernel.lean, generated by
+  tools/gen-sha512-kernel.py, whose `--check` CI runs): the 64-step
+  schedule loop from any 80 words (`sched_loop_d3`, `sched_loop_d5`), and
+  the eight defines, the 80 rounds and the eight additions over the words
+  as they stand (`rounds_part_d3`, `rounds_part_d5`), each with the eight
+  state words, all 80 schedule words, the store, the frames' contents, the
+  heap after `_K`'s cell, the globals after `_K`, `dig` and `p` free, and
+  each first run on concrete nonzero words by a `#guard` of the same
+  claim. Measured in one check (9.3 s, 3.25 GB in the feasibility probe)
+  the schedule and the rounds left too little headroom, so they are two
+  checks. A frame-array place (`w[i]`) resolves through `frameEnv`, which
+  compares a frame number with `st.frames.length`; with free frames that
+  is stuck, so the frames are free environments of literal number, and the
+  lemmas are generated at the two depths the path reaches `blockGeneric`
+  at: three frames below its own inside `Write` (harness, `Write`,
+  `block`) and five inside `Sum` (harness, `Sum`, `checkSum`, `Write`,
+  `block`). A general frame-shift theorem is the way to lift that if a
+  later caller needs a third depth. The message load reads `p`, a slice
+  with a symbolic cell, path and offset in every real call, which the
+  kernel cannot reduce, so its sixteen steps are statement lemmas
+  (`load_step`, `load_loop`); the schedule and rounds never touch `p`.
+* **Go-shaped reference functions, then FIPS 180-4.** The kernel lemmas
+  state their results with `roundRef`, `schedFromRef`, `addRef` and
+  `midRef`, written as `blockGeneric` writes its loops (the rotations as
+  `rotR`); `roundRef_eq`, `schedFromRef_eq_schedule` and
+  `midRef_eq_compress` carry them to the reference's `round`, `schedule`
+  and `compress`.
+* **One block, many blocks.** `blockIter_eq` is one iteration of the
+  condition loop (`condStep blockIter`): load, schedule, rounds and
+  additions, then `p = p[128:]`. It is stated over `condStep`, not over
+  the body as a statement list, because only the loop's iteration drops the
+  eight working variables `a`–`h` the body binds (the statement-list form
+  is `blockIter_run`, with them in front). `blocks_loop` folds it by
+  induction on the blocks left, one unit of loop fuel per block, with the
+  final schedule words left existential; `blockGeneric_of_loop` is the call
+  plumbing (`invoke`, `var w`, the defines, the final `storeN` into
+  `dig.h`). No disjointness of the digest's cell and the block's is needed:
+  every read of `p` happens before the one write to `dig.h`.
+* **`block`.** `block_eq` is the exact unfolding: `blockGeneric` runs from
+  `block`'s frame, one frame deeper, which is then popped; `block_heap`
+  carries a `blockGeneric` result through it, and `block_many` (in
+  Gate/Sha512Write.lean) is theorem 2 for a `block` call made with one or
+  three frames below.
+* **`Write`.** `write_run` takes the call from any outcome of its first
+  branch; the three cases of that branch (`nx = 0`, the buffer not filled,
+  the buffer filled and compressed through `block(d, d.x[:])`) are
+  `front_zero`, `front_part`, `front_full`, then `block(d, p[:n])` for the
+  whole blocks (`n = len(p) &^ 127`, `andNot127`) and the copy of the rest.
+  The model side is `stream_tail`, `stream_part` and `stream_full`.
+* **`checkSum`, `Sum`, the constructors.** `checkSum`'s front (the
+  128 + 16-byte `tmp` as a fresh heap cell, `t` by both branches,
+  `len <<= 3`), the length `BEPutUint64` and `d.Write(padlen)` through
+  theorem 3 with two frames below, then the eight (or six) `BEPutUint64`s
+  into `digest` by induction; `Sum` statement by statement through
+  `RecordApproved`, `new(Digest)`, `*d0 = *d`, `checkSum`, the spread
+  append onto the empty slice and `return`. `shaNew_eq` is four
+  `kernel_rfl`s, one per constructor.
+* **The hash.** `shaSum_of` and `shaWrite_of` read the harness's `Sum`
+  and `Write` steps as calls at `callWith sha512Prog 6`, keeping the state
+  abstract (unifying on `canonSt` made the elaborator unfold `K` past its
+  recursion limit); `steps_hash` is an induction over the pieces with the
+  invariant "no frames, `("_K", 0) :: g` as globals, `kCell` in cell 0, a
+  digest on the model in cell 1"; `sha_hash` starts it from `shaNew_eq`.
+
+### What is assumed, and the decisions the design left open
+
+* **The loop fuel is a hypothesis on the pieces.** The fuel of `block`'s
+  condition loop is always 2^32, so one `Write` of more than 2^32 blocks
+  stops with `outOfFuel`. Theorem 4 assumes every piece has at most 2^39
+  bytes (2^32 blocks of 128), beside the message bound; the design's "loop
+  fuel given by an explicit bound in the message length" is delivered as
+  that explicit hypothesis. A Go program would need a single write of
+  more than 512 GiB to fall outside it.
+* **The kernel lemmas are at the two depths the path uses** (above).
+* **`_K` heads the globals.** Theorems 1 to 3 assume `st.globals =
+  ("_K", 0) :: g`, not only that `_K` looks up to cell 0: the kernel
+  cannot reduce a lookup in a free list. On the real path the globals are
+  always `[("_K", 0)]`.
+* **The declared `RecordApproved`.** `Sum` calls `fips140.RecordApproved`,
+  declared a no-op (GoFips140Lean/Phase2/Indicator.lean). Exactly one
+  theorem names the declared `recordApprovedFn` in its statement,
+  `lookup_recordApproved` (the program's entry for the name is it), and
+  that pair is listed in tools/check-axioms.sh's `ALLOW_DECLARED_USE`
+  ("Declared definitions are counted"). `recordApproved_eq`, `sum_eq`,
+  `steps_hash`, `sha_hash` and its corollaries rest on the declared no-op;
+  `sum_eq`'s docstring says so.
+* **One trailing `Sum`.** Theorem 4 covers the constructor, the writes,
+  then one `Sum`. `Write` after `Sum` and a second `Sum` are tested by the
+  known answers, not proved.
+* **Frames.** `Write` is proved with zero or two frames below the call,
+  `checkSum` with one, `Sum` with none: the depths of the harness's calls.
+* **The message must not share the digest's cell** (`c ≠ cd` in theorem
+  3). Go allows `p` to alias `d.x`; the hashing path never does.
+
+### The bounds
+
+The message bound of theorem 4 is `< 2^61` bytes: Go counts bytes in the
+`uint64` `d.len` and `checkSum` shifts it left by 3, so past 2^61 bytes
+the bit length in the padding wraps and the hash is no longer FIPS
+180-4's. It enters through `padlen_eq` (the length bytes `checkSum` writes);
+`write_streaming` needs no message bound. Beside it, the per-piece `≤ 2^39`
+of the loop fuel, and the existing `< 2^63` bounds ("What this does not
+cover"): `blockGeneric_many` also carries `128 * n < 2^63`, the slice
+length as an `int`, implied by the piece bound on the hashing path.
+
+### Kernel times and memory
+
+Each `kernel_rfl` measured alone, in a scratch copy importing the same
+modules, `/usr/bin/time -l lake env lean -M 6000`, under the watchdog. The
+import baselines are about 1.8 to 2.1 s and 1.35 to 1.41 GB.
+
+| check | time | peak |
+|---|---|---|
+| `sched_loop_d3` (64 schedule steps, 80 free words) | 4.84 s | 2.19 GB |
+| `sched_loop_d5` | 5.14 s | 2.19 GB |
+| `rounds_part_d3` (defines, 80 rounds, additions) | 6.09 s | 2.48 GB |
+| `rounds_part_d5` | 5.64 s | 2.48 GB |
+| `blockGenericFn_eq` (the pinned body) | 3.14 s | 1.69 GB |
+| `blockFn_eq`, `digestWriteFn_eq`, `digestCheckSumFn_eq`, `digestSumFn_eq`, `digestResetFn_eq` | 2.45–2.60 s | 1.52–1.57 GB |
+| `newFn_eq`, `new384Fn_eq`, `new512_224Fn_eq`, `new512_256Fn_eq` | 2.25–2.27 s | 1.47–1.48 GB |
+| `startState_eq` | 2.39 s | 1.52 GB |
+| the program lookups (`lookup_blockGeneric`, `lookup_rotateLeft64`, …) | 1.88–1.89 s | 1.36 GB |
+| `bePutUint64Fn_eq` | 2.12 s | 1.40 GB |
+| `load_safe`, `load_bound`, `load_count`, `blockGeneric_distinct` (together) | 1.84 s | 1.39 GB |
+| `block_distinct` | 1.79 s | 1.38 GB |
+| `write_distinct` | 1.76 s | 1.38 GB |
+| one `shaNew_*` | 2.6 s | 1.68 GB |
+
+For comparison, the feasibility probes before the proofs: one round over
+free words 2.2 s, 1.43 GB; one schedule step 2.2 s, 1.41 GB; the whole
+round loop 6.1 s, 2.45 GB; the whole schedule loop 5.0 s, 2.18 GB; the
+message-load loop on a canonical slice 2.9 s, 1.63 GB; the schedule, the
+defines, the rounds and the additions in one check 9.3 s, 3.25 GB
+(rejected for its headroom); pinning `blockGenericFn` 3.4 s, 1.74 GB. The
+measured lemmas match the probes. A negative control (`new384Fn` pinned
+to the wrong body) is refused by the kernel in 2.32 s, 1.48 GB.
+
+Module builds (`lake build` by name, alone): Compose/Slices about 2 s,
+0.5 GB; Gate/Sha512Put 2.7 s; Gate/Sha512Body 8.6 s, 1.74 GB;
+Gate/Sha512Kernel 14.5 s, 2.52 GB; Gate/Sha512Block 22 s, 1.68 GB (the
+`#guard`s run `blockGeneric` on one and two blocks at both depths);
+Gate/Sha512Write 4.6 s, 1.52 GB; Gate/Sha512Hash 10 to 12 s, 1.84 GB.
+Every check is under 60 s and 4 GB; `rounds_part`, at 2.48 GB, has the
+least margin.
+
+### Tests
+
+* The points most likely to hide a mistake, each pinned by guards: the condition loop's fuel (fuel 2
+  succeeds, 1 and 0 give `outOfFuel`, Compose/LoopFold.lean); the stub
+  declining every other argument shape; the schedule lemma's guard run
+  from nonzero `w[16..79]`, and FIPS 180-4's two-block message through
+  `blockGeneric` with `len(p) = 256` (block two's schedule starting from
+  block one's words), with two and four frames below; the load loop on a
+  block in a field path (`d.x[:]`) and at offset 37 of a 202-byte cell;
+  the loop fuel of the block loop on two blocks (1 and 0 out of fuel, 2
+  the standard's words).
+* `Write` against an independent checker (`writeOkA`) at `nx = 0` and
+  `nx = 100`, pieces of 0, 3, 20, 28, 128, 130, 156, 200, 256 and 300
+  bytes, at offsets, at both depths, and on a SHA-384 digest.
+* `checkSum` at message lengths 0, 3, 111, 112, 127 and 128 and the other
+  variants; `(len + t + 16) % 128 = 0` and `1 ≤ t ≤ 128` for every length
+  0 to 300 (the second guard is the one that pins the boundary at 112: a
+  boundary at 111 passes the first and fails the second); the padding
+  bytes against `pad` for every length 0 to 300; `Sum` for all four
+  variants on "abc", 112 and 256 bytes and the empty message; the
+  constructors field by field.
+* `shaRun` for all four variants on "abc", on the empty message, and on
+  messages in uneven pieces (257 bytes in four writes, one empty; 240
+  bytes in three).
+* Deliberately false variants of these guards were run once each under
+  `lake env lean -M 6000` and fail, so the checkers are not vacuous.
+
+### The planted bugs for the proofs
+
+tools/sha512-mutations.sh gains four bugs, beside the four of the run
+(each in a copy of the repository, as before):
+
+| bug | planted | failing guards |
+|---|---|---|
+| `sigma0-rotate` | the reference's σ₀: `ROTR 8` becomes `ROTR 9` | Spec/SHA512.lean 9, Tests/SHA512Spec.lean 23 |
+| `k-constant` | K₁₇ (0-based; the eighteenth constant) `0xefbe4786384f25e3` ends in `e4` | Spec/SHA512.lean 9, Tests/SHA512Spec.lean 23 |
+| `pad-boundary` | the reference's zero count `(239 - len % 128) % 128` (111 + 128: the definition has no literal 112) becomes `240`, one zero too many at every length | Spec/SHA512.lean 12, Tests/SHA512Spec.lean 23 |
+| `write-buffer` | sha512.go: `d.nx += 1` after `d.nx = copy(d.x[:], p)`, so `Write` keeps one byte too many; re-normalized as `rotate-amount` is | SHA512Prog.lean 3 of 7, Tests/SHA512KAT.lean 26 of 26 |
+
+The three bugs in the reference are caught by its own guards and by
+Tests/SHA512Spec.lean's known answers (built on a copy of the reference
+with its guards deleted); no proof module is elaborated for them. The
+four earlier bugs are caught as before. Peaks: the reference 0.43 GB,
+Tests/SHA512Spec 1.37 GB, the known answers 1.48 GB, the rebuilt
+Sha512Src 1.73 GB. The full run of all eight bugs took 595 s from a warm
+build; since each bug rebuilds modules in its copy, a less warm run can
+pass the watchdog's default 20 minutes, so it is run with `WD_SECS=5400`
+(90 minutes).
+
+**Known issue.** The design's form of the write-buffer bug, `d.nx =
+copy(d.x[:], p) + 1` in a copy of sha512.go, drove the elaboration of the
+generated source module (GoFips140Lean/Phase1/Sha512Src.lean) past 7 GB
+despite `-M 6000`, stopped only by the 16 GB watchdog; it was reproduced
+by hand under the 6 GB watchdog. It is neither refused nor caught, so the
+bug was planted as two statements instead. An unsupported form should be
+refused cleanly, not exhaust memory; finding where the surface parse or
+lowering runs away on `copy(…)` inside an expression is a follow-up. The
+pinned source never uses the form.
+
+### What this does not cover
+
+* `Write` after `Sum`, a second `Sum`, `Reset` (beyond the constructors'
+  use of it), `Size`, `BlockSize` and state marshalling have no theorem.
+* The theorems are about the evaluator's run of the translation; the
+  translation's faithfulness to Go rests, as everywhere, on the trusted
+  files, the known answers and the oracles.
+* Messages of 2^61 bytes or more, and single writes of more than 2^39
+  bytes, are outside the hypotheses (the second is a limit of the model's
+  loop fuel, not of Go).
+* `fips140.RecordApproved` is declared, not modelled; nothing here says
+  anything about the FIPS service indicator.
+* Constant-time behaviour, as everywhere.
+
+### The gate at the end of the piece
+
+From the warm build, every Lean step under the watchdog, one at a time:
+
+- `SERIAL_BUILD=1 tools/check-axioms.sh`: PASS, 2300 library and 118
+  `Tests/` theorems (308 library theorems more than before this piece),
+  `ALLOW_NATIVE` empty, the seven trusted files at their recorded sha256,
+  123 modules on disk and loaded, 2 declared definitions named by no
+  theorem statement except the 1 pair in `ALLOW_DECLARED_USE` (60 theorems
+  rest on a declared definition through the constants they use, listed as
+  information); 656 s.
+- `normalize-go.py --check`, `--check-scope tools/phase1-set.tsv` and
+  `--selftest`, `shallow-go.py`, `gen-elem-any.py`, `gen-p521-rows.py`,
+  `gen-formula-kat.py`, `gen-certs.py` and `gen-sha512-kernel.py --check`:
+  pass. The inventory on go1.24.7 reproduces tools/phase1-set.tsv.
+- With go1.24.7: `tools/oracle-check.sh asts` (354 functions, 232
+  signatures, 350 originals compared), `mutation-asts` (also with
+  `PRINT_ASTS_MUTATE_FN=nistec/fiat.p256Mul`), `bodies` (1547 functions)
+  and `mutation-bodies`: PASS.
+- All 57 `Tests/` modules built by name, then `lake test`: exit 0.
+- tools/sha512-mutations.sh (all eight bugs, 595 s, peak 1.73 GB),
+  tools/points-mutations.sh (519 s), tools/nistec-mutations.sh (144 s) and
+  tools/formula-mutations.sh (204 s, peak 3.78 GB): PASS, every planted bug
+  caught.

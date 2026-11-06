@@ -12,18 +12,16 @@ and `sha512`'s seven, which with five more functions of its file and two
 callees outside the module make the SHA-384/512 hashing path run. Each is
 checked against known answers computed by the real standard library.
 
-SHA-384, SHA-512, SHA-512/224 and SHA-512/256 agree with go1.24.7 on 1428
-known answers (every length 0 to 300, messages written in pieces, `Sum`
-twice). These are checked by evaluation (`#guard`) only: **no hash is
-checked in the kernel**, because a kernel check of even the one-block
-"abc" digest is over the project's 4 GB budget, and **nothing about
-SHA-384/512 is proved** yet. The translated `bits.RotateLeft64` is proved
-to give the source's rotation formula for every word and count, and
-`byteorder.BEPutUint64` the big-endian bytes, at two fixed slice shapes
-only (NOTES.md, "The SHA-384/512 hashing path"). The SHA-384/512 vectors
-were generated on arm64 with the `purego` tag, which compiles the generic
-block function on every architecture, so their values do not depend on
-it.
+SHA-384, SHA-512, SHA-512/224 and SHA-512/256 run and are proved. They
+agree with go1.24.7 on 1428 known answers (every length 0 to 300, messages
+written in pieces, `Sum` twice), checked by evaluation (`#guard`); the
+vectors were generated on arm64 with the `purego` tag, which compiles the
+generic block function on every architecture, so their values do not
+depend on it. And they are proved equal to a reference written from FIPS
+180-4 (below, and NOTES.md, "SHA-384/512 proved against FIPS 180-4"). No
+known-answer hash is re-checked in the kernel (a whole hash is over the
+project's 4 GB budget); the kernel checks the message schedule and the
+eighty rounds over free words instead.
 
 Proved for all inputs:
 
@@ -61,7 +59,23 @@ Proved for all inputs:
   `AddAffine`) is 0 or 1; and the operands are below p (the full list is in
   NOTES.md, "nistec point calls from any state").
   Other calls run the function's body, and nothing is claimed about them.
-  Scalar multiplication has no theorem.
+  Scalar multiplication has no theorem;
+- SHA-384, SHA-512, SHA-512/224 and SHA-512/256: from the known-answer
+  harness's starting state, the constructor, the message written in any
+  number of pieces of at most 2^39 bytes each, then one `Sum`, return the
+  FIPS 180-4 hash of the message (GoFips140Lean/Spec/SHA512.lean, written
+  from the standard and checked against its examples), for every message
+  shorter than 2^61 bytes (`sha_hash`, and its corollaries `sha384_hash`,
+  `sha512_hash`, `sha512_224_hash` and `sha512_256_hash`, in
+  GoFips140Lean/Gate/Sha512Hash.lean). The 2^61 bound is Go's: it counts
+  bytes in a `uint64` and shifts the count left by 3. The 2^39 bound is the
+  model's loop fuel (2^32 blocks per `Write`). On the way, `blockGeneric`
+  on one block and on many from any state, and `Write` on the streaming
+  model, are proved; Go's rotation is FIPS 180-4's at every count the block
+  uses, and `byteorder.BEPutUint64` writes the big-endian bytes at any
+  offset and length. `Sum` calls the declared `fips140.RecordApproved`, so
+  these theorems rest on it being a no-op. `Write` after `Sum` and a second
+  `Sum` are tested, not proved.
 
 The theorems are about functional correctness only; constant-time behaviour
 is out of scope. The other functions of the Phase 1 set are refused or
@@ -110,7 +124,10 @@ files under `Go/` (`Prelude`, `Semantics`, `Program`, `Bits`, `Value`,
 marked `GOFIPS: declared` (hand-written from documented behaviour, not derived
 from Go; today `XORBytes.result` and `fips140.RecordApproved`, a no-op on the
 modelled state) against `DECLARED_COUNT`, and fails if any theorem's
-statement names one.
+statement names one, except a theorem and constant listed as a pair in
+`ALLOW_DECLARED_USE` (today one: `lookup_recordApproved`, the SHA-384/512
+program's entry for `RecordApproved`); a listed pair that no statement
+contains any more fails too.
 
 `tools/gen-kat.sh` regenerates the known-answer vectors. It needs a go1.24.7
 toolchain with a writable GOROOT and refuses any other stdlib.
