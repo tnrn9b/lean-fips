@@ -18,22 +18,28 @@ Go** (known answers) or **declared**, kept apart below.
 
 **Coverage.** The manifest holds the inventory's 323 Phase 1 functions,
 `ConstantTimeCopy`, and the callees the translated functions need.
-`tools/refusals.tsv` refuses 101 of the 323, each with its reason (`call`
-31, `addrOf` 26, `exprStmt` 17, `sel` 9, `binop` 7, other 11). Of the 222
-that translate, **200 run in the evaluator**, translated whole or linked
+`tools/refusals.tsv` refuses 96 of the 323, each with its reason (`call`
+31, `addrOf` 26, `exprStmt` 13, `sel` 8, `binop` 7, other 11; it also holds
+two lines for `Block.Encrypt` and `Block.Decrypt`, outside the 323). Of the
+227 that translate, **209 run in the evaluator**, translated whole or linked
 into programs: every Phase 1 function of `subtle` (5), `nistec/fiat` (80),
-`edwards25519/field` (28), `edwards25519` (49) and `sha512` (7), and the 31
+`edwards25519/field` (28), `edwards25519` (49), `sha512` (7) and `aes` (9),
+and the 31
 point functions of `nistec`'s 38. With sha512's seven run the five
 functions of its hashing path outside the Phase 1 set (`Reset`, `Write`,
 `Sum`, `checkSum`, `blockGeneric`) and the two callees they need outside
 the module, `bits.RotateLeft64` and `byteorder.BEPutUint64`, all
-translated from source. **22 are translations of the syntax only** (the
+translated from source; with aes's nine run the six functions of its block
+cipher path outside the Phase 1 set (`New`, `newOutlined`,
+`newBlockExpanded`, `encryptBlockGeneric`, `decryptBlockGeneric`,
+`expandKeyGeneric`) and `byteorder.BEUint32` and `BEPutUint32`, likewise
+(see "The AES block cipher path, translated and run"). **18 are translations of the syntax only** (the
 `translate` lists in tools/manifest.toml, in `aes`, `aes/gcm`, `bigmod`,
 `ecdsa`, `sha256`): no meaning, and no theorem uses them. Nothing
 of `fips140` (but the declared `RecordApproved`), `mlkem`, `sha3`, `hmac`,
 `rsa`, `ecdh`, `tls13`, `pbkdf2` or `alias` translates.
 
-**Proved.** The axiom gate passes over **2300 library theorems and 118
+**Proved.** The axiom gate passes over **2301 library theorems and 118
 `Tests/` theorems** with an empty `ALLOW_NATIVE`; every footprint is within
 `{propext, Classical.choice, Quot.sound}`. In substance:
 
@@ -8702,3 +8708,304 @@ From the warm build, every Lean step under the watchdog, one at a time:
   tools/points-mutations.sh (519 s), tools/nistec-mutations.sh (144 s) and
   tools/formula-mutations.sh (204 s, peak 3.78 GB): PASS, every planted bug
   caught.
+
+## The AES block cipher path, translated and run
+
+The fifteen functions of the block cipher path of crypto/internal/fips140/aes
+at go1.24.7 under `purego` (`New`, `newOutlined`, `newBlock`,
+`newBlockExpanded`, `expandKeyGeneric`, `subw`, `rotw`,
+`blockExpanded.roundKeysSize`, `encryptBlock`, `decryptBlock`,
+`encryptBlockGeneric`, `decryptBlockGeneric`, `checkGenericIsExpected`,
+`EncryptBlockInternal`, `Block.BlockSize`) are translated from the pinned
+source (GoFips140Lean/Phase1/AesSrc.lean) and linked into one program with
+`byteorder.BEUint32` and `byteorder.BEPutUint32`, translated from their
+pinned source (GoFips140Lean/Phase2/AESProg.lean). `BlockSize` is a whole
+function; the other fourteen are link functions of an unnamed package, so
+every function keeps its unqualified name. const.go is pinned
+(reference/go1.24.7/aes/const.go) and contributes the package variables:
+ELEVEN tables, `powx`, `sbox0`, `sbox1`, `te0` to `te3` and `td0` to `td3`
+(2576 elements), and the seven constants, 18 declarations in all.
+
+### The call path
+
+```
+New(key) -> newOutlined(&Block{}, key)
+  len(key) not 16, 24, 32: return nil, KeySizeError(len(key))
+  -> newBlock(b, key) -> newBlockExpanded(&c.blockExpanded, key)
+     -> expandKeyGeneric(c, key)     (BEUint32, roundKeysSize, subw, rotw, powx, sbox0, td0-td3)
+EncryptBlockInternal(c, dst, src) -> encryptBlock -> encryptBlockGeneric(&c.blockExpanded, ...)
+decryptBlock -> decryptBlockGeneric
+```
+
+`Block.Encrypt` and `Block.Decrypt` stay refused. They check
+`alias.InexactOverlap` (through `unsafe.Pointer`) and call
+`fips140.RecordNonApproved`; both are manifest functions with the refusal
+line `exprStmt` in tools/refusals.tsv (what `Go.lower` reports at
+`fips140.RecordNonApproved()`), checked by a generated `#guard`, and
+`--check-scope` accepts them only as refused (`SCOPE_AES_REFUSED` in
+tools/normalize-go.py). The harness drives `encryptBlock` and
+`decryptBlock`, which the public methods end in, and
+`EncryptBlockInternal`, which is how the GCM code will reach the cipher. The
+six functions outside the Phase 1 set (`New`, `newOutlined`,
+`newBlockExpanded`, `encryptBlockGeneric`, `decryptBlockGeneric`,
+`expandKeyGeneric`) are accepted by name, whole (`SCOPE_AES_PATH`).
+
+### The eight refusals found, and what closed each
+
+Translating the path with the fragment as it stood stopped eight times.
+Each was closed by a form, never by approximating the Go:
+
+1. `func New(key []byte) (*Block, error)`: no parenthesized list of unnamed
+   results in the signature grammar. Closed by unnamed result lists.
+2. `type Block struct { block }`: no embedded field. Closed by embedded
+   fields in the declaration grammar (a bare identifier `T` is the field
+   `T T`, as in Go; `*T`, `pkg.T` and a tag are refused).
+3. `for i = 0; i < nk; i++` and `for ; i < c.roundKeysSize(); i++`: not a
+   statement of the grammar (only the counted loop was). Closed by the
+   three-clause `for` in general, with `forCount` kept for the counted
+   loop.
+4. `&c.blockExpanded` on a `*Block`: a selector through two levels of
+   embedded fields (`newBlock`, `encryptBlock`, `decryptBlock`). Closed by
+   promoted selectors.
+5. `return newOutlined(&Block{}, key)`: a call with several results in
+   expression position (`New`). Closed by the returned multi-result call.
+6. `for r := 0; r < c.rounds-1; r++` whose body ends in the four-way
+   assignment `s0, s1, s2, s3 = t0, t1, t2, t3` (`encryptBlockGeneric`,
+   `decryptBlockGeneric`): "a loop whose body may write memory its bound
+   reads", because every `storeN` counted as a store write. Closed by the
+   loop-bound rule for `storeN` with variable places.
+7. A method call in a loop bound (`expandKeyGeneric`). Closed by the
+   three-clause loop as a condition loop, whose condition is re-evaluated
+   before every iteration.
+8. The normalizer did not collect `type block struct { blockExpanded }`
+   (aes_noasm.go has link functions, not whole ones) and const.go's tables
+   did not reach the package declarations. Closed in the normalizer
+   (`package_decls`, `TYPED_PKGS`, const.go with `out` and no functions).
+
+At run time one more stop: `uint8(x)` of a `uint32` (`te0[uint8(s0>>24)]`,
+`byteorder.BEPutUint32`'s `byte(v >> 24)`) was no conversion of the
+evaluator.
+
+### The two lowering acceptances that were not Go
+
+Translating `newOutlined` gave a tree, but the wrong one: `return nil,
+KeySizeError(len(key))` lowered to `ret {errNil, conv int (len key)}`, the
+pointer `nil` as the nil `error` and the typed error as a plain `int`. That
+was an acceptance of non-Go meaning in the existing lowering. It is closed
+before either value is modelled: a `nil` where a value of a type other than
+`error` is wanted, and an integer-typed value where an `error` is wanted,
+are refused wherever a type is given (assignments, `var`, composite
+fields, call arguments, returns). Every route into an error slot is
+checked, a call whose callee is missing from the signature table is
+refused (a partial table must not let a value through unchecked), `append`
+onto a slice of unknown element type is refused (the spread form too), and
+a declaration that redeclares a predeclared identifier (`type int8 int`,
+`func min`) is refused. The fingerprint of every derived tree (320
+definitions, taken before and after each change) is identical outside aes.
+
+### The evaluator's three additions, and the Go probes behind them
+
+Each is checked against go1.24.7 (darwin/arm64, the only platform the
+toolchain is installed on here; the probe headers say so). None depends on
+the platform.
+
+* **`uint8(x)` and `byte(x)` of a `uint32`** is the low byte
+  (`Go.u32_to_u8`, Prelude A4, the twenty-third conversion). Probe
+  tools/goprobe-shift, `check7`, over 0, 0x100, 0x00102030, 0xa1b2c3d4 and
+  0xffffffff, each bare and shifted by 8, 16 and 24; guards in
+  Tests/Prelude.lean and Tests/SemanticsExpr.lean. Two existing guards
+  pinned the old refusal of exactly this conversion and were re-pinned
+  (`uint8(int32)` stays refused).
+* **`GoValue.nilPtr`** (from `GoExpr.nilPtr`): lowering writes it only
+  where `nil` is a result of pointer type. It may be returned and compared
+  with `nil` (`p == nil` and `p != nil` for a pointer lower and evaluate;
+  `nil == nil` and an integer against `nil` are refused), and a
+  dereference or a store through it stops the run (Go panics).
+* **`GoValue.errVal t v`** (from `GoExpr.errOf t e`): an error of a
+  declared integer type, written only for `T(a)` in an `error` slot.
+  `== nil` is false and `!= nil` true, either way round; any other
+  comparison of an `errVal` is refused. Probe tools/goprobe-nil: `f(n)`
+  returning `(nil, E(n))` for `n != 1` and `(new(T), nil)` otherwise,
+  checked for `p == nil`, `err == nil`, `err.(E)`, the value and the
+  dereference panic; guards in Tests/SemanticsStmt.lean and
+  Tests/Lower.lean, section `NilErr`.
+
+Re-pinned in tools/check-axioms.sh, each with a history line: Prelude,
+Semantics, Value, Analysis, Lower; and Syntax.lean joined the pinned files,
+so EIGHT files are trusted (Prelude, Semantics, Program, Bits, Value,
+Analysis, Lower, Syntax). Syntax.lean carries the constructors the
+evaluator interprets.
+
+### The lowering forms
+
+* **Embedded fields with promoted selectors**: a field not among a
+  struct's own is looked for through its embedded fields, depth by depth,
+  the shallowest depth winning; the place is spelled out one direct field
+  per step. Two candidates at one depth are refused. Promotion through an
+  embedded field whose type is a defined or alias type name, or not a
+  struct, is refused (a counterexample, `S{A; C}` with `type A B`, takes
+  `s.A.f` in Go): nothing is skipped silently. Methods are ignored.
+* **Unnamed result lists**, with and without parameters.
+* **The three-clause `for` as `forCond`**: `init; for c { body; post }`
+  under a block, so the condition is tested before each iteration, the post
+  statement runs after the body, and a variable declared outside keeps its
+  final value. A condition with a call is lifted into the body behind
+  `if c {} else {break}`, so the call runs every iteration. `continue` is
+  refused (which keeps `body; post` exact), as are a body that declares a
+  name the post statement reads and taking the address of a variable the
+  init declares (Go 1.22 gives each iteration its own copy).
+* **A returned multi-result call** (`return f(...)` in a function with two
+  or more results of the callee's types) through a temporary.
+* **`storeN` with variable places** in `loopBoundSafe` (Analysis.lean): it
+  rebinds names only, so it is not a store write; any `storeN` with another
+  place still is.
+* **`nilPtr` and `errOf` in return slots**, and `p == nil` for pointers.
+
+The miniature packages of tools/goprobe-lowering (`emb`) run the loop
+forms, promotion two levels deep and `return build(&Outer{}, n)` under
+go1.24.7; their output is pasted in the header and pinned by the guards of
+Tests/Lower.lean (namespace `Emb`).
+
+### The harness, the known answers
+
+GoFips140Lean/Phase2/AESProg.lean: `aesProg`, `aesGlobals` (the eleven
+tables), `startState` (eleven heap cells in declaration order, `powx`
+first), `aesNew`, `aesEncrypt`, `aesDecrypt`, `aesEncryptInternal`,
+`aesBlockSize`, `aesRoundKeys`, `aesFuel = 7` (`New` needs 6; with 5 the run
+stops with `outOfFuel`). Its guards: FIPS 197 C.1, C.2, C.3, the expanded
+key words of AES-128, the ten bad key lengths, `BlockSize`,
+`EncryptBlockInternal` equal to `encryptBlock`.
+
+Tests/AESKAT.lean holds 1089 vectors generated by tools/gen-aes-kat.sh
+under go1.24.7 with the `purego` tag (the script refuses any other
+toolchain and any source whose sha256 differs from its pin, recomputes
+C.1 to C.3 from FIPS 197 and with openssl, and `--check` regenerates the
+table): FIPS 197 C.1 to C.3 (3), varying plaintext (384: 128 bit positions
+for each key size, zero key), varying key (576: 128 + 192 + 256, zero
+plaintext), pattern keys and plaintexts (96), expanded keys (15: the C.1 to
+C.3 keys and four pattern keys of each size, the first `4 * (rounds + 1)`
+words of `enc` and `dec`), bad key lengths 0, 1, 8, 15, 17, 23, 25, 31, 33
+and 48 (10: the nil pointer and `KeySizeError(len)`), `BlockSize` (1) and
+`EncryptBlockInternal` (4). Every ciphertext is also decrypted. 18 chunk
+guards (one per 64 vectors, 1089 in all) and the count guards pin the table; focus
+guards pin the key-length error (16, 24 and 32 give a block), the AES-256
+key expansion (`nk > 6 && i%nk == 4`, `subw` without `rotw`: the five
+AES-256 expanded keys and every 256-bit block vector), and the decryption
+schedule's boundaries (`i > 0 && i+4 < n`: the first and last round-key
+sets are copies, the others pass through `td0` to `td3`: the decryption
+set's first four words are the encryption set's last four and the reverse,
+the middle sets are not copies, from the table and from the evaluated
+block). Vector values do not depend on the architecture: `purego` compiles
+the generic functions everywhere.
+
+### Kernel probes, and why no cipher is kernel-checked
+
+Measured with `/usr/bin/time -l lake env lean -M 6000`, import baseline
+1.9 to 2.2 s and 1.37 to 1.39 GB:
+
+| probe | time | peak |
+|---|---|---|
+| a whole AES-128 block (C.1) by `decide +kernel` through the program | 14.5 s | 5.61 GB |
+| one round, concrete words, the same setting | 13.2 s | 5.20 GB |
+| one round, concrete words, tables and body as literals | 2.47 s | 1.51 GB |
+| one round over free words, tables and body literal | stuck: the kernel refuses (symbolic table index) | 1.40 GB |
+| the two 256-byte table identities (`te0[b]` from `sbox0` and `xtime`, `te1` as `te0` rotated) by `decide +kernel` | 5.07 s | 2.00 GB |
+
+The whole block is over the 4 GB budget because the kernel redoes the
+translation and the allocation of the eleven tables, not the cipher. So no
+cipher is kernel-checked: the known answers are `#guard`s, and the proof of the cipher must pin the
+bodies and the state as literals and prove the rounds by statement lemmas.
+
+The kernel cost of AesSrc itself: each link function's
+`decide +kernel` was 10.4 s and 4.6 GB, over the budget, because the
+grammar's comma lists were `n - 1` left-nested `List.append`s per table.
+`appendK` (GoFips140Lean/Go/StmtBuilders.lean, not a trusted file) is
+`xs ++ ys` through `List.rec`, with `@[csimp] appendK_eq_append :
+@appendK = @List.append` proved, so compiled code is unchanged and
+nothing is added to the trust. Now the largest is `decryptBlockGeneric`,
+6.24 s and 2.76 GB, and the whole module builds in 60 s and 2.88 GB (it
+was 164 s and 4.93 GB). The parsed trees do not change.
+
+### Over-refusals that remain
+
+* The evaluator never compares two typed errors.
+* `nil` against an operand of unknown type lowers and stops at run time.
+* Appends to struct-field slices are refused until the field's element
+  type is known to lowering.
+
+### The planted bugs for AES
+
+tools/aes-mutations.sh plants each bug alone in a copy of the repository
+with its build directory, never in the repository (and never in its trusted
+files), rebuilds what AESProg.lean imports there (each module under `-M
+6000`, given by `weakLeanArgs` in the copy's lakefile only), and elaborates
+the catching files with `lake env lean -M 6000`. A bug is caught when every
+error of a run is a failing `#guard`. The unchanged copy passes all of them
+first (and AesSrc.lean elaborates).
+
+* `rcon-index` (the pinned aes_generic.go, re-normalized in the copy):
+  `powx[i/nk-1]` becomes `powx[i/nk]`.
+* `dec-boundary` (the same): `i+4 < n` becomes `i+4 <= n`.
+* `td-swap` (the same): `td1[uint8(s3>>16)]` and `td3[uint8(s1)]` swap
+  their operands in the decryption round.
+* `u8-conv` (Prelude.lean, trusted, in the copy): `u32_to_u8` takes the
+  second byte.
+* `post-first` (Lower.lean, trusted, in the copy): a three-clause loop runs
+  its post statement before its body.
+* `promoted-depth` (Lower.lean, in the copy): the depth bound of the
+  promoted-field search is 0, one short of the one level of embedded fields
+  that `c.blockExpanded` on a `*Block` needs, so every selector through an
+  embedded field is refused. It is caught at the elaboration of
+  AesSrc.lean, which counts as caught only if every error lies in the
+  translation of `newBlock`, `encryptBlock` or `decryptBlock` (the
+  functions that select one).
+
+Measured (failing `#guard`s per file; each file's peak is its own `lean`
+process, and the rebuild of AesSrc, which every bug but the last repeats,
+peaked at 2.87 to 2.89 GB in 68 to 71 s):
+
+| bug | AESProg.lean | Tests/AESKAT.lean | other | peak |
+|---|---|---|---|---|
+| `rcon-index` | 4 | 22 | not run | 2.88 GB (AesSrc rebuild) |
+| `dec-boundary` | 3 | 16 | not run | 2.89 GB |
+| `td-swap` | 3 | 18 | not run | 2.88 GB |
+| `u8-conv` | 4 | 19 | Tests/Prelude.lean: 10 | 2.88 GB |
+| `post-first` | 8 | 24 | Tests/Lower.lean: 12 | 2.88 GB (Tests/Lower.lean 2.79 GB) |
+| `promoted-depth` | not run | not run | AesSrc.lean: 3 errors, in `newBlockFn`, `encryptBlockFn`, `decryptBlockFn` | 2.88 GB |
+
+The unchanged copy: every file passes (AESProg.lean 3 s and 1.40 GB,
+AesSrc.lean 67 s and 2.87 GB, Tests/AESKAT.lean 55 s and 1.49 GB,
+Tests/Prelude.lean 1 s, Tests/Lower.lean 27 s and 2.78 GB). The whole
+script took 818 s from a warm build, and every run peaked under
+2.9 GB. The copies are deleted afterwards and nothing in the repository
+changes.
+
+### The gate at the end of the piece
+
+From the warm build, every step under the watchdog (16 GB, 20 minutes, 45
+for the axiom gate; 90 for the mutation scripts), one at a time:
+
+- `SERIAL_BUILD=1 tools/check-axioms.sh`: PASS, 2301 library and 118
+  `Tests/` theorems, `ALLOW_NATIVE` empty, the eight trusted files at their
+  recorded sha256, 124 modules on disk and loaded, 2 declared definitions
+  named by no theorem statement but the one listed pair; 713 s.
+- `normalize-go.py --check` (8 s), `--selftest` (276 s) and `--check-scope
+  tools/phase1-set.tsv` (11 s; 323 functions), `shallow-go.py`,
+  `gen-elem-any.py`, `gen-p521-rows.py`, `gen-formula-kat.py`,
+  `gen-certs.py` and `gen-sha512-kernel.py --check` (2 s each), and with
+  go1.24.7 `gen-aes-kat.sh --check` (1089 vectors, up to date),
+  `gen-nistec-kat.sh`, `gen-nistec-lower.sh`, `gen-nistec-vars.sh`,
+  `gen-points-kat.sh`, `gen-points-vars.sh`, `gen-sha512-deps-kat.sh`,
+  `gen-slices-kat.sh` and `gen-tables-kat.sh --check` (2 to 4 s each): pass;
+  `gen-sha512-kat.sh` reproduces Tests/SHA512KAT.lean's table (4 s).
+- With go1.24.7: `tools/oracle-check.sh asts` (364 functions, 249
+  signatures, 360 originals compared; 14 s), `mutation-asts` (60 s, and
+  with `PRINT_ASTS_MUTATE_FN=nistec/fiat.p256Mul`, 59 s), `bodies` (1547
+  functions; 4 s) and `mutation-bodies` (4 s): PASS.
+- All 58 `Tests/` modules built by name, one at a time (2 or 3 s each: the
+  axiom gate had just built them), then `lake test`: exit 0.
+- tools/aes-mutations.sh (818 s, peak 2.89 GB), tools/sha512-mutations.sh
+  (806 s), tools/points-mutations.sh (565 s), tools/nistec-mutations.sh
+  (164 s) and tools/formula-mutations.sh (275 s): PASS, every planted bug
+  caught.
+

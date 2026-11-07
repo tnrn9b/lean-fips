@@ -1,8 +1,9 @@
 # Phase 2: AES, run and proved
 
 Date: 2026-11-06
-Status: designed; plan 1 (docs/design/plans/2026-11-06-phase2-aes-run.md)
-not yet started; plan 2 to be planned after plan 1 is merged.
+Status: plan 1 (docs/design/plans/2026-11-06-phase2-aes-run.md) done, see
+"Plan 1 status and amendments" below, where it departs from this text; plan 2
+to be planned after plan 1 is merged.
 
 ## Why
 
@@ -233,7 +234,7 @@ modelled.
 ### The harness and known answers
 
 GoFips140Lean/Phase2/AESProg.lean: `aesProg` (the fifteen functions and the
-two byteorder functions), `aesGlobals` (the nine tables), `startState`,
+two byteorder functions), `aesGlobals` (the eleven tables), `startState`,
 `aesNew key` (the pointer or the error value), `aesEncrypt`, `aesDecrypt`,
 `aesEncryptInternal`, `aesBlockSize`, `aesRoundKeys` (the `enc` and `dec`
 arrays of a block). Tests/AESKAT.lean: FIPS 197 C.1–C.3; AESAVS-style
@@ -304,7 +305,7 @@ against every go1.24.7 known answer (a check only).
   The elaboration cost of a 38-statement rewrite is the plan-2 risk to
   measure first; the fallback is per-statement lemmas, as Sha512Write did.
 - **Bodies and state pinned** as literals by `kernel_rfl` (`encryptBlockGenericFn_eq`,
-  …) and the canonical state with the nine tables (`startState_eq`), so no
+  …) and the canonical state with the eleven tables (`startState_eq`), so no
   later check reduces the translation or the allocation (that reduction is
   what cost 5 GB in the probe).
 - **Call depths.** The cipher is reached at one depth from the harness
@@ -347,3 +348,157 @@ planted-bug scripts.
 CBC, CTR, GCM (later pieces); `Block.Encrypt`/`Block.Decrypt` (Decision 4);
 `KeySizeError.Error`; the CAST self-test and package initialisation; the
 assembly; constant-time behaviour; the service indicator.
+
+## Plan 1 status and amendments
+
+Plan 1 is done on branch feat/aes: the fifteen functions of the block cipher
+path (`New`, `newOutlined`, `newBlock`, `newBlockExpanded`,
+`expandKeyGeneric`, `subw`, `rotw`, `blockExpanded.roundKeysSize`,
+`encryptBlock`, `decryptBlock`, `encryptBlockGeneric`,
+`decryptBlockGeneric`, `checkGenericIsExpected`, `EncryptBlockInternal`,
+`Block.BlockSize`) are translated from the pinned go1.24.7 source and run in
+the evaluator, with `byteorder.BEUint32` and `byteorder.BEPutUint32`, for
+the three key sizes. They agree with go1.24.7 on 1089 known answers
+(FIPS 197 C.1 to C.3, varying plaintext, varying key, pattern keys, the
+expanded keys, ten bad key lengths, `BlockSize`, `EncryptBlockInternal`).
+The text above is the design; each departure from it is listed here, and
+this section wins where they differ.
+
+### Departures from the design
+
+1. **Eleven tables, not nine.** const.go's `powx`, `sbox0`, `sbox1`,
+   `te0`–`te3` and `td0`–`td3` are eleven package variables, and
+   `aesLinkDecls` has eighteen declarations (these and the seven
+   constants). `startState` holds eleven cells, `powx` first, in
+   declaration order. The three "nine tables" of the design are corrected
+   above; plan 2's `startState_eq` pins eleven.
+2. **`Block.Encrypt` and `Block.Decrypt` stay refused**, as Decision 4 has
+   it, but not in the way the design says. refusals.tsv holds only lines
+   for manifest functions, so both are manifest functions with the line
+   `exprStmt`, the construct `Go.lower` reports at their first statement,
+   `fips140.RecordNonApproved()`; a generated `#guard` checks it. The real
+   reasons are `alias.InexactOverlap` (through `unsafe.Pointer`) and
+   `fips140.RecordNonApproved`. They are outside the Phase 1 set, so a
+   second scope set, `SCOPE_AES_REFUSED`, accepts them only as refused
+   functions. The harness drives `encryptBlock` and `decryptBlock`, the
+   `noasm` functions the public methods end in; `aesEncrypt` and
+   `aesDecrypt` call those.
+3. **Eight files are pinned, not seven.** `Syntax.lean` now carries
+   `GoExpr.nilPtr` and `GoExpr.errOf`, which the trusted evaluator
+   interprets, so it is in `TRUSTED_SHA256` (like Value.lean), with a
+   history line. Prelude, Semantics, Value, Analysis and Lower were
+   re-pinned too; Program and Bits are unchanged.
+4. **A change outside the design's file list: `appendK`.** The first
+   translation of the fifteen functions put every link function's
+   `decide +kernel` at about 10.4 s and 4.6 GB, over the 4 GB budget, even
+   `rotw`. The cost was the grammar's comma lists (`joinItems` and
+   `joinElems`): n-1 left-nested `List.append`s per table, quadratic in n,
+   each step through `List.brecOn`. `Go/StmtBuilders.lean` (not a trusted
+   file) gained `appendK`, `xs ++ ys` written with `List.rec`, with
+   `@[csimp] appendK_eq_append : @appendK = @List.append` proved, so the
+   compiled code is unchanged and nothing new is trusted. The parsed trees
+   are unchanged (all 320 derived trees identical, and the AST oracle).
+   Every AesSrc kernel check now costs at most 6.24 s and 2.76 GB (the
+   largest, `decryptBlockGeneric`), against an import baseline of 1.82 s
+   and 1.35 GB; before it was 4.6 to 4.8 GB. The whole module AesSrc
+   builds in 60 s and 2.88 GB, was 164 s and 4.93 GB. `appendK_eq_append`
+   is in the axiom gate's theorem list.
+5. **The normalizer.** `TYPED_PKGS` gains `aes`; type declarations are read
+   from every file with a `whole` list, or a `link` list without
+   `link_with` (the exclusion keeps edwards25519's point files from
+   pulling in types that name another package's `Element`); const.go
+   contributes its tables through `prog_decls`; `emit_link_fns` writes
+   `set_option maxRecDepth 100000 in` before `<pkg>LinkDecls` (the eleven
+   tables, 2576 elements, overflowed the default); `SCOPE_AES_PATH` names
+   the six functions outside the Phase 1 set (accepted only whole). The
+   selftest counts move to 61 files, 364 functions and 249 signatures.
+
+### The two acceptances, and the evaluator
+
+The two acceptances the design names are closed first and everywhere, not
+only in result slots: a `nil` where a value of a type other than `error` is
+wanted, and an integer-typed value where an `error` is wanted, are refused
+(assignments, `var`, composite fields, call arguments, returns). The two
+forms that are translated are written only in a result slot: a pointer
+result's `nil` is `nilPtr`, and `T(a)` for a declared integer type `T`, in
+an `error` slot, is `errOf "T" (conv u a)`. Every route into an error slot
+is checked (call arguments, local definitions, assignments, tuple unpacking,
+range values, variadic arguments, appends, composite elements); a call whose
+callee is missing from the signature table is refused, and so is `append`
+onto a slice of unknown element type, the spread form included, and a
+package declaration (func, var, const or type) that redeclares a predeclared
+identifier. The evaluator gained three things, each probed against
+go1.24.7 (darwin/arm64; the platform is in each probe's header):
+
+* `uint8(x)` and `byte(x)` of a `uint32` is the low byte (`u32_to_u8`,
+  Prelude A4; tools/goprobe-shift, `check7`). Two existing guards pinned
+  the old refusal of exactly this conversion and were re-pinned
+  (`uint8(int32)` stays refused).
+* `GoValue.nilPtr`: returned, and compared with `nil` for a pointer
+  (`p == nil`, `p != nil` lower and evaluate; `nil == nil` is refused as
+  not Go); a dereference or a store through it stops the run.
+* `GoValue.errVal t v`: `== nil` false, `!= nil` true, read back by the
+  harness. The probe is tools/goprobe-nil.
+
+### Lowering forms added
+
+Embedded fields with promoted selectors (shallowest depth wins, two
+candidates at one depth refused, promotion through a defined or alias
+struct type or through a non-struct type refused, so nothing is skipped);
+unnamed result lists; the three-clause `for` lowered as `forCond` under a
+block (`continue` refused, a body that declares a name the post statement
+reads refused, taking the address of an init-declared variable refused, a
+condition with calls lifted into the body behind `if c {} else {break}`);
+a returned multi-result call through a temporary; `storeN` with variable
+places in `loopBoundSafe`; `nilPtr` and `errOf` in return slots. The
+grammar, `Sexp`, go-oracle and the rejection corpus follow; go-oracle
+refuses the explicit spelling `T T` of an embedded field. The miniature
+packages of tools/goprobe-lowering (`emb`) pin the loop forms against
+go1.24.7.
+
+### Over-refusals that remain
+
+* The evaluator never compares two typed errors (Go compares errors of one
+  dynamic type by value); a comparison other than with the nil error stops.
+* `nil` against an operand of unknown type lowers and stops at run time,
+  never a wrong value.
+* Appends to struct-field slices are refused until the field's element
+  type is known to lowering.
+* Methods are ignored by the promotion search; no pinned source has a
+  selector that is a method where a field is read.
+
+### Kernel probes, as measured
+
+A whole AES-128 block (FIPS 197 C.1) by `decide +kernel` through the
+program: 14.5 s and 5.61 GB, over the cap (the kernel redoes the translation
+and the allocation of the eleven tables, not the cipher). One concrete round
+with tables and body as literals: 2.47 s and 1.51 GB. One round over free
+words: stuck in the kernel. The two 256-byte table identities by
+`decide +kernel`: 5.07 s and 2.00 GB. So **no cipher is kernel-checked in
+plan 1**: the known answers are `#guard`s. Plan 2 pins bodies and the state
+as literals, proves the rounds by statement lemmas (the fallback the design
+names, as the SHA-512 write was), and keeps the table identities as
+`decide +kernel`, each preceded by a `#guard` of the same claim. If
+`aesLinkPkg` or the globals are reduced inside a further kernel check, each
+costs about 1.2 GB and 3.5 s above the baseline, even with `appendK`.
+
+### Harness
+
+`aesFuel = 7` (`New` needs 6; with 5 the run stops with `outOfFuel`).
+`State.globals` lists names most recent first (`td3` .. `powx`). The block
+layout `aesRoundKeys` reads is `block.blockExpanded.enc` and `.dec`.
+`aesBlockSize` builds its own 16-byte-key block.
+
+### Probe platform
+
+go1.24.7 is installed only as darwin/arm64 here, so every probe records that
+platform. The values probed (a `uint32` truncated to `uint8`, a nil
+pointer, a typed error) do not depend on it; plan 2's CI should re-run
+check7 and the nil probe on linux/amd64 before it relies on them.
+
+### Parked for plan 2 or later
+
+Methods in the promotion search; `T T` as a spelling in Lean-written tests;
+Syntax.lean's constructors are now trusted by pin but still defined in an
+untrusted-looking file; the Prelude header's platform sentence about
+check5 and check6 (run on go1.24.13).

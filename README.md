@@ -6,11 +6,25 @@ machine-checked functional-correctness theorems about parts of it.
 Pinned go1.24.7 source is normalized by checked-in code, parsed into a
 Go-shaped syntax tree that matches `go/parser`'s, lowered, and run by an
 evaluator written in Lean. Of the 323 functions of the coverage roadmap's
-Phase 1, 200 run in the evaluator: `subtle`, the `nistec/fiat` field
+Phase 1, 209 run in the evaluator: `subtle`, the `nistec/fiat` field
 arithmetic, `edwards25519` and its field, 31 point functions of `nistec`,
-and `sha512`'s seven, which with five more functions of its file and two
-callees outside the module make the SHA-384/512 hashing path run. Each is
+`sha512`'s seven, which with five more functions of its file and two
+callees outside the module make the SHA-384/512 hashing path run, and
+`aes`'s nine, which with six more functions of its package and two callees
+outside it make the AES block cipher path run. Each is
 checked against known answers computed by the real standard library.
+
+The AES block cipher path runs: `New` for 128-, 192- and 256-bit keys
+(the key expansion), `encryptBlock` and `decryptBlock` on one block,
+`EncryptBlockInternal`, `Block.BlockSize`, and the error for any other key
+length (a nil pointer and `KeySizeError`). It agrees with go1.24.7 on 1089
+known answers (FIPS 197 C.1 to C.3, varying plaintexts and keys, pattern
+keys, the expanded keys, ten bad key lengths), checked by evaluation
+(`#guard`), with the `purego` tag. It is not proved, and no cipher is
+checked in the kernel (a whole block is over the project's 4 GB budget).
+`Block.Encrypt` and `Block.Decrypt` are refused (they call
+`alias.InexactOverlap` and `fips140.RecordNonApproved`); see NOTES.md, "The
+AES block cipher path, translated and run".
 
 SHA-384, SHA-512, SHA-512/224 and SHA-512/256 run and are proved. They
 agree with go1.24.7 on 1428 known answers (every length 0 to 300, messages
@@ -176,12 +190,16 @@ skipped). `bodies` and
 The manifest (`tools/manifest.toml`) holds exactly the Phase 1 function set
 the inventory computes (`tools/fips-inventory/run.sh`), plus the Phase 0
 derivation `ConstantTimeCopy`, the callees the translated functions need,
-and the five functions of the SHA-384/512 hashing path outside the set
-(`Reset`, `Write`, `Sum`, `checkSum`, `blockGeneric`, accepted by name);
+the five functions of the SHA-384/512 hashing path outside the set
+(`Reset`, `Write`, `Sum`, `checkSum`, `blockGeneric`, accepted by name),
+and the six of the AES block cipher path outside it (`New`, `newOutlined`,
+`newBlockExpanded`, `encryptBlockGeneric`, `decryptBlockGeneric`,
+`expandKeyGeneric`, accepted by name, with `Block.Encrypt` and
+`Block.Decrypt` accepted as refused);
 `python3 tools/normalize-go.py --check-scope
 tools/phase1-set.tsv` checks that, and CI re-runs the inventory on go1.24.7
 and compares its set with the committed `tools/phase1-set.tsv`. Every
-manifest function parses; 22 of the Phase 1 functions that translate are
+manifest function parses; 18 of the Phase 1 functions that translate are
 translations of the syntax only (see `NOTES.md`).
 
 ### The s-expression format
