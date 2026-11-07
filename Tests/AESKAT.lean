@@ -1302,7 +1302,7 @@ def failures (vs : List AesVector) : List Nat :=
 #guard (vectors.filter (·.kind == .blockSize)).length = 1
 #guard (vectors.filter (·.kind == .internal)).length = 4
 
--- Review focus 1: every key length other than 16, 24 and 32 gives the nil
+-- Key-length error: every key length other than 16, 24 and 32 gives the nil
 -- pointer and `KeySizeError(len)`, and those three give a block.
 #guard (vectors.filter (·.kind == .badKey)).map (·.keyLen) == [0, 1, 8, 15, 17, 23, 25, 31, 33, 48]
 #guard (vectors.filter (·.kind == .badKey)).all check
@@ -1313,14 +1313,14 @@ def failures (vs : List AesVector) : List Nat :=
   | some (.block _, _) => true
   | _ => false
 
--- Review focus 2: the AES-256 key expansion (`nk > 6 && i%nk == 4`), through
+-- AES-256 key expansion (`nk > 6 && i%nk == 4`), through
 -- the expanded keys and the ciphertexts of 256-bit keys.
 #guard (vectors.filter (fun v => v.kind == .roundKeys && v.keyLen == 32)).length = 5
 #guard (vectors.filter (fun v => v.kind == .roundKeys && v.keyLen == 32)).all check
 #guard (vectors.filter (fun v => v.kind == .block && v.keyLen == 32)).length > 300
 #guard (vectors.filter (fun v => v.kind == .block && v.keyLen == 32)).all check
 
--- Review focus 3: the decryption schedule's boundaries. The first set of
+-- Decryption schedule boundaries: the first set of
 -- `dec` is the last set of `enc`, the last set of `dec` is the first set of
 -- `enc`, and the sets between are not copies. Read from the translated path
 -- and from the table.
@@ -1343,6 +1343,24 @@ def schedule (v : AesVector) : Bool :=
   | _ => false
 
 -- Every vector, one 64-vector block at a time.
+#guard vectors00.length = 64
+#guard vectors01.length = 64
+#guard vectors02.length = 64
+#guard vectors03.length = 64
+#guard vectors04.length = 64
+#guard vectors05.length = 64
+#guard vectors06.length = 64
+#guard vectors07.length = 64
+#guard vectors08.length = 64
+#guard vectors09.length = 64
+#guard vectors10.length = 64
+#guard vectors11.length = 64
+#guard vectors12.length = 64
+#guard vectors13.length = 64
+#guard vectors14.length = 64
+#guard vectors15.length = 64
+#guard vectors16.length = 64
+#guard vectors17.length = 1
 #guard failures vectors00 = []
 #guard failures vectors01 = []
 #guard failures vectors02 = []
