@@ -15,11 +15,12 @@
 //     unsigned subtraction wrap. It has NO case for signed + - * overflow.
 //   * A3 (>>): arithmetic on signed, logical on unsigned, in range and at or
 //     beyond the width.
-//   * A4 (conversions): all eleven appear -- `int(uint64)` (u64_to_int) is in
-//     check2's `ce`, as int((uint64(...) - 1) >> 63). But that case is only
-//     ever fed 0 or 1, so the SIGN REINTERPRETATION a large uint64 would
-//     exercise is not covered. Ten are probed over their interesting range;
-//     that one is present but not stressed. The last three, int_to_u64,
+//   * A4 (conversions): all twenty-three appear. Of the first eleven,
+//     `int(uint64)` (u64_to_int) is in check2's `ce`, as
+//     int((uint64(...) - 1) >> 63). But that case is only ever fed 0 or 1,
+//     so the SIGN REINTERPRETATION a large uint64 would exercise is not
+//     covered. Ten are probed over their interesting range; that one is
+//     present but not stressed. The last three of those eleven, int_to_u64,
 //     u64_to_u8 and u8_to_u64, are check4, at their boundary values, and
 //     the twelfth, u8_to_int, is check5. The ten int8 conversions are
 //     check6, with int8's operators and shifts. u32_to_u8 (uint8(x) and

@@ -142,6 +142,15 @@ forwarding package `crypto/internal/fips140deps/byteorder`, whose sha256 is
 recorded above and whose functions are one-statement calls of
 `internal/byteorder`'s, as for the other users of that package.
 
+Of the four `aes/` files the block cipher path is derived from, only
+`const.go` carries its sha256 in this file. The other three, `aes.go`,
+`aes_generic.go` and `aes_noasm.go`, are pinned in `tools/manifest.toml`
+(as `const.go` is too), as the other copied files are: `tools/manifest.py`
+checks each copy here against its pin before `tools/normalize-go.py`
+generates or checks anything, and `tools/gen-aes-kat.sh` reads the four
+pins from the manifest and checks both these copies and the toolchain's
+own files against them before it computes the known answers.
+
 ## Licence
 
 The files in this directory are copied unmodified from the Go source tree,

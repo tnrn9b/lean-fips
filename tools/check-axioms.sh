@@ -3274,6 +3274,12 @@ check_declared() {
 # is recorded in the same commit. A docstring-only change still costs
 # one line here; that is the price of the file being unable to move silently.
 #
+#   Prelude.lean    178a97bc... 2026-11-06: comment only. The header's
+#                   probe provenance is stated probe by probe: check5 and
+#                   check6 were run on go1.24.13 darwin/arm64 (and in the
+#                   whole-program run on go1.24.7 darwin/arm64), never on
+#                   go1.24.7 linux/amd64 as the header had said. Before
+#                   that:
 #   Prelude.lean    7bfb7e58... 2026-11-05: a twenty-third conversion,
 #                   `u32_to_u8` (Go `uint8(x)` and `byte(x)` of a `uint32`,
 #                   the low byte), for the AES block cipher's rounds and
@@ -3993,7 +3999,7 @@ check_declared() {
 #
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
-  "7bfb7e5830c6a05044ceab1fb6c3cee416d44517b01666235f121db0f4bf3173  GoFips140Lean/Go/Prelude.lean"
+  "178a97bc3d2b21b0299d993111ddb13109744adcef84da2ea0618365e99d6448  GoFips140Lean/Go/Prelude.lean"
   "7c4f385ad8e769cd4a0f1cc494c08d6173190184868310bc4bb69bd958193606  GoFips140Lean/Go/Semantics.lean"
   "0357ee03c091d7384e130e9aa1d5faa25adefb835a44a42e7c79863a9e0e1b28  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"

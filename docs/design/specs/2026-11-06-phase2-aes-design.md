@@ -412,6 +412,14 @@ this section wins where they differ.
    tables, 2576 elements, overflowed the default); `SCOPE_AES_PATH` names
    the six functions outside the Phase 1 set (accepted only whole). The
    selftest counts move to 61 files, 364 functions and 249 signatures.
+6. **An existing grammar guard flipped.** Tests/GrammarStmt.lean pinned
+   `func f() (in int)` as a parse error ("unexpected trailing characters
+   (in int)"). The refusal was not about `in`: a head with no parameters
+   had no rule for a parenthesized result list at all. The grammar now
+   parses parenthesized result lists on such a head (the AES block cipher
+   path needs them), so the guard is re-pinned to the parse Go gives (`in`
+   is not a Go keyword): one named result `in` of type `int`, with a
+   comment recording the old value.
 
 ### The two acceptances, and the evaluator
 

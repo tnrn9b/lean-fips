@@ -730,6 +730,22 @@ def emit_phase1(group):
             sys.exit("normalize-go: the Phase 1 header no longer opens as expected")
         out[0] = out[0].replace(fips, "Package %s at go1.24.7, outside fips140: the bodies of the\n"
                                 "  functions the manifest lists for it and" % pf0.package)
+    if any("%s\t%s\t%s" % (pf.set_path, r.fn.receiver, r.fn.name)
+           in SCOPE_AES_PATH | SCOPE_AES_REFUSED for pf, records in group for r in records):
+        # The AES package also holds functions outside the Phase 1 set: the
+        # block cipher path and the methods recorded only as refused.
+        old = ("  functions (tools/phase1-set.tsv) and their parse into the Go-shaped surface\n"
+               "  tree. Regenerate with `tools/normalize-go.py --emit`; `--check` fails if\n"
+               "  this file is not what the normalizer writes now.")
+        if old not in out[0]:
+            sys.exit("normalize-go: the Phase 1 header no longer opens as expected")
+        out[0] = out[0].replace(old, (
+            "  functions (tools/phase1-set.tsv), of the functions of the AES block cipher\n"
+            "  path outside that set and of the methods recorded only as refused\n"
+            "  (`SCOPE_AES_PATH` and `SCOPE_AES_REFUSED` in tools/normalize-go.py), and\n"
+            "  their parse into the Go-shaped surface tree. Regenerate with\n"
+            "  `tools/normalize-go.py --emit`; `--check` fails if this file is not what\n"
+            "  the normalizer writes now."))
     if any(pf.path in SIG_FILES for pf, _records in group):
         old = "\n\n  **A Phase 1 `<prefix>Ast` is a translation"
         if old not in out[0]:
@@ -805,9 +821,15 @@ def emit_phase1(group):
             if r.src == "":
                 out.append("/-- `%s`'s body is empty: no statement to parse, so its surface tree"
                            % key)
-                out.append("    is the empty list. -/" if r.translate else
-                           "    is the empty list. `Go.lower` refuses it at `%s`: %s. -/"
-                           % (r.refusal, r.detail))
+                if r.translate:
+                    out.append("    is the empty list. -/")
+                elif r.whole:
+                    out.append("    is the empty list. `Go.%s` translates it with the signature into"
+                               % ("lowerProgFn" if prog or r.link else "lowerFn"))
+                    out.append("    `%sFn`, at the end. -/" % prefix)
+                else:
+                    out.append("    is the empty list. `Go.lower` refuses it at `%s`: %s. -/"
+                               % (r.refusal, r.detail))
             elif r.translate:
                 out.append("/-- `%s`'s body, parsed into the surface tree. -/" % key)
             elif r.whole:
@@ -3121,7 +3143,9 @@ SCOPE_HASH_PATH = frozenset(
 # the set file's format: the constructor `New` with `newOutlined` and
 # `newBlockExpanded`, and the generic cipher and key schedule
 # `encryptBlockGeneric`, `decryptBlockGeneric` and `expandKeyGeneric`. Each
-# is accepted only when it is whole. `New`, the entry point, is called by no
+# is accepted only when `is_whole` holds of it, and `is_whole` counts a link
+# function as whole: all six are link functions in tools/manifest.toml, and
+# that is how each is accepted. `New`, the entry point, is called by no
 # function of the set. Adding to this set must be a deliberate edit.
 SCOPE_AES_PATH = frozenset(
     {"fips140/aes/aes.go\t-\t%s" % f for f in ("New", "newOutlined", "newBlockExpanded")}

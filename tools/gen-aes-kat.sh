@@ -130,18 +130,30 @@ fi
 # Run the generator inside the package. GOROOT is restored exactly: the test
 # file is removed on every exit path, and the directory listing is compared
 # with the one taken before.
+#
+# The script's exit status is the status it was leaving with: `cleanup` saves
+# `$?` first and exits with it, so a failing `go test`, a failed independent
+# check or a stale table still exits non-zero after the cleanup. An interrupt
+# or a TERM exits through the same cleanup with 130 or 143, rather than
+# returning to the line it interrupted.
 GEN="$AES/zz_aes_kat_gen_test.go"
 [[ ! -e "$GEN" ]] || { echo "gen-aes-kat: $GEN already exists; REFUSING" >&2; exit 1; }
 TMP="$(mktemp -d)"
 LIST_BEFORE="$(ls -1A "$AES" | shasum -a 256)"
 cleanup() {
+  local rc=$?
+  trap - EXIT INT TERM
+  set +e
   rm -f "$GEN"
   rm -rf "$TMP"
   if [[ "$(ls -1A "$AES" | shasum -a 256)" != "$LIST_BEFORE" ]]; then
     echo "gen-aes-kat: WARNING: $AES differs from how it was found" >&2
   fi
+  exit "$rc"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 cp "$ROOT/tools/kat/zz_aes_kat_gen_test.go" "$GEN"
 ( cd "$AES" && KAT_OUT="$TMP/table.lean" KAT_COUNTS="$TMP/table.counts" \

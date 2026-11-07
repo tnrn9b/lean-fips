@@ -85,10 +85,14 @@ def aesGlobals : List (String × GoExpr) := aesLinkGlobals
 
 /-! ## The harness -/
 
-/-- The call depth the path needs, plus one spare level: `New` → `newOutlined`
-    → `newBlock` → `newBlockExpanded` → `expandKeyGeneric` → `subw` is six
-    calls long, counting the harness's. -/
+/-- The call depth the path needs is six: the harness calls `New` (the
+    top-level call takes one unit of fuel, as `runProg` says), and the
+    deepest chain of calls from there is `New` → `newOutlined` → `newBlock` →
+    `newBlockExpanded` → `expandKeyGeneric` → `subw`, six functions in all.
+    `aesFuel` is that depth plus one spare level. -/
 def aesFuel : Nat := 7
+
+#guard aesFuel = 7
 
 /-- A byte array, as a heap cell holds it. -/
 def byteCell (b : List UInt8) : GoValue := .arr (b.map .u8)

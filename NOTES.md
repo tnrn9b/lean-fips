@@ -24,20 +24,20 @@ two lines for `Block.Encrypt` and `Block.Decrypt`, outside the 323). Of the
 227 that translate, **209 run in the evaluator**, translated whole or linked
 into programs: every Phase 1 function of `subtle` (5), `nistec/fiat` (80),
 `edwards25519/field` (28), `edwards25519` (49), `sha512` (7) and `aes` (9),
-and the 31
-point functions of `nistec`'s 38. With sha512's seven run the five
-functions of its hashing path outside the Phase 1 set (`Reset`, `Write`,
-`Sum`, `checkSum`, `blockGeneric`) and the two callees they need outside
-the module, `bits.RotateLeft64` and `byteorder.BEPutUint64`, all
+and the 31 point functions of `nistec`'s 38. With sha512's seven run the
+five functions of its hashing path outside the Phase 1 set (`Reset`,
+`Write`, `Sum`, `checkSum`, `blockGeneric`) and the two callees they need
+outside the module, `bits.RotateLeft64` and `byteorder.BEPutUint64`, all
 translated from source; with aes's nine run the six functions of its block
 cipher path outside the Phase 1 set (`New`, `newOutlined`,
 `newBlockExpanded`, `encryptBlockGeneric`, `decryptBlockGeneric`,
 `expandKeyGeneric`) and `byteorder.BEUint32` and `BEPutUint32`, likewise
-(see "The AES block cipher path, translated and run"). **18 are translations of the syntax only** (the
-`translate` lists in tools/manifest.toml, in `aes`, `aes/gcm`, `bigmod`,
-`ecdsa`, `sha256`): no meaning, and no theorem uses them. Nothing
-of `fips140` (but the declared `RecordApproved`), `mlkem`, `sha3`, `hmac`,
-`rsa`, `ecdh`, `tls13`, `pbkdf2` or `alias` translates.
+(see "The AES block cipher path, translated and run"). **18 are
+translations of the syntax only** (the `translate` lists in
+tools/manifest.toml, in `aes`, `aes/gcm`, `bigmod`, `ecdsa`, `sha256`): no
+meaning, and no theorem uses them. Nothing of `fips140` (but the declared
+`RecordApproved`), `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`,
+`pbkdf2` or `alias` translates.
 
 **Proved.** The axiom gate passes over **2301 library theorems and 118
 `Tests/` theorems** with an empty `ALLOW_NATIVE`; every footprint is within
@@ -8723,7 +8723,7 @@ pinned source (GoFips140Lean/Phase2/AESProg.lean). `BlockSize` is a whole
 function; the other fourteen are link functions of an unnamed package, so
 every function keeps its unqualified name. const.go is pinned
 (reference/go1.24.7/aes/const.go) and contributes the package variables:
-ELEVEN tables, `powx`, `sbox0`, `sbox1`, `te0` to `te3` and `td0` to `td3`
+eleven tables, `powx`, `sbox0`, `sbox1`, `te0` to `te3` and `td0` to `td3`
 (2576 elements), and the seven constants, 18 declarations in all.
 
 ### The call path
@@ -8832,7 +8832,7 @@ the platform.
 
 Re-pinned in tools/check-axioms.sh, each with a history line: Prelude,
 Semantics, Value, Analysis, Lower; and Syntax.lean joined the pinned files,
-so EIGHT files are trusted (Prelude, Semantics, Program, Bits, Value,
+so eight files are trusted (Prelude, Semantics, Program, Bits, Value,
 Analysis, Lower, Syntax). Syntax.lean carries the constructors the
 evaluator interprets.
 

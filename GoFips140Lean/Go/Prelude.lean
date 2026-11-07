@@ -7,14 +7,16 @@
   Lean's notation happening to agree with Go's.
 
   The rules are checked empirically by tools/goprobe-shift. Platforms
-  actually probed: every case in the probe but check7 (including every case behind (A5)
-  and the three conversions added later) has been run on go1.24.7
-  linux/amd64. Those were also run on go1.24.13 darwin/arm64, with the same
-  values. The earlier darwin-arm64 runs were on other Go releases (see the
-  probe's "Last run" line). On 2026-11-05 the whole program was run on
-  go1.24.7 darwin/arm64, for check7 (`u32_to_u8`, added then), which has
-  been run on that platform only. The probe does not cover every case of
-  A1-A4; its header says which it does.
+  actually probed, probe by probe: the cases in `main`, check2, check3
+  (every case behind (A5)) and check4 (`int_to_u64`, `u64_to_u8`,
+  `u8_to_u64`) were run on go1.24.7 linux/amd64; check4 was also run on
+  go1.24.13 darwin/arm64, with the same values. check5 (`u8_to_int`) was
+  first run on go1.24.13 darwin/arm64, and check6 (`int8`) likewise;
+  neither has been run on linux/amd64. On 2026-11-05 the whole program was
+  run on go1.24.7 darwin/arm64, for check7 (`u32_to_u8`, added then), which
+  has been run on that platform only. Earlier darwin/arm64 runs were on
+  other Go releases (see the probe's "Last run" line). The probe does not
+  cover every case of A1-A4; its header says which it does.
 
   TRUSTED ASSUMPTIONS
   (A1) Target is a 64-bit platform, so Go `int` and `uint` are 64 bits.
