@@ -1482,9 +1482,10 @@ def nafLookupTable8SelectIntoSig : Go.Surface.SSig :=
   (`lo, hi uint64`) is written as one field per name (`lo uint64; hi
   uint64`), the same type by the Go specification (`split_field_names`).
   `<pkg>TypesSrc` holds every top-level `type` declaration
-  of the pinned files that have whole functions, in file order (the
+  of the pinned files that have whole functions, or link functions not
+  linked with another package, in file order (the
   provenance list above) and source order, joined with `; `; the package's
-  other files declare types no whole function uses. Every file has the
+  other files declare types no such function uses. Every file has the
   package clause in `<pkg>PackageSrc`.
 
   `<pkg>DeclsSrc` holds the package-level `const` and `var` declarations

@@ -133,7 +133,23 @@ package = "aes"
 out = "GoFips140Lean/Phase1/AesSrc.lean"
 lean_module = "GoFips140Lean.Phase1.AesSrc"
 lean_namespace = "Go.Phase1.Aes.Src"
-translate = ["Block.BlockSize"]
+translate = []
+# The AES block cipher path under `purego` (docs/design/specs/
+# 2026-11-06-phase2-aes-design.md). Block.BlockSize calls nothing and is
+# whole; the constructor, the key schedule, the one-block ciphers and
+# EncryptBlockInternal reach `byteorder.BEUint32` and `byteorder.BEPutUint32`
+# and are link functions, which keep their unqualified names and join the
+# program table beside the whole one. New, newOutlined, newBlockExpanded,
+# encryptBlockGeneric, decryptBlockGeneric and expandKeyGeneric are outside
+# the Phase 1 set (SCOPE_AES_PATH in tools/normalize-go.py). Block.Encrypt
+# and Block.Decrypt are not translated: they call fips140.RecordNonApproved
+# and alias.InexactOverlap, which compares addresses through unsafe.Pointer
+# and has no counterpart in the heap-slice model; each keeps a refusal line
+# in tools/refusals.tsv (SCOPE_AES_REFUSED).
+whole = ["Block.BlockSize"]
+link = ["blockExpanded.roundKeysSize", "New", "newOutlined", "newBlockExpanded",
+        "EncryptBlockInternal"]
+link_imports = ["byteorder"]
 
 [[file.function]]
 name = "roundKeysSize"
@@ -141,9 +157,31 @@ receiver = "blockExpanded"
 prefix = "blockExpandedRoundKeysSize"
 
 [[file.function]]
+name = "New"
+prefix = "new"
+
+[[file.function]]
+name = "newOutlined"
+prefix = "newOutlined"
+
+[[file.function]]
+name = "newBlockExpanded"
+prefix = "newBlockExpanded"
+
+[[file.function]]
 name = "BlockSize"
 receiver = "Block"
 prefix = "blockBlockSize"
+
+[[file.function]]
+name = "Encrypt"
+receiver = "Block"
+prefix = "blockEncrypt"
+
+[[file.function]]
+name = "Decrypt"
+receiver = "Block"
+prefix = "blockDecrypt"
 
 [[file.function]]
 name = "EncryptBlockInternal"
@@ -156,7 +194,17 @@ package = "aes"
 out = "GoFips140Lean/Phase1/AesSrc.lean"
 lean_module = "GoFips140Lean.Phase1.AesSrc"
 lean_namespace = "Go.Phase1.Aes.Src"
-translate = ["subw", "rotw"]
+translate = []
+link = ["encryptBlockGeneric", "decryptBlockGeneric", "subw", "rotw", "expandKeyGeneric"]
+link_imports = ["byteorder"]
+
+[[file.function]]
+name = "encryptBlockGeneric"
+prefix = "encryptBlockGeneric"
+
+[[file.function]]
+name = "decryptBlockGeneric"
+prefix = "decryptBlockGeneric"
 
 [[file.function]]
 name = "subw"
@@ -165,6 +213,10 @@ prefix = "subw"
 [[file.function]]
 name = "rotw"
 prefix = "rotw"
+
+[[file.function]]
+name = "expandKeyGeneric"
+prefix = "expandKeyGeneric"
 
 [[file]]
 path = "reference/go1.24.7/aes/const.go"
@@ -182,7 +234,9 @@ package = "aes"
 out = "GoFips140Lean/Phase1/AesSrc.lean"
 lean_module = "GoFips140Lean.Phase1.AesSrc"
 lean_namespace = "Go.Phase1.Aes.Src"
-translate = ["checkGenericIsExpected"]
+translate = []
+link = ["newBlock", "encryptBlock", "decryptBlock", "checkGenericIsExpected"]
+link_imports = ["byteorder"]
 
 [[file.function]]
 name = "newBlock"

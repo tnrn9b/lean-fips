@@ -48,10 +48,18 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
   , ("subtle.ConstantTimeCopy", Go.Fips140.Subtle.Src.copySurface)
   , ("subtle.ConstantTimeLessOrEq", Go.Fips140.Subtle.Src.lessOrEqSurface)
   , ("aes.blockExpanded.roundKeysSize", Go.Phase1.Aes.Src.blockExpandedRoundKeysSizeSurface)
+  , ("aes.New", Go.Phase1.Aes.Src.newSurface)
+  , ("aes.newOutlined", Go.Phase1.Aes.Src.newOutlinedSurface)
+  , ("aes.newBlockExpanded", Go.Phase1.Aes.Src.newBlockExpandedSurface)
   , ("aes.Block.BlockSize", Go.Phase1.Aes.Src.blockBlockSizeSurface)
+  , ("aes.Block.Encrypt", Go.Phase1.Aes.Src.blockEncryptSurface)
+  , ("aes.Block.Decrypt", Go.Phase1.Aes.Src.blockDecryptSurface)
   , ("aes.EncryptBlockInternal", Go.Phase1.Aes.Src.encryptBlockInternalSurface)
+  , ("aes.encryptBlockGeneric", Go.Phase1.Aes.Src.encryptBlockGenericSurface)
+  , ("aes.decryptBlockGeneric", Go.Phase1.Aes.Src.decryptBlockGenericSurface)
   , ("aes.subw", Go.Phase1.Aes.Src.subwSurface)
   , ("aes.rotw", Go.Phase1.Aes.Src.rotwSurface)
+  , ("aes.expandKeyGeneric", Go.Phase1.Aes.Src.expandKeyGenericSurface)
   , ("aes.newBlock", Go.Phase1.Aes.Src.newBlockSurface)
   , ("aes.encryptBlock", Go.Phase1.Aes.Src.encryptBlockSurface)
   , ("aes.decryptBlock", Go.Phase1.Aes.Src.decryptBlockSurface)
@@ -402,6 +410,21 @@ def Go.Generated.astTable : List (String × List Go.Surface.SStmt) :=
 def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   [ ("subtle.ConstantTimeCompare", Go.Fips140.Subtle.Src.compareSig)
   , ("subtle.ConstantTimeByteEq", Go.Fips140.Subtle.Src.byteEqSig)
+  , ("aes.blockExpanded.roundKeysSize", Go.Phase1.Aes.Src.blockExpandedRoundKeysSizeSig)
+  , ("aes.New", Go.Phase1.Aes.Src.newSig)
+  , ("aes.newOutlined", Go.Phase1.Aes.Src.newOutlinedSig)
+  , ("aes.newBlockExpanded", Go.Phase1.Aes.Src.newBlockExpandedSig)
+  , ("aes.Block.BlockSize", Go.Phase1.Aes.Src.blockBlockSizeSig)
+  , ("aes.EncryptBlockInternal", Go.Phase1.Aes.Src.encryptBlockInternalSig)
+  , ("aes.encryptBlockGeneric", Go.Phase1.Aes.Src.encryptBlockGenericSig)
+  , ("aes.decryptBlockGeneric", Go.Phase1.Aes.Src.decryptBlockGenericSig)
+  , ("aes.subw", Go.Phase1.Aes.Src.subwSig)
+  , ("aes.rotw", Go.Phase1.Aes.Src.rotwSig)
+  , ("aes.expandKeyGeneric", Go.Phase1.Aes.Src.expandKeyGenericSig)
+  , ("aes.newBlock", Go.Phase1.Aes.Src.newBlockSig)
+  , ("aes.encryptBlock", Go.Phase1.Aes.Src.encryptBlockSig)
+  , ("aes.decryptBlock", Go.Phase1.Aes.Src.decryptBlockSig)
+  , ("aes.checkGenericIsExpected", Go.Phase1.Aes.Src.checkGenericIsExpectedSig)
   , ("edwards25519.projP2.Zero", Go.Phase1.Edwards25519.Src.projP2ZeroSig)
   , ("edwards25519.NewIdentityPoint", Go.Phase1.Edwards25519.Src.newIdentityPointSig)
   , ("edwards25519.NewGeneratorPoint", Go.Phase1.Edwards25519.Src.newGeneratorPointSig)
@@ -637,7 +660,8 @@ def Go.Generated.sigTable : List (String × Go.Surface.SSig) :=
   ]
 
 def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=
-  [ ("edwards25519", Go.Phase1.Edwards25519.Src.edwards25519Types)
+  [ ("aes", Go.Phase1.Aes.Src.aesTypes)
+  , ("edwards25519", Go.Phase1.Edwards25519.Src.edwards25519Types)
   , ("edwards25519#link", Go.Phase1.Edwards25519.Src.edwards25519LinkOwnTypes)
   , ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldTypes)
   , ("nistec", Go.Phase1.Nistec.Src.nistecTypes)
@@ -646,7 +670,8 @@ def Go.Generated.typesTable : List (String × List Go.Surface.STypeDecl) :=
   ]
 
 def Go.Generated.packageTable : List (String × String) :=
-  [ ("edwards25519", Go.Phase1.Edwards25519.Src.edwards25519Package)
+  [ ("aes", Go.Phase1.Aes.Src.aesPackage)
+  , ("edwards25519", Go.Phase1.Edwards25519.Src.edwards25519Package)
   , ("edwards25519#link", Go.Phase1.Edwards25519.Src.edwards25519Package)
   , ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldPackage)
   , ("nistec", Go.Phase1.Nistec.Src.nistecPackage)
@@ -655,6 +680,7 @@ def Go.Generated.packageTable : List (String × String) :=
   ]
 
 def Go.Generated.declsTable : List (String × List Go.Surface.SStmt) :=
-  [ ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldLinkDecls)
+  [ ("aes", Go.Phase1.Aes.Src.aesLinkDecls)
+  , ("edwards25519/field", Go.Phase1.Edwards25519Field.Src.edwards25519FieldLinkDecls)
   , ("sha512", Go.Phase1.Sha512.Src.sha512LinkDecls)
   ]

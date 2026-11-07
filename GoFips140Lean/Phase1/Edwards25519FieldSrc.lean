@@ -892,9 +892,10 @@ def elementCarryPropagateGenericSig : Go.Surface.SSig :=
   (`lo, hi uint64`) is written as one field per name (`lo uint64; hi
   uint64`), the same type by the Go specification (`split_field_names`).
   `<pkg>TypesSrc` holds every top-level `type` declaration
-  of the pinned files that have whole functions, in file order (the
+  of the pinned files that have whole functions, or link functions not
+  linked with another package, in file order (the
   provenance list above) and source order, joined with `; `; the package's
-  other files declare types no whole function uses. Every file has the
+  other files declare types no such function uses. Every file has the
   package clause in `<pkg>PackageSrc`.
 
   `<pkg>DeclsSrc` holds the package-level `const` and `var` declarations
@@ -1260,6 +1261,7 @@ def edwards25519FieldLinkSigTable : Go.SigTable :=
 def edwards25519FieldLinkDeclsSrc : String :=
   "const maskLow51Bits uint64 = (1 << 51) - 1; feZero := &Element{0, 0, 0, 0, 0}; feOne := &Element{1, 0, 0, 0, 0}; sqrtM1 := &Element{1718705420411056, 234908883556509, 2233514472574048, 2117202627021982, 765476049583133}"
 
+set_option maxRecDepth 100000 in
 /-- The package-level declarations, parsed by the `go` grammar. -/
 def edwards25519FieldLinkDecls : List Go.Surface.SStmt :=
   fromExternal go "const maskLow51Bits uint64 = (1 << 51) - 1; feZero := &Element{0, 0, 0, 0, 0}; feOne := &Element{1, 0, 0, 0, 0}; sqrtM1 := &Element{1718705420411056, 234908883556509, 2233514472574048, 2117202627021982, 765476049583133}"

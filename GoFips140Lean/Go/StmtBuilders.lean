@@ -508,9 +508,32 @@ instance (n : Bool) : ToArgs (Targets n) := ⟨⟩
 class ArgsJoin (α β : Type) (γ : outParam Type) where
   join : α → β → γ
 
+/-- `xs ++ ys`, written with the recursor, for the comma joins below. The
+    comma associates to the left, so a list of `n` items is `n - 1` nested
+    appends, and reducing it costs a number of append steps quadratic in
+    `n`. With `List.append`, a structurally recursive definition, each step
+    goes through its course-of-values recursion (`List.brecOn`); with the
+    recursor directly each step is one `List.rec` iota step. Measured: ten
+    left-nested lists of 256 items reduced by `decide +kernel`, 9.7 s and
+    3.19 GB with `List.append`, 2.9 s and 1.14 GB with this. It is what
+    lets the kernel read AES's eleven package tables (2,576 elements)
+    within budget. The compiler cannot compile the recursor, so the
+    definition is `noncomputable`, and `appendK_eq_append` (`@[csimp]`)
+    makes compiled code call `List.append` in its place: proved equal, so
+    nothing is trusted. -/
+noncomputable def appendK.{u} {α : Type u} (xs ys : List α) : List α :=
+  List.rec ys (fun h _ r => h :: r) xs
+
+/-- `appendK` is `List.append`; the compiler uses `List.append` for it. -/
+@[csimp] theorem appendK_eq_append : @appendK = @List.append := by
+  funext α xs ys
+  induction xs with
+  | nil => rfl
+  | cons h t ih => simp only [appendK] at *; rw [ih]; rfl
+
 /-- The argument- and target-list joins: the items of `a`, then those of `b`. -/
 def joinItems {α β : Type} [ArgItems α] [ArgItems β] (a : α) (b : β) : List SExpr :=
-  ArgItems.items a ++ ArgItems.items b
+  appendK (ArgItems.items a) (ArgItems.items b)
 
 instance : ArgsJoin SExpr SExpr (List SExpr) := ⟨joinItems⟩
 instance : ArgsJoin (List SExpr) SExpr (List SExpr) := ⟨joinItems⟩
@@ -663,7 +686,7 @@ instance : ToArgs Elems := ⟨⟩
 
 /-- The element joins: the elements of `a`, then those of `b`. -/
 def joinElems {α β : Type} [ElemItems α] [ElemItems β] (a : α) (b : β) : Elems :=
-  ⟨ElemItems.elems a ++ ElemItems.elems b⟩
+  ⟨appendK (ElemItems.elems a) (ElemItems.elems b)⟩
 
 instance : ArgsJoin SExpr KeyedElem Elems := ⟨joinElems⟩
 instance : ArgsJoin SExpr Elided Elems := ⟨joinElems⟩

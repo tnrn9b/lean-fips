@@ -2757,6 +2757,9 @@ THEOREMS=(
   "Go.Gate.P521PointAny.pcSelect"
   "Go.Gate.P521PointAny.p521PointStubs_sound"
   "Go.Gate.P521PointAny.p521AllStubs_sound"
+  # The comma joins' append (Go/StmtBuilders.lean) is `List.append`: the
+  # `@[csimp]` lemma by which compiled code calls `List.append` in its place.
+  "Go.Surface.appendK_eq_append"
 )
 
 # ---------------------------------------------------------------------------

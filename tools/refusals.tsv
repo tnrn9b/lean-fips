@@ -1,8 +1,5 @@
-fips140/aes/aes.go	-	EncryptBlockInternal	exprStmt	expression statement
-fips140/aes/aes.go	blockExpanded	roundKeysSize	sel	selector .rounds
-fips140/aes/aes_noasm.go	-	decryptBlock	exprStmt	expression statement
-fips140/aes/aes_noasm.go	-	encryptBlock	exprStmt	expression statement
-fips140/aes/aes_noasm.go	-	newBlock	exprStmt	expression statement
+fips140/aes/aes.go	Block	Decrypt	exprStmt	expression statement
+fips140/aes/aes.go	Block	Encrypt	exprStmt	expression statement
 fips140/aes/cbc.go	-	NewCBCDecrypter	addrOf	address-of
 fips140/aes/cbc.go	-	NewCBCEncrypter	addrOf	address-of
 fips140/aes/cbc_noasm.go	-	cryptBlocksDec	exprStmt	expression statement

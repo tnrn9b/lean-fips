@@ -934,9 +934,10 @@ PROG_DECLS_SECTION = '''
   (`lo, hi uint64`) is written as one field per name (`lo uint64; hi
   uint64`), the same type by the Go specification (`split_field_names`).
   `<pkg>TypesSrc` holds every top-level `type` declaration
-  of the pinned files that have whole functions, in file order (the
+  of the pinned files that have whole functions, or link functions not
+  linked with another package, in file order (the
   provenance list above) and source order, joined with `; `; the package's
-  other files declare types no whole function uses. Every file has the
+  other files declare types no such function uses. Every file has the
   package clause in `<pkg>PackageSrc`.
 
   `<pkg>DeclsSrc` holds the package-level `const` and `var` declarations
@@ -1284,8 +1285,10 @@ PROG_SECTION = '''
 # lowering follows a selector through a field of a declared struct type
 # (`d.h[0]` on `d *Digest`). The edwards25519 and nistec point sets get theirs
 # in their `link_with` sections; the other program packages need none, and
-# their tables are unchanged. Adding to this set must be a deliberate edit.
-TYPED_PKGS = frozenset({"sha512"})
+# their tables are unchanged. aes needs them for the promoted field
+# `&c.blockExpanded` on `c *Block` and for `c.rounds` on `c *blockExpanded`.
+# Adding to this set must be a deliberate edit.
+TYPED_PKGS = frozenset({"sha512", "aes"})
 
 
 def emit_prog_fns(group, pre, wholes):
@@ -2197,6 +2200,9 @@ def emit_link_fns(group):
     out.append("  " + lean_str("; ".join(decls)))
     out.append("")
     if decls:
+        # Elaborating the parsed declarations recurses through them; aes's
+        # eleven tables (2,576 elements) exceed the default limit (measured).
+        out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
         out.append("/-- The package-level declarations, parsed by the `go` grammar. -/")
         out.append("def %sLinkDecls : List Go.Surface.SStmt :=" % pre)
         out.append("  fromExternal go " + lean_str("; ".join(decls)))
@@ -3110,6 +3116,28 @@ SCOPE_HASH_PATH = frozenset(
     | {"fips140/sha512/sha512block.go\t-\tblockGeneric"})
 
 
+# The functions of the AES block cipher path (docs/design/specs/
+# 2026-11-06-phase2-aes-design.md, decision 2) outside the Phase 1 set, in
+# the set file's format: the constructor `New` with `newOutlined` and
+# `newBlockExpanded`, and the generic cipher and key schedule
+# `encryptBlockGeneric`, `decryptBlockGeneric` and `expandKeyGeneric`. Each
+# is accepted only when it is whole. `New`, the entry point, is called by no
+# function of the set. Adding to this set must be a deliberate edit.
+SCOPE_AES_PATH = frozenset(
+    {"fips140/aes/aes.go\t-\t%s" % f for f in ("New", "newOutlined", "newBlockExpanded")}
+    | {"fips140/aes/aes_generic.go\t-\t%s" % f
+       for f in ("encryptBlockGeneric", "decryptBlockGeneric", "expandKeyGeneric")})
+
+# The methods of the AES package outside the Phase 1 set that the manifest
+# lists only to record why they are not translated (decision 4 of the same
+# spec): `Block.Encrypt` and `Block.Decrypt`, which call
+# `fips140.RecordNonApproved` and `alias.InexactOverlap`. Each is accepted
+# only when it is not whole, not translated and has a line in
+# tools/refusals.tsv. Adding to this set must be a deliberate edit.
+SCOPE_AES_REFUSED = frozenset(
+    {"fips140/aes/aes.go\tBlock\t%s" % m for m in ("Encrypt", "Decrypt")})
+
+
 def refused_keys():
     """The (file, receiver, name) keys of tools/refusals.tsv."""
     try:
@@ -3157,7 +3185,8 @@ def called_in_set(pf, fn, files, want_set, callees=None, seen=()):
 
 
 def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
-                deferred=SCOPE_DEFERRED_CALLEES, hash_path=SCOPE_HASH_PATH):
+                deferred=SCOPE_DEFERRED_CALLEES, hash_path=SCOPE_HASH_PATH,
+                aes_path=SCOPE_AES_PATH, aes_refused=SCOPE_AES_REFUSED):
     """`--check-scope SET`: the manifest's functions must be exactly the set.
 
     A manifest function outside the set is accepted only when its key
@@ -3168,7 +3197,10 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
     whole or has a refusal line. So is a function named in `deferred`
     (`SCOPE_DEFERRED_CALLEES`) that is not whole, has a refusal line or is
     translated, and is so called. So is a whole function named in
-    `hash_path` (`SCOPE_HASH_PATH`, the SHA-384/512 hashing path). So is every
+    `hash_path` (`SCOPE_HASH_PATH`, the SHA-384/512 hashing path), or in
+    `aes_path` (`SCOPE_AES_PATH`, the AES block cipher path). So is a
+    function named in `aes_refused` (`SCOPE_AES_REFUSED`) that is neither
+    whole nor translated and has a refusal line. So is every
     function of a standard-library file
     outside fips140 (`std` in the manifest: math/bits), which the
     inventory's set cannot hold. The check fails closed for everything else: any other
@@ -3212,6 +3244,16 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
         if line in hash_path and pf.out is not None and is_whole(pf, fn):
             print("normalize-go: --check-scope: note: %s is outside the set but whole, a "
                   "function of the SHA-384/512 hashing path" % line.replace("\t", " "))
+            continue
+        if line in aes_path and pf.out is not None and is_whole(pf, fn):
+            print("normalize-go: --check-scope: note: %s is outside the set but whole, a "
+                  "function of the AES block cipher path" % line.replace("\t", " "))
+            continue
+        if line in aes_refused and pf.out is not None and not is_whole(pf, fn) \
+                and not pf.translates(fn) \
+                and (pf.set_path, fn.receiver, fn.name) in refused_keys():
+            print("normalize-go: --check-scope: note: %s is outside the set, listed only "
+                  "for its line in tools/refusals.tsv" % line.replace("\t", " "))
             continue
         if line in deferred and pf.out is not None and not is_whole(pf, fn) \
                 and ((pf.set_path, fn.receiver, fn.name) in refused_keys() or pf.translates(fn)) \
@@ -3632,12 +3674,17 @@ def package_decls(group, root):
     """(package clause, [type declaration], [file path]) for one package's
     pinned files (`group`, a list of (pf, records)), files in manifest order.
     Every file must have the same package clause. For a program package
-    (`is_prog_package`) only the files with a `whole` list are read: the
-    others hold types (points, tables) that no whole function uses and that
-    the type table cannot resolve (another package's types)."""
+    (`is_prog_package`) only the files with a `whole` list, or a `link` list
+    without `link_with`, are read: the others hold types (points, tables)
+    that no such function uses and that the type table cannot resolve
+    (another package's types). A file linked `link_with` another package
+    has its types read in its link section instead (`link_own_types`).
+    aes's `block` is declared in aes_noasm.go, whose functions are link
+    functions only."""
     clauses, types, paths = [], [], []
     if is_prog_package(group):
-        group = [(pf, rs) for pf, rs in group if pf.whole is not None]
+        group = [(pf, rs) for pf, rs in group
+                 if pf.whole is not None or (pf.link is not None and not pf.link_with)]
     for pf, _records in group:
         text = read_pinned(pf, root)
         clauses.append(extract_package(text, pf.path))
@@ -4752,9 +4799,10 @@ def selftest_manifest(failures, expect):
     expect("selftest_manifest_roundtrip: function count (the Phase 1 set, the Phase 0 "
            "derivation, the accepted callees, checkInitialized among them, the seven "
            "deferred nistec callees, sha512's RotateLeft64 and BEPutUint64, the five "
-           "functions of sha512's hashing path outside the set, and aes's BEUint32 and "
-           "BEPutUint32)",
-           sum(len(pf.functions) for pf in files), 356)
+           "functions of sha512's hashing path outside the set, aes's BEUint32 and "
+           "BEPutUint32, the six functions of the AES block cipher path outside the set, and "
+           "Block.Encrypt and Block.Decrypt, listed for their refusal lines)",
+           sum(len(pf.functions) for pf in files), 364)
     expect("selftest_manifest_roundtrip: functions",
            [f.name for f in files[0].functions],
            ["ConstantTimeCompare", "ConstantTimeSelect", "ConstantTimeByteEq",
@@ -4820,7 +4868,29 @@ def selftest_manifest(failures, expect):
                                     [p for p in files if p.out is not None]], ROOT))
     fr_pkgs = [e for e in fr if "fragment" not in e]
     fr = [e for e in fr if "fragment" in e]
-    expect("selftest_fragments: one entry per function", len(fr), 356)
+    expect("selftest_fragments: one entry per function", len(fr), 364)
+    # The aes package entry is checked on its own here; the expectations
+    # below index the other packages' entries, which it precedes.
+    expect("selftest_fragments: the package entries, aes first",
+           [e["name"] for e in fr_pkgs],
+           ["aes", "edwards25519", "edwards25519#link", "edwards25519/field", "nistec",
+            "nistec/fiat", "sha512"])
+    fr_aes, fr_pkgs = fr_pkgs[0], fr_pkgs[1:]
+    expect("selftest_fragments: aes's type declarations from its files with whole or link "
+           "functions (block from aes_noasm.go), its declarations from every file (the "
+           "tables from const.go), and its fifteen whole and link functions",
+           (sorted(fr_aes), [os.path.basename(p) for p in fr_aes["declfiles"]],
+            [os.path.basename(p) for p in fr_aes["varfiles"]], fr_aes["package"],
+            fr_aes["decls"].count("type "), "type block struct { blockExpanded }" in fr_aes["decls"],
+            len(fr_aes["vars"].split("; ")),
+            [d.split(" ")[0] for d in fr_aes["vars"].split("; ")][7:],
+            len(fr_aes["varusers"]), "aes.Block.Encrypt" in fr_aes["varusers"]),
+           (["declfiles", "decls", "name", "package", "varfiles", "vars", "varusers"],
+            ["aes.go", "aes_generic.go", "aes_noasm.go"],
+            ["aes.go", "aes_generic.go", "const.go", "aes_noasm.go", "cbc.go", "cbc_noasm.go",
+             "ctr.go"], "package aes", 4, True, 18,
+            ["powx", "sbox0", "sbox1", "te0", "te1", "te2", "te3", "td0", "td1", "td2", "td3"],
+            15, False))
     expect("selftest_fragments: keys", sorted(fr[0]),
            ["fragment", "name", "original", "rewrites", "sigfile", "signature", "sigsrc"])
     fiat_add = [e for e in fr if e["name"] == "nistec/fiat.P256Element.Add"]
@@ -4834,12 +4904,12 @@ def selftest_manifest(failures, expect):
            (len([e for e in fr if "sigsrc" in e]),
             all(e["name"].startswith(("nistec/fiat.", "math/bits.", "edwards25519/field.",
                                       "edwards25519.", "subtle.", "internal/byteorder.",
-                                      "nistec.", "sha512."))
+                                      "nistec.", "sha512.", "aes."))
                 for e in fr if "sigsrc" in e),
             [e["name"] for e in fr if e["name"].startswith("edwards25519/field.Element.")
              and "sigsrc" not in e],
             [e["name"] for e in fr if e["name"].startswith("nistec.") and "sigsrc" not in e]),
-           (92 + 31 + 18 + 2 + 4 + 26 + 6 + 43 + 12, True, [],
+           (92 + 31 + 18 + 2 + 4 + 26 + 6 + 43 + 12 + 15, True, [],
             ["nistec.boothW5", "nistec.boothW6"]))
     expect("selftest_fragments: a nistec head with its qualified types written away, and the "
            "qualifier the entry carries for go-oracle's reading of the pinned head",
@@ -4855,7 +4925,8 @@ def selftest_manifest(failures, expect):
            [e["sigsrc"] for e in fr if e["name"] == "math/bits.Add64"],
            ["func Add64(x, y, carry uint64) (sum, carryOut uint64)"])
     expect("selftest_fragments: one package entry per declaration package, after the functions; "
-           "a program package's type declarations from its files with whole functions",
+           "a program package's type declarations from its files with whole functions or link "
+           "functions not linked `link_with` (sha512's three files)",
            [(e["name"], sorted(e), len(e["declfiles"]), e["package"]) for e in fr_pkgs],
            [("edwards25519", ["declfiles", "decls", "name", "package", "varfiles", "varusers"],
              2, "package edwards25519"),
@@ -4867,7 +4938,7 @@ def selftest_manifest(failures, expect):
              "package nistec"),
             ("nistec/fiat", ["declfiles", "decls", "name", "package"], 8, "package fiat"),
             ("sha512", ["declfiles", "decls", "name", "package", "varfiles", "vars", "varusers"],
-             1, "package sha512")])
+             3, "package sha512")])
     expect("selftest_fragments: each package's type declarations",
            [e["decls"].count("type ") for e in fr_pkgs], [5, 9, 2, 11, 24, 1])
     expect("selftest_fragments: the nistec point types, `fiat.` written away",
@@ -5364,6 +5435,21 @@ def selftest_manifest(failures, expect):
             sum("note: %s is outside the set but whole, a function of the SHA-384/512 hashing "
                 "path" % k.replace("\t", " ") in scope_files(files)[1] for k in SCOPE_HASH_PATH)),
            (5, 5))
+    expect("selftest_scope_aes_path: the six functions of the AES path outside the set and the "
+           "two methods listed for their refusal lines, each noted",
+           (len(SCOPE_AES_PATH),
+            sum("note: %s is outside the set but whole, a function of the AES block cipher "
+                "path" % k.replace("\t", " ") in scope_files(files)[1] for k in SCOPE_AES_PATH),
+            len(SCOPE_AES_REFUSED),
+            sum("note: %s is outside the set, listed only for its line in tools/refusals.tsv"
+                % k.replace("\t", " ") in scope_files(files)[1] for k in SCOPE_AES_REFUSED)),
+           (6, 6, 2, 2))
+    # Without the sets, each of the eight is a difference, so the check fails closed.
+    st, msg = scope_files(files, aes_path=frozenset(), aes_refused=frozenset())
+    expect("selftest_scope_aes_path: without SCOPE_AES_PATH and SCOPE_AES_REFUSED the eight "
+           "are differences",
+           (st, sum("in the manifest but not in the set: %s" % k.replace("\t", " ") in msg
+                    for k in SCOPE_AES_PATH | SCOPE_AES_REFUSED)), (1, 8))
     expect("selftest_mutate_fragment: drops the first simple statement",
            mutate_fragment("a := 1;\nb := 2;\nreturn a"), ("b := 2;\nreturn a", "a := 1;"))
     expect("selftest_mutate_fragment: not a block opener or a split call",
@@ -5392,7 +5478,7 @@ def selftest_manifest(failures, expect):
             [("ConstantTimeCompare", "compare"), ("ConstantTimeSelect", "select"),
              ("ConstantTimeByteEq", "byteEq"), ("ConstantTimeEq", "eq"),
              ("ConstantTimeCopy", "copy"), ("ConstantTimeLessOrEq", "lessOrEq")]])
-    expect("selftest_ast_table: one entry per manifest function", len(entries), 356)
+    expect("selftest_ast_table: one entry per manifest function", len(entries), 364)
     expect("selftest_ast_table: a method, package-qualified",
            '("nistec/fiat.P256Element.Add", Go.Phase1.NistecFiat.Src.p256ElementAddSurface)'
            in entries, True)
@@ -5403,9 +5489,10 @@ def selftest_manifest(failures, expect):
            "(6 field, 2 subtle, 4 byteorder; the fiat ones and RotateLeft64 are among its 92), "
            "and per function "
            "of the point file (25 targets and checkInitialized) and of the table file (6), "
-           "and per nistec function (45) but boothW5 and boothW6 (SIG_DEFERRED)",
+           "and per nistec function (45) but boothW5 and boothW6 (SIG_DEFERRED), "
+           "and per whole or link aes function (15)",
            len([l for l in table.splitlines() if l.endswith("Sig)")]),
-           92 + 31 + 18 + 2 + 4 + 26 + 6 + 43 + 12)
+           92 + 31 + 18 + 2 + 4 + 26 + 6 + 43 + 12 + 15)
     expect("selftest_ast_table: the table file's type declarations are the link files' own, "
            "with no entry of their own",
            ('("edwards25519#link", Go.Phase1.Edwards25519.Src.edwards25519LinkOwnTypes)' in table,
