@@ -119,6 +119,7 @@ import GoFips140Lean.Compose.LoopFold
 import GoFips140Lean.Compose.Slices
 import GoFips140Lean.Compose.StateForm
 import GoFips140Lean.Gate.AesBody
+import GoFips140Lean.Gate.AesWords
 import GoFips140Lean.Gate.Sha512Put
 import GoFips140Lean.Gate.Sha512Body
 import GoFips140Lean.Gate.Sha512Kernel
