@@ -768,6 +768,34 @@ THEOREMS=(
   "Go.Compose.evalStmts_of_fallthrough"
   "Go.Compose.copyTo_none_eq"
   "Go.Compose.copyTo_some_eq"
+  # Statement lemmas over a state in normal form (Compose/StateForm.lean): the
+  # state as `mkSt env store frames heap globals`, and each statement lemma
+  # restated to start from and return a `mkSt`, so that a chain of them keeps
+  # the goal flat; a package variable bound by `define`; a binary operation on
+  # two non-constant operands or a constant right operand; an element of a
+  # package table through a heap pointer; `nth?` of a mapped list; an `int`
+  # sum as a count.
+  "Go.Compose.mkSt_eta"
+  "Go.Compose.define_global_eq"
+  "Go.Compose.define_global_S"
+  "Go.Compose.define_val_S"
+  "Go.Compose.assign_S"
+  "Go.Compose.compound_S"
+  "Go.Compose.varDecl_S"
+  "Go.Compose.store_S"
+  "Go.Compose.storeN_S"
+  "Go.Compose.call_S"
+  "Go.Compose.callTo_fresh_S"
+  "Go.Compose.ifElse_true_S"
+  "Go.Compose.ifElse_false_S"
+  "Go.Compose.ret_S"
+  "Go.Compose.define_newObj_S"
+  "Go.Compose.invoke_S"
+  "Go.Compose.evalExpr_bin_plain"
+  "Go.Compose.evalExpr_bin_litr"
+  "Go.Compose.evalExpr_load_deref_idx"
+  "Go.Compose.nth?_map_getD"
+  "Go.Compose.countOf_i64_add"
   # byteorder.BEPutUint64 at any offset and length (Gate/Sha512Put.lean): the
   # translation pinned as a literal and found under its qualified name in the
   # hashing path's program; on any heap slice of eight bytes or more of a byte
