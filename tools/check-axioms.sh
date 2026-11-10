@@ -2788,6 +2788,12 @@ THEOREMS=(
   # The comma joins' append (Go/StmtBuilders.lean) is `List.append`: the
   # `@[csimp]` lemma by which compiled code calls `List.append` in its place.
   "Go.Surface.appendK_eq_append"
+  # The AES reference (Spec/AESSbox.lean): the S-box and its inverse undo each other.
+  "Go.Spec.AES.invSbox_sbox_all"
+  "Go.Spec.AES.sbox_invSbox_all"
+  "Go.Spec.AES.byte_cases"
+  "Go.Spec.AES.invSbox_sbox"
+  "Go.Spec.AES.sbox_invSbox"
 )
 
 # ---------------------------------------------------------------------------
