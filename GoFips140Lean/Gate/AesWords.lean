@@ -105,13 +105,17 @@ def decLastRef (k s : W4) : W4 :=
   ⟨lastQ sbox1n k.s0 s.s0 s.s3 s.s2 s.s1, lastQ sbox1n k.s1 s.s1 s.s0 s.s3 s.s2,
    lastQ sbox1n k.s2 s.s2 s.s1 s.s0 s.s3, lastQ sbox1n k.s3 s.s3 s.s2 s.s1 s.s0⟩
 
-/-- Encryption in Go's shape over the round-key words `ks`. -/
+/-- Encryption in Go's shape over the round-key words `ks`. It agrees with Go's
+    `encryptBlockGeneric` only when `2 ≤ Nr`: Go's last round reads `t0`..`t3`, which hold the
+    state only after at least one middle round. -/
 def encRef (Nr : Nat) (ks : List UInt32) (bs : List UInt8) : List UInt8 :=
   storeSt (encLastRef (keyAt ks (4 * Nr))
     ((List.range (Nr - 1)).foldl (fun s r => encRoundRef (keyAt ks (4 * (r + 1))) s)
       (xor4 (loadSt bs) (keyAt ks 0))))
 
-/-- Decryption in Go's shape over the round-key words `ks`. -/
+/-- Decryption in Go's shape over the round-key words `ks`. It agrees with Go's
+    `decryptBlockGeneric` only when `2 ≤ Nr`: Go's last round reads `t0`..`t3`, which hold the
+    state only after at least one middle round. -/
 def decRef (Nr : Nat) (ks : List UInt32) (bs : List UInt8) : List UInt8 :=
   storeSt (decLastRef (keyAt ks (4 * Nr))
     ((List.range (Nr - 1)).foldl (fun s r => decRoundRef (keyAt ks (4 * (r + 1))) s)
@@ -126,7 +130,7 @@ def revKeys (Nr : Nat) (dw : List Word) : List Word :=
 /-! ## Concrete checks -/
 
 /-- Hex digits to bytes, for the checks below. -/
-def hexB (s : String) : List UInt8 :=
+private def hexB (s : String) : List UInt8 :=
   let v (c : Char) : Nat := if c.toNat ≥ 97 then c.toNat - 87 else c.toNat - 48
   let rec go : List Char → List UInt8
     | a :: b :: r => (16 * v a + v b).toUInt8 :: go r
@@ -134,10 +138,10 @@ def hexB (s : String) : List UInt8 :=
   go s.toList
 
 /-- A state of sixteen distinct bytes. -/
-def tS : St := St.ofBytes (hexB "0123456789abcdeffedcba9876543210")
+private def tS : St := St.ofBytes (hexB "0123456789abcdeffedcba9876543210")
 /-- A key state of sixteen other distinct bytes. -/
-def tK : St := St.ofBytes (hexB "1f2e3d4c5b6a79880817263544536271")
-def tW : Word := ⟨0x3a, 0xc5, 0x07, 0xf1⟩
+private def tK : St := St.ofBytes (hexB "1f2e3d4c5b6a79880817263544536271")
+private def tW : Word := ⟨0x3a, 0xc5, 0x07, 0xf1⟩
 
 #guard packW tW ^^^ packW tK.c1 == packW (tW.xor tK.c1)
 #guard u32_to_u8 (packW tW >>> 24) == tW.b0
@@ -165,9 +169,9 @@ def tW : Word := ⟨0x3a, 0xc5, 0x07, 0xf1⟩
   (Spec.AES.invShiftRows (Spec.AES.invSubBytes tS)) tK)
 
 -- FIPS 197 C.1.
-def c1Key : List UInt8 := hexB "000102030405060708090a0b0c0d0e0f"
-def c1Pt : List UInt8 := hexB "00112233445566778899aabbccddeeff"
-def c1Ct : List UInt8 := hexB "69c4e0d86a7b0430d8cdb78070b4c55a"
+private def c1Key : List UInt8 := hexB "000102030405060708090a0b0c0d0e0f"
+private def c1Pt : List UInt8 := hexB "00112233445566778899aabbccddeeff"
+private def c1Ct : List UInt8 := hexB "69c4e0d86a7b0430d8cdb78070b4c55a"
 
 #guard (List.range 11).all fun r =>
   keyAt ((Spec.AES.keyExpansion 4 10 c1Key).map packW ++ List.replicate 16 0) (4 * r) ==
@@ -187,99 +191,142 @@ def c1Ct : List UInt8 := hexB "69c4e0d86a7b0430d8cdb78070b4c55a"
     List.replicate 16 0) c1Ct ==
   c1Pt
 
+-- FIPS 197 C.2 (Nk = 6, Nr = 12) and C.3 (Nk = 8, Nr = 14), same plaintext.
+private def c2Key : List UInt8 := hexB "000102030405060708090a0b0c0d0e0f1011121314151617"
+private def c2Ct : List UInt8 := hexB "dda97ca4864cdfe06eaf70a0ec0d7191"
+private def c3Key : List UInt8 :=
+  hexB "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+private def c3Ct : List UInt8 := hexB "8ea2b7ca516745bfeafc49904b496089"
+
+#guard (List.range 13).all fun r =>
+  keyAt ((Spec.AES.keyExpansion 6 12 c2Key).map packW ++ List.replicate 16 0) (4 * r) ==
+    packSt (Spec.AES.roundKey (Spec.AES.keyExpansion 6 12 c2Key) r)
+#guard (List.range 13).all fun j =>
+  keyAt ((revKeys 12 (Spec.AES.keyExpansionEIC 6 12 c2Key)).map packW ++ List.replicate 16 0)
+      (4 * j) ==
+    packSt (Spec.AES.roundKey (Spec.AES.keyExpansionEIC 6 12 c2Key) (12 - j))
+#guard encRef 12 ((Spec.AES.keyExpansion 6 12 c2Key).map packW ++ List.replicate 16 0) c1Pt ==
+  Spec.AES.cipher 12 (Spec.AES.keyExpansion 6 12 c2Key) c1Pt
+#guard encRef 12 ((Spec.AES.keyExpansion 6 12 c2Key).map packW ++ List.replicate 16 0) c1Pt ==
+  c2Ct
+#guard decRef 12 ((revKeys 12 (Spec.AES.keyExpansionEIC 6 12 c2Key)).map packW ++
+    List.replicate 16 0) c2Ct ==
+  Spec.AES.eqInvCipher 12 (Spec.AES.keyExpansionEIC 6 12 c2Key) c2Ct
+#guard decRef 12 ((revKeys 12 (Spec.AES.keyExpansionEIC 6 12 c2Key)).map packW ++
+    List.replicate 16 0) c2Ct ==
+  c1Pt
+
+#guard (List.range 15).all fun r =>
+  keyAt ((Spec.AES.keyExpansion 8 14 c3Key).map packW ++ List.replicate 16 0) (4 * r) ==
+    packSt (Spec.AES.roundKey (Spec.AES.keyExpansion 8 14 c3Key) r)
+#guard (List.range 15).all fun j =>
+  keyAt ((revKeys 14 (Spec.AES.keyExpansionEIC 8 14 c3Key)).map packW ++ List.replicate 16 0)
+      (4 * j) ==
+    packSt (Spec.AES.roundKey (Spec.AES.keyExpansionEIC 8 14 c3Key) (14 - j))
+#guard encRef 14 ((Spec.AES.keyExpansion 8 14 c3Key).map packW ++ List.replicate 16 0) c1Pt ==
+  Spec.AES.cipher 14 (Spec.AES.keyExpansion 8 14 c3Key) c1Pt
+#guard encRef 14 ((Spec.AES.keyExpansion 8 14 c3Key).map packW ++ List.replicate 16 0) c1Pt ==
+  c3Ct
+#guard decRef 14 ((revKeys 14 (Spec.AES.keyExpansionEIC 8 14 c3Key)).map packW ++
+    List.replicate 16 0) c3Ct ==
+  Spec.AES.eqInvCipher 14 (Spec.AES.keyExpansionEIC 8 14 c3Key) c3Ct
+#guard decRef 14 ((revKeys 14 (Spec.AES.keyExpansionEIC 8 14 c3Key)).map packW ++
+    List.replicate 16 0) c3Ct ==
+  c1Pt
+
 /-! ## Single-byte facts
 
 Each is a finite check over the 256 bytes (`(List.range 256).all …`, read at
 `b.toNat` for a free byte `b`), preceded by a `#guard` of the same claim. -/
 
 /-- A check over the 256 bytes read at a free byte. -/
-theorem all_bytes (p : UInt8 → Bool) (h : ((List.range 256).all fun n => p n.toUInt8) = true)
+theorem aesW_all_bytes (p : UInt8 → Bool) (h : ((List.range 256).all fun n => p n.toUInt8) = true)
     (b : UInt8) : p b = true := by
   have := List.all_eq_true.mp h b.toNat (List.mem_range.mpr (by have := b.toNat_lt; omega))
   rwa [show b.toNat.toUInt8 = b from by simp] at this
 
 /-- Each shifted byte lies in its own byte of the word. -/
-def masksP (b : UInt8) : Bool :=
+def aesW_masksP (b : UInt8) : Bool :=
   (b.toUInt32 <<< 24 &&& (0xff000000 : UInt32)) == b.toUInt32 <<< 24 &&
   (b.toUInt32 <<< 16 &&& (0x00ff0000 : UInt32)) == b.toUInt32 <<< 16 &&
   (b.toUInt32 <<< 8 &&& (0x0000ff00 : UInt32)) == b.toUInt32 <<< 8 &&
   (b.toUInt32 &&& (0x000000ff : UInt32)) == b.toUInt32
 
 /-- The byte read by `>>> 24` from each shifted byte. -/
-def shr24P (b : UInt8) : Bool :=
+def aesW_shr24P (b : UInt8) : Bool :=
   (b.toUInt32 <<< 24 >>> 24).toUInt8 == b && (b.toUInt32 <<< 16 >>> 24).toUInt8 == 0 &&
   (b.toUInt32 <<< 8 >>> 24).toUInt8 == 0 && (b.toUInt32 >>> 24).toUInt8 == 0
 
 /-- The byte read by `>>> 16` from each shifted byte. -/
-def shr16P (b : UInt8) : Bool :=
+def aesW_shr16P (b : UInt8) : Bool :=
   (b.toUInt32 <<< 24 >>> 16).toUInt8 == 0 && (b.toUInt32 <<< 16 >>> 16).toUInt8 == b &&
   (b.toUInt32 <<< 8 >>> 16).toUInt8 == 0 && (b.toUInt32 >>> 16).toUInt8 == 0
 
 /-- The byte read by `>>> 8` from each shifted byte. -/
-def shr8P (b : UInt8) : Bool :=
+def aesW_shr8P (b : UInt8) : Bool :=
   (b.toUInt32 <<< 24 >>> 8).toUInt8 == 0 && (b.toUInt32 <<< 16 >>> 8).toUInt8 == 0 &&
   (b.toUInt32 <<< 8 >>> 8).toUInt8 == b && (b.toUInt32 >>> 8).toUInt8 == 0
 
 /-- The low byte of each shifted byte. -/
-def shr0P (b : UInt8) : Bool :=
+def aesW_shr0P (b : UInt8) : Bool :=
   (b.toUInt32 <<< 24).toUInt8 == 0 && (b.toUInt32 <<< 16).toUInt8 == 0 &&
   (b.toUInt32 <<< 8).toUInt8 == 0 && b.toUInt32.toUInt8 == b
 
-#guard (List.range 256).all fun n => masksP n.toUInt8
-theorem masks_all : ((List.range 256).all fun n => masksP n.toUInt8) = true := by
+#guard (List.range 256).all fun n => aesW_masksP n.toUInt8
+theorem aesW_masks_all : ((List.range 256).all fun n => aesW_masksP n.toUInt8) = true := by
   decide +kernel
 
-#guard (List.range 256).all fun n => shr24P n.toUInt8
-theorem shr24_all : ((List.range 256).all fun n => shr24P n.toUInt8) = true := by
+#guard (List.range 256).all fun n => aesW_shr24P n.toUInt8
+theorem aesW_shr24_all : ((List.range 256).all fun n => aesW_shr24P n.toUInt8) = true := by
   decide +kernel
 
-#guard (List.range 256).all fun n => shr16P n.toUInt8
-theorem shr16_all : ((List.range 256).all fun n => shr16P n.toUInt8) = true := by
+#guard (List.range 256).all fun n => aesW_shr16P n.toUInt8
+theorem aesW_shr16_all : ((List.range 256).all fun n => aesW_shr16P n.toUInt8) = true := by
   decide +kernel
 
-#guard (List.range 256).all fun n => shr8P n.toUInt8
-theorem shr8_all : ((List.range 256).all fun n => shr8P n.toUInt8) = true := by
+#guard (List.range 256).all fun n => aesW_shr8P n.toUInt8
+theorem aesW_shr8_all : ((List.range 256).all fun n => aesW_shr8P n.toUInt8) = true := by
   decide +kernel
 
-#guard (List.range 256).all fun n => shr0P n.toUInt8
-theorem shr0_all : ((List.range 256).all fun n => shr0P n.toUInt8) = true := by
+#guard (List.range 256).all fun n => aesW_shr0P n.toUInt8
+theorem aesW_shr0_all : ((List.range 256).all fun n => aesW_shr0P n.toUInt8) = true := by
   decide +kernel
 
-theorem masks (b : UInt8) :
+theorem aesW_masks (b : UInt8) :
     (b.toUInt32 <<< 24 &&& (0xff000000 : UInt32)) = b.toUInt32 <<< 24 ∧
     (b.toUInt32 <<< 16 &&& (0x00ff0000 : UInt32)) = b.toUInt32 <<< 16 ∧
     (b.toUInt32 <<< 8 &&& (0x0000ff00 : UInt32)) = b.toUInt32 <<< 8 ∧
     (b.toUInt32 &&& (0x000000ff : UInt32)) = b.toUInt32 := by
-  have h := all_bytes masksP masks_all b
-  simp only [masksP, Bool.and_eq_true, beq_iff_eq] at h
+  have h := aesW_all_bytes aesW_masksP aesW_masks_all b
+  simp only [aesW_masksP, Bool.and_eq_true, beq_iff_eq] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
-theorem shr24 (b : UInt8) :
+theorem aesW_shr24 (b : UInt8) :
     (b.toUInt32 <<< 24 >>> 24).toUInt8 = b ∧ (b.toUInt32 <<< 16 >>> 24).toUInt8 = 0 ∧
     (b.toUInt32 <<< 8 >>> 24).toUInt8 = 0 ∧ (b.toUInt32 >>> 24).toUInt8 = 0 := by
-  have h := all_bytes shr24P shr24_all b
-  simp only [shr24P, Bool.and_eq_true, beq_iff_eq] at h
+  have h := aesW_all_bytes aesW_shr24P aesW_shr24_all b
+  simp only [aesW_shr24P, Bool.and_eq_true, beq_iff_eq] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
-theorem shr16 (b : UInt8) :
+theorem aesW_shr16 (b : UInt8) :
     (b.toUInt32 <<< 24 >>> 16).toUInt8 = 0 ∧ (b.toUInt32 <<< 16 >>> 16).toUInt8 = b ∧
     (b.toUInt32 <<< 8 >>> 16).toUInt8 = 0 ∧ (b.toUInt32 >>> 16).toUInt8 = 0 := by
-  have h := all_bytes shr16P shr16_all b
-  simp only [shr16P, Bool.and_eq_true, beq_iff_eq] at h
+  have h := aesW_all_bytes aesW_shr16P aesW_shr16_all b
+  simp only [aesW_shr16P, Bool.and_eq_true, beq_iff_eq] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
-theorem shr8 (b : UInt8) :
+theorem aesW_shr8 (b : UInt8) :
     (b.toUInt32 <<< 24 >>> 8).toUInt8 = 0 ∧ (b.toUInt32 <<< 16 >>> 8).toUInt8 = 0 ∧
     (b.toUInt32 <<< 8 >>> 8).toUInt8 = b ∧ (b.toUInt32 >>> 8).toUInt8 = 0 := by
-  have h := all_bytes shr8P shr8_all b
-  simp only [shr8P, Bool.and_eq_true, beq_iff_eq] at h
+  have h := aesW_all_bytes aesW_shr8P aesW_shr8_all b
+  simp only [aesW_shr8P, Bool.and_eq_true, beq_iff_eq] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
-theorem shr0 (b : UInt8) :
+theorem aesW_shr0 (b : UInt8) :
     (b.toUInt32 <<< 24).toUInt8 = 0 ∧ (b.toUInt32 <<< 16).toUInt8 = 0 ∧
     (b.toUInt32 <<< 8).toUInt8 = 0 ∧ b.toUInt32.toUInt8 = b := by
-  have h := all_bytes shr0P shr0_all b
-  simp only [shr0P, Bool.and_eq_true, beq_iff_eq] at h
+  have h := aesW_all_bytes aesW_shr0P aesW_shr0_all b
+  simp only [aesW_shr0P, Bool.and_eq_true, beq_iff_eq] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
 /-! ## OR of disjoint words is XOR -/
@@ -316,7 +363,7 @@ theorem or4_eq_xor4 {x y z w : UInt32} (hxy : x &&& y = 0) (hxz : x &&& z = 0)
   simp only [BitVec.getLsbD_or, BitVec.getLsbD_xor]
   revert h1 h2 h3 h4 h5 h6
   cases x.toBitVec.getLsbD i <;> cases y.toBitVec.getLsbD i <;>
-    cases z.toBitVec.getLsbD i <;> cases w.toBitVec.getLsbD i <;> decide
+    cases z.toBitVec.getLsbD i <;> cases w.toBitVec.getLsbD i <;> simp
 
 #guard ((0xff000000 : UInt32) &&& 0x00ff0000) == 0 && ((0xff000000 : UInt32) &&& 0x0000ff00) == 0 &&
   ((0xff000000 : UInt32) &&& 0x000000ff) == 0 && ((0x00ff0000 : UInt32) &&& 0x0000ff00) == 0 &&
@@ -325,10 +372,10 @@ theorem or4_eq_xor4 {x y z w : UInt32} (hxy : x &&& y = 0) (hxz : x &&& z = 0)
 /-- A packed word is the XOR of its four shifted bytes. -/
 theorem packW_eq_xor (w : Word) : packW w =
     w.b0.toUInt32 <<< 24 ^^^ w.b1.toUInt32 <<< 16 ^^^ w.b2.toUInt32 <<< 8 ^^^ w.b3.toUInt32 := by
-  have m0 := masks w.b0
-  have m1 := masks w.b1
-  have m2 := masks w.b2
-  have m3 := masks w.b3
+  have m0 := aesW_masks w.b0
+  have m1 := aesW_masks w.b1
+  have m2 := aesW_masks w.b2
+  have m3 := aesW_masks w.b3
   unfold packW
   exact or4_eq_xor4 (and_zero_of_masks m0.1 m1.2.1 rfl) (and_zero_of_masks m0.1 m2.2.2.1 rfl)
     (and_zero_of_masks m0.1 m3.2.2.2 rfl) (and_zero_of_masks m1.2.1 m2.2.2.1 rfl)
@@ -363,24 +410,24 @@ theorem byte0_pack (w : Word) : u32_to_u8 (packW w >>> 24) = w.b0 := by
   unfold u32_to_u8
   rw [packW_eq_xor, UInt32.shiftRight_xor, UInt32.shiftRight_xor, UInt32.shiftRight_xor,
     UInt32.toUInt8_xor, UInt32.toUInt8_xor, UInt32.toUInt8_xor,
-    (shr24 w.b0).1, (shr24 w.b1).2.1, (shr24 w.b2).2.2.1, (shr24 w.b3).2.2.2,
+    (aesW_shr24 w.b0).1, (aesW_shr24 w.b1).2.1, (aesW_shr24 w.b2).2.2.1, (aesW_shr24 w.b3).2.2.2,
     UInt8.xor_zero, UInt8.xor_zero, UInt8.xor_zero]
 theorem byte1_pack (w : Word) : u32_to_u8 (packW w >>> 16) = w.b1 := by
   unfold u32_to_u8
   rw [packW_eq_xor, UInt32.shiftRight_xor, UInt32.shiftRight_xor, UInt32.shiftRight_xor,
     UInt32.toUInt8_xor, UInt32.toUInt8_xor, UInt32.toUInt8_xor,
-    (shr16 w.b0).1, (shr16 w.b1).2.1, (shr16 w.b2).2.2.1, (shr16 w.b3).2.2.2,
+    (aesW_shr16 w.b0).1, (aesW_shr16 w.b1).2.1, (aesW_shr16 w.b2).2.2.1, (aesW_shr16 w.b3).2.2.2,
     UInt8.xor_zero, UInt8.xor_zero, UInt8.zero_xor]
 theorem byte2_pack (w : Word) : u32_to_u8 (packW w >>> 8) = w.b2 := by
   unfold u32_to_u8
   rw [packW_eq_xor, UInt32.shiftRight_xor, UInt32.shiftRight_xor, UInt32.shiftRight_xor,
     UInt32.toUInt8_xor, UInt32.toUInt8_xor, UInt32.toUInt8_xor,
-    (shr8 w.b0).1, (shr8 w.b1).2.1, (shr8 w.b2).2.2.1, (shr8 w.b3).2.2.2,
+    (aesW_shr8 w.b0).1, (aesW_shr8 w.b1).2.1, (aesW_shr8 w.b2).2.2.1, (aesW_shr8 w.b3).2.2.2,
     UInt8.xor_zero, UInt8.zero_xor, UInt8.zero_xor]
 theorem byte3_pack (w : Word) : u32_to_u8 (packW w) = w.b3 := by
   unfold u32_to_u8
   rw [packW_eq_xor, UInt32.toUInt8_xor, UInt32.toUInt8_xor, UInt32.toUInt8_xor,
-    (shr0 w.b0).1, (shr0 w.b1).2.1, (shr0 w.b2).2.2.1, (shr0 w.b3).2.2.2,
+    (aesW_shr0 w.b0).1, (aesW_shr0 w.b1).2.1, (aesW_shr0 w.b2).2.2.1, (aesW_shr0 w.b3).2.2.2,
     UInt8.zero_xor, UInt8.zero_xor, UInt8.zero_xor]
 
 /-- `x &&& 255` as an index is the low byte. -/
