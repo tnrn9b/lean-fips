@@ -22,6 +22,10 @@
     constant right operand; an element of a package table read through a heap
     pointer (`evalExpr_load_deref_idx`); `nth?` of a mapped list; an `int`
     sum below `2^63` as a count.
+  * Struct fields through a heap pointer at any path (`.hptr cd q`): a
+    field, an element of an array field, a slice of one, the address two
+    fields along; `readRange` across a change of state and of a part of a
+    range read; the `int` operators on operands below 64 as a table.
 
   The lemmas take the environment as it is: inside a function body it is a
   literal list of names (the parameters, then each local in front), so
@@ -435,5 +439,256 @@ example : nth? ([10, 11, 12, 13].map GoValue.u32) 2 = some (.u32 ([10, 11, 12, 1
 #guard countOf (.i64 (Int64.ofNat 40 + Int64.ofNat 3)) == some 43
 example : countOf (.i64 (Int64.ofNat 40 + Int64.ofNat 3)) = some (40 + 3) :=
   countOf_i64_add 40 3 (by omega)
+
+/-! ## Struct fields through a heap pointer at any path
+
+  The field lemmas of Compose/Slices.lean take a pointer `.hptr cd []` to a
+  whole cell. A pointer to a struct nested inside a cell, `&c.block.x`,
+  carries a path: `.hptr cd q`. Here the same reads, at any `q`, with the
+  struct found by `readPath` of the heap (read as one array) at
+  `.idx cd :: q`. -/
+
+/-- A heap location is the path `.idx c :: p` into the heap read as one
+    array. -/
+theorem readLoc_heap_eq (st : State) (c : Nat) (p : List Step) :
+    readLoc st (.heap c p) = readPath (.arr st.heap) (.idx c :: p) := rfl
+
+/-- Reading further along a path below a value already read. -/
+theorem readPath_cell_append (h : List GoValue) (c : Nat) (q p : List Step) (v : GoValue)
+    (hc : readPath (.arr h) (.idx c :: q) = some v) :
+    readPath (.arr h) (.idx c :: (q ++ p)) = readPath v p := by
+  rw [← List.cons_append, readPath_append, hc]
+  rfl
+
+/-- A heap location below a value already read at `(c, q)`. -/
+theorem readLoc_at (st : State) (c : Nat) (q p : List Step) (v : GoValue)
+    (hc : readPath (.arr st.heap) (.idx c :: q) = some v) :
+    readLoc st (.heap c (q ++ p)) = readPath v p := by
+  rw [readLoc_heap_eq, readPath_cell_append _ _ _ _ _ hc]
+
+/-- `d.f` through a heap pointer to a struct at any path. -/
+theorem evalExpr_load_field_at (st : State) (d f : String) (cd : Nat) (q : List Step)
+    (fs : List (String × GoValue))
+    (hd : st.env.lookup d = some (.hptr cd q))
+    (hc : readPath (.arr st.heap) (.idx cd :: q) = some (.strct fs)) :
+    evalExpr st (.load (.fld (.deref (.var d)) f)) = fs.lookup f := by
+  have hl : readLoc st (.heap cd (q ++ [.fld f])) = fs.lookup f := by
+    rw [readLoc_at st cd q _ _ hc, readPath_strct]
+    cases fs.lookup f <;> rfl
+  simp only [evalExpr, resolvePlace, hd, Option.bind_eq_bind, Option.bind_some, Loc.push]
+  exact hl
+
+/-- `d.f[k]` through a heap pointer to a struct at any path, whose field `f`
+    is an array. -/
+theorem evalExpr_load_field_idx_at (st : State) (d f : String) (cd : Nat) (q : List Step)
+    (fs : List (String × GoValue)) (es : List GoValue) (k : GoExpr) (n : Nat)
+    (hd : st.env.lookup d = some (.hptr cd q))
+    (hc : readPath (.arr st.heap) (.idx cd :: q) = some (.strct fs))
+    (hf : fs.lookup f = some (.arr es)) (hk : natOperand k (evalExpr st k) = some n) :
+    evalExpr st (.load (.idx (.fld (.deref (.var d)) f) k)) = nth? es n := by
+  have hl : readLoc st (.heap cd (q ++ [.fld f] ++ [.idx n])) = nth? es n := by
+    rw [List.append_assoc, readLoc_at st cd q _ _ hc, List.singleton_append, readPath_strct, hf]
+    simp only [Option.bind_some, readPath_arr]
+    cases nth? es n <;> rfl
+  simp only [evalExpr, resolvePlace, hd, hk, Option.bind_eq_bind, Option.bind_some, Loc.push]
+  exact hl
+
+/-- `d.f[a:b]` through a heap pointer to a struct at any path, whose field
+    `f` is an array: a heap slice of the field's path. -/
+theorem evalExpr_slice_field_at (st : State) (d f : String) (cd : Nat) (q : List Step)
+    (fs : List (String × GoValue)) (xs : List GoValue) (lo hi : GoExpr) (a b : Nat)
+    (hd : st.env.lookup d = some (.hptr cd q))
+    (hc : readPath (.arr st.heap) (.idx cd :: q) = some (.strct fs))
+    (hx : fs.lookup f = some (.arr xs))
+    (ha : natOperand lo (evalExpr st lo) = some a) (hb : natOperand hi (evalExpr st hi) = some b)
+    (hab : a ≤ b) (hbx : b ≤ xs.length) :
+    evalExpr st (.slice (.addr (.fld (.deref (.var d)) f)) lo hi)
+      = some (.hslice cd (q ++ [.fld f]) a (b - a) (xs.length - a)) := by
+  have hl : readLoc st (.heap cd (q ++ [.fld f])) = some (.arr xs) := by
+    rw [readLoc_at st cd q _ _ hc, readPath_strct, hx]
+    rfl
+  simp [evalExpr, resolvePlace, hd, Loc.push, hl, Loc.toValue, ha, hb, sliceVal, hab, hbx]
+
+/-- `&d.f1.f2` through a heap pointer to a struct at any path: a heap
+    pointer two fields further along. -/
+theorem evalExpr_addr_fld2_at (st : State) (d f1 f2 : String) (cd : Nat) (q : List Step)
+    (fs1 fs2 : List (String × GoValue)) (v : GoValue)
+    (hd : st.env.lookup d = some (.hptr cd q))
+    (hc : readPath (.arr st.heap) (.idx cd :: q) = some (.strct fs1))
+    (h1 : fs1.lookup f1 = some (.strct fs2)) (h2 : fs2.lookup f2 = some v) :
+    evalExpr st (.addr (.fld (.fld (.deref (.var d)) f1) f2))
+      = some (.hptr cd (q ++ [.fld f1, .fld f2])) := by
+  have hl : readLoc st (.heap cd (q ++ [.fld f1, .fld f2])) = some v := by
+    rw [readLoc_at st cd q _ _ hc, readPath_strct, h1]
+    simp only [Option.bind_some, readPath_strct, h2]
+    rfl
+  simp [evalExpr, resolvePlace, hd, Loc.push, hl, Loc.toValue]
+
+/-! ## Heap ranges across a change of state -/
+
+/-- `readRange` depends on the heap only. -/
+theorem readRange_of_heap_eq (st st' : State) (h : st.heap = st'.heap) (c : Nat) (q : List Step)
+    (off n : Nat) : readRange st c q off n = readRange st' c q off n := by
+  simp only [readRange, readLoc, h]
+
+/-- `readRange` reads heap cell `c` and nothing else: it is kept by a write
+    to another cell and by the append of a fresh one. -/
+theorem readRange_cell (st st' : State) (c : Nat) (q : List Step) (off n : Nat)
+    (h : nth? st.heap c = nth? st'.heap c) :
+    readRange st c q off n = readRange st' c q off n := by
+  simp only [readRange, readLoc, h]
+
+/-- A part of a range that was read. -/
+theorem readRange_sub (st : State) (c : Nat) (q : List Step) (off len : Nat)
+    (es : List GoValue) (a n : Nat) (h : readRange st c q off len = some es)
+    (ha : a + n ≤ len) :
+    readRange st c q (off + a) n = some ((es.drop a).take n) := by
+  obtain ⟨v0, es0, hc, hr, hl, rfl⟩ := readRange_inv h
+  rw [readRange_eq st c q (off + a) n v0 es0 hc hr (by omega)]
+  simp only [List.drop_take, List.drop_drop, List.take_take, Option.some.injEq]
+  rw [Nat.min_eq_left (by omega)]
+
+/-! ## Small `int`s
+
+  Every `int` on the AES path is below 64. The `Int64` facts the evaluator
+  needs about them are a finite table, checked case by case. -/
+
+/-- The eight operator facts for `a` and `b`, as one `Bool`. -/
+def i64SmallB (a b : Nat) : Bool :=
+  decide (binVal .add (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b))
+      = some (.i64 (Int64.ofNat (a + b)))) &&
+  (!decide (b ≤ a) || decide (binVal .sub (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b))
+      = some (.i64 (Int64.ofNat (a - b))))) &&
+  decide (binVal .mul (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b))
+      = some (.i64 (Int64.ofNat (a * b)))) &&
+  (!decide (0 < b) || decide (binVal .div (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b))
+      = some (.i64 (Int64.ofNat (a / b))))) &&
+  (!decide (0 < b) || decide (binVal .mod (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b))
+      = some (.i64 (Int64.ofNat (a % b))))) &&
+  decide (binVal .lt (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b))
+      = some (.bool (decide (a < b)))) &&
+  decide (binVal .gt (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b))
+      = some (.bool (decide (a > b)))) &&
+  decide (binVal .eq (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b))
+      = some (.bool (decide (a = b))))
+
+/-- Sixteen rows of the table, `lo ≤ a < lo + 16`, all `b < 64`. One kernel
+    check of the whole table peaks at 3.9 GB; a quarter of it at 1.4 GB. -/
+def i64SmallR (lo : Nat) : Bool :=
+  (List.range' lo 16).all fun a => (List.range 64).all fun b => i64SmallB a b
+
+#guard i64SmallR 0
+theorem i64_small_r0 : i64SmallR 0 = true := by decide +kernel
+#guard i64SmallR 16
+theorem i64_small_r16 : i64SmallR 16 = true := by decide +kernel
+#guard i64SmallR 32
+theorem i64_small_r32 : i64SmallR 32 = true := by decide +kernel
+#guard i64SmallR 48
+theorem i64_small_r48 : i64SmallR 48 = true := by decide +kernel
+
+/-- One entry of the table, from its rows. -/
+theorem i64SmallB_of (a b : Nat) (ha : a < 64) (hb : b < 64) : i64SmallB a b = true := by
+  have row : ∀ lo, i64SmallR lo = true → lo ≤ a → a < lo + 16 → i64SmallB a b = true :=
+    fun lo hR h1 h2 =>
+      List.all_eq_true.mp (List.all_eq_true.mp hR a (List.mem_range'_1.mpr ⟨h1, h2⟩)) b
+        (List.mem_range.mpr hb)
+  by_cases h16 : a < 16
+  · exact row 0 i64_small_r0 (by omega) (by omega)
+  by_cases h32 : a < 32
+  · exact row 16 i64_small_r16 (by omega) (by omega)
+  by_cases h48 : a < 48
+  · exact row 32 i64_small_r32 (by omega) (by omega)
+  · exact row 48 i64_small_r48 (by omega) (by omega)
+
+/-- `+`, `-`, `*`, `/`, `%`, `<`, `>` and `==` on two `int`s below 64. -/
+theorem i64_small : ∀ a < 64, ∀ b < 64,
+    binVal .add (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b)) = some (.i64 (Int64.ofNat (a + b))) ∧
+    (b ≤ a → binVal .sub (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b))
+      = some (.i64 (Int64.ofNat (a - b)))) ∧
+    binVal .mul (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b)) = some (.i64 (Int64.ofNat (a * b))) ∧
+    (0 < b → binVal .div (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b))
+      = some (.i64 (Int64.ofNat (a / b)))) ∧
+    (0 < b → binVal .mod (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b))
+      = some (.i64 (Int64.ofNat (a % b)))) ∧
+    binVal .lt (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b)) = some (.bool (decide (a < b))) ∧
+    binVal .gt (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b)) = some (.bool (decide (a > b))) ∧
+    binVal .eq (.i64 (Int64.ofNat a)) (.i64 (Int64.ofNat b)) = some (.bool (decide (a = b))) := by
+  intro a ha b hb
+  have hB := i64SmallB_of a b ha hb
+  simp only [i64SmallB, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+    decide_eq_true_eq, decide_eq_false_iff_not] at hB
+  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := hB
+  exact ⟨h1, fun h => h2.resolve_left (fun hn => hn h), h3,
+    fun h => h4.resolve_left (fun hn => hn h), fun h => h5.resolve_left (fun hn => hn h),
+    h6, h7, h8⟩
+
+/-- An `int` below `2^63` as a count. -/
+theorem i64_small_count (a : Nat) (h : a < 2 ^ 63) : countOf (.i64 (Int64.ofNat a)) = some a := by
+  simp [countOf, toInt_ofNat_of_lt a h]
+
+/-- An `int` below 64 as a loop bound. -/
+theorem i64_small_bound (a : Nat) (h : a < 64) : loopBound (.i64 (Int64.ofNat a)) = some a := by
+  simp [loopBound, toInt_ofNat_of_lt a (by omega)]
+  intro h'
+  omega
+
+/-! ### Checks: a struct two fields deep in a cell, and the small `int`s -/
+
+/-- Cell 1 holds `block.blockExpanded`, a struct with a count and two
+    arrays; `c` points at it. -/
+def sfBxFs : List (String × GoValue) :=
+  [("rounds", .i64 10), ("enc", .arr [.u32 1, .u32 2, .u32 3, .u32 4]),
+    ("key", .arr [.u8 5, .u8 6, .u8 7])]
+
+def sfBx : GoValue := .strct sfBxFs
+
+def sfBlk : GoValue := .strct [("block", .strct [("blockExpanded", sfBx)])]
+
+def sfQ : List Step := [.fld "block", .fld "blockExpanded"]
+
+def sfStC : State :=
+  mkSt [("c", .hptr 1 sfQ), ("b", .hptr 1 []), ("k", .i64 2)] sfStore [] [.arr [], sfBlk] []
+
+#guard readPath (.arr sfStC.heap) (.idx 1 :: sfQ) == some sfBx
+#guard evalExpr sfStC (.load (.fld (.deref (.var "c")) "rounds")) == some (.i64 10)
+#guard evalExpr sfStC (.load (.idx (.fld (.deref (.var "c")) "enc") (.var "k"))) == some (.u32 3)
+#guard evalExpr sfStC (.slice (.addr (.fld (.deref (.var "c")) "key")) (.var "k") (.lit 3))
+  == some (.hslice 1 (sfQ ++ [.fld "key"]) 2 1 1)
+#guard evalExpr sfStC (.addr (.fld (.fld (.deref (.var "b")) "block") "blockExpanded"))
+  == some (.hptr 1 ([] ++ [.fld "block", .fld "blockExpanded"]))
+#guard readRange sfStC 1 (sfQ ++ [.fld "enc"]) 1 3 == some [.u32 2, .u32 3, .u32 4]
+#guard readRange sfStC 1 (sfQ ++ [.fld "enc"]) (1 + 1) 2
+  == some (([GoValue.u32 2, .u32 3, .u32 4].drop 1).take 2)
+-- A write to cell 0 leaves the range in cell 1 as it was.
+#guard readRange { sfStC with heap := [.arr [.u8 9], sfBlk] } 1 (sfQ ++ [.fld "enc"]) 0 4
+  == readRange sfStC 1 (sfQ ++ [.fld "enc"]) 0 4
+#guard countOf (.i64 (Int64.ofNat 59)) == some 59
+#guard loopBound (.i64 (Int64.ofNat 44)) == some 44
+
+example : evalExpr sfStC (.load (.fld (.deref (.var "c")) "rounds")) = sfBxFs.lookup "rounds" :=
+  evalExpr_load_field_at sfStC "c" "rounds" 1 sfQ sfBxFs rfl rfl
+example : evalExpr sfStC (.load (.idx (.fld (.deref (.var "c")) "enc") (.var "k")))
+    = nth? [.u32 1, .u32 2, .u32 3, .u32 4] 2 :=
+  evalExpr_load_field_idx_at sfStC "c" "enc" 1 sfQ sfBxFs _ (.var "k") 2 rfl rfl rfl
+    (natOperand_i64 sfStC (.var "k") 2 rfl (by omega))
+example : evalExpr sfStC (.slice (.addr (.fld (.deref (.var "c")) "key")) (.var "k") (.lit 3))
+    = some (.hslice 1 (sfQ ++ [.fld "key"]) 2 (3 - 2) (3 - 2)) :=
+  evalExpr_slice_field_at sfStC "c" "key" 1 sfQ sfBxFs [.u8 5, .u8 6, .u8 7] (.var "k") (.lit 3)
+    2 3 rfl rfl rfl (natOperand_i64 sfStC (.var "k") 2 rfl (by omega)) rfl (by omega) (by simp)
+example : evalExpr sfStC (.addr (.fld (.fld (.deref (.var "b")) "block") "blockExpanded"))
+    = some (.hptr 1 ([] ++ [.fld "block", .fld "blockExpanded"])) :=
+  evalExpr_addr_fld2_at sfStC "b" "block" "blockExpanded" 1 [] _ _ sfBx rfl rfl rfl rfl
+example : readRange { sfStC with heap := [.arr [.u8 9], sfBlk] } 1 (sfQ ++ [.fld "enc"]) 0 4
+    = readRange sfStC 1 (sfQ ++ [.fld "enc"]) 0 4 :=
+  readRange_cell _ _ 1 _ 0 4 rfl
+example : readRange sfStC 1 (sfQ ++ [.fld "enc"]) (1 + 1) 2
+    = some (([GoValue.u32 2, .u32 3, .u32 4].drop 1).take 2) :=
+  readRange_sub sfStC 1 _ 1 3 _ 1 2 rfl (by omega)
+example : countOf (.i64 (Int64.ofNat 59)) = some 59 := i64_small_count 59 (by omega)
+example : loopBound (.i64 (Int64.ofNat 44)) = some 44 := i64_small_bound 44 (by omega)
+#guard binVal .sub (.i64 (Int64.ofNat 44)) (.i64 (Int64.ofNat 4)) == some (.i64 (Int64.ofNat 40))
+example : binVal .sub (.i64 (Int64.ofNat 44)) (.i64 (Int64.ofNat 4))
+    = some (.i64 (Int64.ofNat (44 - 4))) :=
+  (i64_small 44 (by omega) 4 (by omega)).2.1 (by omega)
 
 end Go.Compose

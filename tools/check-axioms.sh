@@ -796,6 +796,28 @@ THEOREMS=(
   "Go.Compose.evalExpr_load_deref_idx"
   "Go.Compose.nth?_map_getD"
   "Go.Compose.countOf_i64_add"
+  # Struct fields read through a heap pointer at any path (the struct found by
+  # `readPath` of the heap at `.idx cd :: q`), heap ranges across a change of
+  # state, and the `int` facts for operands below 64 (a table checked in four
+  # kernel checks of sixteen rows).
+  "Go.Compose.readLoc_heap_eq"
+  "Go.Compose.readPath_cell_append"
+  "Go.Compose.readLoc_at"
+  "Go.Compose.evalExpr_load_field_at"
+  "Go.Compose.evalExpr_load_field_idx_at"
+  "Go.Compose.evalExpr_slice_field_at"
+  "Go.Compose.evalExpr_addr_fld2_at"
+  "Go.Compose.readRange_of_heap_eq"
+  "Go.Compose.readRange_cell"
+  "Go.Compose.readRange_sub"
+  "Go.Compose.i64_small_r0"
+  "Go.Compose.i64_small_r16"
+  "Go.Compose.i64_small_r32"
+  "Go.Compose.i64_small_r48"
+  "Go.Compose.i64SmallB_of"
+  "Go.Compose.i64_small"
+  "Go.Compose.i64_small_count"
+  "Go.Compose.i64_small_bound"
   # byteorder.BEPutUint64 at any offset and length (Gate/Sha512Put.lean): the
   # translation pinned as a literal and found under its qualified name in the
   # hashing path's program; on any heap slice of eight bytes or more of a byte
@@ -2917,6 +2939,7 @@ THEOREMS=(
   "Go.Gate.AesBody.TablesOK.of_take"
   "Go.Gate.AesBody.setNth?_take"
   "Go.Gate.AesBody.modP_heap_take"
+  "Go.Gate.AesBody.tablesOK_start"
   # The AES word algebra (Gate/AesWords.lean): byte packing, Go's table rounds and
   # ciphers in word form against FIPS 197.
   "Go.Gate.AesWords.aesW_all_bytes"
@@ -2972,6 +2995,39 @@ THEOREMS=(
   "Go.Gate.AesWords.foldl_dec"
   "Go.Gate.AesWords.encRef_spec"
   "Go.Gate.AesWords.decRef_spec"
+  # The calls of the AES block code from any state (Gate/AesDeps.lean): the
+  # zero block, checkGenericIsExpected, byteorder.BEUint32 and BEPutUint32,
+  # subw (with the tables in place), rotw and roundKeysSize; the stores to
+  # the expanded block's enc, dec and rounds at a path, and what the heap
+  # holds after them.
+  "Go.Gate.AesDeps.zeroVal_block"
+  "Go.Gate.AesDeps.evalExpr_conv_nonlit"
+  "Go.Gate.AesDeps.evalExpr_shl_lit"
+  "Go.Gate.AesDeps.evalExpr_or_nonlit"
+  "Go.Gate.AesDeps.coerceLit_i64"
+  "Go.Gate.AesDeps.setNth?_map_set"
+  "Go.Gate.AesDeps.readRange_len"
+  "Go.Gate.AesDeps.writeLoc_heap_modP"
+  "Go.Gate.AesDeps.sbox0_read"
+  "Go.Gate.AesDeps.modP_bx_enc"
+  "Go.Gate.AesDeps.modP_bx_dec"
+  "Go.Gate.AesDeps.modP_bx_rounds"
+  "Go.Gate.AesDeps.evalExpr_byte_shr32"
+  "Go.Gate.AesDeps.evalExpr_byte_v32"
+  "Go.Gate.AesDeps.put4_run"
+  "Go.Gate.AesDeps.subw_body"
+  "Go.Gate.AesDeps.checkGeneric_call"
+  "Go.Gate.AesDeps.beUint32_call"
+  "Go.Gate.AesDeps.beUint32_short"
+  "Go.Gate.AesDeps.bePutUint32_call"
+  "Go.Gate.AesDeps.subw_call"
+  "Go.Gate.AesDeps.rotw_call"
+  "Go.Gate.AesDeps.roundKeysSize_call"
+  "Go.Gate.AesDeps.modP_block_after"
+  "Go.Gate.AesDeps.modP_const_trans"
+  "Go.Gate.AesDeps.store_enc_at"
+  "Go.Gate.AesDeps.store_dec_at"
+  "Go.Gate.AesDeps.store_rounds_at"
 )
 
 # ---------------------------------------------------------------------------

@@ -1220,6 +1220,7 @@ def TablesOK (hp : List GoValue) (g : List (String × Nat)) : Prop :=
   (∀ p ∈ tableIdx, g.lookup p.1 = some p.2) ∧ hp.take 11 = tableCells
 
 #guard decide (∀ p ∈ tableIdx, tableGlobals.lookup p.1 = some p.2)
+#guard decide (tableCells.length ≤ 11)
 theorem tablesOK_canon :
     TablesOK tableCells tableGlobals := by
   refine ⟨?_, ?_⟩
@@ -1233,6 +1234,7 @@ theorem TablesOK.cell {hp : List GoValue} {g : List (String × Nat)} (h : Tables
     nth? hp i = nth? tableCells i := by
   rw [nth?_eq_getElem?, nth?_eq_getElem?, ← h.2, List.getElem?_take_of_lt hi]
 
+#guard decide (tableCells.length = 11)
 theorem TablesOK.length_le {hp : List GoValue} {g : List (String × Nat)} (h : TablesOK hp g) :
     11 ≤ hp.length := by
   have h1 := congrArg List.length h.2
@@ -1246,6 +1248,8 @@ theorem TablesOK.append {hp : List GoValue} {g : List (String × Nat)} (h : Tabl
 theorem TablesOK.of_take {hp hp' : List GoValue} {g : List (String × Nat)} (h : TablesOK hp g) (ht : hp'.take 11 = hp.take 11) :
     TablesOK hp' g := ⟨h.1, by rw [ht]; exact h.2⟩
 
+/-- A `setNth?` at position `i` (the heap write of the evaluator's
+    `writeLoc`) keeps the first `n ≤ i` elements. -/
 theorem setNth?_take {α : Type} (l : List α) (i n : Nat) (b : α) (l' : List α) (h : setNth? l i b = some l') (hn : n ≤ i) :
     l'.take n = l.take n := by
   induction l generalizing i n l' with
@@ -1268,6 +1272,8 @@ theorem setNth?_take {α : Type} (l : List α) (i n : Nat) (b : α) (l' : List �
         | zero => simp
         | succ n => simp [ih i n t h2 (by omega)]
 
+/-- A change at a path below heap cell `c` (a `writeLoc` to `(c, q)`, which
+    puts the cell back by `setNth?`) keeps the first `n ≤ c` cells. -/
 theorem modP_heap_take (hp hp' : List GoValue) (c : Nat) (q : List Step) (f : GoValue → Option GoValue) (n : Nat) (hc : n ≤ c) (hm : modP (.arr hp) (.idx c :: q) f = some (.arr hp')) :
     hp'.take n = hp.take n := by
   rcases modP_cons hm with ⟨es, i, x, e, es', h1, h2, h3, h4, h5, h6⟩ | ⟨fs, g, x, e, fs', h1, _⟩
@@ -1279,5 +1285,11 @@ theorem modP_heap_take (hp hp' : List GoValue) (c : Nat) (q : List Step) (f : Go
     subst h6
     exact setNth?_take hp c n e hp' h5 hc
   · cases h1
+
+/-- The harness's start state holds the tables. -/
+theorem tablesOK_start {st : State} (h : startState = some st) : TablesOK st.heap st.globals := by
+  rw [startState_eq] at h
+  cases h
+  exact tablesOK_canon
 
 end Go.Gate.AesBody
