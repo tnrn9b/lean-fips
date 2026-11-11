@@ -540,16 +540,21 @@ Date: 2026-11-11. All five items are delivered on the branch
   `RecordApproved`. The 48 reset vectors are in Tests/SHA512KAT.lean
   (`resetVectors`); the generator now also runs every vector with
   `Sum(nil)`, `Sum([]byte{})` and `Sum(make([]byte, 0))`. Two planted bugs
-  were added, `reset-nx` and `reset-len`, which only the reset vectors catch.
+  were added, `reset-nx` and `reset-len`, which, of the known answers, only the reset vectors catch (SHA512Prog.lean's two
+  `Reset` guards are not run for them).
 - **C3.** The search finds nothing: 61 lines in 17 files before (NOTES.md
   29, among them the line the first count had missed), none after. The three
   trusted files (`Go/Value.lean`, `Go/Semantics.lean`, `Go/Analysis.lean`)
   changed in comments only and are re-pinned with a history line each.
 - **C4.** Measured: the library from a cold cache, serial, takes `L` = 1916 s
   (31.9 min), the longest import chain `C` = 561 s (9.3 min), peak 6.40 GB.
-  `R = 2 × max(C, L / 4)` = 1122 s (18.7 min), under the 20-minute rule, so
-  the workflow is unchanged. The runner's real time is still unmeasured; the
-  factor 2 is an assumption, written down in NOTES.md as one.
+  CI's step builds three heavy modules one at a time before `lake build`, so
+  its schedule floor is the sum of four phase paths, 203 + 95 + 246 + 362 =
+  907 s (15.1 min), not `C`; `R = 2 × max(907, L / 4)` = 1814 s (30.2 min),
+  above the 20-minute rule, so the workflow changed: "Build the library"
+  `timeout-minutes` 50 and the job's 100 (table in NOTES.md, "Build time").
+  The factor 2 is an assumption and the runner is untimed; timing it needs a
+  push, which has not been made.
 - **C5.** As decided: nil slices are not modelled, the generator pins
   `Sum(nil)` against its equivalents, the model gives the same bytes for other
   capacity-0 empty slices, and no trusted file changed for it. **Departure

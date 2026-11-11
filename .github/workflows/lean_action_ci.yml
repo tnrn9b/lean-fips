@@ -8,11 +8,11 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # The whole job: the 25-minute library build and the 25-minute test
+    # The whole job: the 50-minute library build and the 25-minute test
     # step below, plus the inventory re-run, the oracle checks (each builds
     # go-oracle and print-asts and runs the AST comparison, and
     # mutation-asts runs it three more times) and the axiom gate.
-    timeout-minutes: 75
+    timeout-minutes: 100
 
     steps:
       - uses: actions/checkout@v7
@@ -185,12 +185,18 @@ jobs:
       # 15 minutes on the runner (Phase 1 design, "Time and size"). The
       # library now also holds the field layers' kernel checks, which build
       # one at a time (P384Eval and P384Any) or on a serial chain (P224Eval,
-      # then P224Any), so this step's limit is 25 minutes; NOTES.md, "Build
-      # time", gives the measured figures and the reason. The step is
-      # stopped and fails at its limit, and its shell stops at the first
-      # command that fails.
+      # then P224Any). Its limit is 50 minutes. The cold build measured
+      # locally (serial, 1916 s) is built here in phases: the three heavy
+      # modules one after another, then the rest, so the schedule floor is
+      # the sum of the four critical paths, 203 + 95 + 246 + 362 = 907 s,
+      # and with the assumed factor 2 for the runner (not measured)
+      # R = 2 x 907 s = 1814 s = 30.2 min; the limit is the smallest multiple
+      # of 5 minutes at least 1.5 x R = 45.3, and the job's limit rose from
+      # 75 to 100 with it. NOTES.md, "Build time", has the table and the
+      # figures. The step is stopped and fails at its limit, and its shell
+      # stops at the first command that fails.
       - name: Build the library
-        timeout-minutes: 25
+        timeout-minutes: 50
         run: |
           tools/build-heavy.sh lib
           lake build
