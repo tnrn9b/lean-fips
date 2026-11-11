@@ -31,8 +31,8 @@ evaluation. `Block.Encrypt` and `Block.Decrypt` are refused (they call
 AES block cipher path, translated and run".
 
 SHA-384, SHA-512, SHA-512/224 and SHA-512/256 run and are proved. They
-agree with go1.24.7 on 1428 known answers (every length 0 to 300, messages
-written in pieces, `Sum` twice), checked by evaluation (`#guard`); the
+agree with go1.24.7 on 1476 known answers (every length 0 to 300, messages
+written in pieces, `Sum` twice, and 48 with `Reset`), checked by evaluation (`#guard`); the
 vectors were generated on arm64 with the `purego` tag, which compiles the
 generic block function on every architecture, so their values do not
 depend on it. And they are proved equal to a reference written from FIPS
@@ -81,21 +81,28 @@ Proved for all inputs:
   Other calls run the function's body, and nothing is claimed about them.
   Scalar multiplication has no theorem;
 - SHA-384, SHA-512, SHA-512/224 and SHA-512/256: from the known-answer
-  harness's starting state, the constructor, the message written in any
-  number of pieces of at most 2^39 bytes each, then one `Sum`, return the
-  FIPS 180-4 hash of the message (GoFips140Lean/Spec/SHA512.lean, written
-  from the standard and checked against its examples), for every message
-  shorter than 2^61 bytes (`sha_hash`, and its corollaries `sha384_hash`,
-  `sha512_hash`, `sha512_224_hash` and `sha512_256_hash`, in
-  GoFips140Lean/Gate/Sha512Hash.lean). The 2^61 bound is Go's: it counts
-  bytes in a `uint64` and shifts the count left by 3. The 2^39 bound is the
-  model's loop fuel (2^32 blocks per `Write`). On the way, `blockGeneric`
-  on one block and on many from any state, and `Write` on the streaming
-  model, are proved; Go's rotation is FIPS 180-4's at every count the block
-  uses, and `byteorder.BEPutUint64` writes the big-endian bytes at any
-  offset and length. `Sum` calls the declared `fips140.RecordApproved`, so
-  these theorems rest on it being a no-op. `Write` after `Sum` and a second
-  `Sum` are tested, not proved;
+  harness's starting state, the constructor and then any sequence of writes
+  (each of at most 2^39 bytes), sums and resets return, at each `Sum`, the
+  FIPS 180-4 hash (GoFips140Lean/Spec/SHA512.lean, written from the
+  standard and checked against its examples) of the message written since
+  the constructor or the last `Reset`, as long as that message is shorter
+  than 2^61 bytes (`sha_steps` and the four variants' corollaries in
+  GoFips140Lean/Gate/Sha512Steps.lean; `sha_sum_twice`,
+  `sha_write_after_sum` and `sha_reset` state the three shapes; `sha_hash`
+  and its corollaries `sha384_hash`, `sha512_hash`, `sha512_224_hash` and
+  `sha512_256_hash` in GoFips140Lean/Gate/Sha512Hash.lean are the special
+  case of writes then one `Sum`). `Reset` (the variant's initial hash value,
+  the buffer left as it was), `Size` and `BlockSize` are proved from any
+  state (`reset_eq`, `size_eq`, `blockSize_eq`, GoFips140Lean/Gate/Sha512Reset.lean).
+  The 2^61 bound is Go's: it counts bytes in a `uint64` and shifts the count
+  left by 3. The 2^39 bound is the model's loop fuel (2^32 blocks per
+  `Write`). On the way, `blockGeneric` on one block and on many from any
+  state, and `Write` on the streaming model, are proved; Go's rotation is
+  FIPS 180-4's at every count the block uses, and `byteorder.BEPutUint64`
+  writes the big-endian bytes at any offset and length. `Sum` calls the
+  declared `fips140.RecordApproved`, so these theorems rest on it being a
+  no-op (the general forms take that as a hypothesis, `IndicatorNoop`).
+  State marshalling has no theorem;
 - AES-128, AES-192 and AES-256: from the known-answer harness's starting
   state, `New(key)` for a key of 16, 24 or 32 bytes leaves a block whose
   encryption schedule is FIPS 197's `KeyExpansion` and whose decryption

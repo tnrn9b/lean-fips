@@ -511,3 +511,72 @@ State marshalling (`MarshalBinary`, `AppendBinary`, `UnmarshalBinary`), out of s
 decision 1; the FIPS service indicator itself (C1 makes the reliance explicit, it does
 not model the indicator); messages of 2^61 bytes or more at a `Sum`, and single writes
 over 2^39 bytes; constant-time behaviour.
+
+### Completion status
+
+Date: 2026-11-11. All five items are delivered on the branch
+`feat/sha512-finish`; nothing is pushed.
+
+- **C1.** As decided. GoFips140Lean/Gate/Indicator.lean defines
+  `IndicatorNoop` and proves `indicatorNoop_of_lookup`;
+  `lookup_recordApproved` is stated by value; `sum_eq_of` is the general
+  form and `sum_eq` keeps its statement; `ALLOW_DECLARED_USE` is empty and
+  the gate prints `except the 0 pair(s) in ALLOW_DECLARED_USE`;
+  `DECLARED_COUNT` is 2. Tests/SHA512Indicator.lean is the finer check. It
+  went beyond the section in two ways: a walk that runs out of fuel is an
+  error (a first version passed silently), and `recordApprovedFn` is among
+  the constants it looks for.
+- **C2.** Delivered with the theorems promised, `reset_eq`, `size_eq`,
+  `blockSize_eq`, `steps_ref`, `sha_steps_of`, `sha_steps`, the four
+  variants' forms and the three shapes, each with the statement the section
+  gives. Beyond the list: the cases of the induction are public lemmas
+  (`step_write`, `step_sum`, `step_reset`, and `shaReset_of`); Reset's proof
+  has its own helpers (`storesH_run`, `branch_run`, `zero_run`, `chain_run`
+  and the `reset_`-prefixed `ifElse` and size lemmas); `StepsOK` has a
+  decidable instance and `stepsOK_witness` shows it holds for a write, a
+  `Sum`, a `Reset` and a `Sum`, so the theorems are not about an empty set
+  of sequences. `reset_eq`, `size_eq` and `blockSize_eq` take no indicator
+  hypothesis, since `Reset`, `Size` and `BlockSize` do not call
+  `RecordApproved`. The 48 reset vectors are in Tests/SHA512KAT.lean
+  (`resetVectors`); the generator now also runs every vector with
+  `Sum(nil)`, `Sum([]byte{})` and `Sum(make([]byte, 0))`. Two planted bugs
+  were added, `reset-nx` and `reset-len`, which only the reset vectors catch.
+- **C3.** The search finds nothing: 61 lines in 17 files before (NOTES.md
+  29, among them the line the first count had missed), none after. The three
+  trusted files (`Go/Value.lean`, `Go/Semantics.lean`, `Go/Analysis.lean`)
+  changed in comments only and are re-pinned with a history line each.
+- **C4.** Measured: the library from a cold cache, serial, takes `L` = 1916 s
+  (31.9 min), the longest import chain `C` = 561 s (9.3 min), peak 6.40 GB.
+  `R = 2 × max(C, L / 4)` = 1122 s (18.7 min), under the 20-minute rule, so
+  the workflow is unchanged. The runner's real time is still unmeasured; the
+  factor 2 is an assumption, written down in NOTES.md as one.
+- **C5.** As decided: nil slices are not modelled, the generator pins
+  `Sum(nil)` against its equivalents, the model gives the same bytes for other
+  capacity-0 empty slices, and no trusted file changed for it. **Departure
+  from the section:** two forms of nil are not refused by lowering. `s == nil`
+  lowers to a comparison with the nil error, and `new(T)` of a struct with a
+  slice field lowers to an allocation; the evaluator refuses both when it
+  runs them, so nothing is approximated, but the refusal is at run time. Both
+  are pinned (Tests/SemanticsStmt.lean, Tests/Rejection.lean) and recorded in
+  NOTES.md as an open follow-up: refusing them at lowering time is a
+  possible later change.
+
+Pre-flight amendments that changed the section's text or the work:
+
+- The reword list is 29 lines in NOTES.md and 61 in all (the first count
+  missed one line).
+- The cold-cache measurement also builds the seven `Tests` modules whose
+  comments were reworded, once the worktree is warm.
+- Gate/Sha512Hash.lean imports Gate/Indicator.lean.
+- The 48 reset vectors are listed in the completion plan, not "below".
+- `Reset`'s `if` chain closes the environment after `ifElse` by
+  `scopeOut_self`; the `.write` case of the induction bridges
+  `pre.length + p.length` and `(pre ++ p).length` by `List.length_append`.
+- The second harness guard for `Reset` compares with the harness's own
+  fresh-digest `Sum`, not a transcribed digest.
+- The carried-change check for the two lines `reset-nx` and `reset-len` delete
+  asks for one occurrence fewer, since Sha512Src.lean holds `Reset`'s text
+  three times.
+
+Not changed by the completion: `Spec/SHA512.lean`, the other trusted files,
+every earlier statement, guard and known answer.
