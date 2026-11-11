@@ -4158,6 +4158,11 @@ check_declared() {
 #                   Before that:
 #   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
 #                   `math/bits` stand-ins, as they stand.
+#   Analysis.lean   a2597ab6... 2026-11-11: comment only: the "Read-only
+#                   bodies" note says the two orders agree on the values
+#                   and state of runs that complete, and that when both the
+#                   read and the call can stop the run, the call's stop is
+#                   the one reported. Before that:
 #   Analysis.lean   c612faa0... 2026-11-11: `GoStmt.readOnly` and
 #                   `readOnlyList`, new, at the end: a statement writes
 #                   nothing its caller can see when it holds no `store`,
@@ -4264,6 +4269,18 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      6ce46920... 2026-11-11: `Lower.readOnlyLinked pk prog`,
+#                   new: each name `Pkg.readOnly` lists is linked by
+#                   `prog` (`prog.lookup`, the body `invoke` runs) to a body
+#                   `Analysis.readOnly` accepts, a name not linked failing;
+#                   `Pkg.readOnly`'s docstring says the rule is sound only
+#                   for a program where it holds. `callsOnly` lists every
+#                   statement form instead of ending in `_`, with the same
+#                   value on each. Docstrings say the two orders agree on
+#                   the values and state of runs that complete, and that
+#                   when both the read and the call can stop the run, the
+#                   call's stop is the one reported. No translation and no
+#                   refusal changes. Before that:
 #   Lower.lean      77a5a03f... 2026-11-11: read-only callees, for
 #                   `y.low ^= byteorder.BEUint64(blocks)`. `Pkg.readOnly`
 #                   (default empty) lists functions by the name a body
@@ -4711,9 +4728,9 @@ TRUSTED_SHA256=(
   "fa331aeb53eeea5511ac4a38856880b263fdbbd1623cf505f6dd1a9ea9f487ba  GoFips140Lean/Go/Semantics.lean"
   "58a084a503b714dd57fa7d722432e779018009f912d9bf581226debf6865f456  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
-  "c612faa0181ce1eb67fbd3be7bc8269fbf729f86c88cf35f71f0d346dffe4bea  GoFips140Lean/Go/Analysis.lean"
+  "a2597ab6db4afd08b9b158bcc93c6ef439ed5d8298d199462ddc33f431755e66  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "77a5a03f4d211fae4493faf04fa7a42886374b7a0606cc242e48b2cf3ab1f7ff  GoFips140Lean/Go/Lower.lean"
+  "6ce46920ba8df69054aa2992a6d3c49190465db37e8d53445ed515f0d011f184  GoFips140Lean/Go/Lower.lean"
   "3f4259d20ab8fefa8ab2ddcd681911726de122046b5d04c09f5ebf691ff3868d  GoFips140Lean/Go/Syntax.lean"
 )
 

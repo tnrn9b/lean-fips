@@ -466,7 +466,13 @@ abbrev PkgTable := List (String × List (String × ExtFn))
       when every call among that statement's lowered statements is of one
       of these names (`Lower.readOnlyCalls`): such a callee writes nothing its
       caller can see, so Go's two orders of the read and the call agree.
-      Empty, every translation is what it was before the field existed.
+      They agree on the values and the state of a run that completes; when
+      both the read and the call can stop the run, the stop reported is the
+      call's. The rule is sound only for a program that links each listed
+      name to a read-only body: lowering checks the listed bodies, and
+      `Lower.readOnlyLinked` is the check, against the linked program, that
+      establishes it. Empty, every translation is what it was before the
+      field existed.
 
     `pkgOf` builds one from a package's signatures and declarations, with no
     imports and no name, and the variadic functions marked; `withImports`,
@@ -2317,7 +2323,9 @@ def retValue (tt : TypeTable) (sc : Scope) (e : SExpr) : Except Refusal GoExpr :
   of a function the package lists as read-only (`Pkg.readOnly`, whose
   bodies `lowerFnCore` checks with `Analysis.readOnly`), its reads pass
   (`readOnlyCalls`): no such call writes anything its caller can see, so
-  the reads give one value on either side of it. -/
+  the reads give one value on either side of it. The agreement is of values
+  and state for runs that complete; when both the read and the call can
+  stop the run, the stop reported is the call's. -/
 
 /-- The surface type a type name denotes, as written. -/
 def stypeName (n : String) : SType :=
@@ -3132,7 +3140,12 @@ def callsOnly (ro : List String) : GoStmt → Bool
   | .call f _ | .callTo _ f _ => ro.contains f
   | .forCount _ _ body | .forRange _ _ _ body | .forCond _ body => callsOnlyList ro body
   | .ifElse _ t e => callsOnlyList ro t && callsOnlyList ro e
-  | _ => true
+  -- Every other form makes no call: each is listed, so that a new form is
+  -- classified here before it compiles.
+  | .varDecl _ _ | .define _ _ | .assign _ _ | .assignIdx _ _ _ | .compound _ _ _
+  | .ifReturn _ _ | .ifPanic _ _ | .ret _ | .retVoid | .store _ _ | .tuple _ _ _
+  | .brk | .brkIf _ | .store2 _ _ _ _ | .copyTo _ _ _ | .varDeclHeap _ _
+  | .appendTo _ _ _ | .appendSpread _ _ _ | .storeN _ _ | .defineN _ _ => true
 
 /-- `callsOnly` over a statement list. -/
 def callsOnlyList (ro : List String) : List GoStmt → Bool
@@ -3160,6 +3173,18 @@ def notReadOnly (pk : Pkg) : String :=
   match pk.readOnly.find? (fun (_, f) => !Analysis.readOnly f) with
   | some (n, _) => n
   | none => ""
+
+/-- Does the program `prog` link each name the package lists as read-only
+    (`Pkg.readOnly`) to a read-only body? The body checked is `prog.lookup
+    n`, the one `invoke` runs for a call of `n`, not the body the list
+    carries; a name the program does not link fails. Lowering checks the
+    listed bodies; this is the check, made where a program is linked, that
+    the calls run those bodies' kind: the read-only rule is sound for a
+    program only when it holds. -/
+def readOnlyLinked (pk : Pkg) (prog : Program) : Bool :=
+  pk.readOnly.all fun (n, _) => match prog.lookup n with
+    | some f => Analysis.readOnly f
+    | none => false
 
 /-- The statements `ss` with their late reads (`lateReads`), for the order
     check, or nothing when there are none. -/

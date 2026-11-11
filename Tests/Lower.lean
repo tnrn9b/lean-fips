@@ -4278,6 +4278,38 @@ def lpInBody (pk : Pkg) (sig : SSig) (body : List SStmt) : Option (List GoStmt) 
   == some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
 #guard lpInRefusal pkR sigBad badBody
   == some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+-- The two other places reads next to a call are collected: a three-clause
+-- loop's condition (`y.lo` read next to `ro(b)`, each iteration), and a
+-- guarded return whose value lifts a call (`ro(b) + y.lo` inside the
+-- block). Each is lowered with `ro` listed, refused with the old text with
+-- nothing listed, and refused when the call is of `f`, which is not listed.
+def loopRoBody : List SStmt := fromExternal go "for i := 0; uint64(i) < ro(b)&3 + y.lo&1; i++ {
+    y.hi += 1
+}"
+def loopFBody : List SStmt := fromExternal go "c := new(C);
+for i := 0; i < f(c, 1) + int(y.lo&1); i++ {
+    y.hi += 1
+}"
+def sigGr : SSig := fromExternal go_sig "func gr(y *E, b []byte) uint64"
+def grRoBody : List SStmt := fromExternal go "if y.hi == 0 {
+    return ro(b) + y.lo
+};
+return 0"
+def grFBody : List SStmt := fromExternal go "c := new(C);
+if y.hi == 0 {
+    return uint64(f(c, 1)) + y.lo
+};
+return 0"
+#guard (lpInBody pkR sigUpd loopRoBody).isSome
+#guard lpRefusal sigUpd loopRoBody
+  == some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+#guard lpInRefusal pkR sigUpd loopFBody
+  == some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+#guard (lpInBody pkR sigGr grRoBody).isSome
+#guard lpRefusal sigGr grRoBody
+  == some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+#guard lpInRefusal pkR sigGr grFBody
+  == some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
 -- Listing `ro` changes no other translation of `gcmmini`.
 #guard fnsG.all fun (_, s, b) => lpInBody pkR s b == lpBody s b
 
@@ -4292,6 +4324,15 @@ def pkgsR : List GoPackage :=
 -- probe: `gcmmini upd 8863650332417591051 1374181813275465619`.
 #guard resOf (runPkgs pkgsR 40 "gcmmini.updRun" [] { env := [], store := { arrays := fun _ => #[] } })
   == some (.strct [("%r0", .u64 8863650332417591051), ("%r1", .u64 1374181813275465619)])
+
+-- The linked program runs a read-only body under each listed name
+-- (`readOnlyLinked`, against the bodies `invoke` looks up): `ro` in the
+-- program above. Linking `wr` under `ro`'s name, linking nothing under it,
+-- or listing `wr`, fails.
+#guard Lower.readOnlyLinked pkR (linkFuncs pkgsR)
+#guard !Lower.readOnlyLinked pkR (linkFuncs [{ name := "gcmmini", funcs := [("ro", wrFn)] }])
+#guard !Lower.readOnlyLinked pkR (linkFuncs [{ name := "gcmmini", funcs := [("upd", roFn)] }])
+#guard !Lower.readOnlyLinked pkW (linkFuncs pkgsR)
 
 end Gcm
 

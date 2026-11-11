@@ -732,7 +732,9 @@ def loopBoundSafe (i : String) (bound : GoExpr) (body : List GoStmt) : Bool :=
   operand read next to a call of such a function in the same statement
   (`Pkg.readOnly` in Go/Lower.lean), since Go leaves the order of the read
   and the call unspecified and, when the callee writes nothing, the two
-  orders agree.
+  orders agree. They agree on the values and state of runs that complete;
+  when both the read and the call can stop the run, the stop reported is
+  the call's.
 
   A body is read-only when it holds no write through a pointer, a heap
   slice's element or any place reached through one (`GoPlace.indirect`), in
