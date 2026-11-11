@@ -695,6 +695,23 @@ THEOREMS=(
   "Go.Compose.cd_step"
   "Go.Compose.countdown_fold"
   "Go.Compose.countdown_outOfFuel"
+  # A condition loop that ends by `break` (Compose/LoopBreak.lean): with the
+  # condition always true, `μ st + 1` units of fuel run the loop to the
+  # breaking step after `μ st` pure steps, and `μ st` units or fewer run out;
+  # the list holding the loop carries on after it; a counted loop with an
+  # invariant indexed by the iteration number; the instances on a test loop.
+  "Go.Compose.iterCond_break_eq"
+  "Go.Compose.iterCond_break_outOfFuel"
+  "Go.Compose.forCond_break_eq"
+  "Go.Compose.evalStmtList_loop_broke"
+  "Go.Compose.iterate_pure_eq_foldl_idx"
+  "Go.Compose.forCount_pure_eq_foldl_calls_idx"
+  "Go.Compose.br_cond"
+  "Go.Compose.br_step"
+  "Go.Compose.br_brk"
+  "Go.Compose.brLoop_eq"
+  "Go.Compose.brLoop_outOfFuel"
+  "Go.Compose.brLoop_list"
   # Statements over a symbolic state (Compose/Slices.lean): heap slices, struct
   # fields through a heap pointer, writeRange as a splice, copy, append onto an
   # empty slice, stores, storeN of a whole field array, branches, calls, returns
@@ -3070,6 +3087,14 @@ THEOREMS=(
   "Go.Gate.AesRound.decRound_step"
   "Go.Gate.AesRound.encTail_eq"
   "Go.Gate.AesRound.decTail_eq"
+  # The AES middle-round loops as folds (Gate/AesLoops.lean): the loop bound
+  # read from the expanded block, and the two loops over a symbolic state.
+  "Go.Gate.AesLoops.encRounds_succ"
+  "Go.Gate.AesLoops.decRounds_succ"
+  "Go.Gate.AesLoops.rounds_sub1"
+  "Go.Gate.AesLoops.cipherEnv_c"
+  "Go.Gate.AesLoops.encLoop_eq"
+  "Go.Gate.AesLoops.decLoop_eq"
 )
 
 # ---------------------------------------------------------------------------
