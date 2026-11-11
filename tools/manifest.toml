@@ -448,6 +448,12 @@ name = "ghashAdd"
 prefix = "ghashAdd"
 
 [[file]]
+path = "reference/go1.24.7/aes/gcm/gcm_generic.go"
+sha256 = "def1fd72eb31bd265956d1c1cc7212a0debdb0349f6edef349a5901ab3576b00"
+package = "aes/gcm"
+# no out, no functions: pinned, not derived (yet)
+
+[[file]]
 path = "reference/go1.24.7/alias/alias.go"
 sha256 = "e73a5572bfd89d59cf941c0a98a4442170146c543e630b9a1063808f96ccae2a"
 package = "alias"

@@ -151,6 +151,35 @@ generates or checks anything, and `tools/gen-aes-kat.sh` reads the four
 pins from the manifest and checks both these copies and the toolchain's
 own files against them before it computes the known answers.
 
+## aes/gcm/gcm_generic.go
+
+    file     crypto/internal/fips140/aes/gcm/gcm_generic.go
+    go       go1.24.7
+    sha256   def1fd72eb31bd265956d1c1cc7212a0debdb0349f6edef349a5901ab3576b00
+
+The generic AES-GCM core: `sealGeneric`, `openGeneric`, `deriveCounterGeneric`,
+`gcmCounterCryptGeneric`, `gcmInc32` and `gcmAuthGeneric`, which `gcm_noasm.go`
+calls under the `purego` tag. The copy was taken from the go1.24.7 GOROOT
+(its `VERSION` reads `go1.24.7`). It is pinned in `tools/manifest.toml` with
+no derived definition yet.
+
+## GCM known-answer inputs: the NIST CAVP archive
+
+    file     gcmtestvectors.zip  (not committed)
+    url      https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/mac/gcmtestvectors.zip
+    sha256   f9fc479e134cde2980b3bb7cddbcb567b2cd96fd753835243ed067699f26a023
+
+`tools/gen-gcm-cavp.py` reads this archive and writes the selection
+`tools/kat/gcm-cavp.tsv`; it refuses any other archive and any other member.
+The six members it reads, with their sha256:
+
+    gcmEncryptExtIV128.rsp   30156236f768b0d81e58a3e5bd3bd79ce294cf9ef0ba0a84cf7b869c89ebd9fd
+    gcmEncryptExtIV192.rsp   86827942bf67d1c67f34532bd057adf0a41cd911396a36023d9033f89fc6f571
+    gcmEncryptExtIV256.rsp   4448b4998c3f58cd9f5542ddf7c573189a721ff3d3ac24cd5177bb4910a787f8
+    gcmDecrypt128.rsp        0d1f98d0c9e176ede1f3e85484dd13de92c3436ca97df378ec3481e04c19a732
+    gcmDecrypt192.rsp        ca65640844441d58828e29bff87b7ec4571ef6778f4c331fc06697264edb2ffd
+    gcmDecrypt256.rsp        ed318735a517d5a85c82d2846c23dcf56e57a352fb0f0a163d9e7617a7bd12ad
+
 ## Licence
 
 The files in this directory are copied unmodified from the Go source tree,
