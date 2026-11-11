@@ -1,0 +1,670 @@
+# Phase 2: AES-GCM, run and proved
+
+Date: 2026-11-11
+Status: design. The run plan (docs/design/plans/2026-11-11-phase2-gcm-run.md)
+is written with this document; the proofs plan is written after the run plan
+is merged.
+
+## Why
+
+The agreed order is SHA-512 → AES → GCM → SHA-3 → ML-KEM, towards
+AES-256-GCM. SHA-384/512 and the AES block cipher are done (run against
+go1.24.7, then proved against FIPS 180-4 and FIPS 197). GCM comes next and
+reaches the cipher through `aes.EncryptBlockInternal`, which
+`encryptBlockInternal_cipher` already proves equal to FIPS 197's `Cipher`.
+
+As the two pieces before it, GCM is taken in two steps: first the real Go
+code of crypto/internal/fips140/aes/gcm at go1.24.7 (the purego path,
+`gcm_noasm.go` and `gcm_generic.go`) runs in the evaluator and agrees with
+go1.24.7's known answers and with NIST's CAVP vectors; then it is proved
+equal to a reference written from NIST SP 800-38D. This document covers
+both; the run plan is written now.
+
+Today the package's Phase 1 view (GoFips140Lean/Phase1/AesGcmSrc.lean) has
+`reverseBits`, `checkGenericIsExpected`, `initGCM` and the eight
+`NonceSize`/`Overhead` methods of the nonce wrappers as syntax-only
+translations and six functions refused; `gcm_generic.go`, which holds the
+whole of the purego algorithm, is not pinned at all.
+
+## The purego call path, as investigated
+
+Pinned source: ~/sdk/go1.24.7/src/crypto/internal/fips140/aes/gcm/ (gcm.go,
+gcm_generic.go, gcm_noasm.go, ghash.go, gcm_nonces.go). With `purego`,
+`gcm_noasm.go`'s `seal` and `open` call the generic implementations,
+`initGCM` and `checkGenericIsExpected` are empty and `gcmPlatformData` is
+`struct{}`.
+
+```
+New(cipher, nonceSize, tagSize) → newGCM(&GCM{}, cipher, nonceSize, tagSize)   gcm.go
+  tagSize < 12 || tagSize > 16:  return nil, errors.New("cipher: incorrect tag size given to GCM")
+  nonceSize <= 0:                return nil, errors.New("cipher: the nonce can't have zero length")
+  cipher.BlockSize() != 16:      return nil, errors.New("cipher: NewGCM requires 128-bit block cipher")
+  g.cipher = *cipher; g.nonceSize = …; g.tagSize = …; initGCM(g); return g, nil
+(g *GCM) Seal → fips140.RecordNonApproved(); g.sealAfterIndicator(…)           gcm.go
+(g *GCM) sealAfterIndicator: three length panics; sliceForAppend;
+  alias.InexactOverlap(out, plaintext); alias.AnyOverlap(out, data); seal(out, g, …); return ret
+(g *GCM) Open: two panics; two early `return nil, errOpen`; sliceForAppend; the two overlap
+  checks; fips140.RecordApproved(); open(out, g, …); on error clear(out); return nil, err
+seal(out, g, nonce, plaintext, data) → sealGeneric(…)                           gcm_noasm.go, gcm_generic.go
+  var H, counter, tagMask [16]byte
+  aes.EncryptBlockInternal(&g.cipher, H[:], H[:])            in place, the Block at a field path
+  deriveCounterGeneric(&H, &counter, nonce)                  12 bytes: nonce ‖ 0^31 ‖ 1; else ghash(nonce, lenBlock)
+  gcmCounterCryptGeneric(&g.cipher, tagMask[:], tagMask[:], &counter)
+  gcmCounterCryptGeneric(&g.cipher, out, plaintext, &counter)
+      per block: aes.EncryptBlockInternal(b, mask[:], counter[:]); gcmInc32(counter); subtle.XORBytes(out, src, mask[:])
+  gcmAuthGeneric(tag[:], &H, &tagMask, out[:len(plaintext)], additionalData)
+      lenBlock := make([]byte, 16); BEPutUint64 of the two bit lengths; ghash(&S, H, aad, ciphertext, lenBlock);
+      subtle.XORBytes(out, S[:], tagMask[:])
+  copy(out[len(plaintext):], tag[:])
+open(out, g, nonce, ciphertext, data) → openGeneric(…): the same H, counter and tagMask; the tag
+  split off; gcmAuthGeneric into expectedTag; subtle.ConstantTimeCompare(expectedTag[:g.tagSize], tag) != 1
+  → return errOpen (nothing written to out); else gcmCounterCryptGeneric(&g.cipher, out, ciphertext, &counter)
+ghash(out, H, inputs ...[]byte)                                                  ghash.go
+  productTable[reverseBits(i)] for i = 1..15 by ghashDouble and ghashAdd from BEUint64(H[:8]), BEUint64(H[8:])
+  for each input: ghashUpdate → updateBlocks (y ^= block; ghashMul) with a zero-padded last block
+  ghashMul: 2 × 16 four-bit steps, ghashReductionTable[msw] << 48, productTable[word & 0xf]
+```
+
+Calls outside the package: `aes.EncryptBlockInternal` and `(*aes.Block).BlockSize`
+(both translated and proved); `byteorder.BEUint32`, `BEPutUint32`, `BEPutUint64`
+(translated) and `BEUint64` (in the pinned internal/byteorder file, not yet a
+link function); `subtle.ConstantTimeCompare` (translated from source);
+`subtle.XORBytes` (see Decision 4); `errors.New`; from the public methods only,
+`alias.InexactOverlap`, `alias.AnyOverlap`, `fips140.RecordApproved` and
+`fips140.RecordNonApproved`; from gcm_nonces.go only, `drbg.Read` and
+`math.MaxUint64`. `cast.go`'s `init` registers the CounterKDF self-test; package
+initialisation is not modelled.
+
+Package variables: `errOpen = errors.New("cipher: message authentication failed")`
+and `ghashReductionTable = []uint16{…}` (16 entries). Constants:
+`gcmBlockSize = 16`, `gcmTagSize = 16`, `gcmMinimumTagSize = 12`,
+`gcmStandardNonceSize = 12`. Types: `GCM struct { cipher aes.Block; nonceSize int;
+tagSize int; gcmPlatformData }`, `gcmPlatformData struct{}`, `gcmFieldElement
+struct { low, high uint64 }`, and the four nonce wrappers.
+
+### What the fragment refuses today
+
+Each item was found by normalizing the pinned bodies with the functions of
+tools/normalize-go.py and giving them to the `go` grammar and to
+`Go.lowerProgFn` in a scratch file (workspace `scratch/gen_probe2.py`,
+`GcmProbe2.lean`; the refusals are quoted). On the core path:
+
+1. The grammar has no string outside `panic`: `return nil, errors.New("…")`
+   and `var errOpen = errors.New("…")` fail to parse ("failed to synthesize
+   Surface.CallArgs Surface.PanicMsg"). The lowering already has
+   `errors.New` of a constant string (`errNew`); only the rule is missing.
+2. The grammar has no `make([]T, k)` (tests build it directly): `lenBlock :=
+   make([]byte, 16)` fails to parse ("expected '{'").
+3. `seal` and `open` are tokens of Lean (`seal`, `open` commands), so
+   `seal(out, g)` and `func open(…)` fail to parse ("expected go").
+4. `[gcmBlockSize]byte`: a constant as an array length. The normalizer's
+   existing `const-len` rewrite covers it.
+5. `uint16` is not a type: "basic: type uint16 (want one of the eight basic
+   types)", for `ghashReductionTable`.
+6. `var ghashReductionTable = []uint16{…}`: "varInit: the package variable
+   ghashReductionTable (want `var ghashReductionTable = &T{…}` for a struct
+   type T)". A package table must be an array `[N]T{…}` today.
+7. `tagSize < gcmMinimumTagSize || tagSize > gcmBlockSize`: "binop: operator
+   ||".
+8. `if … != 1 { return errOpen }`: "ifReturn: a call, new(T) or package
+   variable in a guarded return's value".
+9. `productTable[reverseBits(i)] = …`: "call of reverseBits in expression
+   position": a call in the index of an assignment's target is not lifted.
+10. `t := productTable[word&0xf]` then `t.low`: "sel: selector .low as a
+    value (want t a struct or a pointer to one)": the element type of an
+    indexed pointer to an array of structs does not reach the name.
+11. `y.low ^= byteorder.BEUint64(blocks)`: "func: an operand read next to a
+    call in the same statement, which a call could change (Go leaves the
+    order of the two unspecified)".
+12. `aes.Block` as a field and parameter type, and `aes.EncryptBlockInternal`:
+    the AES program is linked under unqualified names, and `New` and
+    `checkGenericIsExpected` exist in both packages.
+13. `gcm_generic.go` is not pinned; `byteorder.BEUint64` is not a link
+    function; `subtle.XORBytes` has no linkable form.
+
+On the public methods and the nonce wrappers, beyond those: `alias.*`
+(addresses through `unsafe.Pointer`); `return nil, errOpen` where a `[]byte`
+is wanted (a nil slice; "ret: nil or an error where a value of a type other
+than error is wanted"); `sliceForAppend`'s named slice results and `make`
+with a length that is not a constant; `if x := f(); c {` (no `if` with an
+init statement); `clear`; `!g.ready` ("unop: operator !");
+`math.MaxUint64`; `fips140.RecordNonApproved`; `drbg.Read`.
+
+Everything else on the core path lowers and runs as it is: the variadic
+call (`ghash(&S, H, additionalData, ciphertext, lenBlock)` passes a fresh
+slice of slices), `range` over it, `for len(src) >= 16 { … }`, the
+three-clause loops, struct values copied in and out of an array through a
+pointer, `*y = z`, a named struct result with a bare `return`, `g.cipher =
+*cipher`, `copy`, re-slicing, `&g.cipher`, and frame pointers (`&x`, `&y`)
+passed three calls down.
+
+**The path runs.** With each of the thirteen items worked around in the
+scratch copy's text (the workarounds are listed in `scratch/gen_run.py`;
+none is the design), the 21 functions of the core, linked with the real
+`aesProg`, give in the evaluator: the tags and ciphertexts of test cases 1,
+2, 4 and 6 (AES-128; 6 has a 60-byte nonce) and 16 (AES-256) of the GCM
+specification, each also checked against go1.24.7 here; the same
+ciphertext sealed in place; the plaintext back from `open`; and a stop at
+the tag comparison for a ciphertext with one tag bit flipped. So the
+evaluator needs nothing at run time beyond what items 5 and 7 name.
+
+**Where the buffers live.** Lowering already moves every local array that
+is sliced or whose address is passed to the heap (`varDeclHeap`): `H`,
+`counter`, `tagMask`, `tag`, `expectedTag`, `mask`, `S`, `partialBlock` and
+`productTable` are fresh heap cells, and `lenBlock` is `make`'s. `&g.cipher`
+is the heap pointer `.hptr gc [.fld "cipher"]`. The only frame places
+passed down are the two struct locals of `ghash`, `x` and `y`
+(`addr (var "x")`, `addr (var "y")`), read and written from `ghashAdd`,
+`ghashUpdate`, `updateBlocks` and `ghashMul`.
+
+## Decisions
+
+Each decision gives its reason and what it costs if it turns out wrong.
+
+1. **Two plans.** The run plan runs the real code in the evaluator against
+   known answers; the proofs plan proves it against a reference written
+   from SP 800-38D alone. *Reason:* the order that worked twice; the run
+   plan finds every lowering and evaluator gap before a proof depends on
+   one. *Cost if wrong:* none beyond the two-step overhead.
+
+2. **Scope: the GCM core, 21 functions.** In: the constructor (`New`,
+   `newGCM`, with its three errors), `GCM.NonceSize`, `GCM.Overhead`,
+   `seal`, `open`, `sealGeneric`, `openGeneric`, `deriveCounterGeneric`,
+   `gcmCounterCryptGeneric`, `gcmInc32`, `gcmAuthGeneric`,
+   `checkGenericIsExpected`, `initGCM`, `ghash`, `reverseBits`, `ghashAdd`,
+   `ghashDouble`, `ghashMul`, `updateBlocks`, `ghashUpdate`; all three AES
+   key sizes, every nonce length (the 96-bit path and the GHASH-derived
+   `J0`), tag sizes 12 to 16, sealing and opening in place, and the
+   authentication failure. Refused, each by name and with its reason
+   recorded (NOTES.md, and tools/refusals.tsv for the ones the manifest can
+   list):
+
+   | function | why it is refused |
+   |---|---|
+   | `GCM.Seal` | `fips140.RecordNonApproved` (no declared stand-in is added for it), then `sealAfterIndicator` |
+   | `GCM.sealAfterIndicator` | `alias.InexactOverlap`, `alias.AnyOverlap` (addresses through `unsafe.Pointer`); `sliceForAppend` |
+   | `GCM.Open` | the two `alias` checks; `return nil, errOpen` returns a nil slice (nil slices are not modelled and stay refused); `sliceForAppend`; `clear` |
+   | `sliceForAppend` | named results of slice type (their zero value is nil); `make` with a length that is not a constant |
+   | `GHASH` | `fips140.RecordNonApproved`; not an approved stand-alone service |
+   | `SealWithRandomNonce` | `drbg.Read` (the DRBG and the entropy source), the `alias` checks |
+   | `NewGCMWithCounterNonce`, `NewGCMForTLS12`, `NewGCMForTLS13`, `NewGCMForSSH` and their `Seal`/`Open` | they end in `sealAfterIndicator` and `GCM.Open`; the counter checks themselves (`!g.ready`, `math.MaxUint64`) are a later piece with those two |
+   | `cmac.go`, `ctrkdf.go`, `cast.go` | CMAC and the counter KDF are separate algorithms (SP 800-38B, SP 800-108); the CAST is package initialisation |
+   | the assembly (`gcm_asm.go`, `*.s`, ppc64x, s390x) | excluded by `purego` |
+
+   The harness runs what `sealAfterIndicator` and `Open` run after their
+   checks, and makes those checks itself in Lean (lengths, and the overlap
+   rule on heap slices), as the AES harness does for `Block.Encrypt`. The
+   service indicator is not touched by the core: `seal` and `open` do not
+   call `RecordApproved`, so no theorem of this piece needs
+   `IndicatorNoop`. *Reason:* everything the standard specifies (GCM-AE,
+   GCM-AD, GHASH, GCTR, `J0`) is in the 21 functions; the public methods
+   add only argument checks, the output-buffer allocation and the
+   indicator, and each needs something this project has decided not to
+   approximate (pointer comparison, nil slices). *Cost if wrong:* the
+   theorems speak of `seal`/`open`, one call below the API. Taking the
+   public methods later needs the two `alias` functions as declared
+   predicates on the heap-slice model (raising `DECLARED_COUNT`), nil
+   slices or a refusal-preserving treatment of `return nil, errOpen`, and
+   `make` with a variable length; none of it changes what the run plan
+   builds.
+
+3. **GCM is linked with the AES program under unqualified names, and
+   `aesProg` is a prefix of `gcmProg`.** The gcm package's link functions
+   are linked `link_with` aes, as the edwards25519 points are with the
+   field: `aes.Block` is written `Block` and `aes.EncryptBlockInternal`
+   `EncryptBlockInternal` (a qualifier rewrite, the existing `field-qual`
+   extended to one function name), and four functions are renamed with the
+   existing `rename` rewrite: `New` → `gcmNew` and `checkGenericIsExpected`
+   → `gcmCheckGenericIsExpected` (both names exist in aes), `seal` →
+   `gcmSeal` and `open` → `gcmOpen` (Lean tokens). `gcmProg` is `aesProg ++
+   gcmFns ++ gcmDeps` and its globals `aesGlobals ++ gcmGlobals`, so the
+   eleven AES tables keep cells 0 to 10 and every function of `aesProg` is
+   found first under its own name. *Reason:* the AES theorems are stated
+   for `aesProg`, its names and its table cells (`TablesOK`); keeping
+   `aesProg` literally inside lets the proofs plan carry them over by one
+   program-extension lemma instead of restating 245 uses. Naming aes `aes`
+   for this program would change every AES function's body (calls by
+   qualified name) and with it every pinned body and proof. *Cost if
+   wrong:* if the extension lemma proves hard, the proofs plan restates the
+   AES call lemmas over a program variable (mechanical, large). The
+   renames and the qualifier rewrite are checked by the AST oracle against
+   go/parser's reading of the pinned files with the same rewrites made.
+
+4. **`subtle.XORBytes` is a declared stand-in, and `DECLARED_COUNT` stays
+   2.** `XORBytes` (reference/go1.24.7/xor.go) calls `alias.InexactOverlap`
+   and the arch-specific `xorBytes`, which under `purego` is
+   xor_generic.go: `unsafe.Slice`, a cast of the bytes to `[]uintptr` and a
+   generic loop. None of it is in the fragment and none can be without
+   modelling `unsafe`. The project already holds a declared model of it,
+   `XORBytes.result` (GoFips140Lean/Fips140/SubtleDerived.lean), one of the
+   two definitions `DECLARED_COUNT` counts, with the documented
+   precondition `XORBytes.Pre` (exact overlap or none). The run plan gives
+   that declared model a form a program can link: `xorBytesFn`, written in
+   the Go fragment and lowered,
+
+   ```go
+   n := min(len(x), len(y))
+   if n == 0 { return 0 }
+   if n > len(dst) { panic("subtle.XORBytes: dst too short") }
+   for i := 0; i < n; i++ { dst[i] = x[i] ^ y[i] }
+   return n
+   ```
+
+   that is, Go's own `XORBytes` with the overlap panic left out and
+   `xorBytes` written as the byte loop its doc comment states. The
+   `GOFIPS: declared` marker moves from `XORBytes.result` to `xorBytesFn`;
+   `XORBytes.result` stays as the reference the stand-in is checked against
+   (by `#guard` in the run plan, by a theorem in the proofs plan).
+   `ALLOW_DECLARED_USE` stays empty: no theorem statement names
+   `xorBytesFn`; the proofs plan states its theorems with a hypothesis
+   `XorBytesSpec prog` in Go's terms ("a call of `subtle.XORBytes` on heap
+   slices that overlap exactly or not at all writes the XOR of the first
+   `n` bytes to `dst` and returns `n`") and discharges it from the lookup
+   by value, exactly as `IndicatorNoop` is. *What is not modelled:* Go
+   panics on an inexact overlap; the stand-in does not. No call can reach
+   it so: of the three call sites, two pass fresh local arrays only, and
+   the third (`gcmCounterCryptGeneric`'s `out`, `src`) gets its slices from
+   the harness, which refuses to run on an inexact overlap; the proofs
+   plan's theorems carry the no-inexact-overlap condition as a hypothesis.
+   *Reason:* without a body nothing runs; a second declared definition for
+   the same Go function would count one function twice. *Cost if wrong:*
+   if moving the marker is judged a change of what `DECLARED_COUNT` means,
+   the alternative is `DECLARED_COUNT = 3` with both definitions marked;
+   nothing else in the design changes. This is the one point of the design
+   left for the owner to confirm.
+
+5. **Fragment growth, with six trusted files changed.** Out-of-fragment Go
+   is refused, never approximated; each form below is Go's own meaning.
+
+   *Evaluator (trusted; each probed against go1.24.7):*
+   - `uint16`: `GoType.uint16` (Syntax.lean), `GoValue.u16` (Value.lean),
+     its zero value, typed constants, `sameKind`, and the conversion
+     `uint64(x)` of a `uint16` (Prelude rule `u16_to_u64`, zero extension,
+     the twenty-fourth conversion; Semantics.lean). Nothing else of
+     `uint16` (no arithmetic, no other conversion): `ghashReductionTable`
+     is only read and widened.
+   - `||` on two bools, `.or` in `binVal`, both operands evaluated, as `&&`
+     is: an operand that stops, stops the run (an over-refusal, never a
+     wrong value), and lowering refuses a call, `new(T)` or package
+     variable in the right operand, as for `&&`.
+
+   *Lowering (Lower.lean, Analysis.lean; trusted):*
+   - a package variable `var x = []T{c0, …}` of constants as a package
+     table (the cell holds the array; only `x[i]` is lowered; every other
+     use is refused, so the slice is never re-sliced, assigned or written);
+   - a package variable `var x = errors.New("…")`, a cell holding
+     `.err (some "…")`, read as any package variable;
+   - a guarded return whose value needs a lift (`if c { return errOpen }`),
+     as a block `if` with the lift inside it, so the variable is read only
+     when the guard holds;
+   - a call in the index of an assignment's target, lifted before the
+     value's calls, in Go's left-to-right order of calls;
+   - the element type for `t := a[i]` when `a` is an array, a pointer to
+     one or a slice of structs, so `t.f` resolves;
+   - **read-only callees**: an operand read next to a call (`y.low ^=
+     byteorder.BEUint64(blocks)`) is accepted when every call lifted before
+     the read is of a function in `Pkg.readOnly`, a list of names with
+     their lowered bodies, and lowering itself checks each listed body with
+     `Analysis.readOnly` (no store through a pointer or slice, no `copy`,
+     no call) and refuses the package otherwise. Go leaves the order of the
+     read and the call unspecified; when the callee writes nothing the two
+     orders agree, so nothing is chosen.
+
+   *Grammar and normalizer (not trusted):* `errors.New("…")` as an
+   expression; `make([]T, k)`; `uint16`; gcm_generic.go pinned; the
+   qualifier rewrite and renames of Decision 3; `const-len` on the gcm
+   files; `byteorder.BEUint64` as a link function; scope sets for the
+   functions outside the Phase 1 set.
+
+   Trusted files changed: Prelude, Semantics, Value, Syntax, Analysis,
+   Lower, each re-pinned in `TRUSTED_SHA256` with a history line. Program
+   and Bits are unchanged. *Reason:* each item is forced by a line of the
+   21 functions (the list above maps one to one onto the refusals found),
+   and the alternative to each is a text rewrite that would pick a meaning
+   Go does not fix or hide a type. *Cost if wrong:* each form has guards, a
+   go1.24.7 probe where it is evaluator behaviour, and known answers that a
+   wrong form fails; the fingerprint of every derived tree outside
+   aes/gcm, byteorder and subtle must not move.
+
+6. **Known answers from two sources, both through go1.24.7.**
+   (a) NIST CAVP's GCM vectors (`gcmtestvectors.zip`, "CAVS 14.0", from
+   csrc.nist.gov; the archive's and its six `.rsp` files' sha256 are in the
+   run plan), a fixed selection of which is committed as
+   tools/kat/gcm-cavp.tsv: for each key size and each parameter group
+   (`IVlen` 8, 96, 1024 bits; `PTlen` 0, 104, 128, 256, 408; `AADlen` 0,
+   128, 160, 384, 720; `Taglen` 96 to 128 for AES-256, 96 and 128 for
+   AES-128 and AES-192), `Count = 0` of the encrypt file and the first
+   `FAIL` of the decrypt file. Tag lengths of 32 and 64 bits are refused
+   by Go's `New` and appear only as constructor errors. (b) Vectors made
+   by a generator compiled inside the package for one run with `-tags
+   purego` (tools/gen-gcm-kat.sh, tools/kat/zz_gcm_kat_gen_test.go, as
+   tools/gen-aes-kat.sh): the GCM specification's test cases 1, 2, 4, 6
+   and 16; plaintext and additional-data lengths around the block
+   boundaries; nonce lengths 1 to 255; tag sizes 12 to 16; sealing and
+   opening in place; the constructor's errors; authentication failures (a
+   flipped bit in each tag byte, in the ciphertext, the additional data and
+   the nonce, and a truncated ciphertext), with the output buffer as `open`
+   leaves it; and the internal functions directly (`gcmInc32` at the
+   32-bit wrap, `gcmCounterCryptGeneric` across it, `deriveCounterGeneric`,
+   `ghash`, `ghashMul`, `ghashDouble`, `ghashAdd`, `reverseBits`,
+   `subtle.XORBytes`). The generator runs every CAVP vector of the
+   selection through go1.24.7's `seal`/`open` and through the public
+   `Seal`/`Open`, and refuses to write a table unless all three agree with
+   NIST's expected output. The gate's `--check` regenerates both tables and
+   compares; it needs go1.24.7 and no network (the selection file is
+   committed; re-deriving it from the archive is a separate, pinned step).
+   *Reason:* the CAVP files are the standard's own vectors and include
+   failing decryptions; the generated ones reach what CAVP does not
+   (in place, the wrap, the internals). *Cost if wrong:* a selection too
+   thin misses a branch; the planted bugs (Decision 8) measure that.
+
+7. **No kernel check of GCM in the run plan.** As for AES, a table read at
+   a symbolic index is stuck in the kernel and a concrete run through the
+   program reduces the translation and the allocation of the tables first
+   (5.6 GB for one AES block). Every known answer is a `#guard`. The only
+   kernel checks the run plan adds are the generated module's
+   `decide +kernel` that each function lowers (measured below).
+
+8. **Planted bugs**, tools/gcm-mutations.sh, on the pattern of
+   tools/aes-mutations.sh (a copy of the repository per bug, the catching
+   files under `lake env lean -M 6000`, caught only when every error is a
+   failing `#guard`):
+
+   | bug | where | what must catch it |
+   |---|---|---|
+   | `inc-carry` | `gcmInc32` increments the last 8 bytes as a `uint64` | only the wrap vectors (`gcmInc32`, the counter-mode run across `ffffffff`) |
+   | `reduction-const` | `ghashDouble`: `0xe1…` becomes `0xe0…` | every tag |
+   | `reduction-table` | `ghashReductionTable[8]`: `0xe100` becomes `0xe101` | every tag, `ghashMul` |
+   | `tag-short` | `openGeneric` compares `tagSize-1` bytes | only the failure vectors that flip the last tag byte |
+   | `len-swap` | `gcmAuthGeneric` writes the two bit lengths in the other order | every tag with `len(A) ≠ len(C)` |
+   | `j0-bits` | `deriveCounterGeneric` writes the nonce length in bytes | only the vectors with a nonce that is not 12 bytes |
+   | `open-order` | `openGeneric` decrypts before it authenticates | opening in place, and the output buffer after a failure |
+   | `xor-len` | the stand-in takes `n` from `len(dst)` and `len(x)` | partial blocks, the `XORBytes` vectors |
+   | `u16-conv` | Prelude's `u16_to_u64` keeps the low byte (in the copy) | every tag, Tests/Prelude.lean |
+   | `or-as-and` | `binVal`'s `.or` on bools is `&&` (in the copy) | the tag-size errors of `New`, Tests/SemanticsExpr.lean |
+
+9. **The reference for the proofs plan is written from SP 800-38D only**,
+   never from the Go source (sketch below). The run plan does not add it:
+   Go's known answers and the CAVP vectors are the oracle, and a reference
+   written before the proofs need it would only be tested, not used.
+
+10. **Rules carried over.** Core Lean only; no `bv_decide`,
+    `native_decide`, `sorry` or axioms; `ALLOW_NATIVE` empty; every
+    `decide`, `decide +kernel` and `kernel_rfl` preceded by a `#guard` of
+    the same claim; each kernel check under 4 GB and 60 s and one theorem's
+    elaboration under 90 s and 4 GB; trusted changes re-pinned with a
+    history line; `DECLARED_COUNT` 2 and `ALLOW_DECLARED_USE` empty; new
+    theorems listed in the gate; new modules imported by GoFips140Lean.lean.
+
+## Plan 1: running the GCM core
+
+### Pinning and known-answer inputs
+
+- Pin `aes/gcm/gcm_generic.go` (sha256
+  `def1fd72eb31bd265956d1c1cc7212a0debdb0349f6edef349a5901ab3576b00`) in
+  reference/go1.24.7/aes/gcm/ with a manifest entry sharing
+  AesGcmSrc.lean's `out`. gcm.go, gcm_noasm.go and ghash.go are pinned
+  already. internal/byteorder's entry gains `BEUint64` as a link function.
+- tools/kat/gcm-cavp.tsv, the CAVP selection, written by
+  tools/gen-gcm-cavp.py from the archive (sha256 checked) and committed;
+  the archive itself is not committed.
+- tools/gen-gcm-kat.sh and tools/kat/zz_gcm_kat_gen_test.go, refusing any
+  toolchain but go1.24.7 and any pinned file whose sha256 differs.
+
+### Evaluator core (trusted)
+
+- `uint16`: the type, the value, the zero value, a typed constant, and
+  `convVal .uint64 (.u16 x)` (`u16_to_u64`). Probe: tools/goprobe-shift
+  gains `uint64(x)` and `uint64(x) << 48` for `uint16` values 0, 0x1c20,
+  0xe100 and 0xffff. Guards in Tests/Prelude.lean and
+  Tests/SemanticsExpr.lean. Any other conversion to or from `uint16`, and
+  any arithmetic on it, stays refused, each pinned by a guard.
+- `||`: `binVal .or (.bool a) (.bool b) = some (.bool (a || b))`. Probe:
+  the four cases in tools/goprobe-control. Guards in
+  Tests/SemanticsExpr.lean; the rejection corpus keeps a call in the right
+  operand refused.
+
+### Grammar and lowering
+
+- `go`: `errors.New("…")` as an operand (`SExpr.call (.sel (.ident
+  "errors") "New") [.str m]`, the tree lowering already reads; a literal
+  with a backslash stays refused); `make([]T, k)` (`SExpr.call (.ident
+  "make") [.typeExpr (.slice T), k]`). Sexp, go-oracle and the rejection
+  corpus follow.
+- `lower`: the six forms of Decision 5, each with guards on a miniature
+  package in Tests/Lower.lean (namespace `Gcm`) whose go1.24.7 output
+  tools/goprobe-lowering prints: a `[]uint16` table read and widened; an
+  error variable returned under a guard that holds and one that does not;
+  `a[f(i)] = g(&a[f(j)])` with `f` counting its calls, so the order is
+  visible; `t := a[i]; t.f`; `y.f ^= ro(b)` with a read-only `ro`, and the
+  same with a callee that writes `y.f`, which must stay refused.
+- The normalizer: gcm as a program package linked with aes (`link_with`,
+  the qualifier rewrite, the four renames, `const-len`), type declarations
+  and package declarations of gcm.go and ghash.go, `SCOPE_GCM_PATH` for
+  the fourteen functions outside the Phase 1 set, `SCOPE_GCM_REFUSED` for
+  `GCM.Seal`, `GCM.sealAfterIndicator` and `GHASH` (listed, refused, each
+  with its line in refusals.tsv pinned by a generated guard; `GCM.Open`
+  and `sliceForAppend` do not parse and are recorded in NOTES.md only),
+  refusals.tsv updated (the lines of `GCM.NonceSize`, `GCM.Overhead`,
+  `seal` and `ghashAdd` go).
+
+### The declared stand-in
+
+GoFips140Lean/Phase2/XorBytes.lean: `xorBytesSig`, `xorBytesFn` (the body
+of Decision 4, parsed and lowered, marked `GOFIPS: declared`),
+`subtleImports` and `subtleXorPkg` for linking, as Phase2/Indicator.lean is
+built. `XORBytes.result` loses the marker and its docstring says what it
+now is. Guards: the stand-in's run equals `XORBytes.result` on the
+generator's `XORBytes` vectors, the exact-overlap ones included.
+
+### The harness and known answers
+
+GoFips140Lean/Phase2/GCMProg.lean: `gcmFns` (the 21 functions), `gcmDeps`
+(`subtle.XORBytes`, `subtle.ConstantTimeCompare`,
+`subtle.ConstantTimeByteEq`, `byteorder.BEUint64`,
+`byteorder.BEPutUint64`), `gcmProg`, `gcmGlobals`, `startState` (thirteen
+cells: the eleven AES tables, then `errOpen` and `ghashReductionTable`),
+`gcmFuel = 8` (the deepest chain, `seal` → `sealGeneric` → `gcmAuthGeneric`
+→ `ghash` → `ghashUpdate` → `updateBlocks` → `ghashMul`, is seven; measured:
+7 units run, 6 stop with `outOfFuel`), `gcmNew`, `gcmSeal`, `gcmOpen` with a
+buffer layout (separate cells, or the input as the head of the output's
+cell), the overlap rule on heap slices that `sealAfterIndicator` and `Open`
+check (`inexactOverlap`, `anyOverlap`, in Lean, in the harness only), and
+entry points for the internal functions. Tests/GCMKAT.lean (the generated
+vectors) and Tests/GCMCavp128.lean, GCMCavp192.lean, GCMCavp256.lean (the
+CAVP selection), all by `#guard`.
+
+## Cost
+
+Measured on the development Mac with `/usr/bin/time -l lake env lean -M
+6000` on scratch files under the workspace (`scratch/`), from the warm
+build of main; the import baseline of these files is about 8 s and 1.38 GB.
+
+| what | measured | file |
+|---|---|---|
+| parse and lower-check of the 33 gcm functions (no kernel) | 8.6 s, 1.38 GB | GcmProbe1/2.lean |
+| the 21 core functions, each `loweredProgFn … (by decide +kernel)` | 28.6 s (13.7 s CPU), 1.60 GB | GcmKernel.lean |
+| the core linked with `aesProg`: two constructors, six seals, one in place, two opens | 15.3 s (2.4 s CPU), 1.42 GB | GcmRun.lean |
+| 128 round trips (`aes.New`, `gcm.New`, `seal`, `open`; 0 to 127 bytes, AES-256) | 35.2 s (23.0 s CPU), 1.42 GB | GcmBatch_a.lean |
+| 512 such round trips | 92.2 s (88.0 s CPU), 1.42 GB | GcmBatch_c.lean |
+| one round trip of 4096 bytes | 19.9 s (18.0 s CPU), 1.42 GB | GcmBatch_b.lean |
+
+So a round trip costs about 0.17 s at 64 bytes and about 4 ms per byte for
+long messages (each block is one AES block and one `ghashMul`, twice), and
+memory does not grow with the number of vectors. Estimates for the new
+modules, each against the limits (a kernel check under 4 GB and 60 s; a
+module built alone under the 16 GB, 20-minute watchdog):
+
+| module | estimate | basis |
+|---|---|---|
+| Phase1/AesGcmSrc.lean (regenerated) | 40 s, 1.7 GB; the largest single `decide +kernel` (`ghash` or `ghashMul`) under 5 s | GcmKernel.lean, plus the module's present content |
+| Phase1/ByteorderSrc.lean (+ `BEUint64`) | + 2 s | one function of four statements |
+| Phase2/XorBytes.lean | 10 s, 1.4 GB | one lowering, a dozen guards |
+| Phase2/GCMProg.lean | 20 s, 1.5 GB | GcmRun.lean |
+| Tests/GCMKAT.lean (184 vectors, none over 256 bytes but one of 1024) | 45 s, 1.5 GB | 0.17 s per round trip |
+| Tests/GCMCavp256.lean (750 entries: 375 sealed and opened, 375 failing) | 120 s, 1.6 GB | about 0.1 s per operation; 128-byte nonces cost nine `ghashMul`s |
+| Tests/GCMCavp128.lean, GCMCavp192.lean (300 entries each) | 50 s each | the same |
+| tools/gcm-mutations.sh | 30 to 40 minutes, under 3 GB | ten bugs; aes-mutations.sh took 818 s for six, two of them in trusted files |
+
+None reaches 4 GB, so tools/build-heavy.sh's lists do not change. The
+trusted changes rebuild the whole library (1916 s serial from a cold cache,
+peak 6.4 GB, NOTES.md "Build time"): the run plan orders its three trusted
+tasks so that each ends in one such rebuild, run in the background through
+the watchdog with `WD_SECS=3600`.
+
+**CI.** "Build the library" (limit 50 minutes; estimated at 30.2 minutes
+on the runner) gains AesGcmSrc's growth, XorBytes and GCMProg: about 70 s
+locally, 2.5 minutes at the runner's assumed factor of two, in parallel
+with other modules; the estimate stays under 35 minutes. "Build and run
+the tests" (limit 25 minutes) gains about 4.5 minutes of serial work
+locally, at most 9 on the runner if nothing ran beside it. That step has
+not been timed on the runner, so the run plan's last task measures the
+`Tests` build locally and, if the local serial time of all `Tests`
+modules is over 10 minutes, halves the CAVP selection for AES-256 (to
+`Taglen` 96 and 128) rather than raising the limit.
+
+## Plan 2: proved against SP 800-38D
+
+### The reference, `Spec/GCM.lean`
+
+Written from NIST SP 800-38D (November 2007) only, over bit strings as
+byte lists with the standard's bit order (bit 0 is the most significant
+bit of the first byte), using `Spec.AES.cipher` for `CIPH_K`:
+
+- §6.2 `inc32`: the increment of the rightmost 32 bits modulo 2^32.
+- §6.3, Algorithm 1 `mul X Y`: the 128-step shift-and-add with `R =
+  11100001 ‖ 0^120`; blocks as `BitVec 128`.
+- §6.4, Algorithm 2 `ghash H X` for `X` a whole number of blocks.
+- §6.5, Algorithm 3 `gctr K ICB X`, the last block partial.
+- §7.1, Algorithm 4 `gcmAE K IV P A t`: `H = CIPH_K(0^128)`; `J0` (the
+  96-bit case, and `GHASH_H(IV ‖ 0^(s+64) ‖ [len(IV)]_64)` otherwise); `C =
+  GCTR_K(inc32(J0), P)`; `S = GHASH_H(A ‖ 0^v ‖ C ‖ 0^u ‖ [len(A)]_64 ‖
+  [len(C)]_64)`; `T = MSB_t(GCTR_K(J0, S))`.
+- §7.2, Algorithm 5 `gcmAD K IV C A T`: `FAIL` or the plaintext.
+- §5.2.1.1's length limits as hypotheses (`len(P) ≤ 2^39 − 256` bits,
+  `len(A)`, `len(IV)` below 2^64 bits, `1 ≤ len(IV)`), and §5.2.1.2's tag
+  lengths.
+
+`#guard`s check it against the CAVP selection and the GCM specification's
+test cases; Tests/GCMSpec.lean checks it against every go1.24.7 known
+answer (a check only).
+
+### Theorems
+
+1. **The field.** `ghashDouble`, `ghashAdd` and `ghashMul` on the
+   bit-reflected two-word form are `mul` by `x`, XOR, and `mul` by `H` when
+   `productTable[reverseBits(i)] = i·H`; the sixteen reduction-table
+   entries are a `decide`.
+2. **GHASH.** `ghash(out, H, in_1, …, in_n)` writes `ghash H (pad in_1 ‖ …
+   ‖ pad in_n)`, each input zero-padded to whole blocks.
+3. **Counter mode.** `gcmCounterCryptGeneric(b, out, src, counter)` writes
+   `gctr K ICB src` to `out[:len(src)]` and leaves `inc32^⌈len/16⌉(ICB)` in
+   `counter`; `gcmInc32` is `inc32`.
+4. **`J0`.** `deriveCounterGeneric` writes `J0` for every nonce length.
+5. **Seal.** `seal` on a keyed `GCM` writes `C ‖ T = gcmAE …` to `out`,
+   in place or not, under the length limits.
+6. **Open.** `open` returns nil and writes `gcmAD`'s plaintext when the
+   tags agree, and returns the error of `errOpen` with `out` untouched
+   when they do not.
+7. **From the harness.** `gcmNew` (a `GCM` for tag sizes 12 to 16 and a
+   positive nonce size, the two errors otherwise), then `gcmSeal` and
+   `gcmOpen` from the start state; `open (seal P) = P` as a corollary.
+
+Hypotheses: `XorBytesSpec gcmProg` (Decision 4; discharged for `gcmProg`
+by a by-value lookup lemma, with a check in `Tests/` of which proofs use
+the declared body, as Tests/SHA512Indicator.lean), the no-inexact-overlap
+condition on `out` and the input, the length limits, and loop fuel bounds
+(2^32 iterations: 64 GiB of data per call, which the standard's limit of
+2^36 − 32 bytes also meets). No indicator hypothesis.
+
+### What it builds on, and the gap carried forward from AES
+
+- **The AES theorems on `gcmProg`.** `encryptBlockInternal_cipher`,
+  `aesNew_ok` and the rest are stated for `invoke aesProg (callWith aesProg
+  …)`. The proofs plan's first step is a program-extension lemma: a call
+  that succeeds in `P` gives the same result in `P ++ Q` (lookup finds
+  `P`'s entry first; a successful run never calls a name outside `P`), by
+  induction on the call fuel through the evaluator. Measured first; the
+  fallback is to restate the AES call lemmas over a program variable.
+- **In place, at a struct-field path.** `encryptBlockInternal_cipher`
+  already takes the block at any heap path (`.hptr cb q`) and puts no
+  condition between the source and the destination slices, so `H[:], H[:]`
+  and `tagMask[:], tagMask[:]` are instances (`cs = cd`, the source bytes a
+  window of the destination's cell); what is new is the corollary that
+  says so, and its use with the block read through `g.cipher`
+  (`q = [.fld "cipher"]`) after `g.cipher = *cipher`.
+- **The frame variant.** `encryptBlock_frame` covers a destination in a
+  different cell from the block. In GCM the block is in the `GCM`'s cell
+  and every destination is a cell allocated by `varDeclHeap` in the
+  running function, so the cells differ; the variant needed is for
+  allocation: `TablesOK` and the block's readback are kept when a cell is
+  appended, and a `GcmOK` invariant (the two gcm globals at cells 11 and
+  12, the `GCM` struct readable, the tables) is kept by every call of the
+  core.
+- **Frame pointers.** `ghash`'s `x` and `y` are frame variables written
+  from up to three calls below. AES and SHA-512 kept frames symbolic
+  because nothing wrote through one. The proofs plan needs load and store
+  lemmas through a frame pointer across calls (the fiat proofs relocated
+  such calls to a canonical state, Compose/Reloc.lean), or a lowering that
+  moves a `:=`-declared struct whose address is taken to the heap
+  (`heapStructs` refuses it today: "a local whose address is taken that no
+  `var` declares"). To be measured before either is promised.
+- **The variadic slice.** `ghash`'s inputs are a fresh cell holding slice
+  headers, ranged over; a lemma for `forRange` over such a literal.
+
+The run plan shows all of these run (guards in GCMProg.lean call
+`EncryptBlockInternal` in place on a block at `[.fld "cipher"]`, and the
+known answers exercise the rest); it proves none of them.
+
+### Planted bugs for the proofs
+
+Each fails a `#guard` before any false check: `R` with a wrong bit; the
+length block's halves exchanged; `inc32` carrying into the 33rd bit; `J0`
+for 96 bits ending in `0^32`.
+
+## Testing and the gate
+
+Both plans end with the full gate: `SERIAL_BUILD=1 tools/check-axioms.sh`
+(the eight trusted files at their re-pinned sha256, `DECLARED_COUNT` 2,
+`ALLOW_DECLARED_USE` and `ALLOW_NATIVE` empty), `normalize-go.py --check`,
+`--selftest` and `--check-scope`, every generator `--check`
+(`gen-gcm-kat.sh --check` and `gen-gcm-cavp.py --check` among them),
+`lake test` (Tests modules built one at a time first), the AST and bodies
+oracles with go1.24.7, and every planted-bug script.
+
+## Risks
+
+- **Trusted-base growth.** A value kind, a type, a conversion, an operator
+  case and six lowering forms, in six of the eight trusted files; the
+  largest step since the slices. Each has guards and, where it is
+  evaluator behaviour, a go1.24.7 probe; the read-only rule is checked by
+  lowering itself, not taken from a list.
+- **The declared stand-in.** `xorBytesFn` agrees with Go only under
+  `XORBytes`' documented precondition; outside it Go panics and the
+  stand-in does not. The harness's overlap check and the proofs plan's
+  hypothesis keep every use inside it; a later caller that is not the
+  harness must make the same check.
+- **The frame pointers of `ghash`** are the proofs plan's main unknown;
+  nothing proved so far writes through one from a callee's callee.
+- **The normalizer's `link_with`** was written for the point files; gcm is
+  the first package linked with one that also has tables, whole functions
+  and a constructor. If it does not stretch, the fallback is a link
+  section of its own kind for gcm.
+- **The Lean tokens `seal` and `open`.** The renames need the rename
+  discipline to count calls in functions the manifest does not list
+  (`Open`, `SealWithRandomNonce`); if that is not wanted, `seal` and `open`
+  are left out and the harness enters at `sealGeneric` and `openGeneric`,
+  one forwarding call lower.
+- **The tests step in CI** has not been timed on the runner.
+- **go1.24.7** is installed only as darwin/arm64; `purego` makes the
+  vectors platform-independent (on arm64 xor_generic.go takes its
+  alignment branch, on amd64 the word branch; both compute the same bytes).
+
+## Out of scope
+
+The public `Seal` and `Open` and the four nonce-enforcing wrappers
+(Decision 2); `SealWithRandomNonce` and the DRBG; `GHASH` as a service;
+CMAC and the counter KDF; the CAST and package initialisation; the
+assembly; the service indicator; constant-time behaviour (the generic
+GHASH is variable-time by its own comment); nonce uniqueness, which SP
+800-38D requires of the caller and no function of the core can check.
