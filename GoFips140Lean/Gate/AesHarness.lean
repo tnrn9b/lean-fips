@@ -103,6 +103,20 @@ private def hCt (n : Nat) : List UInt8 :=
 -- A longer source: its first sixteen bytes.
 #guard aesEncrypt (.hptr 12 []) (pt ++ [1, 2, 3]) (keyedSt (seqBytes 16)) == some (hCt 16)
 #guard aesBlockSize == some 16
+-- End to end from the start state: `New`, then `encryptBlock` / `decryptBlock` on the
+-- block it returned, are Cipher / InvCipher under KeyExpansion (C.1–C.3).
+#guard [16, 24, 32].all fun n =>
+  (aesNew (seqBytes n) >>= fun r => match r with
+    | (.block b, st) => aesEncrypt b pt st
+    | _ => none)
+    == some (Spec.AES.cipher (n / 4 + 6) (Spec.AES.keyExpansion (n / 4) (n / 4 + 6) (seqBytes n)) pt) &&
+  Spec.AES.cipher (n / 4 + 6) (Spec.AES.keyExpansion (n / 4) (n / 4 + 6) (seqBytes n)) pt == hCt n &&
+  (aesNew (seqBytes n) >>= fun r => match r with
+    | (.block b, st) => aesDecrypt b (hCt n) st
+    | _ => none)
+    == some (Spec.AES.invCipher (n / 4 + 6) (Spec.AES.keyExpansion (n / 4) (n / 4 + 6) (seqBytes n))
+      (hCt n)) &&
+  Spec.AES.invCipher (n / 4 + 6) (Spec.AES.keyExpansion (n / 4) (n / 4 + 6) (seqBytes n)) (hCt n) == pt
 
 /-- Cells 13–15 after the block: a zero destination, the source, a second zero
     destination. -/
@@ -348,7 +362,11 @@ theorem aesNew_ok (key : List UInt8)
   rw [runProg_aesFuel, h, List.append_assoc]
   rfl
 
-/-- **Theorem 1, the schedules**: the block's `enc` and `dec`. -/
+/-- **Theorem 1, the schedules**: the block's `enc` and `dec`. This only
+    reads back what `keyedSt` holds (`encWords`, `decWords`, by definition); the
+    substance, that `New` leaves exactly that state, is `aesNew_ok`. The
+    key-length hypothesis `_hk` is unused: the arrays read back whatever they
+    hold. -/
 theorem aesRoundKeys_ok (key : List UInt8)
     (_hk : key.length = 16 ∨ key.length = 24 ∨ key.length = 32) :
     aesRoundKeys (.hptr 12 []) (keyedSt key) = some (encWords key, decWords key) := by
@@ -419,6 +437,33 @@ theorem aesDecrypt_ok (key src : List UInt8)
     (by omega) (by omega) (by rw [readPath_arr, crypt_dst]; rfl) (by omega) (by omega) (by simp)
   exact aesCrypt_of "decryptBlock" (.hptr 12 []) src (keyedSt key) none _ _ hinv
     (crypt_out _ _ _ _ hm) (decrypt_length key src)
+
+/-- **End to end, encryption**: from the harness's start state, `New(key)` on a
+    key of 16, 24 or 32 bytes, then `encryptBlock` on the block it returns, is
+    FIPS 197's `Cipher` under `KeyExpansion` of the key. -/
+theorem aesNew_encrypt (key src : List UInt8)
+    (hk : key.length = 16 ∨ key.length = 24 ∨ key.length = 32) (hs : src.length = 16) :
+    (aesNew key >>= fun r => match r with
+      | (.block b, st) => aesEncrypt b src st
+      | _ => none)
+      = some (Spec.AES.cipher (nrOf key) (Spec.AES.keyExpansion (nkOf key) (nrOf key) key) src) := by
+  rw [aesNew_ok key hk, option_some_bind]
+  simp only []
+  exact aesEncrypt_ok key src hk hs
+
+/-- **End to end, decryption**: from the harness's start state, `New(key)` then
+    `decryptBlock` on the block it returns is FIPS 197's `InvCipher` under
+    `KeyExpansion` of the key. -/
+theorem aesNew_decrypt (key src : List UInt8)
+    (hk : key.length = 16 ∨ key.length = 24 ∨ key.length = 32) (hs : src.length = 16) :
+    (aesNew key >>= fun r => match r with
+      | (.block b, st) => aesDecrypt b src st
+      | _ => none)
+      = some (Spec.AES.invCipher (nrOf key) (Spec.AES.keyExpansion (nkOf key) (nrOf key) key)
+          src) := by
+  rw [aesNew_ok key hk, option_some_bind]
+  simp only []
+  exact aesDecrypt_ok key src hk hs
 
 /-- **Theorem 4, `Decrypt (Encrypt x) = x`.** -/
 theorem aes_roundTrip (key src : List UInt8)
