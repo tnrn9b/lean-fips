@@ -68,6 +68,25 @@
 #                    is, and the output shows no sign of the memory cap or a
 #                    kill. The copy's lowering is rebuilt with `lake build`;
 #                    no other module is
+#   spec-rcon        the FIPS 197 reference (GoFips140Lean/Spec/AES.lean):
+#                    `rcon j` is `Nat.repeat xtime j 1`, one power of x too
+#                    many. Caught by the Rcon guard and Appendix A's expanded
+#                    keys
+#   spec-sbox        the reference: `sbox` returns 0xee at 0x53 (a one-entry
+#                    override). Caught by the S-box table guard and Appendix B
+#   spec-eic-last    the reference: `dwOf` applies `invMixColumn` for
+#                    `4 ≤ i`, the last round key included. Caught by C.1's
+#                    `ik_sch` guard and by `decryptEIC` on C.1 to C.3
+#   spec-shiftrows   the reference: row 2 of `shiftRows` moves left by 1, not
+#                    2. Caught by Appendix B's round-1 ShiftRows state and
+#                    Appendix C
+#
+# The four spec bugs are caught by failing `#guard`s only: Spec/AES.lean holds
+# no theorem. They are tested on two files, Spec/AES.lean itself and
+# Tests/AESSpec.lean (the 1078 comparable known answers). Before the second,
+# the `#guard` commands of Spec/AES.lean are deleted in the copy, as
+# AESProg.lean's are, and the module is built, so that the test file runs on
+# the changed reference.
 #
 # u8-conv, post-first and promoted-depth change a trusted file, in the copy
 # only; the copy's own pins are not consulted (the axiom gate is not run in
@@ -101,7 +120,8 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 trap 'exit 130' INT TERM
 
-ALL=(rcon-index dec-boundary td-swap u8-conv post-first promoted-depth)
+ALL=(rcon-index dec-boundary td-swap u8-conv post-first promoted-depth
+     spec-rcon spec-sbox spec-eic-last spec-shiftrows)
 SEL=("${ALL[@]}")
 if [[ -n "${MUTATIONS+x}" ]]; then
   SEL=()
@@ -147,7 +167,8 @@ open(p, "w").write(s.replace(old, old + 'weakLeanArgs = ["-M", "6000"]\n'))
 PY
 }
 
-for m in GoFips140Lean.Go.Semantics GoFips140Lean.Phase2.AESProg Tests.AESKAT Tests.Prelude Tests.Lower; do
+for m in GoFips140Lean.Go.Semantics GoFips140Lean.Phase2.AESProg Tests.AESKAT Tests.Prelude Tests.Lower \
+         GoFips140Lean.Spec.AES Tests.AESSpec; do
   lake build "$m" > "$TMP/build.log" 2>&1 \
     || { cat "$TMP/build.log" >&2; echo "aes-mutations: build of $m failed" >&2; exit 1; }
 done
@@ -164,6 +185,7 @@ def once(path, old, new):
     open(p, "w").write(text.replace(old, new))
 
 LOW = "GoFips140Lean/Go/Lower.lean"
+SPEC = "GoFips140Lean/Spec/AES.lean"
 GEN = "reference/go1.24.7/aes/aes_generic.go"
 if name in ("rcon-index", "dec-boundary", "td-swap"):
     if name == "rcon-index":
@@ -188,6 +210,19 @@ elif name == "post-first":
 elif name == "promoted-depth":
     once(LOW, "  | some fs => promotedAux pk c f typeFuel ((embeddedOf fs)",
               "  | some fs => promotedAux pk c f 0 ((embeddedOf fs)")
+elif name == "spec-rcon":
+    once(SPEC, "⟨Nat.repeat xtime (j - 1) 1, 0, 0, 0⟩", "⟨Nat.repeat xtime j 1, 0, 0, 0⟩")
+elif name == "spec-sbox":
+    once(SPEC, "  let x := ginv b\n  x ^^^ rotl8 x 1 ^^^",
+               "  let x := ginv b\n  if b == 0x53 then 0xee else x ^^^ rotl8 x 1 ^^^")
+elif name == "spec-eic-last":
+    once(SPEC, "if 4 ≤ i ∧ i < 4 * Nr then invMixColumn x else x",
+               "if 4 ≤ i then invMixColumn x else x")
+elif name == "spec-shiftrows":
+    once(SPEC, "  ⟨⟨s.c0.b0, s.c1.b1, s.c2.b2, s.c3.b3⟩, ⟨s.c1.b0, s.c2.b1, s.c3.b2, s.c0.b3⟩,\n"
+               "   ⟨s.c2.b0, s.c3.b1, s.c0.b2, s.c1.b3⟩, ⟨s.c3.b0, s.c0.b1, s.c1.b2, s.c2.b3⟩⟩",
+               "  ⟨⟨s.c0.b0, s.c1.b1, s.c1.b2, s.c3.b3⟩, ⟨s.c1.b0, s.c2.b1, s.c2.b2, s.c0.b3⟩,\n"
+               "   ⟨s.c2.b0, s.c3.b1, s.c3.b2, s.c1.b3⟩, ⟨s.c3.b0, s.c0.b1, s.c0.b2, s.c2.b3⟩⟩")
 else:
     sys.exit(f"unknown bug {name}")
 PY
@@ -273,8 +308,13 @@ buildcopy() {
 # built to run the known answers on. After its own run, its `#guard`
 # commands are deleted in the copy (each with its indented continuation
 # lines, nothing else) and the module is built.
-stripprog() {
-  python3 - "$COPY/GoFips140Lean/Phase2/AESProg.lean" <<'PY'
+stripprog() { stripguards "$1" GoFips140Lean/Phase2/AESProg.lean GoFips140Lean.Phase2.AESProg; }
+# The same for the reference, GoFips140Lean/Spec/AES.lean, before
+# Tests/AESSpec.lean runs on it.
+stripspec() { stripguards "$1" GoFips140Lean/Spec/AES.lean GoFips140Lean.Spec.AES; }
+# stripguards LABEL FILE MODULE: delete FILE's `#guard`s in the copy, build MODULE.
+stripguards() {
+  python3 - "$COPY/$2" <<'PY'
 import sys
 p = sys.argv[1]
 out, skip, n = [], False, 0
@@ -289,10 +329,11 @@ for ln in open(p).read().split("\n"):
 assert n > 0, f"no #guard in {p}"
 open(p, "w").write("\n".join(out))
 PY
-  buildmod "$1" GoFips140Lean.Phase2.AESProg
+  buildmod "$1" "$3"
 }
 
 PROG=GoFips140Lean/Phase2/AESProg.lean
+SPEC=GoFips140Lean/Spec/AES.lean
 # The unchanged copy: every test file passes, and AesSrc.lean elaborates.
 fresh
 buildcopy baseline || { echo "aes-mutations: the unchanged copy does not build" >&2; exit 1; }
@@ -305,6 +346,11 @@ for f in Tests/AESKAT.lean Tests/Prelude.lean Tests/Lower.lean; do
   runtest baseline "$f"
   [[ "$OK" == 1 ]] || { echo "aes-mutations: $f does not pass on the unchanged copy" >&2; exit 1; }
 done
+runtest baseline "$SPEC"
+[[ "$OK" == 1 ]] || { echo "aes-mutations: $SPEC does not pass on the unchanged copy" >&2; exit 1; }
+stripspec baseline || { echo "aes-mutations: the unchanged copy does not build" >&2; exit 1; }
+runtest baseline Tests/AESSpec.lean
+[[ "$OK" == 1 ]] || { echo "aes-mutations: Tests/AESSpec.lean does not pass on the unchanged copy" >&2; exit 1; }
 
 BAD=0
 for name in "${SEL[@]}"; do
@@ -343,14 +389,20 @@ for name in "${SEL[@]}"; do
   case "$name" in
     u8-conv) TESTS+=(Tests/Prelude.lean);;
     post-first) TESTS+=(Tests/Lower.lean);;
+    spec-*) TESTS=("$SPEC" Tests/AESSpec.lean);;
   esac
-  if ! buildcopy "$name"; then
+  # The spec bugs leave the Go side as it is, already built in the copy.
+  if [[ "$name" != spec-* ]] && ! buildcopy "$name"; then
     echo "aes-mutations: $name NOT CAUGHT: the copy with the bug does not build" >&2
     BAD=1; continue
   fi
   for f in "${TESTS[@]}"; do
     if [[ "$f" == Tests/AESKAT.lean ]] && ! stripprog "$name"; then
       echo "aes-mutations: $name: AESProg without its guards does not build" >&2
+      BAD=1; continue
+    fi
+    if [[ "$f" == Tests/AESSpec.lean ]] && ! stripspec "$name"; then
+      echo "aes-mutations: $name: Spec/AES without its guards does not build" >&2
       BAD=1; continue
     fi
     runtest "$name" "$f"
