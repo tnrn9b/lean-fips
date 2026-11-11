@@ -3176,6 +3176,21 @@ THEOREMS=(
   "Go.Gate.AesCipher.encryptBlock_eq"
   "Go.Gate.AesCipher.encryptBlockInternal_eq"
   "Go.Gate.AesCipher.encryptBlock_cipher"
+  "Go.Gate.AesCipher.encryptBlockInternal_cipher"
+  # What a call leaves for the next one, and the bounds stops: a source or a
+  # destination shorter than sixteen bytes stops with the index error.
+  "Go.Gate.AesCipher.encryptBlock_frame"
+  "Go.Gate.AesCipher.evalStmts_error"
+  "Go.Gate.AesCipher.evalStmtList_cons_error"
+  "Go.Gate.AesCipher.evalStmt_call_error"
+  "Go.Gate.AesCipher.encryptBlockGeneric_short_src"
+  "Go.Gate.AesCipher.encTail_short_free"
+  "Go.Gate.AesCipher.encTail_short"
+  "Go.Gate.AesCipher.encryptBlockGeneric_short_dst"
+  "Go.Gate.AesCipher.encryptBlock_short_src"
+  "Go.Gate.AesCipher.encryptBlock_short_dst"
+  "Go.Gate.AesCipher.encryptBlockInternal_short_src"
+  "Go.Gate.AesCipher.encryptBlockInternal_short_dst"
 )
 
 # ---------------------------------------------------------------------------

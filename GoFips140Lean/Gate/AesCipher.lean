@@ -87,13 +87,17 @@ private def cSt2 (n : Nat) : State :=
   { cSt n with heap := (cSt n).heap ++ [byteCell cDst, byteCell cSrc] }
 private def cArgs2 (b : GoValue) : List GoValue :=
   [b, .hslice 13 [] 2 18 18, .hslice 14 [] 1 18 18]
-/-- The destination array the theorems give, for the round count `r`. -/
+/-- The destination array the theorems give, for the key of `n` bytes. -/
 private def cRes (n : Nat) : List UInt8 :=
   cDst.take 2 ++ encRef (cNr n) (cKs n) cBs ++ cDst.drop (2 + 16)
 
+/-- `TablesOK`, decided: the eleven names and the eleven literal cells. -/
+private def cTabOK (st : State) : Bool :=
+  tableIdx.all (fun p => st.globals.lookup p.1 == some p.2) && st.heap.take 11 == tableCells
+
 -- The block's place and contents, as the theorems' hypotheses state them.
 #guard [16, 24, 32].all fun n =>
-  (cNew n).map (·.1) == some (.hptr 12 []) && (cSt2 n).heap.length == 15 &&
+  cTabOK (cSt2 n) && (cNew n).map (·.1) == some (.hptr 12 []) && (cSt2 n).heap.length == 15 &&
   readPath (.arr (cSt2 n).heap) [.idx 12] == some (blockOf (bxValue (cNr n) (cKs n) (cDec n))) &&
   readPath (.arr (cSt2 n).heap) [.idx 12, .fld "block", .fld "blockExpanded"]
     == some (bxValue (cNr n) (cKs n) (cDec n)) &&
@@ -115,10 +119,10 @@ private def cRes (n : Nat) : List UInt8 :=
     == cWant (cSt2 n) 13 (cRes n) && (cWant (cSt2 n) 13 (cRes n)).isSome
 #guard [16, 24, 32].all fun n =>
   cOut (cSt2 n) (invoke aesProg (callWith aesProg 2) "encryptBlockGeneric" (cArgs2 (.hptr 12 bxQ))
-    (cSt2 n)) == cWant (cSt2 n) 13 (cRes n)
+    (cSt2 n)) == cWant (cSt2 n) 13 (cRes n) && (cWant (cSt2 n) 13 (cRes n)).isSome
 #guard [16, 24, 32].all fun n =>
   cOut (cSt2 n) (invoke aesProg (callWith aesProg 4) "EncryptBlockInternal" (cArgs2 (.hptr 12 []))
-    (cSt2 n)) == cWant (cSt2 n) 13 (cRes n)
+    (cSt2 n)) == cWant (cSt2 n) 13 (cRes n) && (cWant (cSt2 n) 13 (cRes n)).isSome
 -- The bytes written are the published ciphertexts.
 #guard [16, 24, 32].all fun n => ((cRes n).drop 2).take 16 == cCt n
 -- The harness (fresh cells, `aesFuel`) agrees.
@@ -132,7 +136,7 @@ private def cStIn (n : Nat) : State := { cSt n with heap := (cSt n).heap ++ [byt
 private def cResIn (n : Nat) : List UInt8 :=
   cDst.take 2 ++ encRef (cNr n) (cKs n) ((cDst.drop 2).take 18) ++ cDst.drop (2 + 16)
 #guard [16, 24, 32].all fun n =>
-  readRange (cStIn n) 13 [] 2 18 == some (((cDst.drop 2).take 18).map .u8) &&
+  cTabOK (cStIn n) && readRange (cStIn n) 13 [] 2 18 == some (((cDst.drop 2).take 18).map .u8) &&
   cOut (cStIn n) (invoke aesProg (callWith aesProg 3) "encryptBlock"
     [.hptr 12 [], .hslice 13 [] 2 18 18, .hslice 13 [] 2 18 18] (cStIn n))
     == cWant (cStIn n) 13 (cResIn n) && (cWant (cStIn n) 13 (cResIn n)).isSome
@@ -143,22 +147,25 @@ private def cStS (n : Nat) : State :=
       [.strct [("x", .i64 5), ("cipher", blockOf (bxValue (cNr n) (cKs n) (cDec n)))],
        byteCell cDst, byteCell cSrc] }
 #guard [16, 24, 32].all fun n =>
-  readPath (.arr (cStS n).heap) [.idx 13, .fld "cipher"]
+  cTabOK (cStS n) && readPath (.arr (cStS n).heap) [.idx 13, .fld "cipher"]
     == some (blockOf (bxValue (cNr n) (cKs n) (cDec n))) &&
   cOut (cStS n) (invoke aesProg (callWith aesProg 3) "encryptBlock"
     [.hptr 13 [.fld "cipher"], .hslice 14 [] 2 18 18, .hslice 15 [] 1 18 18] (cStS n))
-    == cWant (cStS n) 14 (cRes n)
+    == cWant (cStS n) 14 (cRes n) && (cWant (cStS n) 14 (cRes n)).isSome
 
 /-- A hand-built block whose round count is 1 (cell 13). -/
 private def cSt1 : State :=
   { cSt 16 with heap := (cSt 16).heap ++
       [blockOf (bxValue 1 (cKs 16) (cDec 16)), byteCell cDst, byteCell cSrc] }
+#guard cTabOK cSt1 && readPath (.arr cSt1.heap) [.idx 13] == some (blockOf (bxValue 1 (cKs 16) (cDec 16)))
 -- With one round Go's last round reads `t0`–`t3`, still zero: the result is NOT
 -- `encRef 1`, it is the last round of the zero state, whatever the source.
 #guard cOut cSt1 (invoke aesProg (callWith aesProg 3) "encryptBlock"
     [.hptr 13 [], .hslice 14 [] 2 18 18, .hslice 15 [] 1 18 18] cSt1)
     == cWant cSt1 14 (cDst.take 2 ++ storeSt (encLastRef (keyAt (cKs 16) 4) ⟨0, 0, 0, 0⟩)
       ++ cDst.drop 18)
+  && (cWant cSt1 14 (cDst.take 2 ++ storeSt (encLastRef (keyAt (cKs 16) 4) ⟨0, 0, 0, 0⟩)
+      ++ cDst.drop 18)).isSome
 #guard cOut cSt1 (invoke aesProg (callWith aesProg 3) "encryptBlock"
     [.hptr 13 [], .hslice 14 [] 2 18 18, .hslice 15 [] 1 18 18] cSt1)
     != cWant cSt1 14 (cDst.take 2 ++ encRef 1 (cKs 16) cBs ++ cDst.drop 18)
@@ -176,6 +183,19 @@ private def cErr : Except GoPanic (Option GoValue × State) → Bool
     [.hptr 12 [], .hslice 13 [] 2 15 15, .hslice 14 [] 1 18 18] (cSt2 16))
 #guard cErr (invoke aesProg (callWith aesProg 2) "encryptBlockGeneric"
     [.hptr 12 bxQ, .hslice 13 [] 2 15 18, .hslice 14 [] 1 18 18] (cSt2 16))
+
+#guard cErr (invoke aesProg (callWith aesProg 2) "encryptBlockGeneric"
+    [.hptr 12 bxQ, .hslice 13 [] 2 18 18, .hslice 14 [] 1 15 15] (cSt2 16))
+#guard [16, 24, 32].all fun n =>
+  cErr (invoke aesProg (callWith aesProg 4) "EncryptBlockInternal"
+    [.hptr 12 [], .hslice 13 [] 2 18 18, .hslice 14 [] 1 0 0] (cSt2 n)) &&
+  cErr (invoke aesProg (callWith aesProg 4) "EncryptBlockInternal"
+    [.hptr 12 [], .hslice 13 [] 2 15 18, .hslice 14 [] 1 18 18] (cSt2 n))
+-- After a call the tables and the block are still in place, as `encryptBlock_frame` says.
+#guard [16, 24, 32].all fun n =>
+  match invoke aesProg (callWith aesProg 3) "encryptBlock" (cArgs2 (.hptr 12 [])) (cSt2 n) with
+  | .ok (_, st') => cTabOK st' && readPath (.arr st'.heap) [.idx 12] == readPath (.arr (cSt2 n).heap) [.idx 12]
+  | _ => false
 
 /-! ## The theorems -/
 
@@ -315,5 +335,365 @@ theorem encryptBlock_cipher (m : Nat) (st : State) (cb : Nat) (q : List Step) (N
   rw [← encRef_spec Nr w pad bs hw]
   exact encryptBlock_eq m st cb q Nr (w.map packW ++ pad) dec cs qs offs lens caps bs cd qd offd
     lend capd ds hT hNr hNr' hks hb hsrc hls hcs hdst hld hcd hod
+
+
+/-- `EncryptBlockInternal` is FIPS 197's `Cipher`, as `encryptBlock_cipher`. -/
+theorem encryptBlockInternal_cipher (m : Nat) (st : State) (cb : Nat) (q : List Step) (Nr : Nat)
+    (w : List Spec.AES.Word) (pad dec : List UInt32) (cs : Nat) (qs : List Step)
+    (offs lens caps : Nat) (bs : List UInt8) (cd : Nat) (qd : List Step) (offd lend capd : Nat)
+    (ds : List UInt8) (hT : TablesOK st.heap st.globals) (hNr : 2 ≤ Nr) (hNr' : Nr ≤ 14)
+    (hw : w.length = 4 * (Nr + 1)) (hks : (w.map packW ++ pad).length = 60)
+    (hb : readPath (.arr st.heap) (.idx cb :: q) = some (blockOf (bxValue Nr (w.map packW ++ pad) dec)))
+    (hsrc : readRange st cs qs offs lens = some (bs.map .u8)) (hls : 16 ≤ lens) (hcs : 16 ≤ caps)
+    (hdst : readPath (.arr st.heap) (.idx cd :: qd) = some (.arr (ds.map .u8)))
+    (hld : 16 ≤ lend) (hcd : 16 ≤ capd) (hod : offd + lend ≤ ds.length) :
+    ∃ heap', modP (.arr st.heap) (.idx cd :: qd)
+        (fun _ => some (.arr ((ds.take offd ++ Spec.AES.cipher Nr w bs ++ ds.drop (offd + 16)).map
+          .u8))) = some (.arr heap') ∧
+      invoke aesProg (callWith aesProg (m + 3)) "EncryptBlockInternal"
+          [.hptr cb q, .hslice cd qd offd lend capd, .hslice cs qs offs lens caps] st
+        = .ok (none, { st with heap := heap' }) := by
+  rw [← encRef_spec Nr w pad bs hw]
+  exact encryptBlockInternal_eq m st cb q Nr (w.map packW ++ pad) dec cs qs offs lens caps bs cd
+    qd offd lend capd ds hT hNr hNr' hks hb hsrc hls hcs hdst hld hcd hod
+
+/-! ## What the call leaves for the next one
+
+  The heap after a call is the `modP` of the destination's cell. When that
+  cell is not a table (`11 ≤ cd`) the tables are still in place, and every
+  other cell, the block's among them, reads as before. -/
+
+/-- After a write to cell `cd` the tables survive if `11 ≤ cd`, and any other
+    cell (the block's, when `cb ≠ cd`) reads as before. -/
+theorem encryptBlock_frame (hp hp' : List GoValue) (g : List (String × Nat)) (cd : Nat)
+    (qd : List Step) (v : GoValue)
+    (hm : modP (.arr hp) (.idx cd :: qd) (fun _ => some v) = some (.arr hp')) :
+    (TablesOK hp g → 11 ≤ cd → TablesOK hp' g) ∧
+      (∀ (cb : Nat) (q : List Step), cb ≠ cd →
+        readPath (.arr hp') (.idx cb :: q) = readPath (.arr hp) (.idx cb :: q)) := by
+  obtain ⟨-, hc, ht⟩ := modP_block_after hp hp' cd qd v hm
+  refine ⟨fun hT h11 => hT.of_take (ht 11 h11), fun cb q hne => ?_⟩
+  simp only [readPath, hc cb hne]
+
+/-! ## The bounds stops
+
+  `encryptBlockGeneric` reads `src[15]` before anything else touches the
+  source, and `dst[15]` after the last round, before the first store. A
+  slice shorter than sixteen bytes stops there with Go's index panic, which
+  the evaluator reports as `.typeError`; an error carries no state, so
+  nothing reaches the caller's heap. -/
+
+/-- A body whose statements stop abnormally stops `evalStmts` the same way. -/
+theorem evalStmts_error (st : State) (ss : List GoStmt) (calls : Calls) (fuel : Nat) (e : GoPanic)
+    (h : evalStmtList st ss calls fuel = .error e) : evalStmts st ss calls fuel = .error e := by
+  simp [evalStmts, h, bind, Except.bind]
+
+/-- A statement that stops abnormally stops the list. -/
+theorem evalStmtList_cons_error (st : State) (s : GoStmt) (rest : List GoStmt) (calls : Calls)
+    (fuel : Nat) (e : GoPanic) (h : evalStmt st s calls fuel = .error e) :
+    evalStmtList st (s :: rest) calls fuel = .error e := by
+  simp [evalStmtList, h, bind, Except.bind]
+
+/-- A call statement whose callee stops abnormally stops the same way. -/
+theorem evalStmt_call_error (st : State) (f : String) (args : List GoExpr) (vs : List GoValue)
+    (calls : Calls) (fuel : Nat) (e : GoPanic) (ha : evalArgs st args = some vs)
+    (hc : calls f vs st = .error e) : evalStmt st (.call f args) calls fuel = .error e := by
+  simp [evalStmt, ha, reqVal, hc, bind, Except.bind]
+
+/-- **A source shorter than sixteen bytes**: `encryptBlockGeneric` stops at
+    `_ = src[15]`, before any round. -/
+theorem encryptBlockGeneric_short_src (m : Nat) (st : State) (cb : Nat) (q : List Step)
+    (Nr : Nat) (ks dec : List UInt32) (cs : Nat) (qs : List Step) (offs lens caps : Nat)
+    (vd : GoValue) (hks : ks.length = 60)
+    (hb : readPath (.arr st.heap) (.idx cb :: q) = some (bxValue Nr ks dec)) (hls : lens < 16) :
+    invoke aesProg (callWith aesProg (m + 1)) "encryptBlockGeneric"
+        [.hptr cb q, vd, .hslice cs qs offs lens caps] st = .error .typeError := by
+  refine Go.Gate.Sha512Put.invoke_error aesProg (callWith aesProg (m + 1)) "encryptBlockGeneric" _ _ st
+    [("c", .hptr cb q), ("dst", vd), ("src", .hslice cs qs offs lens caps)] _
+    lookup_encryptBlockGeneric encryptBlockGeneric_distinct rfl ?_
+  show evalStmts (mkSt [("c", .hptr cb q), ("dst", vd), ("src", .hslice cs qs offs lens caps)]
+    st.store (st.frames ++ [st.env]) st.heap st.globals) encBody (callWith aesProg (m + 1))
+    = .error .typeError
+  apply evalStmts_error
+  rw [encBody, List.append_assoc, List.append_assoc]
+  unfold encPre
+  simp only [List.cons_append]
+  refine (evalStmtList_cons _ _ _ _ _ _ (call_S "checkGenericIsExpected" [] [] none st.heap _ _ rfl
+    (by exact checkGeneric_call m _))).trans ?_
+  refine (evalStmtList_cons _ _ _ _ _ _ (define_val_S "xk" _
+    (.hslice cb (q ++ [.fld "enc"]) 0 60 60) _ _
+    (by exact rd_bx_slice_enc _ cb q Nr ks dec hks rfl hb) rfl)).trans ?_
+  apply evalStmtList_cons_error
+  simp [evalStmt, evalRhs, evalExpr, mkSt, List.lookup, natOperand, litLike, sliceElemLoc,
+    show ¬ 15 < lens by omega, reqVal, bind, Except.bind]
+
+set_option maxHeartbeats 0 in
+set_option maxRecDepth 100000 in
+/-- The last round of `encryptBlockGeneric` and the final key over a free
+    state (as `encTail_free`), with a destination slice shorter than sixteen
+    bytes: the bounds check `_ = dst[15]` stops it before the first store. -/
+theorem encTail_short_free (m fuel : Nat) (sto : Store) (fs : List (List (String × GoValue)))
+    (hp : List GoValue) (g : List (String × Nat)) (k : Nat) (hk : k + 3 < 60)
+    (s0 s1 s2 s3 t0 t1 t2 t3 : UInt32) (w2 w3 w4 : GoValue) (tail : List (String × GoValue))
+    (S : List UInt8) (hS : S.length = 256)
+    (hgS : g.lookup "sbox0" = some 1) (hcS : nth? hp 1 = some (.arr (S.map .u8)))
+    (ws : List UInt32) (hws : ws.length = 60) (cb : Nat) (q : List Step)
+    (hxk : tail.lookup "xk" = some (.hslice cb q 0 60 60))
+    (hr : ∀ e, readRange (mkSt e sto fs hp g) cb q 0 60 = some (ws.map .u32))
+    (cd : Nat) (qd : List Step) (offd lend capd : Nat)
+    (hdl : tail.lookup "dst" = some (.hslice cd qd offd lend capd)) (hld : lend < 16) :
+    evalStmtList (mkSt (rEnv s0 s1 s2 s3 t0 t1 t2 t3 (Int64.ofNat k) w2 w3 w4 tail) sto fs hp g)
+        (encLast ++ encPost) (callWith aesProg (m + 1)) fuel = .error .typeError := by
+  have hlast : evalStmtList (mkSt (rEnv (s0) (s1) (s2) (s3) (t0) (t1) (t2) (t3) (Int64.ofNat k) w2 w3 w4 tail) sto fs hp g) encLast (callWith aesProg (m + 1)) fuel
+      = .ok (mkSt (("%t68", .u8 (S.getD ((t2) &&& 255).toNat 0)) :: ("%t67", .hptr 1 []) :: ("%t66", .u8 (S.getD (((t1) >>> 8) &&& 255).toNat 0)) :: ("%t65", .hptr 1 []) :: ("%t64", .u8 (S.getD (((t0) >>> 16) &&& 255).toNat 0)) :: ("%t63", .hptr 1 []) :: ("%t62", .u8 (S.getD ((t3) >>> 24).toNat 0)) :: ("%t61", .hptr 1 []) :: ("%t60", .u8 (S.getD ((t1) &&& 255).toNat 0)) :: ("%t59", .hptr 1 []) :: ("%t58", .u8 (S.getD (((t0) >>> 8) &&& 255).toNat 0)) :: ("%t57", .hptr 1 []) :: ("%t56", .u8 (S.getD (((t3) >>> 16) &&& 255).toNat 0)) :: ("%t55", .hptr 1 []) :: ("%t54", .u8 (S.getD ((t2) >>> 24).toNat 0)) :: ("%t53", .hptr 1 []) :: ("%t52", .u8 (S.getD ((t0) &&& 255).toNat 0)) :: ("%t51", .hptr 1 []) :: ("%t50", .u8 (S.getD (((t3) >>> 8) &&& 255).toNat 0)) :: ("%t49", .hptr 1 []) :: ("%t48", .u8 (S.getD (((t2) >>> 16) &&& 255).toNat 0)) :: ("%t47", .hptr 1 []) :: ("%t46", .u8 (S.getD ((t1) >>> 24).toNat 0)) :: ("%t45", .hptr 1 []) :: ("%t44", .u8 (S.getD ((t3) &&& 255).toNat 0)) :: ("%t43", .hptr 1 []) :: ("%t42", .u8 (S.getD (((t2) >>> 8) &&& 255).toNat 0)) :: ("%t41", .hptr 1 []) :: ("%t40", .u8 (S.getD (((t1) >>> 16) &&& 255).toNat 0)) :: ("%t39", .hptr 1 []) :: ("%t38", .u8 (S.getD ((t0) >>> 24).toNat 0)) :: ("%t37", .hptr 1 []) :: rEnv (u8_to_u32 (S.getD ((t0) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t1) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t2) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t3) &&& 255).toNat 0)) (u8_to_u32 (S.getD ((t1) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t2) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t3) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t0) &&& 255).toNat 0)) (u8_to_u32 (S.getD ((t2) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t3) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t0) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t1) &&& 255).toNat 0)) (u8_to_u32 (S.getD ((t3) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t0) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t1) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t2) &&& 255).toNat 0)) (t0) (t1) (t2) (t3) (Int64.ofNat k) w2 w3 w4 tail) sto fs hp g, .fallthrough) := by
+    unfold encLast
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t37" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t38" _ (.u8 (S.getD ((t0) >>> 24).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t37" 1 S hS _ _ (shr24_lt _) rfl hcS (rd_idx_shr24 _ "t0" _ rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t39" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t40" _ (.u8 (S.getD (((t1) >>> 16) &&& 255).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t39" 1 S hS _ _ (rd_and255_lt _) rfl hcS (rd_idx_and_shr _ "t1" _ 16 (by omega) rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t41" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t42" _ (.u8 (S.getD (((t2) >>> 8) &&& 255).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t41" 1 S hS _ _ (rd_and255_lt _) rfl hcS (rd_idx_and_shr _ "t2" _ 8 (by omega) rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t43" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t44" _ (.u8 (S.getD ((t3) &&& 255).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t43" 1 S hS _ _ (rd_and255_lt _) rfl hcS (rd_idx_and _ "t3" _ rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (assign_S "s0" _ (.u32 (u8_to_u32 (S.getD ((t0) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t1) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t2) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t3) &&& 255).toNat 0)))
+      (("%t44", .u8 (S.getD ((t3) &&& 255).toNat 0)) :: ("%t43", .hptr 1 []) :: ("%t42", .u8 (S.getD (((t2) >>> 8) &&& 255).toNat 0)) :: ("%t41", .hptr 1 []) :: ("%t40", .u8 (S.getD (((t1) >>> 16) &&& 255).toNat 0)) :: ("%t39", .hptr 1 []) :: ("%t38", .u8 (S.getD ((t0) >>> 24).toNat 0)) :: ("%t37", .hptr 1 []) :: rEnv (u8_to_u32 (S.getD ((t0) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t1) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t2) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t3) &&& 255).toNat 0)) (s1) (s2) (s3) (t0) (t1) (t2) (t3) (Int64.ofNat k) w2 w3 w4 tail)
+      _ fuel (by exact rd_bytes_word _ "%t38" "%t40" "%t42" "%t44" _ _ _ _ rfl rfl rfl rfl) rfl (by simp [rEnv, envSet, sameKind]))).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t45" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t46" _ (.u8 (S.getD ((t1) >>> 24).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t45" 1 S hS _ _ (shr24_lt _) rfl hcS (rd_idx_shr24 _ "t1" _ rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t47" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t48" _ (.u8 (S.getD (((t2) >>> 16) &&& 255).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t47" 1 S hS _ _ (rd_and255_lt _) rfl hcS (rd_idx_and_shr _ "t2" _ 16 (by omega) rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t49" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t50" _ (.u8 (S.getD (((t3) >>> 8) &&& 255).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t49" 1 S hS _ _ (rd_and255_lt _) rfl hcS (rd_idx_and_shr _ "t3" _ 8 (by omega) rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t51" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t52" _ (.u8 (S.getD ((t0) &&& 255).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t51" 1 S hS _ _ (rd_and255_lt _) rfl hcS (rd_idx_and _ "t0" _ rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (assign_S "s1" _ (.u32 (u8_to_u32 (S.getD ((t1) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t2) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t3) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t0) &&& 255).toNat 0)))
+      (("%t52", .u8 (S.getD ((t0) &&& 255).toNat 0)) :: ("%t51", .hptr 1 []) :: ("%t50", .u8 (S.getD (((t3) >>> 8) &&& 255).toNat 0)) :: ("%t49", .hptr 1 []) :: ("%t48", .u8 (S.getD (((t2) >>> 16) &&& 255).toNat 0)) :: ("%t47", .hptr 1 []) :: ("%t46", .u8 (S.getD ((t1) >>> 24).toNat 0)) :: ("%t45", .hptr 1 []) :: ("%t44", .u8 (S.getD ((t3) &&& 255).toNat 0)) :: ("%t43", .hptr 1 []) :: ("%t42", .u8 (S.getD (((t2) >>> 8) &&& 255).toNat 0)) :: ("%t41", .hptr 1 []) :: ("%t40", .u8 (S.getD (((t1) >>> 16) &&& 255).toNat 0)) :: ("%t39", .hptr 1 []) :: ("%t38", .u8 (S.getD ((t0) >>> 24).toNat 0)) :: ("%t37", .hptr 1 []) :: rEnv (u8_to_u32 (S.getD ((t0) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t1) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t2) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t3) &&& 255).toNat 0)) (u8_to_u32 (S.getD ((t1) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t2) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t3) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t0) &&& 255).toNat 0)) (s2) (s3) (t0) (t1) (t2) (t3) (Int64.ofNat k) w2 w3 w4 tail)
+      _ fuel (by exact rd_bytes_word _ "%t46" "%t48" "%t50" "%t52" _ _ _ _ rfl rfl rfl rfl) rfl (by simp [rEnv, envSet, sameKind]))).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t53" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t54" _ (.u8 (S.getD ((t2) >>> 24).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t53" 1 S hS _ _ (shr24_lt _) rfl hcS (rd_idx_shr24 _ "t2" _ rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t55" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t56" _ (.u8 (S.getD (((t3) >>> 16) &&& 255).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t55" 1 S hS _ _ (rd_and255_lt _) rfl hcS (rd_idx_and_shr _ "t3" _ 16 (by omega) rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t57" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t58" _ (.u8 (S.getD (((t0) >>> 8) &&& 255).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t57" 1 S hS _ _ (rd_and255_lt _) rfl hcS (rd_idx_and_shr _ "t0" _ 8 (by omega) rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t59" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t60" _ (.u8 (S.getD ((t1) &&& 255).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t59" 1 S hS _ _ (rd_and255_lt _) rfl hcS (rd_idx_and _ "t1" _ rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (assign_S "s2" _ (.u32 (u8_to_u32 (S.getD ((t2) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t3) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t0) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t1) &&& 255).toNat 0)))
+      (("%t60", .u8 (S.getD ((t1) &&& 255).toNat 0)) :: ("%t59", .hptr 1 []) :: ("%t58", .u8 (S.getD (((t0) >>> 8) &&& 255).toNat 0)) :: ("%t57", .hptr 1 []) :: ("%t56", .u8 (S.getD (((t3) >>> 16) &&& 255).toNat 0)) :: ("%t55", .hptr 1 []) :: ("%t54", .u8 (S.getD ((t2) >>> 24).toNat 0)) :: ("%t53", .hptr 1 []) :: ("%t52", .u8 (S.getD ((t0) &&& 255).toNat 0)) :: ("%t51", .hptr 1 []) :: ("%t50", .u8 (S.getD (((t3) >>> 8) &&& 255).toNat 0)) :: ("%t49", .hptr 1 []) :: ("%t48", .u8 (S.getD (((t2) >>> 16) &&& 255).toNat 0)) :: ("%t47", .hptr 1 []) :: ("%t46", .u8 (S.getD ((t1) >>> 24).toNat 0)) :: ("%t45", .hptr 1 []) :: ("%t44", .u8 (S.getD ((t3) &&& 255).toNat 0)) :: ("%t43", .hptr 1 []) :: ("%t42", .u8 (S.getD (((t2) >>> 8) &&& 255).toNat 0)) :: ("%t41", .hptr 1 []) :: ("%t40", .u8 (S.getD (((t1) >>> 16) &&& 255).toNat 0)) :: ("%t39", .hptr 1 []) :: ("%t38", .u8 (S.getD ((t0) >>> 24).toNat 0)) :: ("%t37", .hptr 1 []) :: rEnv (u8_to_u32 (S.getD ((t0) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t1) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t2) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t3) &&& 255).toNat 0)) (u8_to_u32 (S.getD ((t1) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t2) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t3) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t0) &&& 255).toNat 0)) (u8_to_u32 (S.getD ((t2) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t3) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t0) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t1) &&& 255).toNat 0)) (s3) (t0) (t1) (t2) (t3) (Int64.ofNat k) w2 w3 w4 tail)
+      _ fuel (by exact rd_bytes_word _ "%t54" "%t56" "%t58" "%t60" _ _ _ _ rfl rfl rfl rfl) rfl (by simp [rEnv, envSet, sameKind]))).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t61" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t62" _ (.u8 (S.getD ((t3) >>> 24).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t61" 1 S hS _ _ (shr24_lt _) rfl hcS (rd_idx_shr24 _ "t3" _ rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t63" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t64" _ (.u8 (S.getD (((t0) >>> 16) &&& 255).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t63" 1 S hS _ _ (rd_and255_lt _) rfl hcS (rd_idx_and_shr _ "t0" _ 16 (by omega) rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t65" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t66" _ (.u8 (S.getD (((t1) >>> 8) &&& 255).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t65" 1 S hS _ _ (rd_and255_lt _) rfl hcS (rd_idx_and_shr _ "t1" _ 8 (by omega) rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_global_S "%t67" "sbox0" 1 _ fuel hgS)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (define_val_S "%t68" _ (.u8 (S.getD ((t2) &&& 255).toNat 0)) _ fuel
+      (by exact rd_tab8 _ "%t67" 1 S hS _ _ (rd_and255_lt _) rfl hcS (rd_idx_and _ "t2" _ rfl)) rfl)).trans ?_
+    refine (evalStmtList_cons _ _ _ _ _ fuel (assign_S "s3" _ (.u32 (u8_to_u32 (S.getD ((t3) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t0) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t1) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t2) &&& 255).toNat 0)))
+      (("%t68", .u8 (S.getD ((t2) &&& 255).toNat 0)) :: ("%t67", .hptr 1 []) :: ("%t66", .u8 (S.getD (((t1) >>> 8) &&& 255).toNat 0)) :: ("%t65", .hptr 1 []) :: ("%t64", .u8 (S.getD (((t0) >>> 16) &&& 255).toNat 0)) :: ("%t63", .hptr 1 []) :: ("%t62", .u8 (S.getD ((t3) >>> 24).toNat 0)) :: ("%t61", .hptr 1 []) :: ("%t60", .u8 (S.getD ((t1) &&& 255).toNat 0)) :: ("%t59", .hptr 1 []) :: ("%t58", .u8 (S.getD (((t0) >>> 8) &&& 255).toNat 0)) :: ("%t57", .hptr 1 []) :: ("%t56", .u8 (S.getD (((t3) >>> 16) &&& 255).toNat 0)) :: ("%t55", .hptr 1 []) :: ("%t54", .u8 (S.getD ((t2) >>> 24).toNat 0)) :: ("%t53", .hptr 1 []) :: ("%t52", .u8 (S.getD ((t0) &&& 255).toNat 0)) :: ("%t51", .hptr 1 []) :: ("%t50", .u8 (S.getD (((t3) >>> 8) &&& 255).toNat 0)) :: ("%t49", .hptr 1 []) :: ("%t48", .u8 (S.getD (((t2) >>> 16) &&& 255).toNat 0)) :: ("%t47", .hptr 1 []) :: ("%t46", .u8 (S.getD ((t1) >>> 24).toNat 0)) :: ("%t45", .hptr 1 []) :: ("%t44", .u8 (S.getD ((t3) &&& 255).toNat 0)) :: ("%t43", .hptr 1 []) :: ("%t42", .u8 (S.getD (((t2) >>> 8) &&& 255).toNat 0)) :: ("%t41", .hptr 1 []) :: ("%t40", .u8 (S.getD (((t1) >>> 16) &&& 255).toNat 0)) :: ("%t39", .hptr 1 []) :: ("%t38", .u8 (S.getD ((t0) >>> 24).toNat 0)) :: ("%t37", .hptr 1 []) :: rEnv (u8_to_u32 (S.getD ((t0) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t1) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t2) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t3) &&& 255).toNat 0)) (u8_to_u32 (S.getD ((t1) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t2) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t3) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t0) &&& 255).toNat 0)) (u8_to_u32 (S.getD ((t2) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t3) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t0) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t1) &&& 255).toNat 0)) (u8_to_u32 (S.getD ((t3) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t0) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t1) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t2) &&& 255).toNat 0)) (t0) (t1) (t2) (t3) (Int64.ofNat k) w2 w3 w4 tail)
+      _ fuel (by exact rd_bytes_word _ "%t62" "%t64" "%t66" "%t68" _ _ _ _ rfl rfl rfl rfl) rfl (by simp [rEnv, envSet, sameKind]))).trans ?_
+    simp only [evalStmtList]
+  rw [evalStmtList_append_fuel _ _ _ _ _ fuel hlast]
+  refine (evalStmtList_cons _ _ _ _ _ fuel (compound_S .xor "s0" (.index (.var "xk") (.bin .add (.var "k") (.lit 0))) (.u32 ((u8_to_u32 (S.getD ((t0) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t1) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t2) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t3) &&& 255).toNat 0)) ^^^ ws.getD (k + 0) 0))
+    (("%t68", .u8 (S.getD ((t2) &&& 255).toNat 0)) :: ("%t67", .hptr 1 []) :: ("%t66", .u8 (S.getD (((t1) >>> 8) &&& 255).toNat 0)) :: ("%t65", .hptr 1 []) :: ("%t64", .u8 (S.getD (((t0) >>> 16) &&& 255).toNat 0)) :: ("%t63", .hptr 1 []) :: ("%t62", .u8 (S.getD ((t3) >>> 24).toNat 0)) :: ("%t61", .hptr 1 []) :: ("%t60", .u8 (S.getD ((t1) &&& 255).toNat 0)) :: ("%t59", .hptr 1 []) :: ("%t58", .u8 (S.getD (((t0) >>> 8) &&& 255).toNat 0)) :: ("%t57", .hptr 1 []) :: ("%t56", .u8 (S.getD (((t3) >>> 16) &&& 255).toNat 0)) :: ("%t55", .hptr 1 []) :: ("%t54", .u8 (S.getD ((t2) >>> 24).toNat 0)) :: ("%t53", .hptr 1 []) :: ("%t52", .u8 (S.getD ((t0) &&& 255).toNat 0)) :: ("%t51", .hptr 1 []) :: ("%t50", .u8 (S.getD (((t3) >>> 8) &&& 255).toNat 0)) :: ("%t49", .hptr 1 []) :: ("%t48", .u8 (S.getD (((t2) >>> 16) &&& 255).toNat 0)) :: ("%t47", .hptr 1 []) :: ("%t46", .u8 (S.getD ((t1) >>> 24).toNat 0)) :: ("%t45", .hptr 1 []) :: ("%t44", .u8 (S.getD ((t3) &&& 255).toNat 0)) :: ("%t43", .hptr 1 []) :: ("%t42", .u8 (S.getD (((t2) >>> 8) &&& 255).toNat 0)) :: ("%t41", .hptr 1 []) :: ("%t40", .u8 (S.getD (((t1) >>> 16) &&& 255).toNat 0)) :: ("%t39", .hptr 1 []) :: ("%t38", .u8 (S.getD ((t0) >>> 24).toNat 0)) :: ("%t37", .hptr 1 []) :: rEnv ((u8_to_u32 (S.getD ((t0) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t1) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t2) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t3) &&& 255).toNat 0)) ^^^ ws.getD (k + 0) 0) (u8_to_u32 (S.getD ((t1) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t2) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t3) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t0) &&& 255).toNat 0)) (u8_to_u32 (S.getD ((t2) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t3) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t0) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t1) &&& 255).toNat 0)) (u8_to_u32 (S.getD ((t3) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t0) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t1) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t2) &&& 255).toNat 0)) (t0) (t1) (t2) (t3) (Int64.ofNat k) w2 w3 w4 tail)
+    _ fuel (by exact (rd_xor _ _ _ _ _ rfl rfl rfl (rd_xk _ cb q ws hws k 0 (by omega) (by simp [mkSt, rEnv, List.lookup, hxk]) (hr _) rfl))) (by simp [rEnv, envSet, sameKind]))).trans ?_
+  refine (evalStmtList_cons _ _ _ _ _ fuel (compound_S .xor "s1" (.index (.var "xk") (.bin .add (.var "k") (.lit 1))) (.u32 ((u8_to_u32 (S.getD ((t1) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t2) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t3) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t0) &&& 255).toNat 0)) ^^^ ws.getD (k + 1) 0))
+    (("%t68", .u8 (S.getD ((t2) &&& 255).toNat 0)) :: ("%t67", .hptr 1 []) :: ("%t66", .u8 (S.getD (((t1) >>> 8) &&& 255).toNat 0)) :: ("%t65", .hptr 1 []) :: ("%t64", .u8 (S.getD (((t0) >>> 16) &&& 255).toNat 0)) :: ("%t63", .hptr 1 []) :: ("%t62", .u8 (S.getD ((t3) >>> 24).toNat 0)) :: ("%t61", .hptr 1 []) :: ("%t60", .u8 (S.getD ((t1) &&& 255).toNat 0)) :: ("%t59", .hptr 1 []) :: ("%t58", .u8 (S.getD (((t0) >>> 8) &&& 255).toNat 0)) :: ("%t57", .hptr 1 []) :: ("%t56", .u8 (S.getD (((t3) >>> 16) &&& 255).toNat 0)) :: ("%t55", .hptr 1 []) :: ("%t54", .u8 (S.getD ((t2) >>> 24).toNat 0)) :: ("%t53", .hptr 1 []) :: ("%t52", .u8 (S.getD ((t0) &&& 255).toNat 0)) :: ("%t51", .hptr 1 []) :: ("%t50", .u8 (S.getD (((t3) >>> 8) &&& 255).toNat 0)) :: ("%t49", .hptr 1 []) :: ("%t48", .u8 (S.getD (((t2) >>> 16) &&& 255).toNat 0)) :: ("%t47", .hptr 1 []) :: ("%t46", .u8 (S.getD ((t1) >>> 24).toNat 0)) :: ("%t45", .hptr 1 []) :: ("%t44", .u8 (S.getD ((t3) &&& 255).toNat 0)) :: ("%t43", .hptr 1 []) :: ("%t42", .u8 (S.getD (((t2) >>> 8) &&& 255).toNat 0)) :: ("%t41", .hptr 1 []) :: ("%t40", .u8 (S.getD (((t1) >>> 16) &&& 255).toNat 0)) :: ("%t39", .hptr 1 []) :: ("%t38", .u8 (S.getD ((t0) >>> 24).toNat 0)) :: ("%t37", .hptr 1 []) :: rEnv ((u8_to_u32 (S.getD ((t0) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t1) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t2) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t3) &&& 255).toNat 0)) ^^^ ws.getD (k + 0) 0) ((u8_to_u32 (S.getD ((t1) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t2) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t3) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t0) &&& 255).toNat 0)) ^^^ ws.getD (k + 1) 0) (u8_to_u32 (S.getD ((t2) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t3) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t0) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t1) &&& 255).toNat 0)) (u8_to_u32 (S.getD ((t3) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t0) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t1) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t2) &&& 255).toNat 0)) (t0) (t1) (t2) (t3) (Int64.ofNat k) w2 w3 w4 tail)
+    _ fuel (by exact (rd_xor _ _ _ _ _ rfl rfl rfl (rd_xk _ cb q ws hws k 1 (by omega) (by simp [mkSt, rEnv, List.lookup, hxk]) (hr _) rfl))) (by simp [rEnv, envSet, sameKind]))).trans ?_
+  refine (evalStmtList_cons _ _ _ _ _ fuel (compound_S .xor "s2" (.index (.var "xk") (.bin .add (.var "k") (.lit 2))) (.u32 ((u8_to_u32 (S.getD ((t2) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t3) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t0) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t1) &&& 255).toNat 0)) ^^^ ws.getD (k + 2) 0))
+    (("%t68", .u8 (S.getD ((t2) &&& 255).toNat 0)) :: ("%t67", .hptr 1 []) :: ("%t66", .u8 (S.getD (((t1) >>> 8) &&& 255).toNat 0)) :: ("%t65", .hptr 1 []) :: ("%t64", .u8 (S.getD (((t0) >>> 16) &&& 255).toNat 0)) :: ("%t63", .hptr 1 []) :: ("%t62", .u8 (S.getD ((t3) >>> 24).toNat 0)) :: ("%t61", .hptr 1 []) :: ("%t60", .u8 (S.getD ((t1) &&& 255).toNat 0)) :: ("%t59", .hptr 1 []) :: ("%t58", .u8 (S.getD (((t0) >>> 8) &&& 255).toNat 0)) :: ("%t57", .hptr 1 []) :: ("%t56", .u8 (S.getD (((t3) >>> 16) &&& 255).toNat 0)) :: ("%t55", .hptr 1 []) :: ("%t54", .u8 (S.getD ((t2) >>> 24).toNat 0)) :: ("%t53", .hptr 1 []) :: ("%t52", .u8 (S.getD ((t0) &&& 255).toNat 0)) :: ("%t51", .hptr 1 []) :: ("%t50", .u8 (S.getD (((t3) >>> 8) &&& 255).toNat 0)) :: ("%t49", .hptr 1 []) :: ("%t48", .u8 (S.getD (((t2) >>> 16) &&& 255).toNat 0)) :: ("%t47", .hptr 1 []) :: ("%t46", .u8 (S.getD ((t1) >>> 24).toNat 0)) :: ("%t45", .hptr 1 []) :: ("%t44", .u8 (S.getD ((t3) &&& 255).toNat 0)) :: ("%t43", .hptr 1 []) :: ("%t42", .u8 (S.getD (((t2) >>> 8) &&& 255).toNat 0)) :: ("%t41", .hptr 1 []) :: ("%t40", .u8 (S.getD (((t1) >>> 16) &&& 255).toNat 0)) :: ("%t39", .hptr 1 []) :: ("%t38", .u8 (S.getD ((t0) >>> 24).toNat 0)) :: ("%t37", .hptr 1 []) :: rEnv ((u8_to_u32 (S.getD ((t0) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t1) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t2) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t3) &&& 255).toNat 0)) ^^^ ws.getD (k + 0) 0) ((u8_to_u32 (S.getD ((t1) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t2) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t3) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t0) &&& 255).toNat 0)) ^^^ ws.getD (k + 1) 0) ((u8_to_u32 (S.getD ((t2) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t3) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t0) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t1) &&& 255).toNat 0)) ^^^ ws.getD (k + 2) 0) (u8_to_u32 (S.getD ((t3) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t0) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t1) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t2) &&& 255).toNat 0)) (t0) (t1) (t2) (t3) (Int64.ofNat k) w2 w3 w4 tail)
+    _ fuel (by exact (rd_xor _ _ _ _ _ rfl rfl rfl (rd_xk _ cb q ws hws k 2 (by omega) (by simp [mkSt, rEnv, List.lookup, hxk]) (hr _) rfl))) (by simp [rEnv, envSet, sameKind]))).trans ?_
+  refine (evalStmtList_cons _ _ _ _ _ fuel (compound_S .xor "s3" (.index (.var "xk") (.bin .add (.var "k") (.lit 3))) (.u32 ((u8_to_u32 (S.getD ((t3) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t0) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t1) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t2) &&& 255).toNat 0)) ^^^ ws.getD (k + 3) 0))
+    (("%t68", .u8 (S.getD ((t2) &&& 255).toNat 0)) :: ("%t67", .hptr 1 []) :: ("%t66", .u8 (S.getD (((t1) >>> 8) &&& 255).toNat 0)) :: ("%t65", .hptr 1 []) :: ("%t64", .u8 (S.getD (((t0) >>> 16) &&& 255).toNat 0)) :: ("%t63", .hptr 1 []) :: ("%t62", .u8 (S.getD ((t3) >>> 24).toNat 0)) :: ("%t61", .hptr 1 []) :: ("%t60", .u8 (S.getD ((t1) &&& 255).toNat 0)) :: ("%t59", .hptr 1 []) :: ("%t58", .u8 (S.getD (((t0) >>> 8) &&& 255).toNat 0)) :: ("%t57", .hptr 1 []) :: ("%t56", .u8 (S.getD (((t3) >>> 16) &&& 255).toNat 0)) :: ("%t55", .hptr 1 []) :: ("%t54", .u8 (S.getD ((t2) >>> 24).toNat 0)) :: ("%t53", .hptr 1 []) :: ("%t52", .u8 (S.getD ((t0) &&& 255).toNat 0)) :: ("%t51", .hptr 1 []) :: ("%t50", .u8 (S.getD (((t3) >>> 8) &&& 255).toNat 0)) :: ("%t49", .hptr 1 []) :: ("%t48", .u8 (S.getD (((t2) >>> 16) &&& 255).toNat 0)) :: ("%t47", .hptr 1 []) :: ("%t46", .u8 (S.getD ((t1) >>> 24).toNat 0)) :: ("%t45", .hptr 1 []) :: ("%t44", .u8 (S.getD ((t3) &&& 255).toNat 0)) :: ("%t43", .hptr 1 []) :: ("%t42", .u8 (S.getD (((t2) >>> 8) &&& 255).toNat 0)) :: ("%t41", .hptr 1 []) :: ("%t40", .u8 (S.getD (((t1) >>> 16) &&& 255).toNat 0)) :: ("%t39", .hptr 1 []) :: ("%t38", .u8 (S.getD ((t0) >>> 24).toNat 0)) :: ("%t37", .hptr 1 []) :: rEnv ((u8_to_u32 (S.getD ((t0) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t1) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t2) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t3) &&& 255).toNat 0)) ^^^ ws.getD (k + 0) 0) ((u8_to_u32 (S.getD ((t1) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t2) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t3) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t0) &&& 255).toNat 0)) ^^^ ws.getD (k + 1) 0) ((u8_to_u32 (S.getD ((t2) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t3) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t0) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t1) &&& 255).toNat 0)) ^^^ ws.getD (k + 2) 0) ((u8_to_u32 (S.getD ((t3) >>> 24).toNat 0) <<< 24 ||| u8_to_u32 (S.getD (((t0) >>> 16) &&& 255).toNat 0) <<< 16 ||| u8_to_u32 (S.getD (((t1) >>> 8) &&& 255).toNat 0) <<< 8 ||| u8_to_u32 (S.getD ((t2) &&& 255).toNat 0)) ^^^ ws.getD (k + 3) 0) (t0) (t1) (t2) (t3) (Int64.ofNat k) w2 w3 w4 tail)
+    _ fuel (by exact (rd_xor _ _ _ _ _ rfl rfl rfl (rd_xk _ cb q ws hws k 3 (by omega) (by simp [mkSt, rEnv, List.lookup, hxk]) (hr _) rfl))) (by simp [rEnv, envSet, sameKind]))).trans ?_
+  exact evalStmtList_cons_error _ _ _ _ _ _ (by simp [evalStmt, evalRhs, evalExpr, mkSt,
+    rEnv, List.lookup, hdl, natOperand, litLike, sliceElemLoc, show ¬ 15 < lend by omega,
+    reqVal, bind, Except.bind])
+
+/-- The last part of `encryptBlockGeneric` with a destination shorter than
+    sixteen bytes: it stops at `_ = dst[15]`. -/
+theorem encTail_short (m fuel : Nat) (sto : Store) (fs : List (List (String × GoValue)))
+    (hp : List GoValue) (g : List (String × Nat)) (s w : W4) (b15 : UInt8) (cb : Nat)
+    (q : List Step) (Nr : Nat) (ks dec : List UInt32) (cd : Nat) (qd : List Step)
+    (offd lend capd : Nat) (vs : GoValue) (hT : TablesOK hp g)
+    (hks : ks.length = 60) (hNr : Nr ≤ 14)
+    (hb : readPath (.arr hp) (.idx cb :: q) = some (bxValue Nr ks dec)) (hld : lend < 16) :
+    evalStmtList (mkSt (cipherEnv s s (4 * Nr) w b15 (.hslice cb (q ++ [.fld "enc"]) 0 60 60)
+        (.hptr cb q) (.hslice cd qd offd lend capd) vs) sto fs hp g) (encLast ++ encPost)
+        (callWith aesProg (m + 1)) fuel = .error .typeError := by
+  obtain ⟨hgS, hcS, -, -⟩ := tablesOK_sbox hT
+  exact encTail_short_free m fuel sto fs hp g (4 * Nr) (by omega) s.s0 s.s1 s.s2 s.s3 s.s0 s.s1
+    s.s2 s.s3 (.u32 w.s1) (.u32 w.s2) (.u32 w.s3) [("%t1", .u32 w.s0), ("%t0", .u8 b15),
+      ("xk", .hslice cb (q ++ [Step.fld "enc"]) 0 60 60), ("c", .hptr cb q),
+      ("dst", .hslice cd qd offd lend capd), ("src", vs)]
+    sbox0L sbox0L_length hgS hcS ks hks cb (q ++ [Step.fld "enc"]) rfl
+    (bx_enc_range sto fs hp g cb q Nr ks dec hks hb) cd qd offd lend capd rfl hld
+
+/-- **A destination shorter than sixteen bytes**: `encryptBlockGeneric` runs
+    every round, then stops at `_ = dst[15]`, before the first store. -/
+theorem encryptBlockGeneric_short_dst (m : Nat) (st : State) (cb : Nat) (q : List Step)
+    (Nr : Nat) (ks dec : List UInt32) (cs : Nat) (qs : List Step) (offs lens caps : Nat)
+    (bs : List UInt8) (cd : Nat) (qd : List Step) (offd lend capd : Nat)
+    (hT : TablesOK st.heap st.globals) (hNr : 2 ≤ Nr) (hNr' : Nr ≤ 14) (hks : ks.length = 60)
+    (hb : readPath (.arr st.heap) (.idx cb :: q) = some (bxValue Nr ks dec))
+    (hsrc : readRange st cs qs offs lens = some (bs.map .u8)) (hls : 16 ≤ lens) (hcs : 16 ≤ caps)
+    (hld : lend < 16) :
+    invoke aesProg (callWith aesProg (m + 1)) "encryptBlockGeneric"
+        [.hptr cb q, .hslice cd qd offd lend capd, .hslice cs qs offs lens caps] st
+      = .error .typeError := by
+  have hsrc0 : readRange (mkSt [] st.store (st.frames ++ [st.env]) st.heap st.globals) cs qs offs
+      lens = some (bs.map .u8) := (readRange_of_heap_eq _ st rfl cs qs offs lens).trans hsrc
+  refine Go.Gate.Sha512Put.invoke_error aesProg (callWith aesProg (m + 1)) "encryptBlockGeneric" _ _ st
+    [("c", .hptr cb q), ("dst", .hslice cd qd offd lend capd), ("src", .hslice cs qs offs lens caps)]
+    _ lookup_encryptBlockGeneric encryptBlockGeneric_distinct rfl ?_
+  show evalStmts (mkSt [("c", .hptr cb q), ("dst", .hslice cd qd offd lend capd),
+    ("src", .hslice cs qs offs lens caps)] st.store (st.frames ++ [st.env]) st.heap st.globals)
+    encBody (callWith aesProg (m + 1)) = .error .typeError
+  apply evalStmts_error
+  rw [encBody, List.append_assoc, List.append_assoc,
+    evalStmtList_append_fuel _ _ _ _ _ _ (encPre_eq m defaultLoopFuel st.store
+      (st.frames ++ [st.env]) st.heap st.globals cb q Nr ks dec cs qs offs lens caps bs
+      (.hslice cd qd offd lend capd) hks hb hsrc0 hls hcs),
+    List.singleton_append,
+    evalStmtList_cons _ _ _ _ _ _ (encLoop_eq _ _ st.store (st.frames ++ [st.env]) st.heap
+      st.globals _ _ _ _ cb q Nr ks dec _ _ hT hks hNr hNr' hb)]
+  exact encTail_short m defaultLoopFuel st.store (st.frames ++ [st.env]) st.heap st.globals _ _ _
+    cb q Nr ks dec cd qd offd lend capd _ hT hks hNr' hb hld
+
+/-- `encryptBlock` with a source shorter than sixteen bytes stops at `_ = src[15]`. -/
+theorem encryptBlock_short_src (m : Nat) (st : State) (cb : Nat) (q : List Step) (Nr : Nat)
+    (ks dec : List UInt32) (cs : Nat) (qs : List Step) (offs lens caps : Nat) (vd : GoValue)
+    (hks : ks.length = 60)
+    (hb : readPath (.arr st.heap) (.idx cb :: q) = some (blockOf (bxValue Nr ks dec)))
+    (hls : lens < 16) :
+    invoke aesProg (callWith aesProg (m + 2)) "encryptBlock"
+        [.hptr cb q, vd, .hslice cs qs offs lens caps] st = .error .typeError := by
+  have hb' : readPath (.arr st.heap) (.idx cb :: (q ++ [Step.fld "block", Step.fld "blockExpanded"]))
+      = some (bxValue Nr ks dec) := by
+    rw [readPath_cell_append _ _ _ _ _ hb]
+    simp [blockOf, readPath, List.lookup]
+  let env : List (String × GoValue) := [("c", .hptr cb q), ("dst", vd), ("src", .hslice cs qs offs lens caps)]
+  have hinv := encryptBlockGeneric_short_src m
+    (mkSt env st.store (st.frames ++ [st.env]) st.heap st.globals) cb
+    (q ++ [Step.fld "block", Step.fld "blockExpanded"]) Nr ks dec cs qs offs lens caps vd hks hb' hls
+  refine Go.Gate.Sha512Put.invoke_error aesProg (callWith aesProg (m + 2)) "encryptBlock" _ _ st env _
+    lookup_encryptBlock encryptBlock_distinct rfl ?_
+  show evalStmts (mkSt env st.store (st.frames ++ [st.env]) st.heap st.globals) encryptBlockBody
+    (callWith aesProg (m + 2)) = .error .typeError
+  apply evalStmts_error
+  unfold encryptBlockBody
+  apply evalStmtList_cons_error
+  have ha : evalExpr (mkSt env st.store (st.frames ++ [st.env]) st.heap st.globals)
+      (.addr (.fld (.fld (.deref (.var "c")) "block") "blockExpanded"))
+      = some (.hptr cb (q ++ [.fld "block", .fld "blockExpanded"])) :=
+    evalExpr_addr_fld2_at _ "c" "block" "blockExpanded" cb q _ _ (bxValue Nr ks dec) rfl hb rfl rfl
+  refine evalStmt_call_error _ "encryptBlockGeneric" _
+    [.hptr cb (q ++ [.fld "block", .fld "blockExpanded"]), vd, .hslice cs qs offs lens caps] _ _ _
+    ?_ (by exact hinv)
+  simp only [evalArgs, ha]
+  simp [evalExpr, mkSt, env, List.lookup]
+
+/-- `encryptBlock` with a destination shorter than sixteen bytes stops at `_ = dst[15]`. -/
+theorem encryptBlock_short_dst (m : Nat) (st : State) (cb : Nat) (q : List Step) (Nr : Nat)
+    (ks dec : List UInt32) (cs : Nat) (qs : List Step) (offs lens caps : Nat) (bs : List UInt8)
+    (cd : Nat) (qd : List Step) (offd lend capd : Nat)
+    (hT : TablesOK st.heap st.globals) (hNr : 2 ≤ Nr) (hNr' : Nr ≤ 14) (hks : ks.length = 60)
+    (hb : readPath (.arr st.heap) (.idx cb :: q) = some (blockOf (bxValue Nr ks dec)))
+    (hsrc : readRange st cs qs offs lens = some (bs.map .u8)) (hls : 16 ≤ lens) (hcs : 16 ≤ caps)
+    (hld : lend < 16) :
+    invoke aesProg (callWith aesProg (m + 2)) "encryptBlock"
+        [.hptr cb q, .hslice cd qd offd lend capd, .hslice cs qs offs lens caps] st
+      = .error .typeError := by
+  have hb' : readPath (.arr st.heap) (.idx cb :: (q ++ [Step.fld "block", Step.fld "blockExpanded"]))
+      = some (bxValue Nr ks dec) := by
+    rw [readPath_cell_append _ _ _ _ _ hb]
+    simp [blockOf, readPath, List.lookup]
+  let env : List (String × GoValue) :=
+    [("c", .hptr cb q), ("dst", .hslice cd qd offd lend capd), ("src", .hslice cs qs offs lens caps)]
+  have hinv := encryptBlockGeneric_short_dst m
+    (mkSt env st.store (st.frames ++ [st.env]) st.heap st.globals) cb
+    (q ++ [Step.fld "block", Step.fld "blockExpanded"]) Nr ks dec cs qs offs lens caps bs cd qd offd
+    lend capd hT hNr hNr' hks hb' ((readRange_of_heap_eq _ st rfl cs qs offs lens).trans hsrc)
+    hls hcs hld
+  refine Go.Gate.Sha512Put.invoke_error aesProg (callWith aesProg (m + 2)) "encryptBlock" _ _ st env _
+    lookup_encryptBlock encryptBlock_distinct rfl ?_
+  show evalStmts (mkSt env st.store (st.frames ++ [st.env]) st.heap st.globals) encryptBlockBody
+    (callWith aesProg (m + 2)) = .error .typeError
+  apply evalStmts_error
+  unfold encryptBlockBody
+  apply evalStmtList_cons_error
+  have ha : evalExpr (mkSt env st.store (st.frames ++ [st.env]) st.heap st.globals)
+      (.addr (.fld (.fld (.deref (.var "c")) "block") "blockExpanded"))
+      = some (.hptr cb (q ++ [.fld "block", .fld "blockExpanded"])) :=
+    evalExpr_addr_fld2_at _ "c" "block" "blockExpanded" cb q _ _ (bxValue Nr ks dec) rfl hb rfl rfl
+  refine evalStmt_call_error _ "encryptBlockGeneric" _
+    [.hptr cb (q ++ [.fld "block", .fld "blockExpanded"]), .hslice cd qd offd lend capd,
+      .hslice cs qs offs lens caps] _ _ _ ?_ (by exact hinv)
+  simp only [evalArgs, ha]
+  simp [evalExpr, mkSt, env, List.lookup]
+
+/-- `EncryptBlockInternal` with a source shorter than sixteen bytes stops at `_ = src[15]`. -/
+theorem encryptBlockInternal_short_src (m : Nat) (st : State) (cb : Nat) (q : List Step)
+    (Nr : Nat) (ks dec : List UInt32) (cs : Nat) (qs : List Step) (offs lens caps : Nat)
+    (vd : GoValue) (hks : ks.length = 60)
+    (hb : readPath (.arr st.heap) (.idx cb :: q) = some (blockOf (bxValue Nr ks dec)))
+    (hls : lens < 16) :
+    invoke aesProg (callWith aesProg (m + 3)) "EncryptBlockInternal"
+        [.hptr cb q, vd, .hslice cs qs offs lens caps] st = .error .typeError := by
+  let env : List (String × GoValue) := [("c", .hptr cb q), ("dst", vd), ("src", .hslice cs qs offs lens caps)]
+  have hinv := encryptBlock_short_src m (mkSt env st.store (st.frames ++ [st.env]) st.heap st.globals)
+    cb q Nr ks dec cs qs offs lens caps vd hks hb hls
+  refine Go.Gate.Sha512Put.invoke_error aesProg (callWith aesProg (m + 3)) "EncryptBlockInternal" _ _ st env _
+    lookup_encryptBlockInternal encryptBlockInternal_distinct rfl ?_
+  show evalStmts (mkSt env st.store (st.frames ++ [st.env]) st.heap st.globals) internalBody
+    (callWith aesProg (m + 3)) = .error .typeError
+  apply evalStmts_error
+  unfold internalBody
+  apply evalStmtList_cons_error
+  refine evalStmt_call_error _ "encryptBlock" _ [.hptr cb q, vd, .hslice cs qs offs lens caps] _ _ _
+    ?_ (by exact hinv)
+  simp [evalArgs, evalExpr, mkSt, env, List.lookup]
+
+/-- `EncryptBlockInternal` with a destination shorter than sixteen bytes stops at `_ = dst[15]`. -/
+theorem encryptBlockInternal_short_dst (m : Nat) (st : State) (cb : Nat) (q : List Step)
+    (Nr : Nat) (ks dec : List UInt32) (cs : Nat) (qs : List Step) (offs lens caps : Nat)
+    (bs : List UInt8) (cd : Nat) (qd : List Step) (offd lend capd : Nat)
+    (hT : TablesOK st.heap st.globals) (hNr : 2 ≤ Nr) (hNr' : Nr ≤ 14) (hks : ks.length = 60)
+    (hb : readPath (.arr st.heap) (.idx cb :: q) = some (blockOf (bxValue Nr ks dec)))
+    (hsrc : readRange st cs qs offs lens = some (bs.map .u8)) (hls : 16 ≤ lens) (hcs : 16 ≤ caps)
+    (hld : lend < 16) :
+    invoke aesProg (callWith aesProg (m + 3)) "EncryptBlockInternal"
+        [.hptr cb q, .hslice cd qd offd lend capd, .hslice cs qs offs lens caps] st
+      = .error .typeError := by
+  let env : List (String × GoValue) :=
+    [("c", .hptr cb q), ("dst", .hslice cd qd offd lend capd), ("src", .hslice cs qs offs lens caps)]
+  have hinv := encryptBlock_short_dst m (mkSt env st.store (st.frames ++ [st.env]) st.heap st.globals)
+    cb q Nr ks dec cs qs offs lens caps bs cd qd offd lend capd hT hNr hNr' hks hb
+    ((readRange_of_heap_eq _ st rfl cs qs offs lens).trans hsrc) hls hcs hld
+  refine Go.Gate.Sha512Put.invoke_error aesProg (callWith aesProg (m + 3)) "EncryptBlockInternal" _ _ st env _
+    lookup_encryptBlockInternal encryptBlockInternal_distinct rfl ?_
+  show evalStmts (mkSt env st.store (st.frames ++ [st.env]) st.heap st.globals) internalBody
+    (callWith aesProg (m + 3)) = .error .typeError
+  apply evalStmts_error
+  unfold internalBody
+  apply evalStmtList_cons_error
+  refine evalStmt_call_error _ "encryptBlock" _
+    [.hptr cb q, .hslice cd qd offd lend capd, .hslice cs qs offs lens caps] _ _ _ ?_ (by exact hinv)
+  simp [evalArgs, evalExpr, mkSt, env, List.lookup]
 
 end Go.Gate.AesCipher
