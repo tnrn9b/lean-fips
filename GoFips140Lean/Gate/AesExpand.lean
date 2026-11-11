@@ -142,6 +142,10 @@ private def xCall : Except GoPanic (Option GoValue × State) →
 -- Below it, they do not depend on what the arrays held.
 #guard (refKeys 4 kA1 dead60 dead60).1.take 44 == (refKeys 4 kA1 zeros60 zeros60).1.take 44
 #guard (refKeys 4 kA1 dead60 dead60).2.take 44 == (refKeys 4 kA1 zeros60 zeros60).2.take 44
+#guard (refKeys 6 kA2 dead60 dead60).1.take 52 == (refKeys 6 kA2 zeros60 zeros60).1.take 52
+#guard (refKeys 6 kA2 dead60 dead60).2.take 52 == (refKeys 6 kA2 zeros60 zeros60).2.take 52
+#guard (refKeys 8 kA3 dead60 dead60).1 == (refKeys 8 kA3 zeros60 zeros60).1
+#guard (refKeys 8 kA3 dead60 dead60).2 == (refKeys 8 kA3 zeros60 zeros60).2
 
 -- The three loops for `nk = 8`, each from the state the previous one leaves.
 private def x8Enc1 : List UInt32 := loadKeyRef 8 kA3 dead60
@@ -997,7 +1001,7 @@ theorem expLoop2_eq (m fuel : Nat) (sto : Store) (fs : List (List (String × GoV
       modP (.arr hp) (.idx cb :: q) (fun _ => some (bxValue (nk + 6)
         ((List.range (4 * (nk + 7) - nk)).foldl (fun e j => encStep nk e (nk + j)) enc) dec))
         = some (.arr h))
-    (fun _ _ _ _ => rfl)
+    (fun _ s _ _ => condOf_of _ s true (by simp [evalExpr]))
     (by
       intro j s hj hP
       obtain ⟨h, hs, hm⟩ := hP
@@ -1025,7 +1029,7 @@ theorem expLoop2_eq (m fuel : Nat) (sto : Store) (fs : List (List (String × GoV
   refine (ifElse_true_S _ _ _ (expandEnv (4 * (nk + 7)) nk (.hptr cb q) (.hslice ck qk offk (4 * nk) capk))
     hf .fallthrough _ fuel rfl ?_).trans (by simp [scopeOut, expandEnv])
   rw [evalStmtList_loop_broke _ _ _ _ _ fuel rfl hl]
-  rfl
+  simp only [evalStmtList]
 
 /-- **The third loop**: the decryption schedule. -/
 theorem expLoop3_eq (m fuel : Nat) (sto : Store) (fs : List (List (String × GoValue)))

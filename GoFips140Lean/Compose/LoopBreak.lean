@@ -205,7 +205,7 @@ theorem iterCond_pure_idx (cond : State → Except GoPanic Bool)
 /-- **A condition loop that ends by `break`, through an indexed invariant.**
     The condition is always true; iterations `0 … N - 1` lead from `P j` to
     `P (j + 1)`, and iteration `N` breaks into a state of `Q`. More than
-    `N - j` units of fuel are needed and enough. -/
+    `N - j` units of fuel are enough. -/
 theorem iterCond_break_idx (cond : State → Except GoPanic Bool)
     (step : State → Except GoPanic (State × Flow)) (N : Nat) (P : Nat → State → Prop)
     (Q : State → Prop)

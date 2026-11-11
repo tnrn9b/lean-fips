@@ -3138,6 +3138,37 @@ THEOREMS=(
   "Go.Gate.AesExpand.expLoop2_eq"
   "Go.Gate.AesExpand.expLoop3_eq"
   "Go.Gate.AesExpand.expandKeyGeneric_eq"
+  # The AES key schedules (Gate/AesSchedule.lean): the word lemmas under packW
+  # (SubWord, RotWord, Rcon, InvMixColumns), enc is FIPS 197's KeyExpansion and
+  # dec the Equivalent Inverse Cipher's round keys, last set first.
+  "Go.Gate.AesSchedule.rotwP_all"
+  "Go.Gate.AesSchedule.rotw_bytes"
+  "Go.Gate.AesSchedule.ite_t"
+  "Go.Gate.AesSchedule.ite_f"
+  "Go.Gate.AesSchedule.zero_toUInt32"
+  "Go.Gate.AesSchedule.set_append_cons"
+  "Go.Gate.AesSchedule.take_succ_getD"
+  "Go.Gate.AesSchedule.getD_map_pack"
+  "Go.Gate.AesSchedule.subwRef_pack"
+  "Go.Gate.AesSchedule.shl8_pack"
+  "Go.Gate.AesSchedule.shr24_pack"
+  "Go.Gate.AesSchedule.rotwRef_pack"
+  "Go.Gate.AesSchedule.rcon_pack"
+  "Go.Gate.AesSchedule.invMixRef_pack"
+  "Go.Gate.AesSchedule.repeat_keyStep_length"
+  "Go.Gate.AesSchedule.keyExpansion_length"
+  "Go.Gate.AesSchedule.loadKeyRef_aux"
+  "Go.Gate.AesSchedule.loadKeyRef_pack"
+  "Go.Gate.AesSchedule.encTw_pack"
+  "Go.Gate.AesSchedule.encStep_pack"
+  "Go.Gate.AesSchedule.expandEnc_aux"
+  "Go.Gate.AesSchedule.expandEncRef_spec"
+  "Go.Gate.AesSchedule.foldl_set_run"
+  "Go.Gate.AesSchedule.decWord_pack"
+  "Go.Gate.AesSchedule.expandDec_aux"
+  "Go.Gate.AesSchedule.expandDecRef_spec"
+  "Go.Gate.AesSchedule.expandDecRef_fips"
+  "Go.Gate.AesSchedule.expandKeyGeneric_fips"
 )
 
 # ---------------------------------------------------------------------------
