@@ -148,6 +148,22 @@ private def cResIn (n : Nat) : List UInt8 :=
   cOut (cStIn n) (invoke aesProg (callWith aesProg 3) "encryptBlock"
     [.hptr 12 [], .hslice 13 [] 2 18 18, .hslice 13 [] 2 18 18] (cStIn n))
     == cWant (cStIn n) 13 (cResIn n) && (cWant (cStIn n) 13 (cResIn n)).isSome
+-- Partial overlap, both ways round, in the one cell: `dst` at offset 3 and `src` at
+-- offset 2, then `dst` at offset 2 and `src` at offset 3. The block written is the
+-- cipher of the bytes the source held before the call.
+#guard [16, 24, 32].all fun n =>
+  cOut (cStIn n) (invoke aesProg (callWith aesProg 3) "encryptBlock"
+    [.hptr 12 [], .hslice 13 [] 3 17 17, .hslice 13 [] 2 18 18] (cStIn n))
+    == cWant (cStIn n) 13
+      (cDst.take 3 ++ encRef (cNr n) (cKs n) ((cDst.drop 2).take 18) ++ cDst.drop (3 + 16)) &&
+  (cWant (cStIn n) 13
+      (cDst.take 3 ++ encRef (cNr n) (cKs n) ((cDst.drop 2).take 18) ++ cDst.drop (3 + 16))).isSome &&
+  cOut (cStIn n) (invoke aesProg (callWith aesProg 3) "encryptBlock"
+    [.hptr 12 [], .hslice 13 [] 2 18 18, .hslice 13 [] 3 17 17] (cStIn n))
+    == cWant (cStIn n) 13
+      (cDst.take 2 ++ encRef (cNr n) (cKs n) ((cDst.drop 3).take 17) ++ cDst.drop (2 + 16)) &&
+  (cWant (cStIn n) 13
+      (cDst.take 2 ++ encRef (cNr n) (cKs n) ((cDst.drop 3).take 17) ++ cDst.drop (2 + 16))).isSome
 
 /-- The block inside a larger struct, at the path `[.fld "cipher"]` of cell 13. -/
 private def cStS (n : Nat) : State :=
@@ -180,6 +196,12 @@ private def cSt1 : State :=
 #guard cOut cSt1 (invoke aesProg (callWith aesProg 2) "encryptBlockGeneric"
     [.hptr 13 bxQ, .hslice 14 [] 2 18 18, .hslice 15 [] 1 18 18] cSt1)
     != cWant cSt1 14 (cDst.take 2 ++ encRef 1 (cKs 16) cBs ++ cDst.drop 18)
+#guard cOut cSt1 (invoke aesProg (callWith aesProg 2) "encryptBlockGeneric"
+    [.hptr 13 bxQ, .hslice 14 [] 2 18 18, .hslice 15 [] 1 18 18] cSt1)
+    == cWant cSt1 14 (cDst.take 2 ++ storeSt (encLastRef (keyAt (cKs 16) 4) ⟨0, 0, 0, 0⟩)
+      ++ cDst.drop 18)
+  && (cWant cSt1 14 (cDst.take 2 ++ storeSt (encLastRef (keyAt (cKs 16) 4) ⟨0, 0, 0, 0⟩)
+      ++ cDst.drop 18)).isSome
 
 /-- Fifteen-byte slices: the source of fifteen bytes, then the destination. -/
 private def cErr : Except GoPanic (Option GoValue × State) → Bool
@@ -774,6 +796,24 @@ private def cResInD (n : Nat) : List UInt8 :=
     [.hptr 12 [], .hslice 13 [] 2 18 18, .hslice 13 [] 2 18 18] (cStInD n))
     == cWant (cStInD n) 13 (cResInD n) && (cWant (cStInD n) 13 (cResInD n)).isSome &&
   ((cResInD n).drop 2).take 16 == pt
+-- Partial overlap, both ways round, in the one cell: `dst` at offset 3 and `src` at
+-- offset 2 (the ciphertext, so the block written is the plaintext), then `dst` at
+-- offset 2 and `src` at offset 3. The block written is the decryption of the bytes the
+-- source held before the call.
+#guard [16, 24, 32].all fun n =>
+  cOut (cStInD n) (invoke aesProg (callWith aesProg 3) "decryptBlock"
+    [.hptr 12 [], .hslice 13 [] 3 17 17, .hslice 13 [] 2 18 18] (cStInD n))
+    == cWant (cStInD n) 13 ((cDstIn n).take 3 ++ decRef (cNr n) (cDec n) (((cDstIn n).drop 2).take 18)
+      ++ (cDstIn n).drop (3 + 16)) &&
+  (cWant (cStInD n) 13 ((cDstIn n).take 3 ++ decRef (cNr n) (cDec n) (((cDstIn n).drop 2).take 18)
+      ++ (cDstIn n).drop (3 + 16))).isSome &&
+  decRef (cNr n) (cDec n) (((cDstIn n).drop 2).take 18) == pt &&
+  cOut (cStInD n) (invoke aesProg (callWith aesProg 3) "decryptBlock"
+    [.hptr 12 [], .hslice 13 [] 2 18 18, .hslice 13 [] 3 17 17] (cStInD n))
+    == cWant (cStInD n) 13 ((cDstIn n).take 2 ++ decRef (cNr n) (cDec n) (((cDstIn n).drop 3).take 17)
+      ++ (cDstIn n).drop (2 + 16)) &&
+  (cWant (cStInD n) 13 ((cDstIn n).take 2 ++ decRef (cNr n) (cDec n) (((cDstIn n).drop 3).take 17)
+      ++ (cDstIn n).drop (2 + 16))).isSome
 
 /-- The block inside a larger struct, at the path `[.fld "cipher"]` of cell 13. -/
 private def cStSD (n : Nat) : State :=
@@ -806,6 +846,12 @@ private def cSt1D : State :=
 #guard cOut cSt1D (invoke aesProg (callWith aesProg 2) "decryptBlockGeneric"
     [.hptr 13 bxQ, .hslice 14 [] 2 18 18, .hslice 15 [] 1 18 18] cSt1D)
     != cWant cSt1D 14 (cDst.take 2 ++ decRef 1 (cDec 16) (cBsD 16) ++ cDst.drop 18)
+#guard cOut cSt1D (invoke aesProg (callWith aesProg 2) "decryptBlockGeneric"
+    [.hptr 13 bxQ, .hslice 14 [] 2 18 18, .hslice 15 [] 1 18 18] cSt1D)
+    == cWant cSt1D 14 (cDst.take 2 ++ storeSt (decLastRef (keyAt (cDec 16) 4) ⟨0, 0, 0, 0⟩)
+      ++ cDst.drop 18)
+  && (cWant cSt1D 14 (cDst.take 2 ++ storeSt (decLastRef (keyAt (cDec 16) 4) ⟨0, 0, 0, 0⟩)
+      ++ cDst.drop 18)).isSome
 
 -- Short slices: a source or a destination of fifteen bytes (or none) stops with the
 -- index error, through both entry points.
@@ -965,8 +1011,11 @@ theorem decryptBlock_invCipher (m : Nat) (st : State) (cb : Nat) (q : List Step)
   exact decryptBlock_eq m st cb q Nr enc _ cs qs offs lens caps bs cd qd offd lend capd ds
     hT hNr hNr' hks hb hsrc hls hcs hdst hld hcd hod
 
-/-- After `decryptBlock` writes cell `cd` the tables survive if `11 ≤ cd`, and
-    any other cell (the block's, when `cb ≠ cd`) reads as before. -/
+/-- What the `modP` of a decryption leaves, for the next call: the same
+    statement as `encryptBlock_frame`, which is about the `modP` alone. Used on
+    the `modP` conjunct of `decryptBlock_eq` (or of `decryptBlockGeneric_eq`):
+    after a write to cell `cd` the tables survive if `11 ≤ cd`, and any other
+    cell (the block's, when `cb ≠ cd`) reads as before. -/
 theorem decryptBlock_frame (hp hp' : List GoValue) (g : List (String × Nat)) (cd : Nat)
     (qd : List Step) (v : GoValue)
     (hm : modP (.arr hp) (.idx cd :: qd) (fun _ => some v) = some (.arr hp')) :
