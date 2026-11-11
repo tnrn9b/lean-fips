@@ -13,7 +13,7 @@
   Go/Analysis.lean (the static checks the evaluator applies), Go/Program.lean
   (calls and fuel) and Go/Lower.lean (the translation from the surface tree
   to the evaluated tree), NOT PRELUDE ALONE. Each is pinned by sha256 in
-  tools/check-axioms.sh. Prelude holds the types, the twenty-three conversions and
+  tools/check-axioms.sh. Prelude holds the types, the twenty-four conversions and
   assumptions (A1)-(A5); it declares no operator. (A2) is about overflow of
   `+ - * / <<` and (A3) about `>>`, so the following Go-to-Lean
   correspondences are made HERE, are not covered by any Prelude assumption,
@@ -27,7 +27,7 @@
     3. `andNot`, Go's `&^`, as `a &&& ~~~b` (in `applyIntOp`);
     4. `min2Val`, Go's builtin `min` on two operands;
     5. `convVal`'s six identity conversions `T(x)` for `x : T`. Prelude names
-       twenty-three conversions; the six identities are this file's. ONE of them
+       twenty-four conversions; the six identities are this file's. ONE of them
        (`int`/`int64` as one type) re-encodes (A1); `byte`/`uint8` is not (A1)
        at all -- that pair is an abbrev in Prelude's own types, and (A1) is
        only about `int` being 64-bit;
@@ -72,8 +72,13 @@
       `binVal`; the nil pointer, which is returned and compared and names no
       location — `evalExpr`, `resolvePlace`;
     * which values `==` compares, field by field and element by element,
-      and which it refuses as not comparable — `eqComparable`; and `&&`,
-      evaluated on both operands — `binVal`;
+      and which it refuses as not comparable — `eqComparable`; and `&&`
+      and `||`, evaluated on both operands — `binVal`;
+    * what `uint16` is: a value that is read and widened to `uint64`
+      (`convVal`, Prelude's `u16_to_u64`) and nothing else. No operator,
+      comparison or shift takes one, and no other conversion converts from
+      or to it; a constant takes the type `uint16` when it fits
+      (`coerceLit`), and its zero value is `0` (`zeroVal`);
     * what a slice literal builds, for a variadic call's trailing
       arguments — `evalRhs`;
     * how `break`, and the conditional `if c { break }`, leave exactly one
@@ -107,7 +112,7 @@
       it — `evalStmt`'s `storeN` and `defineN` cases;
     * what `bool` is: the constants `true` and `false` (`evalExpr`'s
       `boolLit` case) and its zero value `false` (`zeroVal`). No operator
-      but `==`, `!=` and `&&` takes a `bool`, and no conversion does —
+      but `==`, `!=`, `&&` and `||` takes a `bool`, and no conversion does —
       `binVal`, `convVal`.
 -/
 import GoFips140Lean.Go.Analysis
@@ -269,6 +274,7 @@ def coerceLit (n : Nat) : GoValue → Option GoValue
   | .err _ => none
   | .nilPtr => none
   | .errVal _ _ => none
+  | .u16 _ => if n < 2 ^ 16 then some (.u16 (UInt16.ofNat n)) else none
 
 /-- Give the untyped constant `n` the Go type `t`, as `conv t (.lit n)` does.
     `byte` and `uint8` are the same type, and `int` is `int64` on a 64-bit
@@ -281,6 +287,7 @@ def coerceLitToType (t : GoType) (n : Nat) : Option GoValue :=
   | .int8 => coerceLit n (.i8 0)
   | .int32 => coerceLit n (.i32 0)
   | .int64 | .int => coerceLit n (.i64 0)
+  | .uint16 => coerceLit n (.u16 0)
   -- Go has no conversion from an integer constant to `bool` either.
   | .slice _ | .array _ _ | .strct _ | .ptr _ | .error | .bool => none
 
@@ -355,6 +362,9 @@ def countOf : GoValue → Option Nat
   | .bool _ => none
   | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _
   | .nilPtr | .errVal _ _ => none
+  -- A `uint16` is only read and widened (`convVal`): no shift, count or
+  -- unary operator takes one.
+  | .u16 _ => none
 
 /-- Go `x << k`. The result has the type of `x`; a count at or beyond the
     operand's width gives zero at every type. -/
@@ -371,6 +381,9 @@ def shlVal (x : GoValue) (k : Nat) : Option GoValue :=
   | .bool _ => none
   | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _
   | .nilPtr | .errVal _ _ => none
+  -- A `uint16` is only read and widened (`convVal`): no shift, count or
+  -- unary operator takes one.
+  | .u16 _ => none
 
 /-- Go `x >> k`. Logical on an unsigned `x`, arithmetic on a signed one
     (Prelude A3). A count at or beyond the operand's width gives zero for an
@@ -394,10 +407,13 @@ def shrVal (x : GoValue) (k : Nat) : Option GoValue :=
   | .bool _ => none
   | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _
   | .nilPtr | .errVal _ _ => none
+  -- A `uint16` is only read and widened (`convVal`): no shift, count or
+  -- unary operator takes one.
+  | .u16 _ => none
 
 /-! ## Conversions
 
-  `convVal` is EXACTLY Prelude's twenty-three conversion rules plus the six identity
+  `convVal` is EXACTLY Prelude's twenty-four conversion rules plus the six identity
   conversions `T(x)` where `x` already has type `T` (the identities are this
   file's own correspondence; see the header, item 5). Every other
   source/target pair is `none`: the fragment admits only the conversions
@@ -416,7 +432,7 @@ def convVal (t : GoType) (v : GoValue) : Option GoValue :=
   | .int8, .i8 x => some (.i8 x)
   | .int32, .i32 x => some (.i32 x)
   | .int64, .i64 x | .int, .i64 x => some (.i64 x)
-  -- Prelude's twenty-three rules, each named for the Go conversion it models
+  -- Prelude's twenty-four rules, each named for the Go conversion it models
   | .uint32, .u8 x => some (.u32 (u8_to_u32 x))
   | .uint32, .i32 x => some (.u32 (i32_to_u32 x))
   | .uint64, .u32 x => some (.u64 (u32_to_u64 x))
@@ -440,6 +456,9 @@ def convVal (t : GoType) (v : GoValue) : Option GoValue :=
   | .int8, .u64 x => some (.i8 (u64_to_i8 x))
   | .int8, .i32 x => some (.i8 (i32_to_i8 x))
   | .int8, .i64 x => some (.i8 (int_to_i8 x))
+  -- The one conversion of a `uint16`: `uint64(x)`, zero extension. None
+  -- converts to `uint16`, not even the identity.
+  | .uint64, .u16 x => some (.u64 (u16_to_u64 x))
   -- everything else is outside the trusted surface
   | _, _ => none
 
@@ -459,6 +478,9 @@ def bnotVal : GoValue → Option GoValue
   | .bool _ => none
   | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _
   | .nilPtr | .errVal _ _ => none
+  -- A `uint16` is only read and widened (`convVal`): no shift, count or
+  -- unary operator takes one.
+  | .u16 _ => none
 
 /-- Go `-x`, unary minus, which the spec defines as `0 - x` and which
     therefore wraps two's-complement at every width (Prelude A2). -/
@@ -473,6 +495,9 @@ def negVal : GoValue → Option GoValue
   | .bool _ => none
   | .arr _ | .strct _ | .ptr _ | .hptr _ _ | .hslice _ _ _ _ _ | .err _
   | .nilPtr | .errVal _ _ => none
+  -- A `uint16` is only read and widened (`convVal`): no shift, count or
+  -- unary operator takes one.
+  | .u16 _ => none
 
 /-! ## Binary operators
 
@@ -509,10 +534,17 @@ def negVal : GoValue → Option GoValue
   struct holding one, is refused, an over-refusal rather than a guess.
 
   `&&` on two bools is `.and`, the operator `&` names on integers (Go has
-  no `&` on bools). Both operands are evaluated, which `evalExpr` can do
-  because an expression changes nothing: the result is Go's whenever both
-  evaluate, and where Go would skip a right operand that does not evaluate
-  here, the expression is refused rather than given a value. -/
+  no `&` on bools), and `||` is `.or`, the operator `|` names on integers
+  (Go has no `|` on bools). Both operands are evaluated, which `evalExpr`
+  can do because an expression changes nothing: the result is Go's whenever
+  both evaluate, and where Go would skip a right operand that does not
+  evaluate here (the right operand of `&&` when the left is false, of `||`
+  when the left is true), the expression is refused rather than given a
+  value.
+
+  No binary operator takes a `uint16`: two of them fall to the last case
+  of `binVal` and are refused, comparisons included (`eqComparable` refuses
+  them too). -/
 
 /-- Apply `op` to two values of the same width, given that width's operator
     bundle. Shifts are not handled here; `binVal` routes them to `shlVal` and
@@ -617,12 +649,14 @@ def binVal (op : GoBinOp) : GoValue → GoValue → Option GoValue
   -- Go defines == and != on bools and on slice-to-nil only; slice headers are
   -- compared structurally here, which is stronger than Go allows and is used
   -- only by the fragment's own aliasing reasoning, never by embedded source.
-  -- `.and` on bools is `&&`, both operands evaluated (see the note above).
+  -- `.and` on bools is `&&` and `.or` is `||`, both operands evaluated (see
+  -- the note above).
   | .bool a, .bool b =>
       match op with
       | .eq => some (.bool (a == b))
       | .ne => some (.bool (a != b))
       | .and => some (.bool (a && b))
+      | .or => some (.bool (a || b))
       | _ => none
   | .sl a, .sl b =>
       match op with
@@ -796,7 +830,8 @@ def sameKind : GoValue → GoValue → Bool
   | .i8 _, .i8 _ | .i32 _, .i32 _ | .i64 _, .i64 _
   | .sl _, .sl _ | .bool _, .bool _ | .ptr _, .ptr _
   | .ptr _, .hptr _ _ | .hptr _ _, .ptr _ | .hptr _ _, .hptr _ _
-  | .hslice _ _ _ _ _, .hslice _ _ _ _ _ | .err _, .err _ => true
+  | .hslice _ _ _ _ _, .hslice _ _ _ _ _ | .err _, .err _
+  | .u16 _, .u16 _ => true
   -- The nil pointer is a pointer, and an error of a declared integer type
   -- an error.
   | .nilPtr, .nilPtr | .nilPtr, .ptr _ | .nilPtr, .hptr _ _
@@ -831,7 +866,7 @@ def GoValue.ptrsBelow (k : Nat) : GoValue → Bool
   | .arr es => GoValue.ptrsBelowList k es
   | .strct fs => GoValue.ptrsBelowFields k fs
   | .u8 _ | .u32 _ | .u64 _ | .i8 _ | .i32 _ | .i64 _ | .sl _ | .bool _ | .hptr _ _
-  | .hslice _ _ _ _ _ | .err _ => true
+  | .hslice _ _ _ _ _ | .err _ | .u16 _ => true
   -- The nil pointer points into no frame. An error of a declared integer
   -- type is checked through its payload, so the answer does not rest on
   -- `evalExpr`'s `errOf` arm building it only around an integer.
@@ -965,6 +1000,8 @@ def zeroVal : GoType → Option GoValue
   | .error => some (.err none)
   -- A `bool`'s zero value is `false`.
   | .bool => some (.bool false)
+  -- A `uint16`'s zero value is `0`.
+  | .uint16 => some (.u16 0)
 
 /-- The zero values of a struct's fields. -/
 def zeroFields : List (String × GoType) → Option (List (String × GoValue))

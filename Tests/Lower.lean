@@ -3843,4 +3843,41 @@ def panOf : Except GoPanic (Option GoValue × State) → Option GoPanic
 
 end NilErr
 
+/-! ### `||` on two bools, lowered and run
+
+`func f(a, b int) bool { return a < 12 || a > 16 }`, the shape of newGCM's
+tag-size check, lowered by `lowerProgFn` and run. `tools/goprobe-control`'s
+orRange printed, on go1.24.7 darwin/arm64, `orRange 11 true`, `orRange 12
+false`, `orRange 16 false` and `orRange 17 true`. -/
+
+namespace OrRange
+
+def sigOr : SSig := fromExternal go_sig "func f(a, b int) bool"
+def orBody : List SStmt := fromExternal go "return a < 12 || a > 16"
+
+/-- The translation. -/
+def orFn : Except Refusal GoFunc := Go.lowerProgFn ({} : Pkg) [] [] sigOr orBody
+
+/-- Run `f(a, 0)` from an empty state: the value it returns. -/
+def runOr (a : Int64) : Option GoValue :=
+  match orFn with
+  | .error _ => none
+  | .ok f =>
+      match runProg [("f", f)] 4 "f" [.i64 a, .i64 0] { env := [], store := { arrays := fun _ => #[] } } with
+      | .ok (v, _) => v
+      | .error _ => none
+
+-- `||` lowers to `.or` on the two comparisons.
+#guard (match orFn with
+  | .ok f => f.body == [.ret (.bin .or (.bin .lt (.var "a") (.lit 12)) (.bin .gt (.var "a") (.lit 16)))]
+  | .error _ => false)
+-- probe: `orRange 11 true`, `orRange 12 false`, `orRange 16 false`,
+-- `orRange 17 true`.
+#guard runOr 11 == some (.bool true)
+#guard runOr 12 == some (.bool false)
+#guard runOr 16 == some (.bool false)
+#guard runOr 17 == some (.bool true)
+
+end OrRange
+
 end Tests.Lower

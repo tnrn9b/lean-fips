@@ -193,7 +193,7 @@ mutual
 /-- A zero value holds no pointer, so moving it changes nothing. -/
 theorem mapV_zeroVal (ρ : Reloc) : ∀ (t : GoType) (v : GoValue), zeroVal t = some v → mapV ρ v = v
   | .byte, v, h | .uint8, v, h | .uint32, v, h | .uint64, v, h | .int8, v, h | .int32, v, h
-  | .int64, v, h | .int, v, h | .error, v, h | .bool, v, h => by
+  | .int64, v, h | .int, v, h | .error, v, h | .bool, v, h | .uint16, v, h => by
       simp only [zeroVal, Option.some.injEq] at h; subst h; rfl
   | .slice _, v, h | .ptr _, v, h => by simp [zeroVal] at h
   | .array n t, v, h => by

@@ -20,8 +20,9 @@
   ordinary identifiers in the surface tree, called like any function, as
   go/parser reads them. `lower` recognises them by identifier and arity:
   `len(e)` → `.len`, `min(a, b)` → `.min2`, and `T(e)` for one of the eight
-  types → `.conv`. Any other call is refused. So a grammar that produces calls
-  generically needs no change here.
+  types → `.conv`. Any other call is refused, `uint16(e)` among them (a
+  `uint16` is a basic type, but one no conversion targets). So a grammar
+  that produces calls generically needs no change here.
 
   The recursion is structural (one function per nested list), so `lower`
   reduces in the kernel: `decide` and `rfl` evaluate it.
@@ -44,10 +45,14 @@ namespace Lower
 
 open Surface
 
-/-- One of the eight basic type names of today's fragment. -/
+/-- One of the basic type names of today's fragment: the eight integer
+    types the refusals below name, and `uint16`, which a value is read as
+    and widened from (`uint64(x)`) and nothing else. No conversion to
+    `uint16` is lowered: `expr` and `namedConv` refuse `uint16(e)`. -/
 def basicType? : String → Option GoType
   | "byte" => some .byte
   | "uint8" => some .uint8
+  | "uint16" => some .uint16
   | "uint32" => some .uint32
   | "uint64" => some .uint64
   | "int8" => some .int8
@@ -57,9 +62,9 @@ def basicType? : String → Option GoType
   | _ => none
 
 /-- A predeclared type name, as a whole function sees it (`resolve`): the
-    eight basic types, `uint`, which is `uint64` on the 64-bit target
+    basic types, `uint`, which is `uint64` on the 64-bit target
     Prelude assumption (A1) fixes, `error` and `bool`. `lower`, which reads
-    `var x T` without a type table, keeps to the eight (`basicType?`). -/
+    `var x T` without a type table, keeps to the basic ones (`basicType?`). -/
 def typeName? (n : String) : Option GoType :=
   match basicType? n with
   | some t => some t
@@ -69,7 +74,7 @@ def typeName? (n : String) : Option GoType :=
 
 /-- A binary operator, by Go's spelling. `/`, `%`, `&&` and `||` are absent:
     `GoBinOp` had none of them when `lower` was written, and `lower` keeps
-    refusing them; a whole function (`fBinOp?`) has `/` and `%`. -/
+    refusing them; a whole function (`fBinOp?`) has all four. -/
 def binOp? : String → Option GoBinOp
   | "^" => some .xor
   | "&" => some .and
@@ -139,6 +144,10 @@ def expr : SExpr → Except Refusal GoExpr
       | .ident "min", [a, b] => return .min2 a b
       | .ident n, [a] =>
           match basicType? n with
+          -- No conversion to `uint16` is lowered (Go/Semantics.lean refuses
+          -- every one too); the refusal is the one it had before `uint16`
+          -- was a basic type.
+          | some .uint16 => refuse "call" s!"call of {n} (want len, min or a conversion)"
           | some t => return .conv t a
           | none => refuse "call" s!"call of {n} (want len, min or a conversion)"
       | _, _ => refuse "call" "callee or arity (want len(e), min(a, b) or T(e))"
@@ -832,6 +841,10 @@ def ptrConv (tt : TypeTable) (sc : Scope) (name : String) (t : GoType) (s : SExp
 /-- The conversion `n(a)` for a type name `n`: to the underlying integer type. -/
 def namedConv (tt : TypeTable) (n : String) (a : GoExpr) : Except Refusal GoExpr :=
   match basicType? n, tt.lookup n with
+  -- No conversion to `uint16` is lowered: a `uint16` is only read and
+  -- widened (Go/Semantics.lean refuses every conversion to it too).
+  | some .uint16, _ =>
+      refuse "call" s!"conversion to {n} (a uint16 is only read and widened to uint64)"
   | some t, _ => .ok (.conv t a)
   | none, some t =>
       if isIntType t then .ok (.conv t a)
@@ -1085,6 +1098,7 @@ def stypeOf : GoType → SType
   | .int => .basic "int"
   | .error => .named none "error"
   | .bool => .basic "bool"
+  | .uint16 => .basic "uint16"
   | .slice t => .slice (stypeOf t)
   | .array n t => .array n (stypeOf t)
   | .ptr t => .ptr (stypeOf t)
@@ -1103,15 +1117,16 @@ end
     `/` and `%`, which the evaluator gives Go's rules at every integer type
     it has, signed and unsigned (`Go/Semantics.lean`, Prelude (A5)). Every
     integer type of `GoType` has them, so no operand type is refused here;
-    an operand of another type is refused by the evaluator. And `&&`, which
-    is `.and` on two bools, both operands evaluated (`Go/Semantics.lean`,
-    `binVal`); a call is never lifted out of its right operand (`lift`). -/
+    an operand of another type is refused by the evaluator. And `&&` and
+    `||`, which are `.and` and `.or` on two bools, both operands evaluated
+    (`Go/Semantics.lean`, `binVal`); a call is never lifted out of the
+    right operand of either (`lift`). -/
 def fBinOp? (op : String) : Option GoBinOp :=
   match binOp? op with
   | some o => some o
   | none =>
       if op == "/" then some .div else if op == "%" then some .mod
-      else if op == "&&" then some .and else none
+      else if op == "&&" then some .and else if op == "||" then some .or else none
 
 /-- `a / b` or `a % b` on two untyped constants, folded as Go folds a
     constant expression (`b ≠ 0`; both are natural numbers, so truncation
@@ -1141,6 +1156,7 @@ def zeroLit : GoType → Option GoExpr
   | .int => some (.conv .int (.lit 0))
   | .error => some .errNil
   | .bool => some (.boolLit false)
+  | .uint16 => some (.conv .uint16 (.lit 0))
   | .strct fs => (zeroLitFields fs).map .strctLit
   | .slice _ | .array _ _ | .ptr _ => none
 termination_by structural t => t
@@ -1568,10 +1584,12 @@ def fexpr (tt : TypeTable) (sc : Scope) : SExpr → Except Refusal GoExpr
           | _, _ => do
               cmpOk tt sc op l' r'
               let (l', r') ← nilCmp tt sc op l' r'
-              -- On two bools Go defines `==`, `!=`, `&&` and `||` only
-              -- (`||` is not lowered); arithmetic, bitwise operators and
-              -- ordering are refused, as Go's type checker refuses them.
-              if (isBoolE sc l' || isBoolE sc r') && !(op == "==" || op == "!=" || op == "&&") then
+              -- On two bools Go defines `==`, `!=`, `&&` and `||` only;
+              -- arithmetic, bitwise operators and ordering are refused, as
+              -- Go's type checker refuses them. (The refusal's text predates
+              -- `||` and is kept as the tests pin it.)
+              if (isBoolE sc l' || isBoolE sc r')
+                  && !(op == "==" || op == "!=" || op == "&&" || op == "||") then
                 refuse "binop" s!"operator {op} on a bool (Go defines only ==, != and && there)"
               else return .bin o l' r'
       | none => refuse "binop" s!"operator {op}"
@@ -2401,6 +2419,10 @@ def lift (tt : TypeTable) (st : SigTable) (sc : Scope) :
       -- so nothing is lifted out of it to run first.
       if op == "&&" && !s2.isEmpty then
         refuse "binop" "a call, new(T) or package variable in the right operand of && (Go evaluates it only when the left operand is true)"
+      -- Likewise the right operand of `||`, evaluated only when the left is
+      -- false.
+      else if op == "||" && !s2.isEmpty then
+        refuse "binop" "a call, new(T) or package variable in the right operand of || (Go evaluates it only when the left operand is false)"
       else return (s1 ++ s2, sc, .binop op l r)
   | .index a i => do
       let (s1, sc, a) ← lift tt st sc a

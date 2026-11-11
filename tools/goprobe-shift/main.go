@@ -15,7 +15,7 @@
 //     unsigned subtraction wrap. It has NO case for signed + - * overflow.
 //   * A3 (>>): arithmetic on signed, logical on unsigned, in range and at or
 //     beyond the width.
-//   * A4 (conversions): all twenty-three appear. Of the first eleven,
+//   * A4 (conversions): all twenty-four appear. Of the first eleven,
 //     `int(uint64)` (u64_to_int) is in check2's `ce`, as
 //     int((uint64(...) - 1) >> 63). But that case is only ever fed 0 or 1,
 //     so the SIGN REINTERPRETATION a large uint64 would exercise is not
@@ -25,6 +25,8 @@
 //     the twelfth, u8_to_int, is check5. The ten int8 conversions are
 //     check6, with int8's operators and shifts. u32_to_u8 (uint8(x) and
 //     byte(x) of a uint32) is check7, alone and after shifts by 8, 16, 24.
+//     u16_to_u64 (uint64(x) of a uint16) is check8, alone and shifted left
+//     by 48, at 0, 0x1c20, 0xe100 and 0xffff.
 //
 // The cases that matter most are the ones where Lean DISAGREES with Go: a shift
 // at or beyond the operand width. Lean's `>>>` reduces the count modulo the
@@ -40,7 +42,11 @@
 // "fix" the probe into a program that no longer tests anything.
 //
 // Run: cd tools/goprobe-shift && go run .
-// Last run: go1.24.7 darwin/arm64, 2026-11-05 (GOTOOLCHAIN=local), the
+// Last run: go1.24.7 darwin/arm64, 2026-11-11 (GOTOOLCHAIN=local), the
+// whole program, for check8 (uint16 to uint64, alone and shifted left by
+// 48), whose values are pinned by Tests/Prelude.lean and
+// Tests/SemanticsExpr.lean; check8 has been run on that platform only.
+// Before that: go1.24.7 darwin/arm64, 2026-11-05 (GOTOOLCHAIN=local), the
 // whole program, for check7 (uint32 to uint8, alone and shifted), whose
 // values are pinned by Tests/Prelude.lean and Tests/SemanticsExpr.lean;
 // check7 has been run on that platform only. Before that:
@@ -122,6 +128,19 @@ func main() {
 	check5()
 	check6()
 	check7()
+	check8()
+}
+
+// check8 probes the conversion Prelude added for AES-GCM's GHASH: uint16 to
+// uint64 (zero extension, `u16_to_u64`), alone and shifted left by 48, as
+// ghashMul reads its reduction table: `uint64(ghashReductionTable[msw]) << 48`.
+// Variables, not constants, so nothing is folded at compile time.
+func check8() {
+	fmt.Println("-- round 8: uint16->uint64 --")
+	for _, x := range []uint16{0, 0x1c20, 0xe100, 0xffff} {
+		fmt.Printf("uint64(uint16(%#x)) = %#x\n", x, uint64(x))
+		fmt.Printf("uint64(uint16(%#x)) << 48 = %#x\n", x, uint64(x)<<48)
+	}
 }
 
 // check7 probes the conversion Prelude added for the AES block cipher:

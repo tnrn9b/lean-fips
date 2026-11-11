@@ -3872,6 +3872,17 @@ check_declared() {
 # is recorded in the same commit. A docstring-only change still costs
 # one line here; that is the price of the file being unable to move silently.
 #
+#   Prelude.lean    272af724... 2026-11-11: a twenty-fourth conversion,
+#                   `u16_to_u64` (Go `uint64(x)` of a `uint16`, zero
+#                   extension), for AES-GCM's GHASH
+#                   (`uint64(ghashReductionTable[msw]) << 48`), the only
+#                   conversion from `uint16`; the `uint16` alias was
+#                   already there. The header's probe provenance says
+#                   check8 was run on go1.24.7 darwin/arm64 only. Probed
+#                   by tools/goprobe-shift check8 (0, 0x1c20, 0xe100,
+#                   0xffff, alone and shifted left by 48) on go1.24.7
+#                   darwin/arm64; Tests/Prelude.lean pins its values.
+#                   Before that:
 #   Prelude.lean    178a97bc... 2026-11-06: comment only. The header's
 #                   probe provenance is stated probe by probe: check5 and
 #                   check6 were run on go1.24.13 darwin/arm64 (and in the
@@ -3921,6 +3932,23 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  fa331aeb... 2026-11-11: `uint16` and `||`, for AES-GCM.
+#                   A `uint16` is read and widened and nothing else:
+#                   `convVal .uint64 (.u16 x)` is Prelude's `u16_to_u64`
+#                   (the comments count twenty-four conversions);
+#                   `zeroVal .uint16` is `.u16 0`; a constant at `uint16`
+#                   is `.u16 k` for `k < 2^16` and refused otherwise
+#                   (`coerceLit`, `coerceLitToType`); `sameKind` and
+#                   `ptrsBelow` take `.u16`. Every operator, comparison,
+#                   shift, count, unary operator, `min` and other
+#                   conversion refuses it (explicit `none` arms in
+#                   `countOf`, `shlVal`, `shrVal`, `bnotVal`, `negVal`; the
+#                   last cases elsewhere). `binVal .or` on two bools is
+#                   `||`, both operands evaluated, as `.and` is `&&`.
+#                   Probed by tools/goprobe-shift check8 and
+#                   tools/goprobe-control's orTable on go1.24.7
+#                   darwin/arm64; Tests/SemanticsExpr.lean pins both. No
+#                   existing case changes. Before that:
 #   Semantics.lean  f1d99fc1... 2026-11-11: comment only: wording about how the work was
 #                   organised replaced by what it means; no code, statement
 #                   or message changed. Before that:
@@ -4095,6 +4123,9 @@ check_declared() {
 #                   (no stored pointer, no dangling return). It was
 #                   360ad512... before that, behaviourally identical to 349babf
 #                   (5172b56f...) apart from header/docstring text.
+#   Value.lean      58a084a5... 2026-11-11: `GoValue.u16` (a `uint16`), last,
+#                   so every earlier constructor keeps its index, with its
+#                   `eqDec` arm. Before that:
 #   Value.lean      29004af7... 2026-11-11: comment only: wording about how the work was
 #                   organised replaced by what it means; no code, statement
 #                   or message changed. Before that:
@@ -4114,6 +4145,10 @@ check_declared() {
 #                   defaulting to empty. Before that:
 #   Value.lean      27d2028e... 2026-10-30: first pinned; values, the store,
 #                   frames and frame-relative pointers, as they stand.
+#   Syntax.lean     3f4259d2... 2026-11-11: `GoType.uint16`, last, so every
+#                   earlier constructor keeps its index, with its `eqDec`
+#                   arm; `GoBinOp`'s docstring says `or` on two bools is
+#                   `||`. Before that:
 #   Syntax.lean     5b017c0a... 2026-11-06: first pinned, as it stands: the
 #                   evaluated tree, with `GoExpr.nilPtr` and `GoExpr.errOf`,
 #                   whose docstrings say what they stand for in Go.
@@ -4220,6 +4255,22 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      ea9c722d... 2026-11-11: `uint16` and `||`, for AES-GCM.
+#                   `uint16` is a basic type (`basicType?`, `stypeOf`,
+#                   `zeroLit`), so a parameter, local or table of it
+#                   resolves, and, as a type name, it may not name a local
+#                   (`nameOk`); no conversion to it is lowered (`expr` keeps
+#                   its old refusal text, "call of uint16 (want len, min or
+#                   a conversion)", which the mlkem guards pin; `namedConv`
+#                   refuses with "conversion to uint16 (a uint16 is only
+#                   read and widened to uint64)"). `isIntType` and `litFits`
+#                   are unchanged. In a whole function `||` is `.or`
+#                   (`fBinOp?`), admitted on bools beside `==`, `!=` and `&&`
+#                   (the refusal text for other operators is unchanged), and
+#                   `lift` refuses a call, `new(T)` or package variable in
+#                   its right operand, as for `&&`. `lower` and `binOp?` are
+#                   unchanged and still refuse `||`. Every function lowered
+#                   before lowers to the same tree. Before that:
 #   Lower.lean      4df8e998... 2026-11-06: every package-level declaration
 #                   named like one of go1.24.7's predeclared identifiers is
 #                   refused by name (`predeclaredIdent`, `declNameOk`): the
@@ -4606,14 +4657,14 @@ check_declared() {
 #
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
-  "178a97bc3d2b21b0299d993111ddb13109744adcef84da2ea0618365e99d6448  GoFips140Lean/Go/Prelude.lean"
-  "f1d99fc141864072b87af8258b9f8510e35988ccdd004b78a571f44161fdc423  GoFips140Lean/Go/Semantics.lean"
-  "29004af7694838d4b234aea8673e89b5b6c77d29c20cac87714997d40cbdb4aa  GoFips140Lean/Go/Value.lean"
+  "272af72490cebefef19b19ded3447508feb1e73daf80d07b9a31059c85ffd175  GoFips140Lean/Go/Prelude.lean"
+  "fa331aeb53eeea5511ac4a38856880b263fdbbd1623cf505f6dd1a9ea9f487ba  GoFips140Lean/Go/Semantics.lean"
+  "58a084a503b714dd57fa7d722432e779018009f912d9bf581226debf6865f456  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "8987c40f046995de2dfddb500cd0d30a0bb62700996b7f3a1f4aae1a7f80b409  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "4df8e9985470654cac425b85c0399928e3c17a0df1a2cbeec4834920b5735c64  GoFips140Lean/Go/Lower.lean"
-  "5b017c0a2c0b48eaa4c567b261ea67bdd404679f450c2c288c6b9a7f3ff8958a  GoFips140Lean/Go/Syntax.lean"
+  "ea9c722d4a1cfc8e673e1448338381da3aed3455ea131822dda88df8f8091fb3  GoFips140Lean/Go/Lower.lean"
+  "3f4259d20ab8fefa8ab2ddcd681911726de122046b5d04c09f5ebf691ff3868d  GoFips140Lean/Go/Syntax.lean"
 )
 
 # sha256 of a file, with whichever tool this platform has (macOS ships

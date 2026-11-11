@@ -55,7 +55,7 @@ import GoFips140Lean.Go.Surface
   the oracle used before the grammar was retargeted. `Tests/Sexp.lean` still
   pins it; the oracle no longer compares it:
 
-      type ::= byte | uint8 | uint32 | uint64 | int8 | int32 | int64 | int | (slice type)
+      type ::= byte | uint8 | uint16 | uint32 | uint64 | int8 | int32 | int64 | int | (slice type)
       op   ::= xor | and | or | andnot | add | sub | mul | shl | shr
              | eq | ne | lt | le | gt | ge
       expr ::= (lit N) | (var "x") | (bnot e) | (neg e) | (bin op e e)
@@ -107,6 +107,7 @@ def GoType.toSexp : GoType → String
   | .ptr t => "(ptr " ++ t.toSexp ++ ")"
   | .error => "error"
   | .bool => "bool"
+  | .uint16 => "uint16"
 
 /-- The fields of a struct type, each `(name type)`, separated by spaces. -/
 def GoType.fieldItems : List (String × GoType) → String

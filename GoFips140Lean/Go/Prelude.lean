@@ -14,7 +14,9 @@
   first run on go1.24.13 darwin/arm64, and check6 (`int8`) likewise;
   neither has been run on linux/amd64. On 2026-11-05 the whole program was
   run on go1.24.7 darwin/arm64, for check7 (`u32_to_u8`, added then), which
-  has been run on that platform only. Earlier darwin/arm64 runs were on
+  has been run on that platform only. On 2026-11-11 it was run again on
+  go1.24.7 darwin/arm64, for check8 (`u16_to_u64`, added then), which has
+  been run on that platform only. Earlier darwin/arm64 runs were on
   other Go releases (see the probe's "Last run" line). The probe does not
   cover every case of A1-A4; its header says which it does.
 
@@ -31,7 +33,7 @@
        operands; Lean's `>>>` on IntN/UIntN agrees.
   (A4) Conversions between integer types truncate or extend according to the
        SOURCE type's signedness, then reinterpret into the target.
-       Twenty-three conversions are named below. Three (`int_to_u64`, `u64_to_u8`,
+       Twenty-four conversions are named below. Three (`int_to_u64`, `u64_to_u8`,
        `u8_to_u64`) were added on 2026-10-30 for the nistec fiat code
        (`Select`, `ToBytes`, `FromBytes`); tools/goprobe-shift tests each at
        its boundary values, and was run on go1.24.7 linux/amd64 and on
@@ -57,6 +59,13 @@
        0xa1b2c3d4 and 0xffffffff, each alone and shifted right by 8, 16
        and 24 first) was run on go1.24.7 darwin/arm64; Tests/Prelude.lean
        and Tests/SemanticsExpr.lean pin its values.
+       The twenty-fourth, `u16_to_u64` (Go `uint64(x)` of a `uint16`,
+       zero extension), was added on 2026-11-11 for AES-GCM's GHASH
+       (`uint64(ghashReductionTable[msw]) << 48`). It is the only
+       conversion from `uint16`, and none converts to it. Its probe
+       (check8: 0, 0x1c20, 0xe100 and 0xffff, each alone and shifted left
+       by 48) was run on go1.24.7 darwin/arm64; Tests/Prelude.lean and
+       Tests/SemanticsExpr.lean pin its values.
   (A5) For a nonzero divisor, Go's `/` and `%` on each fragment integer type
        (uint8/byte, uint16, uint32, uint64, uint, int8, int32, and int,
        which is the 64-bit `Int64`) agree with Lean's `/`
@@ -149,6 +158,8 @@ abbrev slice (α : Type) := Array α
 /-- Go `uint8(x)` (and `byte(x)`) for `x : uint32`. Truncate to the low 8
     bits. -/
 @[inline] def u32_to_u8  (x : uint32) : uint8  := x.toUInt8
+/-- Go `uint64(x)` for `x : uint16`. Zero-extend. -/
+@[inline] def u16_to_u64 (x : uint16) : uint64 := x.toUInt64
 
 /-! ### `int8`
 

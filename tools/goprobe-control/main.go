@@ -22,7 +22,14 @@
 //   - a `break` in an inner loop inside a condition loop leaves the inner
 //     loop only, and the outer one runs on (brkInner);
 //   - a name shadowed inside a branch, and assigned there, is the outer
-//     variable again after the `if` (ifShadow).
+//     variable again after the `if` (ifShadow);
+//   - `||` on two bools: its truth table, and that `true || panics()` does
+//     not call `panics` (orTable); and the `||` miniature of
+//     Tests/Lower.lean, `a < 12 || a > 16` (orRange). The `||` lines pin
+//     the Go side of `binVal .or` on bools (Tests/SemanticsExpr.lean) and of
+//     the lowered miniature (Tests/Lower.lean). The model evaluates both
+//     operands; lowering refuses a call, `new(T)` or package variable in the
+//     right operand, so the order cannot be observed.
 //
 // Loop fuel itself has no Go counterpart: Go runs a condition loop until its
 // condition fails. The model's out-of-fuel result says only that more fuel
@@ -30,8 +37,9 @@
 // measured against.
 //
 // Run: cd tools/goprobe-control && go run .
-// Last run: go1.24.7 darwin/arm64, 2026-11-04, GOTOOLCHAIN=local, the whole
-// program; `go vet` and `gofmt -l` are clean. Output:
+// Last run: go1.24.7 darwin/arm64, 2026-11-11, GOTOOLCHAIN=local, the whole
+// program, for orTable and orRange (added then); `go vet` and `gofmt -l` are
+// clean. Before that: go1.24.7 darwin/arm64, 2026-11-04. Output:
 //
 //	ifElse(5) 10
 //	ifElse(1) 20
@@ -47,6 +55,15 @@
 //	bodyScope t i 100 3
 //	brkInner i c 3 6
 //	ifShadow 1
+//	or false false false
+//	or false true true
+//	or true false true
+//	or true true true
+//	true || panics() true (no panic)
+//	orRange 11 true
+//	orRange 12 false
+//	orRange 16 false
+//	orRange 17 true
 package main
 
 import "fmt"
@@ -205,4 +222,34 @@ func main() {
 	i, c := brkInner()
 	fmt.Println("brkInner i c", i, c)
 	fmt.Println("ifShadow", ifShadow())
+	orTable()
+}
+
+// panics stops the program if it is ever called; orTable calls it only as
+// the right operand of a `||` whose left operand is true.
+func panics() bool {
+	panic("the right operand of || was evaluated")
+}
+
+// orTable prints `a || b` for the four pairs of bools, then the result of
+// `true || panics()`: Go evaluates the right operand of `||` only when the
+// left one is false, so the program does not panic. Variables, not
+// constants, so nothing is folded at compile time.
+func orTable() {
+	for _, a := range []bool{false, true} {
+		for _, b := range []bool{false, true} {
+			fmt.Println("or", a, b, a || b)
+		}
+	}
+	t := true
+	fmt.Println("true || panics()", t || panics(), "(no panic)")
+	for _, a := range []int{11, 12, 16, 17} {
+		fmt.Println("orRange", a, orRange(a, 0))
+	}
+}
+
+// orRange is the miniature of Tests/Lower.lean that lowers `||`, the shape
+// of newGCM's tag-size check.
+func orRange(a, b int) bool {
+	return a < 12 || a > 16
 }

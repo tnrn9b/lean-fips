@@ -505,3 +505,103 @@ def ctSelectBody : GoExpr :=
 #guard Go.convVal .int (.u8 128) = some (.i64 128)
 #guard Go.convVal .int (.u8 255) = some (.i64 255)
 #guard Go.convVal .int64 (.u8 255) = some (.i64 255)
+
+/-! ## `uint16`: read and widened to `uint64`, and nothing else
+
+AES-GCM's `ghashMul` reads `uint64(ghashReductionTable[msw]) << 48`. The
+values are what `tools/goprobe-shift`'s check8 printed on go1.24.7
+darwin/arm64 (see its "Last run" line). Every other use of a `uint16` is
+refused: arithmetic, bitwise operators, comparisons, shifts, unary
+operators, `min`, any conversion to `uint16` and any conversion from it
+other than to `uint64`. -/
+
+/-- `x = 0xe100`, `y = 0x1c20` and `w = 0xffff : uint16`, `z = 7 : uint64`. -/
+def st16 : State :=
+  { env := [("x", .u16 0xe100), ("y", .u16 0x1c20), ("w", .u16 0xffff), ("o", .u16 0),
+            ("z", .u64 7)]
+  , store := tStore }
+
+-- `uint64(x) << 48`, at each probed value.
+#guard evalExpr st16 (.bin .shl (.conv .uint64 (.var "x")) (.lit 48))
+  = some (GoValue.u64 0xe100000000000000)
+#guard evalExpr st16 (.bin .shl (.conv .uint64 (.var "y")) (.lit 48))
+  = some (GoValue.u64 0x1c20000000000000)
+#guard evalExpr st16 (.bin .shl (.conv .uint64 (.var "w")) (.lit 48))
+  = some (GoValue.u64 0xffff000000000000)
+#guard evalExpr st16 (.bin .shl (.conv .uint64 (.var "o")) (.lit 48)) = some (GoValue.u64 0)
+-- `uint64(x)` alone: zero extension.
+#guard evalExpr st16 (.conv .uint64 (.var "x")) = some (GoValue.u64 0xe100)
+#guard evalExpr st16 (.conv .uint64 (.var "y")) = some (GoValue.u64 0x1c20)
+#guard evalExpr st16 (.conv .uint64 (.var "w")) = some (GoValue.u64 0xffff)
+#guard evalExpr st16 (.conv .uint64 (.var "o")) = some (GoValue.u64 0)
+#guard Go.convVal .uint64 (.u16 0xe100) = some (.u64 (Go.u16_to_u64 0xe100))
+
+-- The zero value, and a constant given the type `uint16`: one that fits is
+-- a `uint16`, a larger one is refused.
+#guard zeroVal .uint16 = some (GoValue.u16 0)
+#guard evalExpr st0 (.conv .uint16 (.lit 0xe100)) = some (GoValue.u16 0xe100)
+#guard evalExpr st0 (.conv .uint16 (.lit 65535)) = some (GoValue.u16 0xffff)
+#guard evalExpr st0 (.conv .uint16 (.lit 65536)) = none
+#guard coerceLit 65536 (.u16 0) = none
+#guard sameKind (.u16 1) (.u16 2) = true
+#guard sameKind (.u16 1) (.u64 1) = false
+
+-- Arithmetic and bitwise operators on two `uint16`s, or a `uint16` and a
+-- constant, are refused.
+#guard evalExpr st16 (.bin .add (.var "x") (.var "y")) = none
+#guard evalExpr st16 (.bin .sub (.var "x") (.var "y")) = none
+#guard evalExpr st16 (.bin .mul (.var "x") (.var "y")) = none
+#guard evalExpr st16 (.bin .div (.var "x") (.var "y")) = none
+#guard evalExpr st16 (.bin .mod (.var "x") (.var "y")) = none
+#guard evalExpr st16 (.bin .xor (.var "x") (.var "y")) = none
+#guard evalExpr st16 (.bin .and (.var "x") (.var "y")) = none
+#guard evalExpr st16 (.bin .or (.var "x") (.var "y")) = none
+#guard evalExpr st16 (.bin .andNot (.var "x") (.var "y")) = none
+#guard evalExpr st16 (.bin .add (.var "x") (.lit 1)) = none
+-- Comparisons.
+#guard evalExpr st16 (.bin .eq (.var "x") (.var "x")) = none
+#guard evalExpr st16 (.bin .ne (.var "x") (.var "y")) = none
+#guard evalExpr st16 (.bin .lt (.var "x") (.var "y")) = none
+#guard evalExpr st16 (.bin .ge (.var "x") (.lit 1)) = none
+-- Shifts, of a `uint16` and by one.
+#guard evalExpr st16 (.bin .shl (.var "x") (.lit 1)) = none
+#guard evalExpr st16 (.bin .shr (.var "x") (.lit 1)) = none
+#guard evalExpr st16 (.bin .shl (.var "z") (.var "y")) = none
+-- Unary operators and `min`.
+#guard evalExpr st16 (.bnot (.var "x")) = none
+#guard evalExpr st16 (.neg (.var "x")) = none
+#guard evalExpr st16 (.min2 (.var "x") (.var "y")) = none
+-- Conversions to `uint16`, the identity included.
+#guard evalExpr st16 (.conv .uint16 (.var "z")) = none
+#guard evalExpr st16 (.conv .uint16 (.var "x")) = none
+#guard evalExpr { env := [("b", .u8 1)], store := tStore } (.conv .uint16 (.var "b")) = none
+-- Conversions from `uint16` to anything but `uint64`.
+#guard evalExpr st16 (.conv .uint32 (.var "x")) = none
+#guard evalExpr st16 (.conv .uint8 (.var "x")) = none
+#guard evalExpr st16 (.conv .byte (.var "x")) = none
+#guard evalExpr st16 (.conv .int (.var "x")) = none
+#guard evalExpr st16 (.conv .int64 (.var "x")) = none
+#guard evalExpr st16 (.conv .int32 (.var "x")) = none
+#guard evalExpr st16 (.conv .int8 (.var "x")) = none
+
+/-! ## `||` on two bools
+
+`.or` on two bools is `||`, both operands evaluated. The truth table is what
+`tools/goprobe-control`'s orTable printed on go1.24.7 darwin/arm64 (see its
+"Last run" line); there, `true || panics()` did not call `panics`. The model
+evaluates the right operand too, so where it does not evaluate the
+expression is refused: an over-refusal, never a different value. -/
+
+#guard binVal .or (.bool false) (.bool false) = some (GoValue.bool false)
+#guard binVal .or (.bool false) (.bool true) = some (GoValue.bool true)
+#guard binVal .or (.bool true) (.bool false) = some (GoValue.bool true)
+#guard binVal .or (.bool true) (.bool true) = some (GoValue.bool true)
+-- `||` on a bool and an integer is refused, as Go's type checker refuses it.
+#guard binVal .or (.bool true) (.u64 1) = none
+#guard evalExpr stV (.bin .or (.var "flag") (.var "c")) = none
+-- Both operands are evaluated: `true || <unbound>` is refused, where Go
+-- would give `true` without reading the right operand.
+#guard evalExpr st0 (.bin .or (.boolLit true) (.var "unbound")) = none
+#guard evalExpr st0 (.bin .or (.boolLit false) (.bin .eq (.conv .uint64 (.lit 2)) (.conv .uint64 (.lit 2))))
+  = some (GoValue.bool true)
+#guard evalExpr stV (.bin .or (.var "flag") (.boolLit false)) = some (GoValue.bool true)

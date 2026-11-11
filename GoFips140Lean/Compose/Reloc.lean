@@ -80,6 +80,7 @@ def mapV (ρ : Reloc) : GoValue → GoValue
   -- has its payload moved, whatever it holds.
   | .nilPtr => .nilPtr
   | .errVal t v => .errVal t (mapV ρ v)
+  | .u16 x => .u16 x
 /-- `mapV` on each element. -/
 def mapVs (ρ : Reloc) : List GoValue → List GoValue
   | [] => []
@@ -159,7 +160,7 @@ theorem sameKind_mapV (ρ : Reloc) : ∀ (a b : GoValue), sameKind (mapV ρ a) (
       | _ => simp [mapV, h, sameKind]
   | .u8 _, b | .u32 _, b | .u64 _, b | .i8 _, b | .i32 _, b | .i64 _, b | .sl _, b
   | .bool _, b | .ptr _, b | .hslice _ _ _ _ _, b | .err _, b | .nilPtr, b
-  | .errVal _ _, b => by
+  | .errVal _ _, b | .u16 _, b => by
       cases b with
       | hptr j r => obtain ⟨c', q', h'⟩ := ρ.cell_hptr j r; simp [mapV, h', sameKind]
       | _ => simp [mapV, sameKind]
@@ -188,7 +189,7 @@ theorem ptrsBelow_mapV (ρ : Reloc) (k k' : Nat) (hk : ∀ j, j < k ↔ j + ρ.s
   | .arr es => by simp only [mapV, GoValue.ptrsBelow]; exact ptrsBelowList_mapV ρ k k' hk es
   | .strct fs => by simp only [mapV, GoValue.ptrsBelow]; exact ptrsBelowFields_mapV ρ k k' hk fs
   | .u8 _ | .u32 _ | .u64 _ | .i8 _ | .i32 _ | .i64 _ | .sl _ | .bool _
-  | .hslice _ _ _ _ _ | .err _ | .nilPtr => rfl
+  | .hslice _ _ _ _ _ | .err _ | .nilPtr | .u16 _ => rfl
   | .errVal _ v => by simp only [mapV, GoValue.ptrsBelow]; exact ptrsBelow_mapV ρ k k' hk v
 theorem ptrsBelowList_mapV (ρ : Reloc) (k k' : Nat) (hk : ∀ j, j < k ↔ j + ρ.shift < k') :
     ∀ (es : List GoValue), GoValue.ptrsBelowList k' (mapVs ρ es) = GoValue.ptrsBelowList k es

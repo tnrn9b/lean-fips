@@ -20,8 +20,13 @@ namespace Go
     `error` is Go's predeclared `error` interface, the only interface in the
     fragment. `bool` is Go's predeclared boolean type; its values are the
     comparisons' results and the constants `true` and `false`
-    (`GoExpr.boolLit`). It is last, so every earlier constructor keeps its
-    index. -/
+    (`GoExpr.boolLit`). It follows the others, so every earlier constructor
+    keeps its index.
+
+    `uint16` is Go's `uint16`. Its values are read (from a package table)
+    and widened to `uint64`, and nothing else: no operator takes one and the
+    only conversion from it is `uint64(x)` (Go/Semantics.lean). It is last,
+    after `bool`, so every earlier constructor keeps its index. -/
 inductive GoType where
   | byte
   | uint8
@@ -37,6 +42,7 @@ inductive GoType where
   | ptr (t : GoType)
   | error
   | bool
+  | uint16
   deriving Repr
 
 /-! ### `DecidableEq GoType`
@@ -117,6 +123,10 @@ def GoType.eqDec : (a b : GoType) → Decidable (a = b)
       cases b
       case bool => exact isTrue rfl
       all_goals exact isFalse nofun
+  | .uint16, b => by
+      cases b
+      case uint16 => exact isTrue rfl
+      all_goals exact isFalse nofun
 
 def GoType.eqDecFields : (as bs : List (String × GoType)) → Decidable (as = bs)
   | [], [] => isTrue rfl
@@ -136,7 +146,8 @@ end
 instance : DecidableEq GoType := GoType.eqDec
 
 /-- Go binary operators, including comparisons. `div` and `mod` are `/` and
-    `%`. -/
+    `%`. On two bools `and` is `&&` and `or` is `||` (Go has no `&` or `|`
+    on bools), both operands evaluated (Go/Semantics.lean, `binVal`). -/
 inductive GoBinOp where
   | xor | and | or | andNot
   | add | sub | mul | div | mod

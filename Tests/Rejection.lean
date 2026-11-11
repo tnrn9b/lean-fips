@@ -674,7 +674,10 @@ Hint: Additional diagnostic information may be available using the `set_option d
 -- where Go would skip a right operand that does not evaluate, the evaluator
 -- refuses instead of giving a value. A call is never lifted out of the
 -- right operand (see "The edwards25519 points" at the end). `||` is
--- refused by all three.
+-- refused by `lower` too; `lowerFn` and `lowerProgFn` translate it, for
+-- AES-GCM's tag-size check, as `.or` on two bools, both operands
+-- evaluated, with the same rule for its right operand ("`uint16` and `||`"
+-- near the end).
 
 /-! ### Unary `!`, `&` and `*`
 
@@ -1726,6 +1729,12 @@ open Go Go.Surface Tests.Lower
     (fromExternal go "if cnt.n == 0 && f().n == 1 { return 1 }; return 0") with
   | .error r => (r.construct, r.detail) == ("binop", "a call, new(T) or package variable in the right operand of && (Go evaluates it only when the left operand is true)")
   | .ok _ => false)
+-- Likewise the right operand of `||`: Go calls it only when the left
+-- operand is false.
+#guard (match Points.Order.lpC Points.Order.sigMain
+    (fromExternal go "if cnt.n == 0 || f().n == 1 { return 1 }; return 0") with
+  | .error r => (r.construct, r.detail) == ("binop", "a call, new(T) or package variable in the right operand of || (Go evaluates it only when the left operand is false)")
+  | .ok _ => false)
 
 end GoTest.PointRefusals
 
@@ -2243,3 +2252,85 @@ def lowS (body : List SStmt) : Except Refusal GoFunc :=
   | .ok _ => false)
 
 end GoTest.NilSliceRefusals
+
+/-! ## `uint16` and `||`
+
+  A `uint16` is read and widened to `uint64` (`uint64(x)`), as AES-GCM's
+  `ghashMul` reads its reduction table, and nothing else. Lowering
+  translates a `uint16` parameter, local and `uint64(x)`, and refuses a
+  conversion to `uint16`; the evaluator refuses every operator on one
+  (class 3) and every conversion of one other than to `uint64`
+  (Tests/SemanticsExpr.lean holds the full list). `a || b` on two bools
+  lowers to `.or`; a call in its right operand is refused (above, beside
+  `&&`, and here). -/
+
+namespace GoTest.U16OrRefusals
+
+open Go Go.Surface
+
+/-- The refusal of a translation, if it refuses. -/
+def refusalOf : Except Refusal GoFunc → Option (String × String)
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+/-- Run the translated function `f` on `args` from an empty state: the value
+    it returns, or `none` when it stops (or the translation refused). -/
+def run (f : Except Refusal GoFunc) (args : List GoValue) : Option GoValue :=
+  match f with
+  | .error _ => none
+  | .ok g =>
+      match runProg [("f", g)] 4 "f" args { env := [], store := { arrays := fun _ => #[] } } with
+      | .ok (v, _) => v
+      | .error _ => none
+
+def sig2 : SSig := fromExternal go_sig "func f(x uint16, y uint16) uint64"
+def sig1 : SSig := fromExternal go_sig "func f(x uint16) uint64"
+def sig1u32 : SSig := fromExternal go_sig "func f(x uint16) uint32"
+def sigZ : SSig := fromExternal go_sig "func f(z uint64) uint64"
+
+/-- `return uint64(x) << 48`, the read `ghashMul` makes. -/
+def widenFn : Except Refusal GoFunc :=
+  Go.lowerFn [] [] sig1 (fromExternal go "return uint64(x) << 48")
+
+-- Accepted: a `uint16` parameter, widened and shifted.
+#guard refusalOf widenFn = none
+#guard run widenFn [.u16 0xe100] = some (.u64 0xe100000000000000)
+
+-- `x + y` on two `uint16`s lowers as written (class 3) and the evaluator
+-- refuses it: the run stops.
+def addFn : Except Refusal GoFunc :=
+  Go.lowerFn [] [] sig2 (fromExternal go "z := x + y; return uint64(z)")
+#guard refusalOf addFn = none
+#guard run addFn [.u16 1, .u16 2] = none
+#guard (match addFn with
+  | .ok g => g.body.head? == some (.define "z" (.bin .add (.var "x") (.var "y")))
+  | .error _ => false)
+-- So do a comparison and a shift.
+#guard run (Go.lowerFn [] [] sig2 (fromExternal go "if x < y { return 1 }; return 0")) [.u16 1, .u16 2]
+  = none
+#guard run (Go.lowerFn [] [] sig1 (fromExternal go "return uint64(x << 1)")) [.u16 1] = none
+
+-- `uint16(z)` of a `uint64`: refused by lowering, by `lowerFn` and by
+-- `lower`, and by the evaluator.
+#guard refusalOf (Go.lowerFn [] [] sigZ (fromExternal go "y := uint16(z); return uint64(y)"))
+  = some ("call", "conversion to uint16 (a uint16 is only read and widened to uint64)")
+#guard exprRefusedAs (fromExternal go "uint16(z)") "call"
+#guard evalExpr { env := [("z", .u64 7)], store := { arrays := fun _ => #[] } }
+    (.conv .uint16 (.var "z")) = none
+
+-- `uint32(x)` of a `uint16`: lowers as written, refused by the evaluator.
+def u32Fn : Except Refusal GoFunc :=
+  Go.lowerFn [] [] sig1u32 (fromExternal go "return uint32(x)")
+#guard refusalOf u32Fn = none
+#guard run u32Fn [.u16 0x1c20] = none
+
+-- `a || g()` is refused beside `&&` above: a call is lifted out of an
+-- expression to run first, and Go calls it only when `a` is false. A
+-- package variable in the right operand is read into a temporary first
+-- just as a call's result is, so it is refused too.
+#guard (match Tests.Lower.Points.Order.lpC Tests.Lower.Points.Order.sigMain
+    (fromExternal go "if f().n == 1 || cnt.n == 2 { return 1 }; return 0") with
+  | .error r => (r.construct, r.detail) == ("binop", "a call, new(T) or package variable in the right operand of || (Go evaluates it only when the left operand is false)")
+  | .ok _ => false)
+
+end GoTest.U16OrRefusals

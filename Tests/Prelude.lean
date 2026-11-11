@@ -107,3 +107,20 @@ the word first, then the conversion. -/
 #guard Go.u32_to_u8 ((0xa1b2c3d4 : Go.uint32) >>> 16) = 0xb2
 #guard Go.u32_to_u8 ((0xa1b2c3d4 : Go.uint32) >>> 24) = 0xa1
 #guard Go.u32_to_u8 ((0xffffffff : Go.uint32) >>> 24) = 0xff
+
+/-! ## (A4): the conversion added for AES-GCM's GHASH
+
+Go `uint64(x)` for `x : uint16`: zero extension. Each value is what
+`tools/goprobe-shift`'s check8 printed on go1.24.7 darwin/arm64 (see its
+"Last run" line), alone and shifted left by 48 after the conversion, as
+`ghashMul` reads its reduction table. -/
+
+#guard Go.u16_to_u64 0 = 0
+#guard Go.u16_to_u64 0x1c20 = 0x1c20
+#guard Go.u16_to_u64 0xe100 = 0xe100
+#guard Go.u16_to_u64 0xffff = 0xffff
+-- `uint64(x) << 48`.
+#guard Go.u16_to_u64 0 <<< 48 = 0
+#guard Go.u16_to_u64 0x1c20 <<< 48 = 0x1c20000000000000
+#guard Go.u16_to_u64 0xe100 <<< 48 = 0xe100000000000000
+#guard Go.u16_to_u64 0xffff <<< 48 = 0xffff000000000000

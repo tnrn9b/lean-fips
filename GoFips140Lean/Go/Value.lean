@@ -63,6 +63,10 @@ structure Ptr where
     `nilPtr` and `errVal` follow `err`, so every earlier constructor keeps
     its index. Both were checked against go1.24.7 by tools/goprobe-nil.
 
+    `u16` is a value of Go's `uint16`. It is only read and widened to
+    `uint64` (Prelude's `u16_to_u64`); no operator takes one. It is last,
+    so every earlier constructor keeps its index.
+
     `GoValue` is a nested inductive (`arr` holds a `List GoValue`), so
     `DecidableEq` is written by hand below, as for `GoStmt`. -/
 inductive GoValue where
@@ -82,6 +86,7 @@ inductive GoValue where
   | err (msg : Option String)
   | nilPtr
   | errVal (t : String) (v : GoValue)
+  | u16 (v : UInt16)
   deriving Repr
 
 /-! ### `DecidableEq GoValue`
@@ -192,6 +197,12 @@ def GoValue.eqDec : (a b : GoValue) → Decidable (a = b)
           | isTrue h1, isTrue h2 => isTrue (by subst h1 h2; rfl)
           | isFalse h, _ => isFalse (by intro e; injection e with e1 e2; exact h e1)
           | _, isFalse h => isFalse (by intro e; injection e with e1 e2; exact h e2)
+      all_goals exact isFalse nofun
+  | .u16 x, b => by
+      cases b
+      case u16 y =>
+        exact decidable_of_iff (x = y)
+          ⟨fun h => by subst h; rfl, fun h => by injection h⟩
       all_goals exact isFalse nofun
 
 def GoValue.eqDecList : (as bs : List GoValue) → Decidable (as = bs)
