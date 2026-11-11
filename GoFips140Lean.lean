@@ -137,3 +137,4 @@ import GoFips140Lean.Gate.Sha512Block
 import GoFips140Lean.Gate.Sha512Write
 import GoFips140Lean.Gate.Indicator
 import GoFips140Lean.Gate.Sha512Hash
+import GoFips140Lean.Gate.Sha512Reset
