@@ -77,6 +77,7 @@ import GoFips140Lean.Spec.Curve
 import GoFips140Lean.Spec.SHA512
 import GoFips140Lean.Spec.AES
 import GoFips140Lean.Spec.AESSbox
+import GoFips140Lean.Spec.AESInv
 import GoFips140Lean.Generated.Certs
 import GoFips140Lean.Gate.Group
 import GoFips140Lean.Gate.P256Points
