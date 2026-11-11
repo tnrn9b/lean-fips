@@ -941,3 +941,28 @@ open Go.Surface
 #guard GoTest.ls (fromExternal go "for i := 0; i < n; i += 4 { x = 1 }") = [Go.rejectStmt]
 
 end ThreeClause
+
+/-! ## `errors.New`, `make` and a `[]uint16` table in statements
+
+  The statement shapes of AES-GCM's core that use the two expression forms
+  of `Tests/GrammarExpr.lean` ("`errors.New("…")` and `make([]T, k)`"), and
+  the package declarations `var errOpen = errors.New("…")` and `var
+  ghashReductionTable = []uint16{…}` written with `:=`. -/
+
+section ErrorsMakeStmt
+open Go.Surface
+
+#guard (fromExternal go "lenBlock := make([]byte, 16)" : List SStmt)
+  = [.define ["lenBlock"] [.call (.ident "make") [.typeExpr (.slice (.basic "byte")), .lit 16]]]
+#guard (fromExternal go "if n != 1 {\n    return errOpen\n}" : List SStmt)
+  = [.ifReturn (.binop "!=" (.ident "n") (.lit 1)) [.ident "errOpen"]]
+#guard (fromExternal go "if a < 12 || a > 16 {\n    return nil, errors.New(\"bad\")\n}" : List SStmt)
+  = [.ifReturn (.binop "||" (.binop "<" (.ident "a") (.lit 12)) (.binop ">" (.ident "a") (.lit 16)))
+      [.ident "nil", .call (.sel (.ident "errors") "New") [.str "bad"]]]
+#guard (fromExternal go "errOpen := errors.New(\"cipher: message authentication failed\")" : List SStmt)
+  = [.define ["errOpen"] [.call (.sel (.ident "errors") "New") [.str "cipher: message authentication failed"]]]
+#guard (fromExternal go "tab := []uint16{\n    0x0000, 0x1c20,\n    0xe100,\n}" : List SStmt)
+  = [.define ["tab"] [.composite (some (.slice (.basic "uint16")))
+      [(none, .lit 0), (none, .lit 0x1c20), (none, .lit 0xe100)]]]
+
+end ErrorsMakeStmt

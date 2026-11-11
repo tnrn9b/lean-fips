@@ -4255,6 +4255,29 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      bf732c5d... 2026-11-11: the lowering forms of AES-GCM's
+#                   core. A package variable `var x = []T{c…}` of constants
+#                   (`T` an integer type or `uint16`, each constant below
+#                   2^16 typed `conv uint16`) is a package table of its
+#                   length (`pkgTable`), as `[N]T{…}` is; `var x =
+#                   errors.New("m")` is a package variable of type `error`
+#                   whose cell holds `errNew m` (`pkgVar`), read through its
+#                   cell (`global x`, then a load: `lift`, `rhs`;
+#                   `keepWhole` and `argExpr` never pass its address). A
+#                   guarded return whose values need a lift lowers to
+#                   `ifElse c (lifts ++ [ret …]) []` (`guardedRet`), where
+#                   it was refused (Tests/Lower.lean's guard re-pinned). In
+#                   `a[i] = v` and `a[i] op= v` (`assignOne`,
+#                   `compoundAt`) the calls of the index `i` are lifted
+#                   before the value's (`liftIndexCall`); a target whose
+#                   index holds no call is translated as before. `t := a[i]`
+#                   gives `t` the element type `S` when `a` is `[N]S`,
+#                   `*[N]S` or `[]S` and `S` a struct (`rhs`'s
+#                   `indexElem?`). `nilCmp` refuses `x == nil` for a
+#                   `uint16` `x`; `varType`'s docstring names `uint16`;
+#                   `isCallStmt` moved earlier. Every other refusal pinned
+#                   before keeps its text, and every derived function
+#                   lowers to the same tree. Before that:
 #   Lower.lean      ea9c722d... 2026-11-11: `uint16` and `||`, for AES-GCM.
 #                   `uint16` is a basic type (`basicType?`, `stypeOf`,
 #                   `zeroLit`), so a parameter, local or table of it
@@ -4663,7 +4686,7 @@ TRUSTED_SHA256=(
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
   "8987c40f046995de2dfddb500cd0d30a0bb62700996b7f3a1f4aae1a7f80b409  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "ea9c722d4a1cfc8e673e1448338381da3aed3455ea131822dda88df8f8091fb3  GoFips140Lean/Go/Lower.lean"
+  "bf732c5d29fee3130e24d1725e47990da0b615078dbf41d2e3d5da0830e6a7ca  GoFips140Lean/Go/Lower.lean"
   "3f4259d20ab8fefa8ab2ddcd681911726de122046b5d04c09f5ebf691ff3868d  GoFips140Lean/Go/Syntax.lean"
 )
 

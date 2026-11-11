@@ -2309,6 +2309,25 @@ def addFn : Except Refusal GoFunc :=
 #guard run (Go.lowerFn [] [] sig2 (fromExternal go "if x < y { return 1 }; return 0")) [.u16 1, .u16 2]
   = none
 #guard run (Go.lowerFn [] [] sig1 (fromExternal go "return uint64(x << 1)")) [.u16 1] = none
+-- Lowering accepts both: it is the evaluator that refuses them.
+#guard refusalOf (Go.lowerFn [] [] sig2 (fromExternal go "if x < y { return 1 }; return 0")) = none
+#guard refusalOf (Go.lowerFn [] [] sig1 (fromExternal go "return uint64(x << 1)")) = none
+
+-- A `uint16` local: `var x uint16` is its zero value, widened.
+def sig0 : SSig := fromExternal go_sig "func f() uint64"
+def localFn : Except Refusal GoFunc :=
+  Go.lowerFn [] [] sig0 (fromExternal go "var x uint16; return uint64(x)")
+#guard (match localFn with
+  | .ok g => g.body == [.varDecl "x" .uint16, .ret (.conv .uint64 (.var "x"))]
+  | .error _ => false)
+#guard run localFn [] = some (.u64 0)
+-- `lower`, which reads `var x T` without a type table, declares it too.
+#guard GoTest.ls (fromExternal go "var x uint16") = [.varDecl "x" .uint16]
+
+-- `x == nil` for a `uint16` `x`: refused by lowering, as for every other
+-- integer type (Go refuses it).
+#guard refusalOf (Go.lowerFn [] [] (fromExternal go_sig "func f(x uint16) bool") (fromExternal go "return x == nil"))
+  = some ("binop", "== between nil and a value of an integer type or bool (Go refuses it)")
 
 -- `uint16(z)` of a `uint64`: refused by lowering, by `lowerFn` and by
 -- `lower`, and by the evaluator.
@@ -2332,5 +2351,78 @@ def u32Fn : Except Refusal GoFunc :=
     (fromExternal go "if f().n == 1 || cnt.n == 2 { return 1 }; return 0") with
   | .error r => (r.construct, r.detail) == ("binop", "a call, new(T) or package variable in the right operand of || (Go evaluates it only when the left operand is false)")
   | .ok _ => false)
+-- `new(T)` in the right operand, with the same text.
+#guard (match Tests.Lower.Points.Order.lpC Tests.Lower.Points.Order.sigMain
+    (fromExternal go "if f().n == 1 || new(C).n == 0 { return 1 }; return 0") with
+  | .error r => (r.construct, r.detail) == ("binop", "a call, new(T) or package variable in the right operand of || (Go evaluates it only when the left operand is false)")
+  | .ok _ => false)
 
 end GoTest.U16OrRefusals
+
+/-! ## `errors.New`, `make`, package tables and error variables
+
+  What stays refused around the forms AES-GCM's core needs (Tests/Lower.lean,
+  "A package table of uint16, an error variable, …", holds the forms
+  accepted): a string literal with a backslash escape, `errors.New` of a
+  value that is not a constant string, `make` with a length that is not a
+  constant or of a map, and every use of a package table but an element
+  read. -/
+
+namespace GoTest.GcmRefusals
+
+open Go Go.Surface Tests.Lower.Gcm
+
+-- A string literal with a backslash escape, as in `panic`.
+/-- error: Type mismatch when filling in blank 'e': Type mismatch when filling in blank 'args': string literal "a\n": a backslash escape is not accepted -/
+#guard_msgs(error) in
+#check (fromExternal go "x := errors.New(\"a\\n\")" : List Go.Surface.SStmt)
+-- `errors.New(s)` of a name, in a body and as a package variable.
+#guard lpRefusal sigChk (fromExternal go "return errors.New(s)")
+  = some ("call", "errors.New with an argument that is not a constant string")
+#guard (match pkgOf ttG sigsG (fromExternal go "e := errors.New(s)") with
+  | .error r => (r.construct, r.detail)
+      == ("varInit", "the package variable e: errors.New with an argument that is not a constant string")
+  | .ok _ => false)
+-- `make` with a length that is not a constant, and `make` of a map, which
+-- has no rule.
+#guard lpRefusal sigWide (fromExternal go "b := make([]byte, i);\nreturn 0")
+  = some ("call", "make with a length that is not a constant")
+/-- error: Syntax error in input: some (expected '[') -/
+#guard_msgs(error) in
+#check (fromExternal go "x := make(map[int]int)" : List Go.Surface.SStmt)
+-- `make` with no length, or with a capacity, parses and is refused.
+#guard lpRefusal sigWide (fromExternal go "b := make([]byte);\nreturn 0")
+  = some ("call", "make other than make([]T, k)")
+#guard lpRefusal sigWide (fromExternal go "b := make([]byte, 16, 32);\nreturn 0")
+  = some ("call", "make other than make([]T, k)")
+-- A package table written, sliced or read whole.
+#guard lpRefusal sigWide (fromExternal go "tab[0] = 1;\nreturn 0")
+  = some ("assign", "element of tab (want a pointer to an array or an array)")
+#guard lpRefusal sigWide (fromExternal go "s := tab[:2];\nreturn 0")
+  = some ("sliceExpr", "slice of tab (want a slice, an array or a pointer to an array)")
+#guard lpRefusal sigWide (fromExternal go "x := tab;\nreturn 0")
+  = some ("ident", "tab is not a parameter or a local (a package-level name, such as a named constant, is not lowered)")
+-- An error variable written.
+#guard lpRefusal sigWide (fromExternal go "errBad = nil;\nreturn 0")
+  = some ("assign", "errBad is not a parameter or a local")
+-- A `[]uint16` package table with a constant out of range, empty, or keyed;
+-- an array `[N]uint16` table is not one.
+/-- `pkgOf` in `gcmmini` on the declarations `ds`, as construct and detail. -/
+def declRefusal (ds : List SStmt) : Option (String × String) :=
+  match pkgOf ttG sigsG ds with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+#guard declRefusal (fromExternal go "t := []uint16{0x10000}")
+  = some ("varInit", "the constant 65536 is out of range for its type")
+#guard declRefusal (fromExternal go "t := []uint16{}") = some ("varInit", "the package slice t of length 0")
+#guard declRefusal (fromExternal go "t := []uint16{0: 1}")
+  = some ("varInit", "the package slice t (want its elements, none keyed)")
+#guard declRefusal (fromExternal go "t := []uint16{-1}")
+  = some ("varInit", "the package slice t with an element that is not a constant")
+#guard declRefusal (fromExternal go "t := []E{}")
+  = some ("varInit", "the package slice t of an element type that is not an integer type")
+#guard declRefusal (fromExternal go "t := [2]uint16{1, 2}")
+  = some ("varInit", "the package array t of an element type that is not an integer type")
+#guard declRefusal (fromExternal go "t := []uint64{1, 2}") = none
+
+end GoTest.GcmRefusals

@@ -1188,10 +1188,17 @@ def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
 -- Names that do not match the callee's results.
 #guard lpRefusal sigUse (fromExternal go "x, y, z := pair(c); return c")
   = some ("define", "3 names or targets for the 2 results of pair")
--- A call in a guarded return's value would run whether or not the guard
--- holds.
-#guard lpRefusal sigUse (fromExternal go "if c == 0 { return cf() }; return c")
-  = some ("ifReturn", "a call, new(T) or package variable in a guarded return's value (it would be evaluated whether or not the guard holds)")
+-- A call in a guarded return's value runs only when the guard holds.
+-- RE-PINNED when a guarded return's value needing a lift was lowered (for
+-- AES-GCM's `if … { return errOpen }`). Before: refused, `some ("ifReturn",
+-- "a call, new(T) or package variable in a guarded return's value (it would
+-- be evaluated whether or not the guard holds)")`. Now the guard opens a
+-- block holding the call and the return, so the call runs only when the
+-- guard holds, as in Go.
+#guard (match lp sigUse (fromExternal go "if c == 0 { return cf() }; return c") with
+  | .ok f => f.body.head? == some (.ifElse (.bin .eq (.var "c") (.lit 0))
+      [.callTo (some (.var "%t0")) "cf" [], .ret (.var "%t0")] [])
+  | .error _ => false)
 -- An operand read after a call that could change it: `a.l0` is read
 -- through a pointer, after `v.Sq(a)`, and Go does not fix their order.
 #guard lpRefusal sigNeg (fromExternal go "y := a.l0 + v.Sq(a).l0; return v")
@@ -3879,5 +3886,296 @@ def runOr (a : Int64) : Option GoValue :=
 #guard runOr 17 == some (.bool true)
 
 end OrRange
+
+/-! ## A package table of uint16, an error variable, guarded returns, a call in a target's index, element types and make
+
+`gcmmini` is the third miniature of tools/goprobe-lowering/main.go, under
+the same names, and every expected value of a run is that program's output
+on go1.24.7 darwin/arm64, quoted beside it:
+
+    gcmmini wide 0 2026619832316723200 16212958658533785600
+    gcmmini chk bad <nil> true
+    gcmmini pair -1 true range
+    gcmmini pair 3 false <nil>
+    gcmmini pair 10 true range
+    gcmmini order 12 12
+    gcmmini orderOp 34 4
+    gcmmini elems 102 102
+    gcmmini mk 60
+
+Each function has the shape of a line of crypto/internal/fips140/aes/gcm:
+`wide` reads the `[]uint16` package table `tab` and widens it, as ghashMul
+reads ghashReductionTable; `chk` returns the error variable `errBad` under a
+guard, as openGeneric returns errOpen; `pair` returns `errors.New(…)` under a
+`||` guard, as newGCM does; `order` writes `a[f(c, 1)] = g(&a[f(c, 2)])`, as
+ghash fills its product table, `f` recording each call in `c.calls`, so the
+order of the calls is visible (Go evaluates the target's index first: 12);
+`orderOp` the same for `op=`; `elemSum` and `elemSumS` read `t := a[i]` and
+then `t.lo`, as ghashMul reads `t := productTable[word&0xf]`; `mk` is
+`make([]byte, 16)`, as gcmAuthGeneric's `lenBlock`. -/
+
+namespace Gcm
+
+/-- `gcmmini`'s types. -/
+def declsG : List STypeDecl :=
+  fromExternal go_typedecl "type T struct { n int }; type C struct { calls int }; type E struct { lo uint64; hi uint64 }"
+#guard (typeTable declsG).isOk
+def ttG : TypeTable := typeTabled declsG (by decide)
+
+def sigWide : SSig := fromExternal go_sig "func wide(i int) uint64"
+def sigChk : SSig := fromExternal go_sig "func chk(n int) error"
+def sigPair : SSig := fromExternal go_sig "func pair(n int) (*T, error)"
+def sigF : SSig := fromExternal go_sig "func f(c *C, i int) int"
+def sigG : SSig := fromExternal go_sig "func g(p *uint64) uint64"
+def sigOrder : SSig := fromExternal go_sig "func order() (int, uint64)"
+def sigOrderOp : SSig := fromExternal go_sig "func orderOp() (int, uint64)"
+def sigElemSum : SSig := fromExternal go_sig "func elemSum(a *[4]E) uint64"
+def sigElemSumS : SSig := fromExternal go_sig "func elemSumS(a []E) uint64"
+def sigElems : SSig := fromExternal go_sig "func elems() (uint64, uint64)"
+def sigMk : SSig := fromExternal go_sig "func mk() int"
+def sigElemSumA : SSig := fromExternal go_sig "func elemSumA(a [4]E) uint64"
+
+/-- `gcmmini`'s signatures (`elemSumA` for a tree only). -/
+def sigsG : List SSig :=
+  [sigWide, sigChk, sigPair, sigF, sigG, sigOrder, sigOrderOp, sigElemSum, sigElemSumS, sigElems,
+   sigMk, sigElemSumA]
+#guard (sigTable ttG sigsG).isOk
+def stG : SigTable := sigTabled ttG sigsG (by decide)
+
+/-- The package variables, as the grammar reads `var tab = []uint16{…}`
+    and `var errBad = errors.New("bad")` written with `:=`. -/
+def varsG : List SStmt :=
+  fromExternal go "tab := []uint16{0x0000, 0x1c20, 0xe100};\nerrBad := errors.New(\"bad\")"
+#guard varsG ==
+  [ .define ["tab"] [.composite (some (.slice (.basic "uint16")))
+      [(none, .lit 0), (none, .lit 0x1c20), (none, .lit 0xe100)]]
+  , .define ["errBad"] [.call (.sel (.ident "errors") "New") [.str "bad"]] ]
+#guard (pkgOf ttG sigsG varsG).isOk
+/-- `gcmmini`, its fields followed by name (`withTypes`). -/
+def pkG : Pkg := ((pkgOfd ttG sigsG varsG (by decide)).withTypes declsG).withName "gcmmini"
+
+-- `tab` is a package table of three `uint16`s, its cell the array of the
+-- three typed constants; `errBad` a package variable of type `error`, its
+-- cell `errors.New("bad")`.
+#guard pkG.tables == [("tab", 3, .uint16)]
+#guard pkG.globals == [("errBad", .named none "error")]
+#guard pkG.inits ==
+  [ ("tab", .sliceLit .uint16 [.conv .uint16 (.lit 0), .conv .uint16 (.lit 0x1c20),
+      .conv .uint16 (.lit 0xe100)])
+  , ("errBad", .errNew "bad") ]
+
+/-- `lowerProgFn` in `gcmmini`. -/
+def lp (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerProgFn pkG ttG stG sig body
+
+/-- `lp sig body` refuses with exactly this construct and detail. -/
+def lpRefusal (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match lp sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+/-- `lp sig body` translates to exactly this body. -/
+def lpBody (sig : SSig) (body : List SStmt) : Option (List GoStmt) :=
+  match lp sig body with
+  | .ok f => some f.body
+  | .error _ => none
+
+def wideBody : List SStmt := fromExternal go "return uint64(tab[i]) << 48"
+def chkBody : List SStmt := fromExternal go "if n != 1 {
+    return errBad
+};
+return nil"
+def pairBody : List SStmt := fromExternal go "if n < 0 || n > 9 {
+    return nil, errors.New(\"range\")
+};
+return &T{}, nil"
+def fBody : List SStmt := fromExternal go "c.calls = c.calls*10 + i;
+return i"
+def gBody : List SStmt := fromExternal go "return *p + 5"
+def orderBody : List SStmt := fromExternal go "c := new(C);
+var a [4]uint64;
+a[2] = 7;
+a[f(c, 1)] = g(&a[f(c, 2)]);
+return c.calls, a[1]"
+def orderOpBody : List SStmt := fromExternal go "c := new(C);
+var a [4]uint64;
+a[f(c, 3)] += uint64(f(c, 4));
+return c.calls, a[3]"
+def elemSumBody : List SStmt := fromExternal go "var s uint64;
+for i := 0; i < 4; i++ {
+    t := a[i];
+    s += t.lo ^ t.hi
+};
+return s"
+def elemsBody : List SStmt := fromExternal go "var a [4]E;
+for i := 0; i < 4; i++ {
+    a[i] = E{uint64(i), uint64(i * 16)}
+};
+return elemSum(&a), elemSumS(a[:])"
+def mkBody : List SStmt := fromExternal go "b := make([]byte, 16);
+for i := 0; i < 16; i++ {
+    b[i] = byte(i * 3)
+};
+return int(b[5]) + int(b[15])"
+
+/-- Each function of `gcmmini`: its key, signature and body. -/
+def fnsG : List (String × SSig × List SStmt) :=
+  [("wide", sigWide, wideBody), ("chk", sigChk, chkBody), ("pair", sigPair, pairBody),
+   ("f", sigF, fBody), ("g", sigG, gBody), ("order", sigOrder, orderBody),
+   ("orderOp", sigOrderOp, orderOpBody), ("elemSum", sigElemSum, elemSumBody),
+   ("elemSumS", sigElemSumS, elemSumBody), ("elems", sigElems, elemsBody), ("mk", sigMk, mkBody)]
+
+-- Every function translates.
+#guard fnsG.all fun (_, s, b) => (lp s b).isOk
+
+/-! ### The trees -/
+
+/-- `C`, resolved. -/
+def cT : GoType := .strct [("calls", .int)]
+/-- `E`, resolved. -/
+def eT : GoType := .strct [("lo", .uint64), ("hi", .uint64)]
+/-- `a[e]` for the local array `a`, on the heap. -/
+def aH (e : GoExpr) : GoPlace := .idx (.deref (.var "a")) e
+/-- `c.calls`, through the pointer `c`. -/
+def calls : GoExpr := .load (.fld (.deref (.var "c")) "calls")
+
+-- `wide`: the table's cell into a temporary, the element read through it,
+-- then widened and shifted.
+#guard lpBody sigWide wideBody ==
+  some [ .define "%t0" (.global "gcmmini.tab")
+       , .define "%t1" (.load (.idx (.deref (.var "%t0")) (.var "i")))
+       , .ret (.bin .shl (.conv .uint64 (.var "%t1")) (.lit 48)) ]
+-- `chk`: the guarded return of the error variable is a block holding the
+-- read, so the cell is read only when the guard holds; the error is read
+-- out of the cell (`global` is its address).
+#guard lpBody sigChk chkBody ==
+  some [ .ifElse (.bin .ne (.var "n") (.lit 1))
+           [ .define "%t0" (.global "gcmmini.errBad")
+           , .define "%t1" (.load (.deref (.var "%t0")))
+           , .ret (.var "%t1") ]
+           []
+       , .ret .errNil ]
+-- `pair`: `errors.New("range")` needs no lift, so the guard is still
+-- `ifReturn`, its condition `||`.
+#guard lpBody sigPair pairBody ==
+  some [ .ifReturn (.bin .or (.bin .lt (.var "n") (.lit 0)) (.bin .gt (.var "n") (.lit 9)))
+           (.strctLit [("%r0", .nilPtr), ("%r1", .errNew "range")])
+       , .define "%t0" (.newObj (.strct [("n", .int)]))
+       , .ret (.strctLit [("%r0", .var "%t0"), ("%r1", .errNil)]) ]
+-- `order`: the target's index call `%t0` first, then the value's calls,
+-- then the store; `a` is on the heap (its element's address is passed).
+#guard lpBody sigOrder orderBody ==
+  some [ .define "c" (.newObj cT)
+       , .varDeclHeap "a" (.array 4 .uint64)
+       , .store (aH (.lit 2)) (.conv .uint64 (.lit 7))
+       , .callTo (some (.var "%t0")) "gcmmini.f" [.var "c", .conv .int (.lit 1)]
+       , .callTo (some (.var "%t1")) "gcmmini.f" [.var "c", .conv .int (.lit 2)]
+       , .callTo (some (.var "%t2")) "gcmmini.g" [.addr (aH (.var "%t1"))]
+       , .store (aH (.var "%t0")) (.var "%t2")
+       , .ret (.strctLit [("%r0", calls), ("%r1", .load (aH (.lit 1)))]) ]
+-- `orderOp`: the same for `op=`; `a` stays in the frame.
+#guard lpBody sigOrderOp orderOpBody ==
+  some [ .define "c" (.newObj cT)
+       , .varDecl "a" (.array 4 .uint64)
+       , .callTo (some (.var "%t0")) "gcmmini.f" [.var "c", .conv .int (.lit 3)]
+       , .callTo (some (.var "%t1")) "gcmmini.f" [.var "c", .conv .int (.lit 4)]
+       , .store (.idx (.var "a") (.var "%t0"))
+           (.bin .add (.load (.idx (.var "a") (.var "%t0"))) (.conv .uint64 (.var "%t1")))
+       , .ret (.strctLit [("%r0", calls), ("%r1", .load (.idx (.var "a") (.lit 3)))]) ]
+/-- `elemSum`'s tree, with the element read `t := a[i]` given. -/
+def elemSumOf (read : GoExpr) : List GoStmt :=
+  [ .varDecl "s" .uint64
+  , .forCount "i" (.conv .int (.lit 4))
+      [ .define "t" read
+      , .compound .add "s"
+          (.bin .xor (.load (.fld (.var "t") "lo")) (.load (.fld (.var "t") "hi"))) ]
+  , .ret (.var "s") ]
+-- `t := a[i]` gives `t` the type `E` through a pointer to an array, a
+-- slice and an array, so `t.lo` and `t.hi` are its fields.
+#guard lpBody sigElemSum elemSumBody ==
+  some (elemSumOf (.load (.idx (.deref (.var "a")) (.var "i"))))
+#guard lpBody sigElemSumS elemSumBody == some (elemSumOf (.index (.var "a") (.var "i")))
+#guard lpBody sigElemSumA elemSumBody == some (elemSumOf (.load (.idx (.var "a") (.var "i"))))
+-- `elems`: `a` on the heap, passed as `&*a` and sliced.
+#guard lpBody sigElems elemsBody ==
+  some [ .varDeclHeap "a" (.array 4 eT)
+       , .forCount "i" (.conv .int (.lit 4))
+           [ .store (aH (.var "i"))
+               (.strctLit [("lo", .conv .uint64 (.var "i")),
+                           ("hi", .conv .uint64 (.bin .mul (.var "i") (.lit 16)))]) ]
+       , .callTo (some (.var "%t0")) "gcmmini.elemSum" [.addr (.deref (.var "a"))]
+       , .callTo (some (.var "%t1")) "gcmmini.elemSumS"
+           [.slice (.addr (.deref (.var "a"))) (.lit 0) (.lit 4)]
+       , .ret (.strctLit [("%r0", .var "%t0"), ("%r1", .var "%t1")]) ]
+-- `mk`: `make([]byte, 16)` is `makeSlice`.
+#guard lpBody sigMk mkBody ==
+  some [ .define "b" (.makeSlice .byte 16)
+       , .forCount "i" (.conv .int (.lit 16))
+           [ .store (.sliceIdx (.var "b") (.var "i"))
+               (.conv .byte (.bin .mul (.var "i") (.lit 3))) ]
+       , .ret (.bin .add (.conv .int (.index (.var "b") (.lit 5)))
+           (.conv .int (.index (.var "b") (.lit 15)))) ]
+-- An error variable defined from, and read by name.
+#guard lpBody sigChk (fromExternal go "x := errBad;\nreturn x") ==
+  some [ .define "%t0" (.global "gcmmini.errBad")
+       , .define "%t1" (.load (.deref (.var "%t0")))
+       , .define "x" (.var "%t1")
+       , .ret (.var "x") ]
+
+/-! ### `gcmmini`, linked and run -/
+
+/-- A translation's function, or the empty function when it refuses (each
+    is checked above to translate). -/
+def fnOf : Except Refusal GoFunc → GoFunc
+  | .ok f => f
+  | .error _ => { params := [], body := [] }
+
+/-- The program: `gcmmini`, with its two package variables. -/
+def pkgsG : List GoPackage :=
+  [{ name := "gcmmini", funcs := fnsG.map (fun (n, s, b) => (n, fnOf (lp s b))),
+     globals := pkG.inits }]
+
+/-- Run a function of `gcmmini` from an empty state. -/
+def runF (f : String) (args : List GoValue := []) : Except GoPanic (Option GoValue × State) :=
+  runPkgs pkgsG 40 f args { env := [], store := { arrays := fun _ => #[] } }
+
+/-- The value a run returned, if it returned. -/
+def resOf : Except GoPanic (Option GoValue × State) → Option GoValue
+  | .ok (v, _) => v
+  | .error _ => none
+
+-- probe: `gcmmini wide 0 2026619832316723200 16212958658533785600`: each
+-- `uint16` of the table, zero-extended and shifted into the top 16 bits.
+#guard resOf (runF "gcmmini.wide" [.i64 0]) == some (.u64 0)
+#guard resOf (runF "gcmmini.wide" [.i64 1]) == some (.u64 2026619832316723200)
+#guard resOf (runF "gcmmini.wide" [.i64 2]) == some (.u64 16212958658533785600)
+-- An index past the table stops the run, as Go panics.
+#guard resOf (runF "gcmmini.wide" [.i64 3]) == none
+-- probe: `gcmmini chk bad <nil> true`: the guard that holds returns the
+-- package variable's error, the one that does not falls through to `nil`.
+#guard resOf (runF "gcmmini.chk" [.i64 0]) == some (.err (some "bad"))
+#guard resOf (runF "gcmmini.chk" [.i64 1]) == some (.err none)
+#guard resOf (runF "gcmmini.chk" [.i64 2]) == some (.err (some "bad"))
+-- probe: `gcmmini pair -1 true range`, `pair 3 false <nil>`, `pair 10 true
+-- range`: `||` holds on either side, and the guarded return gives a nil
+-- `*T` with `errors.New("range")`.
+#guard resOf (runF "gcmmini.pair" [.i64 (-1)])
+  == some (.strct [("%r0", .nilPtr), ("%r1", .err (some "range"))])
+#guard resOf (runF "gcmmini.pair" [.i64 3])
+  == some (.strct [("%r0", .hptr 2 []), ("%r1", .err none)])
+#guard resOf (runF "gcmmini.pair" [.i64 10])
+  == some (.strct [("%r0", .nilPtr), ("%r1", .err (some "range"))])
+-- probe: `gcmmini order 12 12`: `f(c, 1)` (the target's index) ran before
+-- `f(c, 2)` (inside the value), and `a[1]` holds `a[2] + 5`.
+#guard resOf (runF "gcmmini.order") == some (.strct [("%r0", .i64 12), ("%r1", .u64 12)])
+-- probe: `gcmmini orderOp 34 4`: the same for `a[f(c, 3)] += uint64(f(c, 4))`.
+#guard resOf (runF "gcmmini.orderOp") == some (.strct [("%r0", .i64 34), ("%r1", .u64 4)])
+-- probe: `gcmmini elems 102 102`: `t.lo ^ t.hi` through a pointer to an
+-- array of `E` and through a slice of them.
+#guard resOf (runF "gcmmini.elems") == some (.strct [("%r0", .u64 102), ("%r1", .u64 102)])
+-- probe: `gcmmini mk 60`.
+#guard resOf (runF "gcmmini.mk") == some (.i64 60)
+
+end Gcm
 
 end Tests.Lower

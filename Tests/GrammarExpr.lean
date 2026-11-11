@@ -867,3 +867,35 @@ open Go.Surface
 #check (fromExternal go "if x == fiat.P256Element{} { return 1 }" : List SStmt)
 
 end CompositeLiterals
+
+/-! ## `errors.New("…")` and `make([]T, k)`
+
+  A string literal as a call's one argument is `str`, the argument
+  `errors.New` takes (any callee parses so, as in go/parser; `Go.lowerProgFn`
+  refuses the string elsewhere). `make([]T, k)` has a rule of its own and
+  is the call go/parser reads, its first argument the type `[]T`.
+  `Tests/Rejection.lean` pins the forms that stay refused;
+  `tools/oracle-fixtures/asts-fixtures.json` holds these for
+  `tools/oracle-check.sh asts`. -/
+
+section ErrorsMake
+open Go.Surface
+
+#guard (fromExternal go "errors.New(\"cipher: message authentication failed\")" : SExpr)
+  = .call (.sel (.ident "errors") "New") [.str "cipher: message authentication failed"]
+#guard (fromExternal go "f(\"x\")" : SExpr) = .call (.ident "f") [.str "x"]
+#guard (fromExternal go "make([]byte, 16)" : SExpr)
+  = .call (.ident "make") [.typeExpr (.slice (.basic "byte")), .lit 16]
+#guard (fromExternal go "make([]*T, n+1)" : SExpr)
+  = .call (.ident "make") [.typeExpr (.slice (.ptr (.named none "T"))), .binop "+" (.ident "n") (.lit 1)]
+#guard (fromExternal go "make([]fiat.E, 2)" : SExpr)
+  = .call (.ident "make") [.typeExpr (.slice (.named (some "fiat") "E")), .lit 2]
+-- `make` as an argument, and with no length or with a capacity (refused by
+-- the lowering).
+#guard (fromExternal go "f(make([]byte, 16), 1)" : SExpr)
+  = .call (.ident "f") [.call (.ident "make") [.typeExpr (.slice (.basic "byte")), .lit 16], .lit 1]
+#guard (fromExternal go "make([]byte)" : SExpr) = .call (.ident "make") [.ident "byte"]
+#guard (fromExternal go "make([]byte, 16, 32)" : SExpr)
+  = .call (.ident "make") [.ident "byte", .lit 16, .lit 32]
+
+end ErrorsMake

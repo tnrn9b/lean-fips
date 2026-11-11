@@ -619,8 +619,34 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- call rule alone (`Go.Surface.CallArgs`), so `f(a,,)` and `f(a,, b)` fail.
   -- A rule `f "(" args "," ")"` does NOT work: the infix comma commits on the
   -- `,` and then fails at `)` with "expected go" (measured).
+  --
+  -- A string literal as the call's one argument, `errors.New("…")`, is the
+  -- argument list `[str m]` (`Go.Surface.CallArgs`; a literal with a
+  -- backslash escape is refused by the string leaf, as in `panic`). It needs
+  -- no rule of its own, which would read the same text as this one, an
+  -- ambiguous (`choice`) parse; and `errors.New` reaches the grammar as one
+  -- dotted identifier, which no atom could match. As go/parser does, the
+  -- call parses whatever its callee; `Go.lowerProgFn` translates
+  -- `errors.New(s)` and refuses a string anywhere else.
   f "(" ")" <==> Go.Surface.SExpr.call f [] ; (precedence := primaryLevel)
   f "(" args ")" <==> Go.Surface.SExpr.call f (Go.Surface.CallArgs.callArgs args) ; (precedence := primaryLevel)
+
+  -- `make([]T, k)`, the call go/parser reads, `call (ident "make") [typeExpr
+  -- (slice T), k]` (`Go.Surface.mkMake`). A rule of its own, with `[` `]`
+  -- as atoms, and what follows them read as one argument list `T, k` by the
+  -- comma rule (the element type an expression: a name, `pkg.T` or `*T`).
+  -- Measured, the obvious routes fail to parse: a type operand `[]T`
+  -- followed by a comma fails in any slot ("expected '{'": the composite
+  -- literal rule `[]T{…}` reports its error there), through the call rule
+  -- and through a `make` rule taking `[]T` whole alike; and a slot for `T`
+  -- between `]` and a `,` atom, delimited, takes the comma node `T, k`
+  -- whole ("expected ','"). `make` is an atom, so it is no identifier in
+  -- text this grammar parses; Go permits that, and no pinned body names
+  -- anything `make`. `make(map[K]V)` and a `make` of a type not written
+  -- `[]T` fail to parse; `make([]T)` and `make([]T, k, c)` parse and
+  -- `Go.lowerProgFn` refuses them. It translates `make([]T, k)` for a
+  -- constant `k`.
+  "make" "(" "[" "]" a ")" <==> Go.Surface.mkMake a ; (precedence := primaryLevel)
 
   -- The argument comma: the loosest expression-side rule, at `argLevel`, so
   -- each argument may be any expression (`f(a || b, c)`); see the note in
@@ -930,8 +956,9 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- `panic("msg")` as a statement, which `mkIf` makes the guard `ifPanic`
   -- when it is an `if` body's one statement. The message is a string
   -- literal, read by DSLean's string-literal leaf (`stringCast`, DSLean
-  -- change 12) as a `Go.Surface.PanicMsg`, which only this slot accepts: a
-  -- string anywhere else fails to elaborate, since `GoExpr` has no string. A
+  -- change 12) as a `Go.Surface.PanicMsg`, which only this slot and a call's
+  -- one argument (`errors.New("…")`, see the call rule) accept: a string
+  -- anywhere else fails to elaborate, since `GoExpr` has no string. A
   -- literal with a backslash escape is refused (Lean's escapes and Go's
   -- differ). Until DSLean change 12 each admitted message was spelled out as
   -- atoms (`"(\"subtle:" "slices" …`), which made every word of it a keyword

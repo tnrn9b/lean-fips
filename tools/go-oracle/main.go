@@ -1537,6 +1537,56 @@ func (c *converter) stmt(s ast.Stmt) string {
 	return ""
 }
 
+// makeCall renders `make([]T, k)` as Go.Surface.mkMake builds it from the
+// grammar's `make` rule: (call (ident "make") ((type (slice T)) k)), for an
+// element type the rule reads as an expression (a name, `pkg.T` or a pointer
+// to one, makeElem). Any other `make` is refused: the rule does not parse a
+// type not written `[]T` (a map, an array), and the forms it parses without
+// a length or with a capacity are refused by the lowering.
+func (c *converter) makeCall(e *ast.CallExpr) string {
+	if len(e.Args) != 2 {
+		c.refuse(e, "make other than make([]T, k)")
+	}
+	at, ok := e.Args[0].(*ast.ArrayType)
+	if !ok || at.Len != nil || !makeElem(at.Elt) {
+		c.refuse(e, "make of a type other than []T, T a name, pkg.T or a pointer to one")
+	}
+	return "(call (ident \"make\") ((type " + c.typ(at) + ") " + c.expr(e.Args[1]) + "))"
+}
+
+// makeElem reports whether e is an element type the grammar's `make` rule
+// reads (Go.Surface.makeElem?): a name, `pkg.T`, or a pointer to one.
+func makeElem(e ast.Expr) bool {
+	switch t := e.(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		_, ok := t.X.(*ast.Ident)
+		return ok
+	case *ast.StarExpr:
+		return makeElem(t.X)
+	}
+	return false
+}
+
+// strLit is the value of a string literal the grammar's string leaf reads: an
+// interpreted literal with no backslash escape (the leaf refuses one, as
+// Lean's escapes and Go's differ). A raw literal is refused too: the grammar
+// has no rule for one.
+func (c *converter) strLit(lit *ast.BasicLit) string {
+	if strings.HasPrefix(lit.Value, "`") {
+		c.refuse(lit, "raw string literal")
+	}
+	if strings.Contains(lit.Value, `\`) {
+		c.refuse(lit, "string literal with a backslash escape")
+	}
+	s, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		c.refuse(lit, "string literal: "+err.Error())
+	}
+	return s
+}
+
 // panicMsg reports whether the statement is `panic("msg")` with a string
 // literal, and its message. `panic` is an atom of the grammar, so a call of
 // it with any other argument has no rule.
@@ -1648,12 +1698,25 @@ func (c *converter) expr(e ast.Expr) string {
 		if e.Ellipsis.IsValid() {
 			return "(callspread " + c.expr(e.Fun) + " " + c.exprs(e.Args) + ")"
 		}
+		// `make([]T, k)` has a rule of its own (Go.Surface.mkMake).
+		if id, ok := e.Fun.(*ast.Ident); ok && id.Name == "make" {
+			return c.makeCall(e)
+		}
+		fun := c.expr(e.Fun)
 		if id, ok := e.Fun.(*ast.Ident); ok {
 			if nw, ok := c.renames[id.Name]; ok {
-				return "(call (ident " + quote(nw) + ") " + c.exprs(e.Args) + ")"
+				fun = "(ident " + quote(nw) + ")"
 			}
 		}
-		return "(call " + c.expr(e.Fun) + " " + c.exprs(e.Args) + ")"
+		// A string literal as the one argument, `errors.New("…")`, is
+		// (str "…"), as Go.Surface's `CallArgs` instance for a string
+		// literal reads it.
+		if len(e.Args) == 1 {
+			if lit, ok := e.Args[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				return "(call " + fun + " ((str " + quote(c.strLit(lit)) + ")))"
+			}
+		}
+		return "(call " + fun + " " + c.exprs(e.Args) + ")"
 	case *ast.SelectorExpr:
 		if id, isId := e.X.(*ast.Ident); isId && c.stripQual != "" && id.Name == c.stripQual {
 			if !c.stripNames[e.Sel.Name] {

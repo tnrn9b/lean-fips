@@ -831,11 +831,44 @@ def mkIfReturn {α : Type} (c : SExpr) [ValueArgs α] (e : α) : List SStmt :=
 
 /-- A string literal of the `go` category: the target of its `stringCast`,
     DSLean's string-literal leaf. Its own type, not an `SExpr`, so a string
-    stands only where a slot accepts a `PanicMsg`, which only the panic
-    guard's does: as an operand, an argument or a value anywhere else it
-    fails to elaborate, as `GoExpr` has no string. -/
+    stands only where a slot accepts a `PanicMsg`: the panic guard's, and a
+    call's argument slot when the string is the call's one argument
+    (`errors.New("…")`, `CallArgs` below). As an operand, a value, or one
+    argument among several anywhere else it fails to elaborate. A literal
+    with a backslash escape is refused by the leaf itself. -/
 structure PanicMsg where
   msg : String
+
+/-- A string literal as a call's one argument, `errors.New("…")`: the
+    argument list `[str m]`, as go/parser reads it. Any callee parses so, as
+    in go/parser; `Go.lowerProgFn` translates `errors.New` of a constant
+    string (`errNew`) and refuses a string anywhere else. -/
+instance : CallArgs PanicMsg := ⟨fun m => [.str m.msg]⟩
+
+/-- The element type of `make([]T, …)` as the grammar's `make` rule reads
+    it, an expression: a name, `pkg.T`, or a pointer to one, each as
+    `TypeOf` reads it (`identType`); `none` for anything else. -/
+def makeElem? : SExpr → Option SType
+  | .ident x => some (identType x)
+  | .sel (.ident p) f => some (.named (some p) f)
+  | .deref e => (makeElem? e).map .ptr
+  | _ => none
+
+/-- `make([]T, k)`, the grammar's `make` rule, from what follows `[]`: the
+    element type `T` and the length `k`, read by the comma rule as one
+    argument list (see the rule). It is the call go/parser reads,
+    `call (ident "make") [typeExpr (slice T), k]`. With an element that is
+    not a type (`makeElem?`), no length or a capacity, it is the call of
+    `make` on the items as read, which `Go.lowerProgFn` refuses ("make
+    other than make([]T, k)"); it translates `make([]T, k)` for a constant
+    `k` only. -/
+def mkMake {α : Type} [h : ValueArgs α] (a : α) : SExpr :=
+  match h.values a with
+  | [t, k] =>
+      match makeElem? t with
+      | some s => .call (.ident "make") [.typeExpr (.slice s), k]
+      | none => .call (.ident "make") [t, k]
+  | as => .call (.ident "make") as
 
 /-- `if c { panic("msg") }`: the message is the string literal's value. -/
 def mkIfPanic (c : SExpr) (m : PanicMsg) : List SStmt := [.ifPanic c m.msg]

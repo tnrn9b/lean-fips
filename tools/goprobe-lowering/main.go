@@ -46,6 +46,15 @@
 //	emb enc 7 8 31 101 334 0 0 0
 //	emb brk 3 24
 //	emb loops 54321 10 410 26
+//	gcmmini wide 0 2026619832316723200 16212958658533785600
+//	gcmmini chk bad <nil> true
+//	gcmmini pair -1 true range
+//	gcmmini pair 3 false <nil>
+//	gcmmini pair 10 true range
+//	gcmmini order 12 12
+//	gcmmini orderOp 34 4
+//	gcmmini elems 102 102
+//	gcmmini mk 60
 //
 // `Sum` declares its checksum `var hash [4]byte; hash = d0.check()` where
 // the pinned sha512.Digest.Sum writes `hash := d0.checkSum()`: an array bound
@@ -54,7 +63,10 @@
 // either way.
 package main
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 type D struct {
 	h    [4]uint64
@@ -419,6 +431,111 @@ func other1() int {
 	return k*100 + j
 }
 
+// The functions below are the Go text of a third miniature package,
+// `gcmmini` in Tests/Lower.lean ("A package table of uint16, an error
+// variable, guarded returns, a call in a target's index, element types and
+// make"), for the forms the grammar and `Go.lowerProgFn` gained for
+// crypto/internal/fips140/aes/gcm: a `[]uint16` package table read and
+// widened (`uint64(tab[i]) << 48`, as ghashMul reads ghashReductionTable),
+// a package variable `errors.New("…")` returned under a guard that holds and
+// one that does not, `errors.New` in a guarded multi-value return behind
+// `||`, `a[f(…)] = g(&a[f(…)])` and `a[f(…)] += …` with `f` recording its
+// calls, so their order is visible, `t := a[i]; t.lo ^ t.hi` through a
+// pointer to an array of structs and through a slice of them, and `make`.
+
+var tab = []uint16{0x0000, 0x1c20, 0xe100}
+
+func wide(i int) uint64 {
+	return uint64(tab[i]) << 48
+}
+
+var errBad = errors.New("bad")
+
+func chk(n int) error {
+	if n != 1 {
+		return errBad
+	}
+	return nil
+}
+
+type T struct {
+	n int
+}
+
+func pair(n int) (*T, error) {
+	if n < 0 || n > 9 {
+		return nil, errors.New("range")
+	}
+	return &T{}, nil
+}
+
+type C struct {
+	calls int
+}
+
+func f(c *C, i int) int {
+	c.calls = c.calls*10 + i
+	return i
+}
+
+func g(p *uint64) uint64 {
+	return *p + 5
+}
+
+func order() (int, uint64) {
+	c := new(C)
+	var a [4]uint64
+	a[2] = 7
+	a[f(c, 1)] = g(&a[f(c, 2)])
+	return c.calls, a[1]
+}
+
+func orderOp() (int, uint64) {
+	c := new(C)
+	var a [4]uint64
+	a[f(c, 3)] += uint64(f(c, 4))
+	return c.calls, a[3]
+}
+
+type E struct {
+	lo uint64
+	hi uint64
+}
+
+func elemSum(a *[4]E) uint64 {
+	var s uint64
+	for i := 0; i < 4; i++ {
+		t := a[i]
+		s += t.lo ^ t.hi
+	}
+	return s
+}
+
+func elemSumS(a []E) uint64 {
+	var s uint64
+	for i := 0; i < 4; i++ {
+		t := a[i]
+		s += t.lo ^ t.hi
+	}
+	return s
+}
+
+func elems() (uint64, uint64) {
+	var a [4]E
+	for i := 0; i < 4; i++ {
+		a[i] = E{uint64(i), uint64(i * 16)}
+	}
+	return elemSum(&a), elemSumS(a[:])
+}
+
+func mk() int {
+	b := make([]byte, 16)
+	for i := 0; i < 16; i++ {
+		b[i] = byte(i * 3)
+	}
+	return int(b[5]) + int(b[15])
+}
+
 // postCall1: a post statement holding a call.
 func step(i int) int {
 	return i + 1
@@ -452,4 +569,14 @@ func main() {
 	fmt.Println("emb enc", encAt(0), encAt(1), encAt(2), encAt(3), encAt(4), encAt(5), encAt(6), encAt(7))
 	fmt.Println("emb brk", brk1(), brk2())
 	fmt.Println("emb loops", dec1(), le1(), other1(), postCall1())
+	fmt.Println("gcmmini wide", wide(0), wide(1), wide(2))
+	fmt.Println("gcmmini chk", chk(0), chk(1), chk(2) == errBad)
+	for _, n := range []int{-1, 3, 10} {
+		p, err := pair(n)
+		fmt.Println("gcmmini pair", n, p == nil, err)
+	}
+	fmt.Println("gcmmini order", fmt.Sprint(order()))
+	fmt.Println("gcmmini orderOp", fmt.Sprint(orderOp()))
+	fmt.Println("gcmmini elems", fmt.Sprint(elems()))
+	fmt.Println("gcmmini mk", mk())
 }
