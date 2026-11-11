@@ -800,8 +800,8 @@ theorem checkSum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd : Nat)
 -- statement names the declared definition. `recordApproved_eq` rests on it
 -- (through `indicatorNoop_of_lookup`); `sum_eq_of` takes the no-op as the
 -- hypothesis `IndicatorNoop` and does not; `sum_eq` and the hash theorems
--- built on it discharge that hypothesis here. Tests/SHA512Indicator.lean
--- pins which proofs use the declared body.
+-- built on it discharge that hypothesis through `recordApproved_eq`.
+-- Tests/SHA512Indicator.lean pins which proofs use the declared body.
 #guard sameFn (sha512Prog.lookup "fips140.RecordApproved") (some { params := [], body := [] })
 kernel_rfl lookup_recordApproved :
     sha512Prog.lookup "fips140.RecordApproved" = some { params := [], body := [] }
