@@ -83,10 +83,10 @@
 #
 # The four spec bugs are caught by failing `#guard`s only: Spec/AES.lean holds
 # no theorem. They are tested on two files, Spec/AES.lean itself and
-# Tests/AESSpec.lean (the 1078 comparable known answers). Before the second,
-# the `#guard` commands of Spec/AES.lean are deleted in the copy, as
-# AESProg.lean's are, and the module is built, so that the test file runs on
-# the changed reference.
+# Tests/AESSpec.lean (the known answers the reference can be compared on).
+# Before the second, the `#guard` commands of Spec/AES.lean are deleted in
+# the copy, as AESProg.lean's are, and the module is built, so that the test
+# file runs on the changed reference.
 #
 # u8-conv, post-first and promoted-depth change a trusted file, in the copy
 # only; the copy's own pins are not consulted (the axiom gate is not run in

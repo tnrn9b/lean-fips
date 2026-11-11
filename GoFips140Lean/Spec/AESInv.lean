@@ -47,7 +47,7 @@ theorem byte_topBit_all :
 
 #guard bytesU.all fun a => a &&& 0x80 == 0 || a &&& 0x80 == 0x80
 theorem byte_topBit (a : UInt8) : a &&& 0x80 = 0 ∨ a &&& 0x80 = 0x80 := by
-  obtain ⟨hm, hb⟩ := byte_cases a
+  obtain ⟨hm, hb⟩ := byte_mem_range256 a
   have h := List.all_eq_true.mp byte_topBit_all _ hm
   rw [hb] at h
   simp only [Bool.or_eq_true, beq_iff_eq] at h
@@ -188,7 +188,7 @@ theorem invMix_d3_all : ((List.range 256).all fun n =>
   gmul (gmul a 2) 14 ^^^ gmul a 11 ^^^ gmul a 13 ^^^ gmul (gmul a 3) 9 == a
 theorem invMix_d0 (a : UInt8) :
     gmul (gmul a 2) 14 ^^^ gmul a 11 ^^^ gmul a 13 ^^^ gmul (gmul a 3) 9 = a := by
-  obtain ⟨hm, hb⟩ := byte_cases a
+  obtain ⟨hm, hb⟩ := byte_mem_range256 a
   have h := List.all_eq_true.mp invMix_d0_all _ hm
   rw [hb] at h
   exact beq_iff_eq.mp h
@@ -197,7 +197,7 @@ theorem invMix_d0 (a : UInt8) :
   gmul (gmul a 3) 14 ^^^ gmul (gmul a 2) 11 ^^^ gmul a 13 ^^^ gmul a 9 == 0
 theorem invMix_d1 (a : UInt8) :
     gmul (gmul a 3) 14 ^^^ gmul (gmul a 2) 11 ^^^ gmul a 13 ^^^ gmul a 9 = 0 := by
-  obtain ⟨hm, hb⟩ := byte_cases a
+  obtain ⟨hm, hb⟩ := byte_mem_range256 a
   have h := List.all_eq_true.mp invMix_d1_all _ hm
   rw [hb] at h
   exact beq_iff_eq.mp h
@@ -206,7 +206,7 @@ theorem invMix_d1 (a : UInt8) :
   gmul a 14 ^^^ gmul (gmul a 3) 11 ^^^ gmul (gmul a 2) 13 ^^^ gmul a 9 == 0
 theorem invMix_d2 (a : UInt8) :
     gmul a 14 ^^^ gmul (gmul a 3) 11 ^^^ gmul (gmul a 2) 13 ^^^ gmul a 9 = 0 := by
-  obtain ⟨hm, hb⟩ := byte_cases a
+  obtain ⟨hm, hb⟩ := byte_mem_range256 a
   have h := List.all_eq_true.mp invMix_d2_all _ hm
   rw [hb] at h
   exact beq_iff_eq.mp h
@@ -215,7 +215,7 @@ theorem invMix_d2 (a : UInt8) :
   gmul a 14 ^^^ gmul a 11 ^^^ gmul (gmul a 3) 13 ^^^ gmul (gmul a 2) 9 == 0
 theorem invMix_d3 (a : UInt8) :
     gmul a 14 ^^^ gmul a 11 ^^^ gmul (gmul a 3) 13 ^^^ gmul (gmul a 2) 9 = 0 := by
-  obtain ⟨hm, hb⟩ := byte_cases a
+  obtain ⟨hm, hb⟩ := byte_mem_range256 a
   have h := List.all_eq_true.mp invMix_d3_all _ hm
   rw [hb] at h
   exact beq_iff_eq.mp h

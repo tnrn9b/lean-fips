@@ -2,7 +2,9 @@
   Spec/AES.lean — AES-128, AES-192 and AES-256 as FIPS 197 defines them.
 
   Everything here is transcribed from FIPS 197 (the 2023 update, "upd1";
-  the 2001 text's figure numbers are in brackets) and from nothing else:
+  the 2001 text's figure numbers are in brackets; the example vectors of
+  Appendix C come from the 2001 text, since upd1 moved them to NIST's
+  example-values page) and from nothing else:
   the state (§3.4) and words (§3.5), the field GF(2^8) (§4.1–4.4), `Cipher`
   (§5.1, Algorithm 1) with `SubBytes` and the S-box (§5.1.1, Table 4
   [Figure 7]), `ShiftRows` (§5.1.2), `MixColumns` (§5.1.3), `AddRoundKey`
@@ -15,7 +17,7 @@
   definitions against the standard's own data: the S-box and inverse S-box
   tables, the field example of §4.2, the round constants, the expanded keys
   of Appendix A (A.1–A.3), the round-by-round example of Appendix B, and
-  the example vectors of Appendix C (C.1–C.3).
+  the example vectors of Appendix C (C.1–C.3) of the 2001 text.
 -/
 
 namespace Go.Spec.AES
@@ -59,9 +61,10 @@ def sbox (b : UInt8) : UInt8 :=
   let x := ginv b
   x ^^^ rotl8 x 1 ^^^ rotl8 x 2 ^^^ rotl8 x 3 ^^^ rotl8 x 4 ^^^ 0x63
 
-/-- The inverse S-box (§5.3.2): the inverse affine transformation
-    `b_(i+2) ⊕ b_(i+5) ⊕ b_(i+7) ⊕ d_i` with `d = 0x05`, then the inverse in
-    GF(2^8). -/
+/-- The inverse S-box (§5.3.2, Table 6): the inverse of the affine map
+    (5.3), written out as `b_(i+2) ⊕ b_(i+5) ⊕ b_(i+7) ⊕ d_i` with
+    `d = 0x05` (the standard gives the table, not this formula; Table 6 is
+    checked below), then the inverse in GF(2^8). -/
 def invSbox (b : UInt8) : UInt8 :=
   ginv (rotl8 b 1 ^^^ rotl8 b 3 ^^^ rotl8 b 6 ^^^ 0x05)
 
@@ -92,12 +95,12 @@ structure St where
   c3 : Word
   deriving DecidableEq, Repr
 
-/-- Input block to state (§3.4, equation (3.2)): `s[r,c] = in[r + 4c]`. -/
+/-- Input block to state (§3.4, equation (3.6)): `s[r,c] = in[r + 4c]`. -/
 def St.ofBytes (b : List UInt8) : St :=
   let g := fun i => b.getD i 0
   ⟨⟨g 0, g 1, g 2, g 3⟩, ⟨g 4, g 5, g 6, g 7⟩, ⟨g 8, g 9, g 10, g 11⟩, ⟨g 12, g 13, g 14, g 15⟩⟩
 
-/-- State to output block (§3.4, equation (3.3)): `out[r + 4c] = s[r,c]`. -/
+/-- State to output block (§3.4, equation (3.7)): `out[r + 4c] = s[r,c]`. -/
 def St.toBytes (s : St) : List UInt8 := s.c0.bytes ++ s.c1.bytes ++ s.c2.bytes ++ s.c3.bytes
 
 /-! ## The cipher's transformations (§5.1) -/
@@ -123,7 +126,7 @@ def shiftRows (s : St) : St :=
   ⟨⟨s.c0.b0, s.c1.b1, s.c2.b2, s.c3.b3⟩, ⟨s.c1.b0, s.c2.b1, s.c3.b2, s.c0.b3⟩,
    ⟨s.c2.b0, s.c3.b1, s.c0.b2, s.c1.b3⟩, ⟨s.c3.b0, s.c0.b1, s.c1.b2, s.c2.b3⟩⟩
 
-/-- One column of `MixColumns` (§5.1.3, equation (5.6)): the matrix with rows
+/-- One column of `MixColumns` (§5.1.3, equation (5.7)): the matrix with rows
     `2 3 1 1`, `1 2 3 1`, `1 1 2 3`, `3 1 1 2`. -/
 def mixColumn (w : Word) : Word :=
   ⟨gmul w.b0 2 ^^^ gmul w.b1 3 ^^^ w.b2 ^^^ w.b3,
@@ -363,7 +366,8 @@ private def bStart (r : Nat) : List UInt8 :=
 #guard encrypt bKey bIn == hexBytes "3925841d02dc09fbdc118597196a0b32"
 #guard decrypt bKey (hexBytes "3925841d02dc09fbdc118597196a0b32") == bIn
 
--- Appendix C.1–C.3: plaintext 00112233445566778899aabbccddeeff, key 00 01 02 …
+-- Appendix C.1–C.3 of the 2001 text (upd1 moved them to NIST's
+-- example-values page): plaintext 00112233445566778899aabbccddeeff, key 00 01 02 …
 private def cPt : List UInt8 := hexBytes "00112233445566778899aabbccddeeff"
 private def cK128 : List UInt8 := hexBytes "000102030405060708090a0b0c0d0e0f"
 private def cK192 : List UInt8 := hexBytes "000102030405060708090a0b0c0d0e0f1011121314151617"
@@ -380,8 +384,9 @@ private def cK256 : List UInt8 :=
 #guard decryptEIC cK192 (hexBytes "dda97ca4864cdfe06eaf70a0ec0d7191") == cPt
 #guard decryptEIC cK256 (hexBytes "8ea2b7ca516745bfeafc49904b496089") == cPt
 
--- C.1's equivalent-inverse key schedule `ik_sch`, round 0 first: the round
--- keys of `keyExpansionEIC`, last set first.
+-- The 2001 text's C.1, EQUIVALENT INVERSE CIPHER: its key schedule
+-- `ik_sch`, round 0 first, is the round keys of `keyExpansionEIC`, last set
+-- first.
 #guard (List.range 11).map (fun j => ((roundKey (keyExpansionEIC 4 10 cK128) (10 - j)).toBytes)) ==
   [ "13111d7fe3944a17f307a78b4d2b30c5", "13aa29be9c8faff6f770f58000f7bf03",
     "1362a4638f2586486bff5a76f7874a83", "8d82fc749c47222be4dadc3e9c7810f5",

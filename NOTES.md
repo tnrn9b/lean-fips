@@ -39,7 +39,7 @@ meaning, and no theorem uses them. Nothing of `fips140` (but the declared
 `RecordApproved`), `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`,
 `pbkdf2` or `alias` translates.
 
-**Proved.** The axiom gate passes over **2301 library theorems and 118
+**Proved.** The axiom gate passes over **2790 library theorems and 118
 `Tests/` theorems** with an empty `ALLOW_NATIVE`; every footprint is within
 `{propext, Classical.choice, Quot.sound}`. In substance:
 
@@ -118,6 +118,25 @@ meaning, and no theorem uses them. Nothing of `fips140` (but the declared
   words, the rest by ordinary proofs, rewriting over a symbolic state.
   `Sum` calls the declared `RecordApproved`, so these rest on it being a
   no-op ("SHA-384/512 proved against FIPS 180-4").
+* **AES-128, AES-192 and AES-256 block encryption and decryption**: from
+  the harness's start state, `New(key)` for a key of 16, 24 or 32 bytes
+  leaves a block whose `enc` is FIPS 197's `KeyExpansion` and whose `dec`
+  is the Equivalent Inverse Cipher's schedule (`aesNew_ok`); then
+  `encryptBlock` and `EncryptBlockInternal` on a 16-byte block give FIPS
+  197's `Cipher`, `decryptBlock` its `InvCipher`, and decryption undoes
+  encryption (`aesEncrypt_ok`, `aesEncryptInternal_ok`, `aesDecrypt_ok`,
+  `aesNew_encrypt`, `aesNew_decrypt`, `aes_roundTrip`); any other key
+  length gives `KeySizeError(len)` (`aesNew_bad`), and `BlockSize` is 16
+  (Gate/AesHarness.lean). The reference is written from FIPS 197 alone
+  (GoFips140Lean/Spec/AES.lean) and checked against the standard's
+  appendices. On the way, `expandKeyGeneric`, `encryptBlockGeneric`,
+  `decryptBlockGeneric`, `encryptBlock`, `decryptBlock` and
+  `EncryptBlockInternal` are proved from any state, the block and the
+  slices anywhere in the heap, `dst` allowed to alias `src`, with the
+  bounds panics on short slices as theorems. Kernel-checked as proof
+  terms; the ciphers are tactic proofs over a symbolic state, and only the
+  table identities, the pinned bodies and a few finite side conditions are
+  discharged by kernel evaluation ("AES proved against FIPS 197").
 * **`Tests/`**: 84 theorems pin the tree lowering gives chosen functions
   (`*_lower_eq`; 38 of them pin the 31 translated nistec functions and
   seven of their callees), 17 re-check known answers and package-variable
@@ -126,7 +145,8 @@ meaning, and no theorem uses them. Nothing of `fips140` (but the declared
   addition's Z by `grind` (Tests/Compose.lean).
 
 Not proved: the other fiat functions, edwards25519, scalar multiplication,
-SHA-384/512's `Write` after `Sum` and second `Sum`, and every nistec
+SHA-384/512's `Write` after `Sum` and second `Sum`, AES's
+`Block.Encrypt`/`Block.Decrypt` (refused) and modes, and every nistec
 function that runs `Invert` or `Sqrt` have no theorem over all inputs;
 their evidence is below. Nor is associativity: the point
 functions are proved to agree with affine addition, not that affine
@@ -150,6 +170,8 @@ about those inputs only:
 | `math/bits` | Tests/BitsKAT.lean | 576 | none |
 | SHA-384, SHA-512, SHA-512/224, SHA-512/256 | Tests/SHA512KAT.lean | 1428 | none |
 | `bits.RotateLeft64`, `byteorder.BEPutUint64`, their callers' texts | Tests/Sha512DepsKAT.lean | 393 guards | none |
+| AES block cipher path (`New`, `encryptBlock`, `decryptBlock`, `EncryptBlockInternal`, `BlockSize`) | Tests/AESKAT.lean | 1089 | none |
+| the FIPS 197 reference, on those answers | Tests/AESSpec.lean | 1078 of the 1089 | none |
 
 No known-answer hash is re-checked in the kernel: every SHA-384/512 vector
 is a `#guard` only ("Kernel re-checks: dropped, over budget"). The hashing
@@ -180,7 +202,8 @@ statement names either, except one listed in the gate's
 **Checks and trust.** `tools/normalize-go.py --check` and `--check-scope`,
 `tools/shallow-go.py --check`, `tools/gen-elem-any.py --check`,
 `tools/gen-p521-rows.py --check`, `tools/gen-formula-kat.py --check`,
-`tools/gen-certs.py --check` and `tools/gen-sha512-kernel.py --check`
+`tools/gen-certs.py --check`, `tools/gen-sha512-kernel.py --check`,
+`tools/gen-aes-tables.py --check` and `tools/gen-aes-round.py --check`
 pass, as does `tools/gen-sha512-deps-kat.sh
 --check`, and `tools/gen-sha512-kat.sh` run on go1.24.7 reproduces
 Tests/SHA512KAT.lean's table byte for byte. The Go-to-Lean correspondence is
@@ -248,6 +271,14 @@ discovering them.
   schedule and the rounds, over free words, are discharged by kernel
   evaluation (`kernel_rfl`), the rest by ordinary proofs ("SHA-384/512
   proved against FIPS 180-4").
+- **AES is proved for the block cipher only.** `New`, `encryptBlock`,
+  `decryptBlock` and `EncryptBlockInternal` are proved against FIPS 197;
+  `Block.Encrypt` and `Block.Decrypt` are refused, and CBC, CTR and GCM
+  have no theorem. The harness theorems take a 16-byte source (Go reads the
+  first 16 bytes of a longer one; the function-level theorems cover that),
+  and repeated calls on one block are covered only for a destination
+  outside the block's cell ("AES proved against FIPS 197", "What this does
+  not cover").
 - **The modelled fragment is bounded.** The evaluator has the integer types
   `uint8`, `uint32`, `uint64`, `int8`, `int32`, `int64` and `int`, `bool`,
   arrays, structs, pointers into frames and into a heap that is never freed,
@@ -9009,3 +9040,361 @@ for the axiom gate; 90 for the mutation scripts), one at a time:
   (164 s) and tools/formula-mutations.sh (275 s): PASS, every planted bug
   caught.
 
+## AES proved against FIPS 197
+
+The translated block cipher path of "The AES block cipher path, translated
+and run" (GoFips140Lean/Phase2/AESProg.lean) is proved equal to a reference
+written from FIPS 197 alone, for 128-, 192- and 256-bit keys: the key
+expansion, encryption, decryption, and `New` followed by `encryptBlock`,
+`decryptBlock` or `EncryptBlockInternal` from the harness's start state.
+Design: docs/design/specs/2026-11-06-phase2-aes-design.md, the part on the
+proofs against FIPS 197, with its status section and amendments. No
+trusted file under `Go/` changed (`TRUSTED_SHA256` is as it was), no
+definition was declared (`DECLARED_COUNT` stays 2, `ALLOW_DECLARED_USE`
+unchanged), and no existing statement, guard or known answer changed. The
+library gained 489 theorems (2301 before, 2790 after); `Tests/` is
+unchanged at 118.
+
+### What is proved
+
+* **The reference** (GoFips140Lean/Spec/AES.lean, namespace
+  `Go.Spec.AES`): GF(2^8) (`xtime`, `gmul`, `ginv` as `a^254` by repeated
+  squaring), the S-box by the inverse and the affine map, `subBytes`,
+  `shiftRows`, `mixColumns`, `addRoundKey` and their inverses,
+  `keyExpansion` with `rcon`, `cipher`, `invCipher`, the Equivalent Inverse
+  Cipher `eqInvCipher` with its schedule `dwOf`/`keyExpansionEIC`, and
+  `encrypt`/`decrypt` on a key and a 16-byte block. Definitions and
+  `#guard`s only: the S-box and inverse S-box tables, §4.2's example, Rcon
+  1 to 10, Appendix A.1 to A.3 (all 44, 52 and 60 words), Appendix B round
+  by round, Appendix C.1 to C.3 (from the 2001 text; the 2023 update moved
+  them to NIST's example-values page) and C.1's equivalent-inverse schedule
+  `ik_sch`. The Appendix data were compared string for string with the text
+  of both editions of the standard. Tests/AESSpec.lean checks the reference
+  against the 1078 go1.24.7 known answers it can be compared on (the other
+  11 are the ten bad key lengths and `BlockSize`), as a check only.
+* **The reference's own theorems** (Spec/AESSbox.lean, Spec/AESInv.lean):
+  `invSbox_sbox`, `sbox_invSbox`; `invMixColumns_mixColumns`;
+  `eqInvCipher_dwOf` (FIPS 197 §5.3.5: the Equivalent Inverse Cipher with
+  `dwOf Nr w` is `invCipher Nr w`, for every `Nr` and every `w`);
+  `invCipher_cipher` (`invCipher Nr w (cipher Nr w inp) = inp` for every
+  16-byte `inp`, every `Nr` and `w`) and `decrypt_encrypt`.
+* **Theorem 1, the key expansion** (`expandKeyGeneric_fips`,
+  Gate/AesSchedule.lean; `new_ok`, Gate/AesNew.lean; `aesNew_ok`,
+  Gate/AesHarness.lean). `expandKeyGeneric` on a block at any heap pointer
+  `.hptr cb q` and a key at any cell, path and offset writes, as `enc`,
+  FIPS 197's `KeyExpansion(key)` packed big-endian, and, as `dec`, the
+  Equivalent Inverse Cipher's round keys with the sets in reverse order
+  (`revKeys`); the words from `4(Nr+1)` on keep what the array held. From
+  the harness, `aesNew key = some (.block (.hptr 12 []), keyedSt key)`,
+  `keyedSt key` being the tables, the key and the block holding
+  `encWords key`/`decWords key` (those words, then zeros up to sixty).
+  `expandEncRef_spec`, `expandDecRef_spec` carry the Go-shaped schedules
+  to FIPS 197; `rcon_pack` is Go's `powx[i/nk-1] << 24` as `Rcon[i/nk]`.
+* **Theorem 2, encryption** (`encryptBlockGeneric_eq`, `encryptBlock_eq`,
+  `encryptBlockInternal_eq`, `encryptBlock_cipher`,
+  `encryptBlockInternal_cipher`, Gate/AesCipher.lean): from any state whose
+  tables are in place (`TablesOK`), a block with any 60 round-key words
+  `ks` and `2 ≤ Nr ≤ 14`, a source of at least 16 bytes and a destination
+  of at least 16 (any cell, path, offset; `dst` may be `src` or overlap
+  it), the call returns `none` and changes exactly the 16 destination bytes,
+  to `encRef Nr ks src`; when `ks` is `KeyExpansion` packed, that is
+  `Cipher` (`encRef_spec`). `encryptBlock_frame`: after the call the tables
+  are still in place and every other cell reads as before.
+* **Theorem 3, decryption** (`decryptBlockGeneric_eq`, `decryptBlock_eq`,
+  `decRef_invCipher`, `decryptBlockGeneric_invCipher`,
+  `decryptBlock_invCipher`, `decryptBlock_frame`): the same with `dec`,
+  giving `decRef Nr ks src`, the table form of the Equivalent Inverse
+  Cipher, which is `InvCipher` when `dec` holds `revKeys Nr (dwOf Nr w)`.
+  go1.24.7 has no decryption counterpart of `EncryptBlockInternal` (only
+  `EncryptBlockInternal` exists, for GCM), so decryption has the two entry
+  points.
+* **The bounds stops.** `src[15]` and `dst[15]` are Go's bounds checks; a
+  slice shorter than 16 bytes ends the call in `.error .typeError`, the
+  evaluator's stand-in for the index panic, and an error carries no state,
+  so nothing is written: `encryptBlockGeneric_short_src`,
+  `encryptBlock_short_src`, `encryptBlockInternal_short_src`, the three
+  `_short_dst`, and `decryptBlockGeneric_short_src`,
+  `decryptBlock_short_src`, `decryptBlockGeneric_short_dst`,
+  `decryptBlock_short_dst`. The source check comes before any round; the
+  destination check comes after the last round and the final key, so the
+  short-destination theorems run the whole cipher and keep the source and
+  `Nr` hypotheses.
+* **Theorem 4, from the harness** (Gate/AesHarness.lean), for a key of 16,
+  24 or 32 bytes and a 16-byte source: `aesEncrypt_ok` and
+  `aesEncryptInternal_ok` give `Spec.AES.encrypt key src`, `aesDecrypt_ok`
+  gives `Spec.AES.decrypt key src`, `aes_roundTrip` gives back `src`;
+  `aesNew_encrypt` and `aesNew_decrypt` state `New` then encryption or
+  decryption from the real start state, equal to `Cipher`/`InvCipher` under
+  `KeyExpansion`, in one statement. `aesNew_bad`: any other key length
+  below 2^63 gives `KeySizeError(len)` and leaves a zero block in cell 12.
+  `aesEncrypt_short`, `aesEncryptInternal_short`, `aesDecrypt_short`: a
+  source shorter than 16 bytes gives no result. `aesBlockSize_ok`:
+  `BlockSize` is 16. `aesRoundKeys_ok` reads back the schedules
+  `keyedSt` holds. `aes_encrypt_decrypt_seq` runs `encryptBlock` then
+  `decryptBlock` on the state the first call left.
+
+### The hypotheses, and what each is for
+
+* `2 ≤ Nr` (theorems 2 and 3): Go's last round reads `t0`–`t3`, which hold
+  the state only after at least one middle round; with `Nr = 1` Go would
+  encrypt zeros (a guard runs that case and finds the last round of the
+  zero state). Every key size has `Nr ≥ 10`.
+* `Nr ≤ 14` and `ks.length = 60`: the round keys `4 Nr .. 4 Nr + 3` lie
+  inside the block's 60-word arrays.
+* `16 ≤ len` and `16 ≤ cap` of both slices, `off + len ≤` the cell's
+  length: Go's bounds checks pass; the stop theorems cover the rest.
+* `ck ≠ cb` (the key expansion): `expandKeyGeneric` reads the key between
+  writes to the block, so the key must not share the block's cell. The
+  ciphers need nothing like it: every read happens before the first
+  `BEPutUint32`, so `dst` may alias `src`.
+* `11 ≤ cb`: the block is not one of the eleven table cells, so the writes
+  keep `TablesOK`.
+* `len < 2^63` (`aesNew_bad`, `new_badKey`): the key length is an `int`.
+* The zero block a bad key leaves: `New` allocates `&Block{}` before
+  `newOutlined` tests the length, so the heap after a bad key holds a block
+  with `rounds = 0` and zero arrays; `aesNew_bad` states it.
+* `src.length = 16` at the harness: Go accepts a longer source and reads its
+  first 16 bytes (a guard checks a 19-byte source); the function-level
+  theorems take any length of at least 16, so only the harness statements
+  are narrower.
+
+### How it is proved
+
+* **No cipher statement is a kernel check.** Every statement of the two
+  ciphers and of the key expansion reads the heap at a symbolic place (a
+  round key through `xk`, a table at a symbolic index, `c.enc[i-1]`), which
+  is stuck in the kernel; a whole block through the program was 14.5 s and
+  5.61 GB in the earlier probe. So the ciphers and the key expansion are
+  tactic proofs by statement lemmas over a symbolic state, and the kernel
+  checks of this work are the table identities, the body pins, the program
+  lookups, the canonical state and a few closed side conditions (below).
+* **A state normal form** (Compose/StateForm.lean). Compose/Slices.lean's
+  statement lemmas give `{ st with env := … }`; applied to a state that is
+  itself such a term, each step copies the previous state once per field,
+  so the goal grows about fivefold per statement and the third statement
+  of a round already printed hundreds of lines. With the state written
+  `mkSt env store frames heap globals` and each lemma restated to return a
+  `mkSt` (`define_global_S`, `define_val_S`, `assign_S`, `compound_S`,
+  `store_S`, `storeN_S`, `call_S`, `callTo_fresh_S`, `ifElse_*_S`, `ret_S`,
+  `define_newObj_S`, `invoke_S`, each a one-line corollary), the goal stays
+  flat: a whole 38-statement middle round elaborates in about 1.2 s above
+  the file's baseline. StateForm also holds the field reads through a
+  pointer at any path (`evalExpr_load_field_at` and the like): the block
+  arrives as `&c.block.blockExpanded`, a pointer with a field path.
+* **The environment has a concrete spine.** `invoke` replaces the frame by
+  the callee's parameters, so inside a body the environment is a literal
+  list of names with symbolic values (`cipherEnv`, `rEnv`, `expandEnv`);
+  `List.lookup` walks it and `envSet` on it computes. `cipherEnv` is
+  `#guard`ed against the environment the evaluator builds at loop entry.
+* **The tables are an invariant**, `TablesOK hp g` (Gate/AesBody.lean): the
+  eleven names look up to cells 0 to 10 and `hp.take 11` is the eleven
+  literal cells (generated from const.go by tools/gen-aes-tables.py). It is
+  what a table read needs, holds in the canonical state (`tablesOK_canon`,
+  `tablesOK_start`), and is kept by an append and by any write to a cell
+  from 11 on, so it is carried through every call.
+* **The bodies and the state pinned.** All 17 functions' lowered bodies are
+  pinned as literals by `kernel_rfl` (`encryptBlockGenericFn_eq` and the
+  rest), with their program lookups, and `startState_eq` pins the canonical
+  state; no later proof reduces the translation or the allocation. The
+  body slices (`encPre`, `encLoop`, `encLast`, `encPost`) are tied to the
+  translation through those pins.
+* **Calls by call lemmas**, not stubs (Gate/AesDeps.lean): `subw`, `rotw`,
+  `roundKeysSize`, `byteorder.BEUint32` and `byteorder.BEPutUint32` each
+  have a lemma `invoke aesProg (callWith aesProg n) f args st = .ok (…)`
+  from any state, used through `call_S` and `callTo_fresh_S`.
+* **The rounds** (Gate/AesRound.lean): one lemma per middle round
+  (`encRound_free`, 38 statements), the last round with its four stores
+  (`encTail_free`, 36 + 9) and the first part (`encPre_eq`, 20), each one
+  chain of the S-form lemmas, stated with the tables and the round keys
+  free and wrapped for `TablesOK`/`cipherEnv` (`encRound_step`,
+  `encTail_eq`); the same for decryption. The six chains and the two
+  short-destination chains of Gate/AesCipher.lean are generated by
+  tools/gen-aes-round.py, whose `--check` CI runs.
+* **The loops.** The round loop is a counted loop folded by an indexed
+  variant of `forCount_pure_eq_foldl_calls` (Compose/LoopBreak.lean), with
+  the iteration number in the invariant (Gate/AesLoops.lean). The key
+  expansion's first and third loops are condition loops; the second,
+  `for ; i < c.roundKeysSize(); i++`, lowers to `forCond true [call; if i
+  < %t1 {} else {break}; …]`, a loop whose condition is always true and
+  which ends by `break`, so it needs its own lemma (`forCond_break_eq`,
+  `forCond_break_idx`: `N` full iterations, one that breaks, `N < fuel`,
+  inside a call `defaultLoopFuel = 2^32`). Because the heap after a write
+  exists only through `modP`, the key expansion's loops use existential
+  forms indexed by the iteration (`forCond_pure_idx`, `forCount_exists_idx`).
+* **Go-shaped references, then FIPS 197.** Each Go piece is first proved
+  equal to a function written in Go's shape over `UInt32` (`encRoundRef`,
+  `encRef`, `decRef`, `expandEncRef`, `expandDecRef`; Gate/AesWords.lean,
+  Gate/AesExpand.lean), then carried to FIPS 197 through `packW` (four bytes
+  as a big-endian word): `packW` is a homomorphism for XOR (core's
+  `UInt32.shiftLeft_xor`, `UInt8.toUInt32_xor`, `UInt32.toUInt8_xor`,
+  `UInt32.shiftRight_or`), OR of disjoint bytes is XOR (`or4_eq_xor4`), and
+  the table identities give `te0`–`te3` and `td0`–`td3` as MixColumns and
+  InvMixColumns of the S-boxes. `xtime_xor` is proved generically from
+  `UInt8.shiftLeft_xor` and a split on the top bit (a 65536-case check
+  measured 16.2 s and 3.12 GB, too close to the cap to keep).
+* **Small integers by `decide`.** Every `int` on the path is below 64, so
+  the `Int64` facts the evaluator needs (`+ - * / % < > ==` on `Int64.ofNat
+  a`, `Int64.ofNat b`) are a finite table, `i64_small`, checked in four
+  16-row kernel checks (the whole table in one check peaked at 3.90 GB).
+
+### Kernel checks and their cost
+
+Measured on scratch copies with `/usr/bin/time -l lake env lean -M 6000`
+and the profiler, import baseline about 2.3 s and 1.41 GB. Each `decide`,
+`decide +kernel` and `kernel_rfl` is preceded by a `#guard` of the same
+claim.
+
+| check | kernel time | note |
+|---|---|---|
+| `sbox0n_all`, `sbox1n_all` (Go's S-boxes against the reference's, 256 bytes) | 5.95 s, 5.9 s | Gate/AesTables.lean, module peak 2.76 GB |
+| the eight `te`/`td` identities, 256 bytes each | 1.9 to 2.3 s each | stated over `gmul` and the S-boxes |
+| the eleven table lengths, `powxn_rcon_all` | under 0.5 s | `decide +kernel` (plain `decide` hit the recursion limit) |
+| `invSbox_sbox_all`, `sbox_invSbox_all` | about 9 s each | Spec/AESSbox.lean, 18.9 s and 2.26 GB together |
+| the 17 body pins and 17 lookups (`kernel_rfl`), `startState_eq` | 3.6 to 5.1 s each, the largest 8.3 s | Gate/AesBody.lean, 66 s and 3.04 GB for the module |
+| `i64_small_r0/16/32/48` | 3.13 to 3.42 s each | Compose/StateForm.lean |
+| the single-byte facts of Gate/AesWords.lean (masks, shifts) | under 0.06 s each | |
+| `rotwP_all` | under 0.43 s | Gate/AesSchedule.lean |
+| `invMix_d0_all` to `invMix_d3_all` | 0.82 to 0.94 s each | Spec/AESInv.lean; four by the circulant symmetry instead of sixteen |
+
+The design's measurements before the proofs (scratch files, the same
+command):
+
+| measured | time | peak |
+|---|---|---|
+| imports and helpers | 2.61 s | 1.44 GB |
+| with the round literals and their guards | 2.71 s | 1.46 GB |
+| a whole middle round, one theorem (38 statements) | 3.93 s | 1.53 GB |
+| the round in four quarters and a tail, composed | 3.76 s | 1.52 GB |
+| the last round, one theorem (36 statements) | 3.30 s | 1.50 GB |
+| `xtime (a ^^^ b) = xtime a ^^^ xtime b`, 65536 cases | 16.0 s kernel | 3.13 GB |
+| `te0` from the S-box, 256 cases | 1.93 s kernel | 1.14 GB |
+| `sbox0` against the computed S-box (`ginv` by squaring) | 6.5 s kernel | 1.78 GB |
+| OR of four shifted bytes is their XOR, free bytes | under 0.1 s | 0.45 GB |
+
+Without the normal form the goal grew about fivefold per statement; with it
+the per-statement cost is flat (the quarters cost 0.2 to 0.4 s each), so
+each round is one lemma. The `storeN` step of a round is the slowest
+single step, about 0.5 s.
+
+Module builds (`lake build` by name, one at a time, each figure the
+module's own time and peak):
+
+| module | time | peak |
+|---|---|---|
+| Spec/AES | 1.8 s | 0.44 GB |
+| Spec/AESSbox | 19 s | 2.26 GB |
+| Spec/AESInv | 7.4 s | 0.68 GB |
+| Compose/StateForm | 14.7 s | 1.45 GB |
+| Compose/LoopBreak | 2.3 s | 1.42 GB |
+| Gate/AesTables | 31.5 s | 2.76 GB |
+| Gate/AesBody | 66 s | 3.04 GB |
+| Gate/AesWords | 3.0 s | 1.43 GB |
+| Gate/AesDeps | 4.8 s | 1.53 GB |
+| Gate/AesRound | 8.7 s | 1.86 GB |
+| Gate/AesLoops | 2.8 s | 1.43 GB |
+| Gate/AesExpand | 8.6 s | 1.59 GB |
+| Gate/AesSchedule | 2.8 s | 1.47 GB |
+| Gate/AesCipher | 20.8 s | 1.61 GB |
+| Gate/AesNew | 3.4 s | 1.47 GB |
+| Gate/AesHarness | 16.2 s | 1.51 GB |
+| Tests/AESSpec | 62 to 66 s | 1.37 GB |
+| Tests/AESSchedule | 2.4 s | 1.41 GB |
+
+No theorem's tactic elaboration reached 3 s (the largest single entry,
+in Gate/AesRound.lean, is 2.74 s), and outside the table above no kernel
+check was reported at the profiler thresholds used (100 to 500 ms). Every
+check is far under the 60 s and 4 GB of a kernel check and the 90 s and
+4 GB of one theorem's elaboration. The first version of
+`aesNew_ok` took 5.4 s in the kernel (and `aesBlockSize_ok` 9.4 s, the
+file 3.95 GB) because a `simp` unfolded `bind` around `startState`; the
+proofs rewrite with `startState_eq` first, and the pattern is worth keeping
+for any proof about `aesNew`.
+
+### Tests
+
+* Every statement was first checked on concrete data by `#guard` before it
+  was proved. The guards run the real evaluator: FIPS 197 A.1 to A.3
+  through `New` and through `expandKeyGeneric` alone (the arrays filled
+  with `0xdeadbeef` first, the words above `4(nk+7)` left as they were,
+  each loop's fuel exact: one unit less gives `outOfFuel`); C.1 to C.3
+  through `encryptBlock`, `encryptBlockGeneric`, `EncryptBlockInternal`,
+  `decryptBlock` and `decryptBlockGeneric`, with the block inside a larger
+  struct, `dst` equal to `src`, `dst` and `src` overlapping by one byte both
+  ways round, 15- and 0-byte slices, and `rounds = 1`; the harness on C.1
+  to C.3, other keys, the ten bad lengths and sources of 0, 1, 15 and 19
+  bytes; `New` with the key at an offset and the block inside a struct.
+* Tests/AESSchedule.lean checks `expandEncRef_spec` and `expandDecRef_spec`
+  on the fifteen expanded keys of Tests/AESKAT.lean (go1.24.7's `enc` and
+  `dec` arrays).
+* The break loop's fuel: guards on a small loop (fuel `μ + 1` breaks, `μ`
+  runs out) and on the key expansion's second loop.
+
+### The planted bugs for the proofs
+
+tools/aes-mutations.sh gains four bugs in the reference, beside the six of
+the translation (each in a copy of the repository, as before). Each is
+caught by the reference's own guards, and by Tests/AESSpec.lean's known
+answers built on a copy of the reference with its guards deleted:
+
+| bug | planted | Spec/AES.lean | Tests/AESSpec.lean |
+|---|---|---|---|
+| `spec-rcon` | `rcon j` is `Nat.repeat xtime j 1`, one power of x too many | 30 failing guards (Rcon, Appendix A, and everything after) | 18 |
+| `spec-sbox` | `sbox` returns 0xee at 0x53 (the reference has no table to edit) | 4 (the S-box table, Appendix B and C) | 17 |
+| `spec-eic-last` | `dwOf` applies `invMixColumn` to the last round key too | 4 (`decryptEIC` on C.1 to C.3, `ik_sch`) | 17 |
+| `spec-shiftrows` | row 2 of `shiftRows` moves left by 1, not 2 | 18 (Appendix B's round-1 ShiftRows, Appendix C) | 18 |
+
+Each run of Spec/AES.lean took 2 s and 0.43 GB; Tests/AESSpec.lean 22 to 66
+s and 1.37 GB. The six earlier bugs are caught as before.
+
+### What this does not cover
+
+* `Block.Encrypt` and `Block.Decrypt` stay refused (design Decision 4):
+  their own length and overlap checks (`alias.InexactOverlap`) and
+  `fips140.RecordNonApproved` are not translated, and nothing here is
+  about them. The theorems are about `encryptBlock`, `decryptBlock` and
+  `EncryptBlockInternal`, which the public methods end in.
+* CBC, CTR and GCM; `KeySizeError.Error`; the CAST self-test; the
+  assembly; constant-time behaviour, as everywhere.
+* **For GCM, later.** `aes_encrypt_decrypt_seq` is a demonstration of two
+  calls in a row from the harness. GCM calls `EncryptBlockInternal` many
+  times, often in place, with the `Block` at a struct-field path; the frame
+  lemma (`encryptBlock_frame`) covers only a destination in a different
+  cell from the block, and the cipher lemmas take heap slices only (no
+  frame-local arrays). GCM will need a frame lemma for a destination in the
+  block's own cell, or at a path beside it, and the lemmas over frame
+  arrays if its buffers live there.
+* The harness theorems take a 16-byte source; the function-level theorems
+  cover any length of at least 16.
+* `Nr = 1` and `Nr > 14` are outside theorems 2 and 3 (no key size gives
+  them).
+* The probes of the evaluator's `uint8(uint32)` conversion and nil/typed
+  errors ran on darwin/arm64, the only platform go1.24.7 is installed on
+  here. Re-running them on linux/amd64 stays open; the proofs rest on the
+  evaluator's definitions, not on the probes.
+
+### The gate at the end of the piece
+
+From the warm build, every Lean step under the watchdog (16 GB, 20
+minutes, 45 for the axiom gate, 90 for the mutation script), one at a
+time:
+
+- `python3 tools/gen-aes-round.py --check` (8 blocks current),
+  `gen-aes-tables.py --check`, `gen-sha512-kernel.py --check`,
+  `normalize-go.py --check` and `--check-scope tools/phase1-set.tsv` (323
+  functions), and with go1.24.7 `tools/gen-aes-kat.sh --check` (1089
+  vectors, up to date): pass.
+- `lake build GoFips140Lean`: exit 0 (168 s, 2.89 GB, rebuilding every AES
+  module from Spec/AES on).
+- Tests/AESKAT, Tests/AESSpec (72 s, 1.38 GB) and Tests/AESSchedule built by
+  name, one at a time, then `lake test`: exit 0.
+- `SERIAL_BUILD=1 tools/check-axioms.sh`: PASS, 2790 library and 118
+  `Tests/` theorems, `ALLOW_NATIVE` empty, the eight trusted files at their
+  recorded sha256, 140 modules on disk and loaded, 2 declared definitions
+  named by no theorem statement but the one listed pair; 696 s, 1.52 GB.
+- tools/aes-mutations.sh: PASS, all ten bugs caught (the six of the
+  translation with the counts of "The planted bugs for AES", the four in
+  the reference with the counts above), the baseline copy clean
+  (Tests/AESSpec 68 s, 1.37 GB); 1050 s, peak 2.90 GB (the AesSrc
+  rebuilds). The working tree is unchanged afterwards. A first run was
+  stopped by the watchdog's machine-wide limit while another build was
+  running on the machine; the rerun passed.

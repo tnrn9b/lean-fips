@@ -510,3 +510,133 @@ Methods in the promotion search; `T T` as a spelling in Lean-written tests;
 Syntax.lean's constructors are now trusted by pin but still defined in an
 untrusted-looking file; the Prelude header's platform sentence about
 check5 and check6 (run on go1.24.13).
+
+## Plan 2 status and amendments
+
+Plan 2 is done on branch feat/aes-proofs (the proof plan is
+docs/design/plans/2026-11-10-phase2-aes-proofs.md). The translated block
+cipher path is proved equal to the reference of Spec/AES.lean, written
+from FIPS 197 alone, for the three key sizes:
+
+1. **Key expansion** (theorem 1): `expandKeyGeneric_fips` from any state;
+   `new_ok` for `New`; from the harness `aesNew_ok`: `enc` is
+   `KeyExpansion(key)` packed big-endian, `dec` the Equivalent Inverse
+   Cipher's schedule with its round-key sets reversed (`revKeys`), zeros
+   above `4(Nr+1)`.
+2. **Encrypt equals Cipher** (theorem 2): `encryptBlockGeneric_eq`,
+   `encryptBlock_eq`, `encryptBlockInternal_eq` (table form `encRef`) and
+   `encryptBlock_cipher`, `encryptBlockInternal_cipher` (FIPS 197's
+   `cipher`), from any state.
+3. **Decrypt equals InvCipher** (theorem 3): `decryptBlockGeneric_eq`,
+   `decryptBlock_eq`, `decRef_invCipher`, `decryptBlockGeneric_invCipher`,
+   `decryptBlock_invCipher`, through `eqInvCipher_dwOf` (§5.3.5) in the
+   reference.
+4. **From the harness** (theorem 4): `aesEncrypt_ok`,
+   `aesEncryptInternal_ok`, `aesDecrypt_ok`, `aesNew_encrypt`,
+   `aesNew_decrypt`, `aes_roundTrip` (`Decrypt (Encrypt p) = p`, through
+   `invCipher_cipher`), `aesNew_bad` (the nil pointer and
+   `KeySizeError(len)`), `aesBlockSize_ok`, and the short-source stops
+   `aesEncrypt_short`, `aesEncryptInternal_short`, `aesDecrypt_short`.
+
+The library gained 489 theorems (2790 in all, 118 in `Tests/`); no trusted
+file changed, `DECLARED_COUNT` is 2 and `ALLOW_DECLARED_USE` unchanged.
+NOTES.md, "AES proved against FIPS 197", has the theorems with their
+hypotheses, the kernel checks and their cost, the module builds and the
+planted bugs. The text above is the design; this section wins where they
+differ.
+
+### Amendments made by the proof plan
+
+1. Theorems 2 and 3 are stated for any 60 round-key words and any `Nr`
+   with `2 ≤ Nr ≤ 14`, against Go-shaped references `encRef`/`decRef`;
+   `Cipher`/`InvCipher` enter when the words are `KeyExpansion(key)`. Go's
+   last round reads `t0`–`t3`, which hold the state only after a middle
+   round, so `Nr = 1` is excluded (a guard shows Go encrypts zeros there).
+2. Theorem 1: `enc[4(Nr+1)..]` and `dec[4(Nr+1)..]` are not written; they
+   are zero after `New` because the block is fresh. `dec` is the EIC
+   schedule with its round-key sets in reverse order (`revKeys`).
+3. A bad key length leaves a zero `Block` in a fresh heap cell (`New`
+   allocates `&Block{}` before `newOutlined` tests the length), and the
+   theorem needs `len < 2^63` (`len` is an `int`).
+4. No stubs: call lemmas for `subw`, `rotw`, `roundKeysSize`,
+   `byteorder.BEUint32` and `byteorder.BEPutUint32`, from any state.
+5. Not `iterCond_pure_eq` for all three key-expansion loops: the second,
+   `for ; i < c.roundKeysSize(); i++`, lowers to a loop whose condition is
+   always true and which ends by `break`; it has its own lemmas
+   (Compose/LoopBreak.lean).
+6. The globals hypothesis is the invariant `TablesOK`, and `startState_eq`
+   pins a state written with generated table literals
+   (tools/gen-aes-tables.py from the pinned const.go).
+7. The block-level theorems take the block at any heap pointer `.hptr cb q`
+   and the slices at any cell, path and offset with `len ≥ 16`; the harness
+   theorems are for 16-byte sources.
+8. `Decrypt (Encrypt p) = p` needs `InvCipher ∘ Cipher = id` in the
+   reference (the linearity of `MixColumns` over XOR and `InvMixColumns ∘
+   MixColumns = id`), proved beside the EIC equivalence (Spec/AESInv.lean).
+9. The planted S-box bug is a one-entry override of the computed reference
+   S-box (the reference has no S-box table to edit).
+
+### Further departures, found while proving
+
+1. **No `DecryptBlockInternal`.** go1.24.7's aes.go has
+   `EncryptBlockInternal` only (for GCM). Decryption has two entry points,
+   `decryptBlockGeneric` and `decryptBlock`, and its theorems and stops are
+   stated there.
+2. **The bounds panics are theorems.** `src[15]` and `dst[15]` are proved
+   as stop theorems (`*_short_src`, `*_short_dst` at each entry): a slice
+   shorter than 16 bytes ends the call in `.error .typeError`, the
+   evaluator's form of the index panic, with nothing written. The source
+   check comes before any round; the destination check comes after the
+   last round and the final key, so the short-destination theorems run the
+   cipher and keep its hypotheses. The harness always allocates a 16-byte
+   destination, so only the short-source stops are restated there.
+3. **Decision 4 stands.** `Block.Encrypt` and `Block.Decrypt` stay
+   refused; their own length and overlap checks (`alias.InexactOverlap`)
+   and `RecordNonApproved` are out of scope, and no theorem is about them.
+4. **The loops of the key expansion** use existential loop lemmas indexed
+   by the iteration (`forCond_pure_idx`, `forCond_break_idx`,
+   `forCount_exists_idx`): the heap after a write exists only through
+   `modP`, so no state function `f` can be written for the fold lemmas.
+   The round loops use an indexed fold (`forCount_pure_eq_foldl_calls_idx`)
+   whose step is constant in the state. A loop inside a called function
+   runs with `defaultLoopFuel` (2^32).
+5. **Rounds as whole lemmas.** The measurement the proof plan asked for
+   first found a whole 38-statement middle round at about 1.2 s and 0.07 GB
+   above its file's baseline, with the state in normal form (`mkSt`), so
+   each round is one lemma and the last round with its stores another. The
+   statement chains are generated by tools/gen-aes-round.py (blocks between
+   GENERATED markers in Gate/AesRound.lean and Gate/AesCipher.lean), whose
+   `--check` runs in CI beside gen-aes-tables.py's.
+6. **The word algebra without large case splits.** `xtime_xor` is proved
+   from `UInt8.shiftLeft_xor` and a split on the top bit (the 65536-case
+   check measured 16.2 s and 3.12 GB); `InvMixColumns ∘ MixColumns` uses
+   four 256-case identities, one per offset of the circulant matrices,
+   instead of sixteen; the `Int64` table of small integers is four 16-row
+   kernel checks (the whole table peaked at 3.90 GB).
+7. **Two end-to-end corollaries**, `aesNew_encrypt` and `aesNew_decrypt`,
+   state `New` then encryption or decryption from the real start state in
+   one statement.
+8. **FIPS 197 numbering** follows the 2023 update (upd1); the example
+   vectors of Appendix C and C.1's equivalent-inverse schedule come from
+   the 2001 text, since upd1 moved them to NIST's example-values page.
+
+### Carried forward
+
+* **For GCM.** `aes_encrypt_decrypt_seq` is a demonstration of two calls
+  in a row from the harness. GCM calls `EncryptBlockInternal` repeatedly,
+  often in place, with the `Block` at a struct-field path. The frame lemma
+  (`encryptBlock_frame`) covers only a destination in a different cell
+  from the block, and the cipher lemmas take heap slices only (no
+  frame-local arrays): GCM needs the in-place / struct-path frame variant,
+  and frame-array lemmas if its buffers are locals.
+* **The harness's source length.** The harness theorems take
+  `src.length = 16` exactly; Go accepts a longer source and reads its first
+  16 bytes. The function-level theorems cover any length of at least 16,
+  so only the harness statements are narrower.
+* **The linux/amd64 re-run** of the `uint8(uint32)` and nil/typed-error
+  probes stays parked while go1.24.7 is installed only as darwin/arm64; the
+  proofs rest on the evaluator's definitions, not on the probes.
+* Parked from plan 1 and unchanged: methods in the promotion search; `T T`
+  as a spelling in Lean-written tests; Syntax.lean's constructors trusted
+  by pin in an untrusted-looking file; the Prelude header's platform
+  sentence about check5 and check6.

@@ -2841,7 +2841,7 @@ THEOREMS=(
   # The AES reference (Spec/AESSbox.lean): the S-box and its inverse undo each other.
   "Go.Spec.AES.invSbox_sbox_all"
   "Go.Spec.AES.sbox_invSbox_all"
-  "Go.Spec.AES.byte_cases"
+  "Go.Spec.AES.byte_mem_range256"
   "Go.Spec.AES.invSbox_sbox"
   "Go.Spec.AES.sbox_invSbox"
   # The AES reference's inverse (Spec/AESInv.lean): the Equivalent Inverse Cipher is

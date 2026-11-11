@@ -24,7 +24,7 @@ theorem sbox_invSbox_all :
   decide +kernel
 
 /-- Every byte is `Nat.toUInt8` of its value, which is below 256. -/
-theorem byte_cases (b : UInt8) :
+theorem byte_mem_range256 (b : UInt8) :
     b.toNat ∈ List.range 256 ∧ b.toNat.toUInt8 = b := by
   refine ⟨List.mem_range.mpr ?_, ?_⟩
   · have := b.toNat_lt
@@ -33,14 +33,14 @@ theorem byte_cases (b : UInt8) :
 
 /-- The inverse S-box undoes the S-box (§5.3.2). -/
 theorem invSbox_sbox (b : UInt8) : invSbox (sbox b) = b := by
-  obtain ⟨hm, hb⟩ := byte_cases b
+  obtain ⟨hm, hb⟩ := byte_mem_range256 b
   have h := List.all_eq_true.mp invSbox_sbox_all _ hm
   rw [hb] at h
   exact beq_iff_eq.mp h
 
 /-- The S-box undoes the inverse S-box. -/
 theorem sbox_invSbox (b : UInt8) : sbox (invSbox b) = b := by
-  obtain ⟨hm, hb⟩ := byte_cases b
+  obtain ⟨hm, hb⟩ := byte_mem_range256 b
   have h := List.all_eq_true.mp sbox_invSbox_all _ hm
   rw [hb] at h
   exact beq_iff_eq.mp h

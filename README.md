@@ -14,15 +14,19 @@ callees outside the module make the SHA-384/512 hashing path run, and
 outside it make the AES block cipher path run. Each is
 checked against known answers computed by the real standard library.
 
-The AES block cipher path runs: `New` for 128-, 192- and 256-bit keys
-(the key expansion), `encryptBlock` and `decryptBlock` on one block,
-`EncryptBlockInternal`, `Block.BlockSize`, and the error for any other key
-length (a nil pointer and `KeySizeError`). It agrees with go1.24.7 on 1089
-known answers (FIPS 197 C.1 to C.3, varying plaintexts and keys, pattern
-keys, the expanded keys, ten bad key lengths), checked by evaluation
-(`#guard`), with the `purego` tag. It is not proved, and no cipher is
-checked in the kernel (a whole block is over the project's 4 GB budget).
-`Block.Encrypt` and `Block.Decrypt` are refused (they call
+The AES block cipher path runs and is proved: `New` for 128-, 192- and
+256-bit keys (the key expansion), `encryptBlock` and `decryptBlock` on one
+block, `EncryptBlockInternal`, `Block.BlockSize`, and the error for any
+other key length (a nil pointer and `KeySizeError`). It agrees with
+go1.24.7 on 1089 known answers (FIPS 197 C.1 to C.3, varying plaintexts and
+keys, pattern keys, the expanded keys, ten bad key lengths), checked by
+evaluation (`#guard`), with the `purego` tag. And it is proved equal to a
+reference written from FIPS 197 (below, and NOTES.md, "AES proved against
+FIPS 197"). No known answer is re-checked in the kernel (a whole block
+through the program is over the project's 4 GB budget); the proofs are
+checked by the kernel as proof terms, rewriting over a symbolic state, with
+the table identities and the pinned bodies discharged by kernel
+evaluation. `Block.Encrypt` and `Block.Decrypt` are refused (they call
 `alias.InexactOverlap` and `fips140.RecordNonApproved`); see NOTES.md, "The
 AES block cipher path, translated and run".
 
@@ -91,7 +95,26 @@ Proved for all inputs:
   uses, and `byteorder.BEPutUint64` writes the big-endian bytes at any
   offset and length. `Sum` calls the declared `fips140.RecordApproved`, so
   these theorems rest on it being a no-op. `Write` after `Sum` and a second
-  `Sum` are tested, not proved.
+  `Sum` are tested, not proved;
+- AES-128, AES-192 and AES-256: from the known-answer harness's starting
+  state, `New(key)` for a key of 16, 24 or 32 bytes leaves a block whose
+  encryption schedule is FIPS 197's `KeyExpansion` and whose decryption
+  schedule is that of the Equivalent Inverse Cipher (`aesNew_ok`); then
+  `encryptBlock` and `EncryptBlockInternal` on a 16-byte block return FIPS
+  197's `Cipher` and `decryptBlock` its `InvCipher`, so decryption undoes
+  encryption (`aesEncrypt_ok`, `aesEncryptInternal_ok`, `aesDecrypt_ok`,
+  `aesNew_encrypt`, `aesNew_decrypt`, `aes_roundTrip`); any other key length
+  below 2^63 returns `KeySizeError(len)` (`aesNew_bad`); `BlockSize` is 16
+  (`aesBlockSize_ok`), all in GoFips140Lean/Gate/AesHarness.lean, against
+  GoFips140Lean/Spec/AES.lean, written from the standard and checked against
+  its appendices. On the way, the key expansion and both ciphers are proved
+  from any state, with the block and the slices anywhere in the heap, the
+  destination allowed to alias the source, and a slice shorter than 16
+  bytes stopping the call (Go's index panic) before anything is written.
+  The block cipher theorems need at least two rounds (every key size has
+  ten or more; Go's last round reads words a middle round sets). GCM, CBC
+  and CTR, and the public `Block.Encrypt` and `Block.Decrypt`, have no
+  theorem.
 
 The theorems are about functional correctness only; constant-time behaviour
 is out of scope. The other functions of the Phase 1 set are refused or
