@@ -1112,6 +1112,7 @@ THEOREMS=(
   "Go.Gate.Sha512Reset.size_eq"
   "Go.Gate.Sha512Reset.blockSize_eq"
   # SHA-384/512, any sequence of Write, Sum and Reset (Gate/Sha512Steps.lean)
+  "Go.Gate.Sha512Steps.stepsOK_witness"
   "Go.Gate.Sha512Steps.shaReset_of"
   "Go.Gate.Sha512Steps.step_write"
   "Go.Gate.Sha512Steps.step_sum"

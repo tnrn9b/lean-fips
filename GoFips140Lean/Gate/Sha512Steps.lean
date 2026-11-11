@@ -49,29 +49,43 @@ def StepsOK : Nat → List Go.Phase2.SHA512.Step → Prop
   | n, .sum :: ss => n < 2 ^ 61 ∧ StepsOK n ss
   | _, .reset :: ss => StepsOK 0 ss
 
+/-- `StepsOK` is decidable (a conjunction of comparisons of numbers), so that
+    concrete sequences can be checked by `#guard` and `decide`. -/
+instance decStepsOK : (n : Nat) → (ss : List Go.Phase2.SHA512.Step) → Decidable (StepsOK n ss)
+  | _, [] => isTrue trivial
+  | n, .write m :: ss =>
+    have := decStepsOK (n + m.length) ss
+    inferInstanceAs (Decidable (m.length ≤ 2 ^ 39 ∧ StepsOK (n + m.length) ss))
+  | n, .sum :: ss =>
+    have := decStepsOK n ss
+    inferInstanceAs (Decidable (n < 2 ^ 61 ∧ StepsOK n ss))
+  | _, .reset :: ss =>
+    have := decStepsOK 0 ss
+    inferInstanceAs (Decidable (StepsOK 0 ss))
+
 /-! ## Tests -/
 
-/-- The four variants. -/
-def variants : List Variant := [.sha384, .sha512, .sha512_224, .sha512_256]
+/-- The four variants (for the guards below only). -/
+def testVariants : List Variant := [.sha384, .sha512, .sha512_224, .sha512_256]
 
 -- Two sums in a row, nothing written.
-#guard variants.all fun v => shaRun v [.sum, .sum] == some (refSteps v.alg [] [.sum, .sum])
+#guard testVariants.all fun v => shaRun v [.sum, .sum] == some (refSteps v.alg [] [.sum, .sum])
 -- A write after a sum continues the message.
-#guard variants.all fun v => shaRun v [.write abc, .sum, .write abc, .sum]
+#guard testVariants.all fun v => shaRun v [.write abc, .sum, .write abc, .sum]
   == some (refSteps v.alg [] [.write abc, .sum, .write abc, .sum])
 -- Reset after a whole block (130 bytes: one block compressed, two buffered).
-#guard variants.all fun v => shaRun v [.write (pattern 0 130), .reset, .write abc, .sum]
+#guard testVariants.all fun v => shaRun v [.write (pattern 0 130), .reset, .write abc, .sum]
   == some (refSteps v.alg [] [.write (pattern 0 130), .reset, .write abc, .sum])
 -- Reset after a sum, a sum of the empty message, then a block and an empty write.
-#guard variants.all fun v =>
+#guard testVariants.all fun v =>
   shaRun v [.write (pattern 0 100), .sum, .reset, .sum, .write (pattern 0 128), .write [], .sum]
   == some (refSteps v.alg []
     [.write (pattern 0 100), .sum, .reset, .sum, .write (pattern 0 128), .write [], .sum])
 -- Reset on a fresh digest, twice.
-#guard variants.all fun v => shaRun v [.reset, .reset, .sum]
+#guard testVariants.all fun v => shaRun v [.reset, .reset, .sum]
   == some (refSteps v.alg [] [.reset, .reset, .sum])
 -- Two sums after more than a block, a reset, then 240 bytes.
-#guard variants.all fun v =>
+#guard testVariants.all fun v =>
   shaRun v [.write (pattern 0 129), .sum, .sum, .reset, .write (pattern 7 240), .sum]
   == some (refSteps v.alg [] [.write (pattern 0 129), .sum, .sum, .reset, .write (pattern 7 240), .sum])
 -- The values are the reference's, not just the harness's: by hand on one sequence.
@@ -84,6 +98,17 @@ def variants : List Variant := [.sha384, .sha512, .sha512_224, .sha512_256]
 #guard [Spec.SHA512.Alg.sha384, .sha512, .sha512_224, .sha512_256].all fun a =>
   refSteps a [] ([abc, pattern 3 200].map Go.Phase2.SHA512.Step.write ++ [.sum])
     == [Spec.SHA512.hash a ([abc, pattern 3 200].flatten)]
+
+-- `StepsOK` is not vacuous: it holds for a sequence with a write, a sum, a
+-- reset and another sum, so the theorems below apply to it.
+#guard decide (StepsOK 0 [.write abc, .sum, .reset, .sum])
+-- ... and it fails where it should: a sum at `2^61` bytes, but not after a reset.
+#guard !decide (StepsOK (2 ^ 61) [.sum])
+#guard decide (StepsOK (2 ^ 61) [.reset, .sum])
+
+/-- A concrete sequence within the bounds: `StepsOK` holds for a write, a
+    sum, a reset and a sum. -/
+theorem stepsOK_witness : StepsOK 0 [.write abc, .sum, .reset, .sum] := by decide
 
 /-! ## The steps -/
 
