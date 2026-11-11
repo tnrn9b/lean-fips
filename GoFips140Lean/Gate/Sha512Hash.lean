@@ -34,10 +34,12 @@
 -/
 import GoFips140Lean.Gate.Sha512Write
 import GoFips140Lean.Gate.Sha512Put
+import GoFips140Lean.Gate.Indicator
 
 namespace Go.Gate.Sha512Hash
 
 open Go Go.Compose Go.Phase2.SHA512 Go.Gate.Sha512Body Go.Gate.Sha512Kernel Go.Gate.Sha512Block
+  Go.Gate.Indicator
   Go.Gate.Sha512Write Go.Gate.Sha512Put Go.Gate.Sha512Deps
 
 /-- The FIPS 180-4 algorithm a harness variant computes. -/
@@ -794,27 +796,26 @@ theorem checkSum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd : Nat)
 
 -- `Sum` calls `fips140.RecordApproved`, which is DECLARED, not derived
 -- (Phase2/Indicator.lean: a no-op on the functional state, written by hand
--- from its documented behaviour). This lemma is the one place where that
--- declaration enters a proof: `recordApproved_eq`, `sum_eq` and every hash
--- theorem built on them rest on it. Its statement names the declared
--- function on purpose, and tools/check-axioms.sh lists the pair in
--- ALLOW_DECLARED_USE.
-#guard sameFn (sha512Prog.lookup "fips140.RecordApproved")
-  (some Go.Phase2.Indicator.recordApprovedFn)
+-- from its documented behaviour). The lookup is stated by value, so no
+-- statement names the declared definition. `recordApproved_eq` rests on it
+-- (through `indicatorNoop_of_lookup`); `sum_eq_of` takes the no-op as the
+-- hypothesis `IndicatorNoop` and does not; `sum_eq` and the hash theorems
+-- built on it discharge that hypothesis here. Tests/SHA512Indicator.lean
+-- pins which proofs use the declared body.
+#guard sameFn (sha512Prog.lookup "fips140.RecordApproved") (some { params := [], body := [] })
 kernel_rfl lookup_recordApproved :
-    sha512Prog.lookup "fips140.RecordApproved" = some Go.Phase2.Indicator.recordApprovedFn
+    sha512Prog.lookup "fips140.RecordApproved" = some { params := [], body := [] }
 
 #guard allDistinct (["d", "in"]) && addrShadowFree ["d", "in"] sumBody
 kernel_rfl sum_distinct : (allDistinct ["d", "in"] && addrShadowFree ["d", "in"] sumBody) = true
 
 /-- `fips140.RecordApproved()` changes nothing. This rests on the declared
     no-op `fips140.RecordApproved` (`lookup_recordApproved`), not on Go
-    source. -/
+    source; its proof, through `indicatorNoop_of_lookup`, is the one place
+    where the declared body is unfolded. -/
 theorem recordApproved_eq (n : Nat) (S : State) :
-    callWith sha512Prog (n + 1) "fips140.RecordApproved" [] S = .ok (none, S) := by
-  refine invoke_eq sha512Prog (callWith sha512Prog n) _ Go.Phase2.Indicator.recordApprovedFn [] S
-    { S with env := [], frames := S.frames ++ [S.env] } none [] lookup_recordApproved ?_ ?_ ?_ rfl
-  all_goals (unfold Go.Phase2.Indicator.recordApprovedFn; rfl)
+    callWith sha512Prog (n + 1) "fips140.RecordApproved" [] S = .ok (none, S) :=
+  indicatorNoop_of_lookup sha512Prog lookup_recordApproved n S
 
 theorem any_hasPtr_u8 : ∀ bs : List UInt8, (bs.map GoValue.u8).any GoValue.hasPtr = false
   | [] => rfl
@@ -877,11 +878,13 @@ def eS (cd cin N : Nat) : List (String × GoValue) :=
     follow from the last two; they are kept for callers that want them by
     name.)
 
-    This rests on the declared no-op `fips140.RecordApproved`, which `Sum`
-    calls first (`lookup_recordApproved`): the theorem says something about
-    Go only as far as that declaration matches Go's documented behaviour (it
-    sets only the per-goroutine FIPS service indicator). -/
-theorem sum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd cin : Nat)
+    `Sum` calls `fips140.RecordApproved` first. This form takes what that
+    call does as the hypothesis `hra : IndicatorNoop sha512Prog` (it returns
+    nothing and changes nothing modelled; Go's function sets only the
+    per-goroutine FIPS service indicator), so it does not rest on the
+    declared body. `sum_eq` discharges the hypothesis. -/
+theorem sum_eq_of (hra : IndicatorNoop sha512Prog) (m : Nat) (st : State)
+    (g : List (String × Nat)) (cd cin : Nat)
     (a : Spec.SHA512.Alg) (msg : List UInt8) (H : Spec.SHA512.Vars) (xs : List UInt8)
     (nx : Nat) (hfr : st.frames.length = 0)
     (hK : st.globals = ("_K", 0) :: g) (hK0 : nth? st.heap 0 = some kCell)
@@ -908,7 +911,7 @@ theorem sum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd cin : Nat)
   -- `fips140.RecordApproved()`
   have h1 : evalStmt (cSt st e0 st.heap) (.call "fips140.RecordApproved" []) calls fuel
       = .ok (cSt st e0 st.heap, .fallthrough) :=
-    call_eq _ _ _ _ [] none calls fuel rfl (recordApproved_eq (m + 4) _)
+    call_eq _ _ _ _ [] none calls fuel rfl (hra (m + 4) _)
   -- `d0 := new(Digest)`; `*d0 = *d`
   have h2 : evalStmt (cSt st e0 st.heap) (.define "d0" (.newObj digestT)) calls fuel
       = .ok (cSt st (eS cd cin N) (st.heap ++ [z]), .fallthrough) :=
@@ -1021,6 +1024,30 @@ theorem sum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd cin : Nat)
     (by simp [vs, readPath, List.lookup])]
   simp only [bytes, digestBytes_take]
   rfl
+
+/-- **`Sum` returns the FIPS 180-4 hash** (`sum_eq_of`, with the indicator
+    hypothesis discharged by `recordApproved_eq`). The statement is
+    `sum_eq_of`'s without `hra`.
+
+    This rests on the declared no-op `fips140.RecordApproved`, which `Sum`
+    calls first: the theorem says something about Go only as far as that
+    declaration matches Go's documented behaviour (it sets only the
+    per-goroutine FIPS service indicator). -/
+theorem sum_eq (m : Nat) (st : State) (g : List (String × Nat)) (cd cin : Nat)
+    (a : Spec.SHA512.Alg) (msg : List UInt8) (H : Spec.SHA512.Vars) (xs : List UInt8)
+    (nx : Nat) (hfr : st.frames.length = 0)
+    (hK : st.globals = ("_K", 0) :: g) (hK0 : nth? st.heap 0 = some kCell)
+    (hd : nth? st.heap cd = some (digestValue H xs nx msg.length a.size))
+    (hs : Streaming a msg H xs nx msg.length) (hm : msg.length < 2 ^ 61)
+    (hin : nth? st.heap cin = some (.arr [])) :
+    ∃ r st',
+      invoke sha512Prog (callWith sha512Prog (m + 5)) "Digest.Sum"
+          [.hptr cd [], .hslice cin [] 0 0 0] st = .ok (some r, st') ∧
+      sliceBytes? st' r = some (Spec.SHA512.hash a msg) ∧
+      nth? st'.heap cd = nth? st.heap cd ∧ nth? st'.heap 0 = nth? st.heap 0 ∧
+      st'.globals = st.globals ∧ st' = { st with heap := st'.heap } ∧
+      ∀ i, i < st.heap.length → nth? st'.heap i = nth? st.heap i :=
+  sum_eq_of (fun n S => recordApproved_eq n S) m st g cd cin a msg H xs nx hfr hK hK0 hd hs hm hin
 
 /-! ## The constructors
 
@@ -1174,7 +1201,7 @@ theorem steps_hash (a : Spec.SHA512.Alg) (pieces : List (List UInt8)) (g : List 
     Only one trailing `Sum` is covered: neither several sums nor a `Write`
     after `Sum` (which Go allows, `Sum` working on a copy). Through
     `sum_eq`, the theorem rests on the declared no-op
-    `fips140.RecordApproved` (`lookup_recordApproved`). Neither bound comes
+    `fips140.RecordApproved` (`recordApproved_eq`). Neither bound comes
     from FIPS 180-4: `2^39` is from the evaluator's default loop fuel
     (`defaultLoopFuel`, 2^32 blocks of 128 bytes per `Write`), and `2^61`
     from Go's `len <<= 3`, the message length in bits as a `uint64`. -/

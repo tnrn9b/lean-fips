@@ -27,10 +27,9 @@
 # and fails if any theorem's statement names one: a theorem about a declared
 # definition would look like evidence about the Go code and is not. The one
 # exception is a (theorem, declared constant) pair listed in
-# ALLOW_DECLARED_USE: a statement that deliberately exposes a declared body,
-# so that the theorems resting on it do so visibly and at one named place.
-# Each listed pair must still occur (a stale pair fails), and adding one has
-# to be a deliberate edit, as with ALLOW_NATIVE.
+# ALLOW_DECLARED_USE: a statement that deliberately exposes a declared body.
+# It is empty today. Each listed pair must still occur (a stale pair fails),
+# and adding one has to be a deliberate edit, as with ALLOW_NATIVE.
 #
 # TWO LISTS, TWO CHECK FILES, ONE VERDICT.
 #   THEOREMS       the library (`import GoFips140Lean`).
@@ -101,13 +100,15 @@ DECLARED_COUNT=2
 # (the theorem is gone, or no longer names the constant) fails as stale.
 # Adding a pair means letting a theorem expose a hand-written body, and must be
 # a deliberate change -- as with ALLOW_NATIVE.
-#   Go.Gate.Sha512Hash.lookup_recordApproved  the linked program's
-#     `fips140.RecordApproved` is the declared no-op. `Sum` calls it, so
-#     `sum_eq` (and the hash theorems built on it) rest on that declaration;
-#     this lemma is the one place where it enters their proofs.
-ALLOW_DECLARED_USE=(
-  "Go.Gate.Sha512Hash.lookup_recordApproved Go.Phase2.Indicator.recordApprovedFn"
-)
+# Empty: no statement names a declared definition. Theorems that rest on
+# `fips140.RecordApproved` carry it as the hypothesis
+# `Go.Gate.Indicator.IndicatorNoop` or discharge it through
+# `Go.Gate.Sha512Hash.recordApproved_eq`, whose proof is the one place where
+# the declared body is unfolded (the program's entry is stated by value in
+# `lookup_recordApproved`). The GATE-DECLARED-VIA list over-approximates
+# there; Tests/SHA512Indicator.lean pins which proofs use the declared body.
+# Adding a pair remains a deliberate change.
+ALLOW_DECLARED_USE=( )
 
 # The ONLY axioms any theorem footprint may contain. This is an ALLOWLIST, and
 # it is enforced positively in `scan_axioms`: every name in every
@@ -1013,6 +1014,8 @@ THEOREMS=(
   "Go.Gate.Sha512Write.write_distinct"
   "Go.Gate.Sha512Write.write_run"
   "Go.Gate.Sha512Write.write_streaming"
+  # The service indicator as a hypothesis (Gate/Indicator.lean).
+  "Go.Gate.Indicator.indicatorNoop_of_lookup"
   # SHA-384/512 checkSum and Sum (Gate/Sha512Hash.lean): the padding, the
   # digest bytes, checkSum and Sum as the FIPS 180-4 hash, the constructors.
   "Go.Gate.Sha512Hash.pad_arith"
@@ -1064,6 +1067,7 @@ THEOREMS=(
   "Go.Gate.Sha512Hash.varsBytes_length"
   "Go.Gate.Sha512Hash.digestBytes_length"
   "Go.Gate.Sha512Hash.digestBytes_take"
+  "Go.Gate.Sha512Hash.sum_eq_of"
   "Go.Gate.Sha512Hash.sum_eq"
   "Go.Gate.Sha512Hash.shaNew_sha384"
   "Go.Gate.Sha512Hash.shaNew_sha512"

@@ -186,9 +186,11 @@ Tests/PointVars.lean and Tests/NistecVars.lean.
 `fips140.RecordApproved` (`recordApprovedFn`, GoFips140Lean/Phase2/Indicator.lean:
 a no-op on the modelled state, since it sets only the runtime's
 per-goroutine service indicator, which nothing modelled reads). No theorem
-statement names either, except one listed in the gate's
-`ALLOW_DECLARED_USE`: `lookup_recordApproved`, the program's entry for
-`RecordApproved`, on which the SHA-384/512 `Sum` and hash theorems rest.
+statement names either, and the gate's `ALLOW_DECLARED_USE` is empty. The
+SHA-384/512 `Sum` calls `RecordApproved`: `sum_eq_of` takes its behaviour as
+the hypothesis `Go.Gate.Indicator.IndicatorNoop`, and `sum_eq`, `sha_hash` and
+its corollaries discharge it through `recordApproved_eq`, whose proof is the
+one place where the declared body is unfolded.
 
 | Function | Modelled | Spec theorem (what, and under which hypotheses) | KAT vectors |
 |---|---|---|---|
@@ -4133,18 +4135,23 @@ not reach through other definitions, so a wrapper `def` around a declared
 constant would hide it from the check.
 
 Today there are two declared definitions (`DECLARED_COUNT` 2; the second is
-`fips140.RecordApproved`'s `recordApprovedFn`), and one exception to the
-"names one" half. SHA-384/512's `Sum` calls `RecordApproved`, so the hash
-theorems inherently rest on the declared no-op; rather than hide that
-behind a statement written by value, the one theorem that names it,
-`Go.Gate.Sha512Hash.lookup_recordApproved` (the program's entry for the
-name is `recordApprovedFn`), is listed with the constant as a pair in
-`ALLOW_DECLARED_USE`. The check subtracts the listed pairs, fails on any
-unlisted pair as before, and fails on a listed pair that no statement
-contains any more (a stale entry). Both failures were seen on scratch
-copies of the script, one with the pair removed and one with an extra pair
-added. On success it prints `2 declared definition(s); no theorem
-STATEMENT names one except the 1 pair(s) in ALLOW_DECLARED_USE`.
+`fips140.RecordApproved`'s `recordApprovedFn`), and `ALLOW_DECLARED_USE` is
+empty: no statement names either. SHA-384/512's `Sum` calls `RecordApproved`,
+so the hash theorems rest on the declared no-op, but visibly: the program's
+entry is stated by value (`lookup_recordApproved`), `recordApproved_eq`
+unfolds it, `sum_eq_of` takes the no-op as the hypothesis `IndicatorNoop`,
+and `sum_eq` discharges that hypothesis through `recordApproved_eq`. The
+gate's `GATE-DECLARED-VIA` list over-approximates here (every theorem about
+`sha512Prog` reaches the program's entry, which contains the declared
+function), so it cannot tell `sum_eq_of` from `sum_eq`; Tests/SHA512Indicator.lean
+can: it walks each proof's used constants through theorems only and fails if
+`sum_eq_of` reaches `lookup_recordApproved`, `recordApproved_eq` or
+`indicatorNoop_of_lookup`, or if `sum_eq` does not reach `recordApproved_eq`.
+The check subtracts the listed pairs (none), fails on any unlisted pair, and
+fails on a listed pair that no statement contains any more (a stale entry);
+adding a pair remains a deliberate edit. On success it prints `2 declared
+definition(s); no theorem STATEMENT names one except the 0 pair(s) in
+ALLOW_DECLARED_USE`.
 
 ### A list is not a gate unless it is complete
 
@@ -8596,13 +8603,15 @@ guard or known answer changed.
   cannot reduce a lookup in a free list. On the real path the globals are
   always `[("_K", 0)]`.
 * **The declared `RecordApproved`.** `Sum` calls `fips140.RecordApproved`,
-  declared a no-op (GoFips140Lean/Phase2/Indicator.lean). Exactly one
-  theorem names the declared `recordApprovedFn` in its statement,
-  `lookup_recordApproved` (the program's entry for the name is it), and
-  that pair is listed in tools/check-axioms.sh's `ALLOW_DECLARED_USE`
-  ("Declared definitions are counted"). `recordApproved_eq`, `sum_eq`,
-  `steps_hash`, `sha_hash` and its corollaries rest on the declared no-op;
-  `sum_eq`'s docstring says so.
+  declared a no-op (GoFips140Lean/Phase2/Indicator.lean). No theorem
+  statement names the declared `recordApprovedFn`:
+  `lookup_recordApproved` states the program's entry by value, and
+  tools/check-axioms.sh's `ALLOW_DECLARED_USE` is empty ("Declared
+  definitions are counted"). `recordApproved_eq` rests on the declared
+  no-op; `sum_eq_of` takes it as the hypothesis `IndicatorNoop`; `sum_eq`,
+  `steps_hash`, `sha_hash` and its corollaries discharge it through
+  `recordApproved_eq` and rest on it, as their docstrings say.
+  Tests/SHA512Indicator.lean pins which proofs use the declared body.
 * **One trailing `Sum`.** Theorem 4 covers the constructor, the writes,
   then one `Sum`. `Write` after `Sum` and a second `Sum` are tested by the
   known answers, not proved.

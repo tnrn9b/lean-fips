@@ -165,9 +165,10 @@ marked `GOFIPS: declared` (hand-written from documented behaviour, not derived
 from Go; today `XORBytes.result` and `fips140.RecordApproved`, a no-op on the
 modelled state) against `DECLARED_COUNT`, and fails if any theorem's
 statement names one, except a theorem and constant listed as a pair in
-`ALLOW_DECLARED_USE` (today one: `lookup_recordApproved`, the SHA-384/512
-program's entry for `RecordApproved`); a listed pair that no statement
-contains any more fails too.
+`ALLOW_DECLARED_USE` (today empty: the SHA-384/512 theorems carry
+`RecordApproved` as the hypothesis `IndicatorNoop` or discharge it through
+`recordApproved_eq`); a listed pair that no statement contains any more fails
+too.
 
 `tools/gen-kat.sh` regenerates the known-answer vectors. It needs a go1.24.7
 toolchain with a writable GOROOT and refuses any other stdlib.

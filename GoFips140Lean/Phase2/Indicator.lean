@@ -20,11 +20,15 @@
 
   So `recordApprovedFn` is DECLARED, not derived: its body (none) is written
   by hand from that documented behaviour, it is counted in `DECLARED_COUNT`
-  in tools/check-axioms.sh, and exactly one theorem's statement names it:
-  `Go.Gate.Sha512Hash.lookup_recordApproved`, listed in that script's
-  `ALLOW_DECLARED_USE` (every other theorem naming it fails the gate). What it
-  leaves out is the indicator itself: nothing in this development says
-  whether a service was approved.
+  in tools/check-axioms.sh, and no theorem statement names it
+  (`ALLOW_DECLARED_USE` is empty; any theorem naming it fails the gate). What
+  rests on it: `Go.Gate.Indicator.indicatorNoop_of_lookup` unfolds it (a
+  program whose `fips140.RecordApproved` is the empty function satisfies
+  `IndicatorNoop`), `Go.Gate.Sha512Hash.recordApproved_eq` uses that, and the
+  SHA-384/512 theorems either take `IndicatorNoop` as a hypothesis or
+  discharge it through `recordApproved_eq`. What it leaves out is the
+  indicator itself: nothing in this development says whether a service was
+  approved.
 
   The signature is the pinned head, `func RecordApproved()`, parsed by the
   `go_sig` grammar; a caller sees it through `fips140Imports`, and a program
