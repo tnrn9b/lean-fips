@@ -811,8 +811,9 @@ kernel_rfl sum_distinct : (allDistinct ["d", "in"] && addrShadowFree ["d", "in"]
 
 /-- `fips140.RecordApproved()` changes nothing. This rests on the declared
     no-op `fips140.RecordApproved` (`lookup_recordApproved`), not on Go
-    source; its proof, through `indicatorNoop_of_lookup`, is the one place
-    where the declared body is unfolded. -/
+    source; `lookup_recordApproved` identifies the linked entry with the empty
+    function (kernel-checked), `indicatorNoop_of_lookup` runs it, and this
+    theorem joins them. -/
 theorem recordApproved_eq (n : Nat) (S : State) :
     callWith sha512Prog (n + 1) "fips140.RecordApproved" [] S = .ok (none, S) :=
   indicatorNoop_of_lookup sha512Prog lookup_recordApproved n S
@@ -881,8 +882,10 @@ def eS (cd cin N : Nat) : List (String × GoValue) :=
     `Sum` calls `fips140.RecordApproved` first. This form takes what that
     call does as the hypothesis `hra : IndicatorNoop sha512Prog` (it returns
     nothing and changes nothing modelled; Go's function sets only the
-    per-goroutine FIPS service indicator), so it does not rest on the
-    declared body. `sum_eq` discharges the hypothesis. -/
+    per-goroutine FIPS service indicator), so its proof does not use the
+    declared body. `sum_eq` discharges the hypothesis. The hypothesis is a
+    closed true proposition about `sha512Prog`, so this form is not a theorem
+    about any other indicator implementation. -/
 theorem sum_eq_of (hra : IndicatorNoop sha512Prog) (m : Nat) (st : State)
     (g : List (String × Nat)) (cd cin : Nat)
     (a : Spec.SHA512.Alg) (msg : List UInt8) (H : Spec.SHA512.Vars) (xs : List UInt8)
@@ -1199,7 +1202,8 @@ theorem steps_hash (a : Spec.SHA512.Alg) (pieces : List (List UInt8)) (g : List 
     bytes.
 
     Only one trailing `Sum` is covered: neither several sums nor a `Write`
-    after `Sum` (which Go allows, `Sum` working on a copy). Through
+    after `Sum` (which Go allows, `Sum` working on a copy); see `sha_steps`,
+    Gate/Sha512Steps.lean, for any sequence. Through
     `sum_eq`, the theorem rests on the declared no-op
     `fips140.RecordApproved` (`recordApproved_eq`). Neither bound comes
     from FIPS 180-4: `2^39` is from the evaluator's default loop fuel

@@ -363,7 +363,8 @@ for name in "${SEL[@]}"; do
     # boundary; the known answers cover every length 0 to 300.
     checksum-boundary) TESTS=(Tests/SHA512KAT.lean);;
     # The constructors call Reset on a zero digest, so only the reset
-    # vectors of the known answers see Reset's effect.
+    # vectors of the known answers see Reset's effect (SHA512Prog.lean's two
+    # Reset guards would too, but are not run for these two bugs).
     reset-nx|reset-len) TESTS=(Tests/SHA512KAT.lean);;
   esac
   case "$name" in

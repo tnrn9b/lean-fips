@@ -102,13 +102,14 @@ def testVariants : List Variant := [.sha384, .sha512, .sha512_224, .sha512_256]
 -- `StepsOK` is not vacuous: it holds for a sequence with a write, a sum, a
 -- reset and another sum, so the theorems below apply to it.
 #guard decide (StepsOK 0 [.write abc, .sum, .reset, .sum])
--- ... and it fails where it should: a sum at `2^61` bytes, but not after a reset.
-#guard !decide (StepsOK (2 ^ 61) [.sum])
-#guard decide (StepsOK (2 ^ 61) [.reset, .sum])
 
 /-- A concrete sequence within the bounds: `StepsOK` holds for a write, a
     sum, a reset and a sum. -/
 theorem stepsOK_witness : StepsOK 0 [.write abc, .sum, .reset, .sum] := by decide
+
+-- ... and it fails where it should: a sum at `2^61` bytes, but not after a reset.
+#guard !decide (StepsOK (2 ^ 61) [.sum])
+#guard decide (StepsOK (2 ^ 61) [.reset, .sum])
 
 /-! ## The steps -/
 

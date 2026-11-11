@@ -19,7 +19,7 @@
 
 **Spec:** docs/design/specs/2026-11-04-phase2-sha512-design.md, section "Completion: the five open items" (C1–C5), read with "Plan 2 status and amendments". Where this plan departs from it, "Pre-flight amendments" says so; Task 7 writes the status into the spec.
 
-**Commands.** Every step runs from the worktree root `/Users/thomasreynolds/go-fips140-lean/.work/worktrees/sha512-finish` (branch feat/sha512-finish). `W` is `/Users/thomasreynolds/go-fips140-lean/.work/sdd/2026-11-11-phase2-sha512-finish`. "build `M`" means `/tmp/wd.sh /tmp/<name>.log zsh -c 'cd /Users/thomasreynolds/go-fips140-lean/.work/worktrees/sha512-finish && lake build <M>'`, and "passes" means the log ends in `EXIT 0` with no `error` line and no `declaration uses 'sorry'`; a step that must fail says what the log must show. If `/tmp/wd.sh` is missing, restore it with `cp /Users/thomasreynolds/go-fips140-lean/.work/wd.sh /tmp/wd.sh && chmod +x /tmp/wd.sh`. A check's time and peak are read from `/usr/bin/time -l lake env lean -M 6000 <file>` of a scratch copy under `$W/scratch/` (never in the repository) that imports the same modules. Until Task 2 has warmed the worktree, the first build of a module builds everything it imports (about 5 minutes for the SHA-512 chain).
+**Commands.** Every step runs from the worktree root `<worktree>` (branch feat/sha512-finish). `W` is `<workspace>`. "build `M`" means `/tmp/wd.sh /tmp/<name>.log zsh -c 'cd <worktree> && lake build <M>'`, and "passes" means the log ends in `EXIT 0` with no `error` line and no `declaration uses 'sorry'`; a step that must fail says what the log must show. If `/tmp/wd.sh` is missing, restore it with `cp <main repository>/.work/wd.sh /tmp/wd.sh && chmod +x /tmp/wd.sh`. A check's time and peak are read from `/usr/bin/time -l lake env lean -M 6000 <file>` of a scratch copy under `$W/scratch/` (never in the repository) that imports the same modules. Until Task 2 has warmed the worktree, the first build of a module builds everything it imports (about 5 minutes for the SHA-512 chain).
 
 ## Global Constraints
 
@@ -65,8 +65,6 @@ Applied after a pre-flight scan of the plan against the code ($W/preflight.md); 
 
 ### Task 1: Neutral wording in tracked files; three trusted files re-pinned (C3)
 
-**Work:** mechanical, but every rewording must keep its meaning and touch no code.
-
 **Files:**
 - Modify (comments and docstrings only): `GoFips140Lean/Go/Value.lean` (line 7), `GoFips140Lean/Go/Semantics.lean` (1802, 2380), `GoFips140Lean/Go/Analysis.lean` (199) — the three trusted files; `GoFips140Lean/Go/Grammar.lean` (44, 206), `GoFips140Lean/Go/Loop.lean` (21), `GoFips140Lean/Go/StmtBuilders.lean` (79), `GoFips140Lean/Fips140/SubtleDerived.lean` (11, 54, 1378, 1404, 1661), `Tests/Aliasing.lean` (40, 48, 276), `Tests/Derived.lean` (11, 18, 129), `Tests/InductiveTarget.lean` (11, 19), `Tests/Loop.lean` (165), `Tests/Rejection.lean` (72), `Tests/SemanticsExpr.lean` (7), `Tests/SemanticsStmt.lean` (18, 713), `tools/check-axioms.sh` (comment lines 47, 239, 272, 3321, 3324; and `TRUSTED_SHA256` with three history lines), `NOTES.md` (29 lines: 597, 659, 1159, 1345, 1456, 1548, 1569, 1577, 1666, 1833, 1862, 2342, 3273, 3276, 3417, 3425, 3457, 3477, 3561, 3604, 3666, 3676, 3782, 3897, 4120, 4192, 4522, 8243, 8255), `README.md` (140). Line numbers are at 3fec4b8; re-run the search of Step 1 for the current ones.
 
@@ -75,15 +73,13 @@ Applied after a pre-flight scan of the plan against the code ($W/preflight.md); 
 - Produces: a tree in which the search of Step 1 finds nothing; `TRUSTED_SHA256` entries for `Value.lean`, `Semantics.lean` and `Analysis.lean` equal to the new files' sha256, each with a history line dated 2026-11-11 reading "comment only: wording about how the work was organised replaced by what it means; no code, statement or message changed. Before that:" placed first under that file's existing history lines. The commit this task makes is the commit Task 2 measures.
 
 - [ ] **Step 1 (test, red):** run the search and save its output:
-  `git ls-files | grep -v '^docs/design/' | xargs grep -n -i -E '\bplans?\b|\bplanned\b|\btasks?\b|code review|\breview(er|ed|s)?\b|\bagents?\b|\bassistants?\b|<tool names>|\bLLM\b' > $W/task1-before.txt; git ls-files | grep -v '^docs/design/' | xargs grep -n -E '\bAI\b' >> $W/task1-before.txt; wc -l $W/task1-before.txt`. Expected: 61 lines (the files listed above). If the count differs, work from the file, not from this list.
+  `git ls-files | grep -v '^docs/design/' | xargs grep -n -i -E '\bplans?\b|\bplanned\b|\btasks?\b|code review|\breview(er|ed|s)?\b|\bagents?\b|\bassistants?\b|<tool names>|\bLLM\b' > $W/task1-before.txt; git ls-files | grep -v '^docs/design/' | xargs grep -n -E '\bAI\b' >> $W/task1-before.txt; wc -l $W/task1-before.txt`. (`<tool names>` stands for further names, kept in the workspace, not here.) Expected: 61 lines (the files listed above). If the count differs, work from the file, not from this list.
 - [ ] **Step 2 (implement):** reword each hit in place so that it says what it means without the word: "the plan" → "the design" (or the design document's name when one is meant, e.g. "the Phase 1 design"); "the task", "this task" → "this change", "this work", "this check" as the sentence needs; "a later task" → "a later change"; "Tasks 8 and 9" → what those changes did ("the grammar's later statement forms"); "the task report" → "the measurement record"; "eleven tasks" → "eleven changes"; "re-planned" → "reconsidered"; "planned" → "intended"; "the plan was approved with it" → "the design includes it". Keep every sentence's claim. Change only comment lines, docstrings and Markdown prose: never a string compared by `#guard`/`#guard_msgs`, a refusal message, an identifier or code. If a hit is inside such a string, leave it, and list it in the task report. `Go/Value.lean:7` becomes "…observable (two slices over one backing array see each other's writes); see `Store` below and NOTES.md, \"Aliasing is stated over the store model because it cannot be stated over `Array`\"."
 - [ ] **Step 3 (re-pin):** for each of the three trusted files, compute `shasum -a 256 <file>`, replace its line in `TRUSTED_SHA256`, and add its history line as described under Produces, in the style of the neighbouring lines (two-space indentation after `#`, the file name padded to the column the others use, the first eight hex digits followed by `...`). Check all eight: `awk '/^TRUSTED_SHA256=\(/{f=1;next} f&&/^\)/{f=0} f{gsub(/"/,"");print}' tools/check-axioms.sh | while read sha path; do [ "$(shasum -a 256 "$path" | cut -d' ' -f1)" = "$sha" ] && echo "OK $path" || echo "BAD $path"; done` prints eight `OK`.
-- [ ] **Step 4 (run):** re-run Step 1's search: no output. `git diff -U0 -- '*.lean'` shows only lines inside `/- … -/`, `/-- … -/`, `/-! … -/` or after `--`; read every hunk. The worktree has no `.lake`: first `mkdir -p .lake && cp -R /Users/thomasreynolds/go-fips140-lean/.lake/packages .lake/` (so lake does not fetch Qq from the network). Build, one at a time: `GoFips140Lean.Go.Value`, `GoFips140Lean.Go.Semantics`, `GoFips140Lean.Go.Analysis`, `GoFips140Lean.Go.Loop`, `GoFips140Lean.Go.StmtBuilders`, `GoFips140Lean.Go.Grammar`, `GoFips140Lean.Fips140.SubtleDerived`; each passes (the worktree has no build yet, so the first pulls in their imports). The `Tests` files are built in Task 7. `bash -n tools/check-axioms.sh` passes.
+- [ ] **Step 4 (run):** re-run Step 1's search: no output. `git diff -U0 -- '*.lean'` shows only lines inside `/- … -/`, `/-- … -/`, `/-! … -/` or after `--`; read every hunk. The worktree has no `.lake`: first `mkdir -p .lake && cp -R <main repository>/.lake/packages .lake/` (so lake does not fetch Qq from the network). Build, one at a time: `GoFips140Lean.Go.Value`, `GoFips140Lean.Go.Semantics`, `GoFips140Lean.Go.Analysis`, `GoFips140Lean.Go.Loop`, `GoFips140Lean.Go.StmtBuilders`, `GoFips140Lean.Go.Grammar`, `GoFips140Lean.Fips140.SubtleDerived`; each passes (the worktree has no build yet, so the first pulls in their imports). The `Tests` files are built in Task 7. `bash -n tools/check-axioms.sh` passes.
 - [ ] **Step 5 (commit):** `git add -A && git commit -m "Comments and notes: neutral wording; Value, Semantics and Analysis re-pinned (comments only)"`. Record the commit hash in the task report: Task 2 measures this commit.
 
 ### Task 2: The library from a cold cache, measured locally; the worktree warmed (C4)
-
-**Work:** operational; the arithmetic and the decision rule are given.
 
 **Files:**
 - Modify: `NOTES.md` ("Build time" section: a new paragraph after the P-521 split table, and one sentence after "The first CI run after this change must confirm that \"Build the library\" still fits its 15 minutes on a cold cache."); `.github/workflows/lean_action_ci.yml` only if the decision rule of Step 4 fires.
@@ -93,7 +89,7 @@ Applied after a pre-flight scan of the plan against the code ($W/preflight.md); 
 - Consumes: Task 1's commit (its hash from Task 1's report); `tools/build-heavy.sh` (`SERIAL_BUILD=1` mode, unchanged); the main repository's `.lake/packages` (read only).
 - Produces: in NOTES.md the measured `L` (wall time of the library step from a cold cache, serial), `C` (longest import chain), the ten slowest modules, the peak, the runner estimate `R = 2 × max(C, L/4)` with its assumption, and the decision; a worktree whose `.lake/build` holds the full library built at Task 1's commit.
 
-- [ ] **Step 1 (prepare):** `rm -rf $W/scratch/cold && git clone -q --no-hardlinks /Users/thomasreynolds/go-fips140-lean/.work/worktrees/sha512-finish $W/scratch/cold`; check `git -C $W/scratch/cold log -1 --format=%H` is Task 1's commit; `mkdir -p $W/scratch/cold/.lake && cp -R /Users/thomasreynolds/go-fips140-lean/.lake/packages $W/scratch/cold/.lake/`; check `$W/scratch/cold/.lake/build` does not exist.
+- [ ] **Step 1 (prepare):** `rm -rf $W/scratch/cold && git clone -q --no-hardlinks <worktree> $W/scratch/cold`; check `git -C $W/scratch/cold log -1 --format=%H` is Task 1's commit; `mkdir -p $W/scratch/cold/.lake && cp -R <main repository>/.lake/packages $W/scratch/cold/.lake/`; check `$W/scratch/cold/.lake/build` does not exist.
 - [ ] **Step 2 (run):** the library step as CI runs it (`tools/build-heavy.sh lib`, then `lake build`), serial so that each `lean` runs alone: `WD_SECS=3600 nohup /tmp/wd.sh $W/cold-lib.log zsh -c 'cd $W/scratch/cold && export SERIAL_BUILD=1 && date +%s && /usr/bin/time -l tools/build-heavy.sh lib && date +%s && /usr/bin/time -l lake build && date +%s' > /dev/null 2>&1 &` (write `$W` out in full inside the quotes). Poll the log every few minutes by reading its tail; do not start another Lean job meanwhile. Expected: `EXIT 0`; the final `lake build` builds nothing (no `Built` line after the second timestamp). If the watchdog kills it, record where and stop: report.
 - [ ] **Step 3 (compute):** write `$W/cold-times.py` (python3): read every `Built <module> (<t>)` line of the log (`<t>` as lake prints it: `2.1s`, `177s`, or with minutes, `1m 5s`), sum them; read the import graph with the same rule as build-heavy.sh's `module_order` (each module's `import` lines naming a file of the clone) and compute `C`, the largest sum of module times along an import chain; print `L` (last timestamp minus first), the sum of module times, `C` with its chain, the ten slowest modules and the two `maximum resident set size` figures. Save the output as `$W/cold-result.md`.
 - [ ] **Step 4 (decide):** `R = 2 × max(C, L / 4)` (four jobs on the runner, each core half as fast as the Mac's: an assumption, NOTES has no figure for the runner). If `R ≤ 20 min`, CI is left as it is. If `R > 20 min`, edit `.github/workflows/lean_action_ci.yml`: the "Build the library" step's `timeout-minutes` to the smallest multiple of 5 at least `1.5 × R` (in minutes), the job's `timeout-minutes` (75) raised by the same amount, and the comment above the step updated with the figures and a pointer to NOTES. Nothing is pushed.
@@ -102,8 +98,6 @@ Applied after a pre-flight scan of the plan against the code ($W/preflight.md); 
 - [ ] **Step 7 (commit):** `git add NOTES.md .github/workflows/lean_action_ci.yml && git commit -m "Build time: the library from a cold cache, measured locally"` (the workflow file only if Step 4 changed it).
 
 ### Task 3: The indicator as a hypothesis; `ALLOW_DECLARED_USE` emptied (C1)
-
-**Work:** small proofs; one MetaM walk modelled on the gate's closure.
 
 **Files:**
 - Create: `GoFips140Lean/Gate/Indicator.lean`, `Tests/SHA512Indicator.lean`
@@ -130,8 +124,6 @@ Applied after a pre-flight scan of the plan against the code ($W/preflight.md); 
 
 ### Task 4: `Reset`, `Size` and `BlockSize` from any state (C2, theorems 1 and 2)
 
-**Work:** statement-lemma proofs over a symbolic state; the shapes are measured, the composition is not.
-
 **Files:**
 - Create: `GoFips140Lean/Gate/Sha512Reset.lean`
 - Modify: `GoFips140Lean.lean` (import), `tools/check-axioms.sh` (`THEOREMS`)
@@ -157,8 +149,6 @@ Applied after a pre-flight scan of the plan against the code ($W/preflight.md); 
 
 ### Task 5: `Reset` in the harness and the known answers; `Sum(nil)` pinned; nil refused by name (C2 harness, C5)
 
-**Work:** Go generator, Lean harness and test data, the planted-bug script; no proofs.
-
 **Files:**
 - Modify: `GoFips140Lean/Phase2/SHA512Prog.lean` (`Step.reset`, `shaReset`, `runSteps`, the header comment's list of harness functions, two guards), `tools/kat/sha512/main.go` (a `reset` op, the reset sequences emitted as `resetVectors`, every vector run three ways for `Sum(nil)`), `tools/gen-sha512-kat.sh` (header comment: the reset vectors and the three-way check; the count message names both lists), `Tests/SHA512KAT.lean` (the generated block, regenerated; `Op.step`'s `reset` case; guards for `resetVectors`; the `Sum(nil)` stand-in guards; header comment), `Tests/SHA512Spec.lean` (`opBytes`/`replay`'s `reset` case; guards for `resetVectors`; header comment), `Tests/Rejection.lean` (a guard for each source of a nil slice that lowering refuses and no guard pins yet), `Tests/SemanticsStmt.lean` (the same for one the evaluator refuses), `tools/sha512-mutations.sh` (bugs `reset-nx` and `reset-len`), `NOTES.md` (in "The SHA-384/512 hashing path, translated and run": the "Known answers" paragraph, the nil paragraph ending "**Nil slices are not modelled**…", and "The planted bugs for SHA-384/512").
 
@@ -178,8 +168,6 @@ Applied after a pre-flight scan of the plan against the code ($W/preflight.md); 
 - [ ] **Step 7 (commit):** `git commit -m "SHA-384/512 harness: Reset as a step, 48 known answers with Reset, Sum(nil) checked against Sum of an empty slice, nil slices refused by name"`.
 
 ### Task 6: Every sequence of `Write`, `Sum` and `Reset` (C2, theorems 3 to 5)
-
-**Work:** the induction over the harness, with three cases and the state invariant.
 
 **Files:**
 - Create: `GoFips140Lean/Gate/Sha512Steps.lean`
@@ -205,8 +193,6 @@ Applied after a pre-flight scan of the plan against the code ($W/preflight.md); 
 
 ### Task 7: Documentation, the spec's status, and the full gate
 
-**Work:** documentation and running the gate.
-
 **Files:**
 - Modify: `NOTES.md` (a new section "SHA-384/512: any sequence of Write, Sum and Reset" after "SHA-384/512 proved against FIPS 180-4"; in that earlier section, the bullets "**One trailing `Sum`.**" and "What this does not cover"; the summary paragraph beginning "Not proved:" near the top; the bullet "**SHA-384/512 is proved under stated hypotheses, for one use of the digest.**"), `README.md` (the SHA-384/512 status paragraph and list entry), `docs/design/specs/2026-11-04-phase2-sha512-design.md` (a subsection "Completion status" at the end of "Completion: the five open items": what was delivered for C1–C5, every departure from the section, and the pre-flight amendments that changed it), `tools/check-axioms.sh` only if the gate finds a list out of date.
 
@@ -222,5 +208,5 @@ Applied after a pre-flight scan of the plan against the code ($W/preflight.md); 
   4. `tools/fips-inventory/run.sh ~/sdk/go1.24.7` then `cmp tools/fips-inventory/out/phase1-set.tsv tools/phase1-set.tsv`; `tools/oracle-check.sh bodies ~/sdk/go1.24.7`, `mutation-bodies ~/sdk/go1.24.7`, `asts`, `mutation-asts`, and `PRINT_ASTS_MUTATE_FN=nistec/fiat.p256Mul tools/oracle-check.sh mutation-asts`: each passes (with `PATH` putting `~/sdk/go1.24.7/bin` first and `GOTOOLCHAIN=local`, as these scripts expect a go1.24.7 `go`).
   5. Every `Tests` module built by name, one at a time (`ls Tests/*.lean`, the heavy ones of tools/build-heavy.sh's `HEAVY_TESTS` included), then `lake test`: pass.
   6. `WD_SECS=5400 /tmp/wd.sh /tmp/gate7-mut.log zsh -c 'cd … && tools/sha512-mutations.sh'`: the unchanged copy passes and all eleven bugs are caught, exit 0. The other mutation scripts are not re-run: nothing they test changed except comments (Task 1), which the builds above re-check.
-  7. Hygiene: Task 1's search over the tracked files outside docs/design finds nothing; `git log --format='%H%n%B' 3fec4b8..HEAD` shows no trailer line (`^[A-Za-z-]+: ` at a message's end, `Co-Authored-By`, session links) and none of the searched words; `git diff 3fec4b8..HEAD -- docs/design/specs | grep '^+' | grep 'Task [0-9]'` finds nothing (this plan file is the one place in docs/design where task numbers are written).
+  7. Hygiene: Task 1's search over the tracked files outside docs/design finds nothing; `git log --format='%H%n%B' 3fec4b8..HEAD` shows no trailer line (`^[A-Za-z-]+: ` at a message's end) and none of the searched words; `git diff 3fec4b8..HEAD -- docs/design/specs | grep '^+' | grep 'Task [0-9]'` finds nothing (this plan file is the one place in docs/design where task numbers are written).
 - [ ] **Step 3 (commit):** `git commit -m "SHA-384/512 completed: NOTES, README and spec status"`.

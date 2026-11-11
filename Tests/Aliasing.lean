@@ -37,7 +37,7 @@
   address-of and `||` all have no constructor, and the normalizer refuses the
   body outright over its `// arch-specific` comment. All four were measured;
   the assessment is in `SubtleDerived.lean`'s `XORBytes` section and the
-  measurements with their exact error text are in the measurement record. So what this
+  measurements with their exact error text were recorded at the time and are not kept here. So what this
   file can run is `XORBytes.Pre` — the documented "overlap exactly or not at
   all" rule as a decidable predicate — and NOT a parse of the Go body panicking.
 

@@ -189,8 +189,8 @@ per-goroutine service indicator, which nothing modelled reads). No theorem
 statement names either, and the gate's `ALLOW_DECLARED_USE` is empty. The
 SHA-384/512 `Sum` calls `RecordApproved`: `sum_eq_of` takes its behaviour as
 the hypothesis `Go.Gate.Indicator.IndicatorNoop`, and `sum_eq`, `sha_hash` and
-its corollaries discharge it through `recordApproved_eq`, whose proof is the
-one place where the declared body is unfolded.
+its corollaries discharge it through `recordApproved_eq`. No theorem names the declared
+body `recordApprovedFn`: `lookup_recordApproved` identifies the linked entry with the empty function (kernel-checked), `indicatorNoop_of_lookup` runs the empty function, and `recordApproved_eq` joins them.
 
 | Function | Modelled | Spec theorem (what, and under which hypotheses) | KAT vectors |
 |---|---|---|---|
@@ -1273,15 +1273,32 @@ Phase1.NistecFiatSrc 184 s, Gate.P521MulRows 106 s, Gate.P521BodySplit 97 s,
 Gate.P384Eval 87 s, Gate.P224Any 79 s, Gate.P256Any 75 s, Gate.AesBody 67 s,
 Phase1.AesSrc 64 s and Gate.P521Any 57 s. The peak (`/usr/bin/time -l`,
 maximum resident set size of the build-heavy step) is 6.40 GB; the final
-`lake build` peaked at 0.07 GB. The runner estimate is
-`R = 2 × max(C, L / 4)` = 2 × max(561 s, 479 s) = 1122 s (18 min 42 s). The
-factor 2 is an assumption (four jobs on the runner, each core half as fast as
-the Mac's); nothing here measures the runner. The serial `L` (31 min 56 s) is above
-the step's 25 minutes, which the runner is expected to meet by building four
-modules at a time; `R` is above the 15-minute budget of the Phase 1 design
-and below the step's 25 minutes. Decision: `R` is at most
-20 minutes, so the workflow is left as it is. The runner itself remains
-untimed: timing it needs a push, which is the user's to make.
+`lake build` peaked at 0.07 GB. The three modules added since that commit
+(Gate.Indicator, Gate.Sha512Reset, Gate.Sha512Steps) take about 10 s together.
+
+The runner estimate. CI's step is not one parallel build: `tools/build-heavy.sh lib`
+builds `Phase1.NistecFiatSrc`, `Gate.P384Eval` and `Gate.P384Any` one after
+another, each `lake build M` building only M's own imports, and only then does
+`lake build` build the rest, the P-521 chain included. The longest import
+chain of each phase is a floor on its time with any number of cores, and the
+floors add. From the module times in the cold log and the import graph:
+
+| phase of CI's step | modules built | critical path | work |
+|---|---|---|---|
+| `lake build Phase1.NistecFiatSrc` | 24 | 203 s | 234 s |
+| `lake build Gate.P384Eval` | 11 | 95 s | 104 s |
+| `lake build Gate.P384Any` (NistecSrc, NistecProg, P384Any) | 9 | 246 s | 264 s |
+| `lake build`, the rest (the P-521 chain to GoFips140Lean) | 107 | 362 s | 1313 s |
+| sum | 151 | 907 s (15.1 min) | 1915 s |
+
+So the schedule floor is `C'` = 907 s, not 561 s, and the estimate is
+`R = 2 × max(C', L / 4)` = 2 × max(907 s, 479 s) = 1814 s (30.2 min). The
+factor 2 is an assumption (the runner's cores taken as half as fast as the
+Mac's); nothing here measures the runner. `R` is above the 20-minute rule
+(80% of the step's former 25 minutes), so the workflow changes: the "Build the
+library" step's `timeout-minutes` is 50 (the smallest multiple of 5 at least
+1.5 × 30.2 = 45.3) and the job's is 100 (it was 75, raised by the same 25).
+The runner remains untimed: timing it needs a push, which has not been made.
 
 **How the per-function table was measured.** For each generated module
 (`GoFips140Lean/Phase1/*Src.lean` and `Fips140/SubtleSrc.lean`), a copy was
@@ -1377,7 +1394,7 @@ manifest function uses:
 | trailing comma in a call, `a ","` | gofmt writes it in every multi-line call; fixtures `callTrailingComma`, `callMultiLine` |
 | `[N]T{…}`, `[N]T{}` and the elided `{…}`, `{}` | The design's composite-literal list (`[N]T`, nested literals with elided inner types); the composite spike's own probes (`[4]uint64{0x1, …}`) and aliasing use them; nine fixtures |
 | `if c { panic("…") }` | Used only by `ConstantTimeCopy`, the Phase 0 derivation outside the set; its `Ast` and theorems depend on it |
-| the multi-statement `for` body (`blockBody`) | No manifest function's loop has more than one statement; kept because the design includes it and the design includes it; eight fixtures |
+| the multi-statement `for` body (`blockBody`) | No manifest function's loop has more than one statement; kept because the design includes it; eight fixtures |
 
 `[N]T` as a type was used once (`(*[4]uint64)(…)` in
 `edwards25519.Scalar.Equal`). Every other rule (both call forms, the
@@ -3697,8 +3714,8 @@ included a false claim about the embedded loops, and both are now corrected.
 
 ### Three near-misses that do NOT close, so the statement is load-bearing
 
-Checked by construction, not asserted (the probes are in `Tests/Loop.lean` and
-the measurement record):
+Checked by construction, not asserted (the probes are in `Tests/Loop.lean`; the
+rest were recorded at the time and are not kept here):
 
 | wrong version | what goes wrong |
 |---|---|
@@ -3814,7 +3831,7 @@ hpure : ∀ k s, loopStep i body k s = .ok (f k s, .fallthrough)
 ```
 
 quantified over **all** states. Three places — the theorem's own section header,
-this file, and the measurement record — claimed it was "stated for the return-free,
+this file, and a measurement note that is not kept here — claimed it was "stated for the return-free,
 panic-free bodies where it actually holds, which is what both embedded loop
 bodies are".
 
@@ -8387,7 +8404,9 @@ is a failing `#guard`. The unchanged copy passes all of them first.
   `d.nx = 0` (it forgets the buffered count), carried through the same
   normalizer into Sha512Src.lean (the line occurs one time fewer there).
   The constructors call `Reset` on a zero digest, so the 1428 old vectors
-  cannot see it; only Tests/SHA512KAT.lean is run for it, and exactly one
+  cannot see it; only Tests/SHA512KAT.lean is run for it (SHA512Prog.lean's two
+  `Reset` guards also fail on it, by reading Go's `checkSum`, but the script does
+  not run that file for it), and exactly one
   of its guards fails, `failures resetVectors = []`, none of the 23
   `failures vectorsNN`.
 * `reset-len`: the same with `d.len = 0` (`Reset` forgets the length),
@@ -8477,7 +8496,7 @@ guard or known answer changed.
   length 0 to 300, and the §5.3.6 generation of the SHA-512/t initial
   values (a computation through K, the SHA-512 initial value and the
   compression, so it pins them independently of the examples).
-  Tests/SHA512Spec.lean checks it against all 1428 go1.24.7
+  Tests/SHA512Spec.lean checks it against all 1476 go1.24.7
   known answers, used as a check only.
 * **Theorem 1, one block** (`blockGeneric_one`, Gate/Sha512Block.lean):
   for any state whose globals are `("_K", 0) :: g` with `_K`'s table in
@@ -8771,7 +8790,7 @@ with its guards deleted); no proof module is elaborated for them.
 so `checksum-boundary` plants the boundary that `padT_bounds` pins, on the
 Go side. SHA512Prog.lean's guards hash only "abc", which it does not
 reach, so only the known answers are run for it: 19 of their 32 guards
-fail (19 of 32 at the last count), the boundary set (single writes of 111,
+fail, the boundary set (single writes of 111,
 112, 127, 128, 239, 240, 255 and 256 bytes) among them. The four earlier bugs are caught as
 before. Peaks: the reference 0.43 GB, Tests/SHA512Spec 1.37 GB, the known
 answers 1.48 GB, the rebuilt Sha512Src 1.73 GB. The full run of all nine
@@ -8860,8 +8879,8 @@ answer changed.
   stores per branch are one instance of `storesH_run` (any list of stores
   `d.h[k] = uint64(w)` by induction on the list), the two zero stores are
   `store_field_eq`, and the `if` chain on `d.size` takes the branch of the
-  size (`chain_run`). The nine pins (`sizeBody`, `blockSizeBody`, `digestSizeFn_eq`,
-  `lookup_size`, …) are `kernel_rfl`s, each after a `#guard` of the same claim.
+  size (`chain_run`). The seven pins (`digestSizeFn_eq`, `digestBlockSizeFn_eq`,
+  `lookup_size`, `lookup_blockSize` and the three `_distinct`) are `kernel_rfl`s, each after a `#guard` of the same claim.
 * **The reference for a sequence** (Gate/Sha512Steps.lean): `refSteps a pre
   steps` is what Go's `hash.Hash` contract says a sequence returns: `Write`
   appends to the message; `Sum` returns the hash of the message and, in the
@@ -8930,7 +8949,12 @@ constants through theorems only and fails if `sum_eq_of`, `steps_ref` or
 `sha_steps_of` reaches `lookup_recordApproved`, `recordApproved_eq`,
 `indicatorNoop_of_lookup` or `recordApprovedFn`, and fails unless `sum_eq`
 and `sha_steps` reach `recordApproved_eq`, so the walk is shown able to find
-what it looks for. A walk that runs out of fuel is an error and not a pass
+what it looks for. The `_of` forms are still about `sha512Prog`, whose entry is the
+declared one, and `IndicatorNoop sha512Prog` is a closed true proposition, so they
+are logically equivalent to the discharged forms: what they give is a proof that
+does not use the entry, not a theorem about any indicator implementation. The
+walk follows theorems only, so a Prop-valued definition or instance wrapping
+`recordApproved_eq` would hide the reliance from it; there is none today. A walk that runs out of fuel is an error and not a pass
 (the walks need 123 000 to 126 000 steps of the million allowed).
 
 ### Known answers and planted bugs
@@ -8940,7 +8964,8 @@ above): all pass, and the harness (`Step.reset`, `shaReset`) runs them. Two
 planted bugs (tools/sha512-mutations.sh), in a copy of the repository as
 before: `reset-nx` (`Reset` loses `d.nx = 0`) and `reset-len` (it loses `d.len
 = 0`). The constructors call `Reset` on a zero digest, so the 1428 older
-vectors cannot see either; each is caught by exactly one guard, `failures
+vectors cannot see either; of the known answers, only the reset vectors see either (SHA512Prog.lean's two
+`Reset` guards are not run for them); each is caught by exactly one guard, `failures
 resetVectors = []`, and none of the 23 `failures vectorsNN`.
 
 ### Nil slices, and the open follow-up
@@ -8970,7 +8995,7 @@ proof, was 0.1 s and 30 MB over the import. Gate/Sha512Steps.lean: 6.6 s and
 1.72 GB (the heaviest declaration 1.25 s to elaborate and 1.06 s to
 type-check; each `#guard` 0.15 to 0.9 s), 6.1 s as `lake build`. No
 `kernel_rfl` or `decide` is in the second module except the witness's `decide`.
-Tests/SHA512KAT.lean takes about 115 s. Every check is far under the 60 s and 4 GB bounds.
+Tests/SHA512KAT.lean takes about 115 s as a whole module, 39 guards of which 32 run the program; every single `#guard`, `kernel_rfl` and `decide` is far under the 60 s and 4 GB bounds.
 
 ### The gate
 

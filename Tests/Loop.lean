@@ -162,7 +162,7 @@ theorem empty_loop_is_fold :
   bindings and the index lookup fails, so the step is `.error .typeError` and
   no total `f` exists. The prose that went with it claimed
   `forCount_pure_eq_foldl` "applies to the compare loop", which was false, and
-  the measurement record suggested each caller supply "its own `accStep_eq`-style
+  an earlier measurement note suggested each caller supply "its own `accStep_eq`-style
   lemma", which cannot work either — `accStep_eq` is stated at `accEnv x y acc`
   and never for all states, which is precisely the information the `∀ s`
   hypothesis was pretending not to need.

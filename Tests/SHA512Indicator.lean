@@ -11,6 +11,10 @@
   checks below fail unless the general forms (`generalForms`) do not reach
   the lemmas that unfold the declared body, while the discharged forms
   (`dischargedForms`) do, so the walk is shown able to find them.
+
+  Limit: the walk follows theorems only. A Prop-valued definition or instance
+  wrapping one of the lemmas would hide the reliance from it; there is none
+  today.
 -/
 import GoFips140Lean.Gate.Sha512Hash
 import GoFips140Lean.Gate.Sha512Steps

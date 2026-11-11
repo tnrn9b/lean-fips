@@ -103,9 +103,10 @@ DECLARED_COUNT=2
 # Empty: no statement names a declared definition. Theorems that rest on
 # `fips140.RecordApproved` carry it as the hypothesis
 # `Go.Gate.Indicator.IndicatorNoop` or discharge it through
-# `Go.Gate.Sha512Hash.recordApproved_eq`, whose proof is the one place where
-# the declared body is unfolded (the program's entry is stated by value in
-# `lookup_recordApproved`). The GATE-DECLARED-VIA list over-approximates
+# `Go.Gate.Sha512Hash.recordApproved_eq`: `lookup_recordApproved` identifies
+# the linked entry with the empty function (kernel-checked),
+# `indicatorNoop_of_lookup` runs the empty function, `recordApproved_eq` joins
+# them. The GATE-DECLARED-VIA list over-approximates
 # there; Tests/SHA512Indicator.lean pins which proofs use the declared body.
 # Adding a pair remains a deliberate change.
 ALLOW_DECLARED_USE=( )
