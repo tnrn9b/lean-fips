@@ -897,5 +897,9 @@ open Go.Surface
 #guard (fromExternal go "make([]byte)" : SExpr) = .call (.ident "make") [.ident "byte"]
 #guard (fromExternal go "make([]byte, 16, 32)" : SExpr)
   = .call (.ident "make") [.ident "byte", .lit 16, .lit 32]
+-- `make` is an atom: as a selector's name it fails to parse (Go allows it).
+/-- error: Type mismatch when filling in blank 'e': identifier 'x.make' contains '.', and its parts 'x . make' do not parse in this language -/
+#guard_msgs(error) in
+#check (fromExternal go "y := x.make" : List SStmt)
 
 end ErrorsMake

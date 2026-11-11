@@ -641,8 +641,9 @@ external go (numberCast := Go.Surface.SExpr.lit) (identCast := Go.Surface.SExpr.
   -- and through a `make` rule taking `[]T` whole alike; and a slot for `T`
   -- between `]` and a `,` atom, delimited, takes the comma node `T, k`
   -- whole ("expected ','"). `make` is an atom, so it is no identifier in
-  -- text this grammar parses; Go permits that, and no pinned body names
-  -- anything `make`. `make(map[K]V)` and a `make` of a type not written
+  -- text this grammar parses, nor a selector's name (`x.make` fails: its
+  -- parts `x . make` do not parse); Go permits both, and no pinned body
+  -- names anything `make`. `make(map[K]V)` and a `make` of a type not written
   -- `[]T` fail to parse; `make([]T)` and `make([]T, k, c)` parse and
   -- `Go.lowerProgFn` refuses them. It translates `make([]T, k)` for a
   -- constant `k`.

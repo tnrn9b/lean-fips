@@ -2405,6 +2405,28 @@ open Go Go.Surface Tests.Lower.Gcm
 -- An error variable written.
 #guard lpRefusal sigWide (fromExternal go "errBad = nil;\nreturn 0")
   = some ("assign", "errBad is not a parameter or a local")
+-- A string argument of any call but `errors.New` parses, as go/parser reads
+-- it, and is refused: by `lowerProgFn` and by `lower`.
+#guard lpRefusal sigWide (fromExternal go "x := g(\"x\");\nreturn 0")
+  = some ("str", "a string constant other than the argument of errors.New")
+#guard (match Go.lower (fromExternal go "x := g(\"x\")") with
+  | .error r => (r.construct, r.detail)
+      == ("str", "a string constant (only `errors.New` takes one, in `lowerFn`)")
+  | .ok _ => false)
+-- A call in a target's index is lifted only where the target is otherwise
+-- translated: `op=` on a table element, and a call in a table's index,
+-- stay refused; and a read of a location next to the lifted call stays
+-- refused by the order check.
+#guard lpRefusal sigWide (fromExternal go "tab[0] += 1;\nreturn 0")
+  = some ("assign", "element of tab (want a pointer to an array or an array)")
+#guard lpRefusal sigWide (fromExternal go "c := new(C);\ntab[f(c, 1)] = 1;\nreturn 0")
+  = some ("call", "call of f in expression position (a call's result is not lowered; want it as a statement)")
+#guard lpRefusal sigWide
+    (fromExternal go "c := new(C);\nvar a [4]uint64;\na[f(c, 1)] = uint64(c.calls);\nreturn 0")
+  = some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+#guard lpRefusal sigWide
+    (fromExternal go "c := new(C);\nvar a [4]uint64;\na[f(c, 1)] += uint64(c.calls);\nreturn 0")
+  = some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
 -- A `[]uint16` package table with a constant out of range, empty, or keyed;
 -- an array `[N]uint16` table is not one.
 /-- `pkgOf` in `gcmmini` on the declarations `ds`, as construct and detail. -/

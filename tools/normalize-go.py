@@ -4816,7 +4816,7 @@ def selftest_manifest(failures, expect):
 
     # selftest_manifest_roundtrip
     files = mf.load_manifest(os.path.join(ROOT, "tools", "manifest.toml"))
-    expect("selftest_manifest_roundtrip: file count", len(files), 61)
+    expect("selftest_manifest_roundtrip: file count", len(files), 62)
     expect("selftest_manifest_roundtrip: a standard-library file's path below GOROOT/src",
            [pf.set_path for pf in files if pf.std],
            ["math/bits/bits.go", "internal/byteorder/byteorder.go"])

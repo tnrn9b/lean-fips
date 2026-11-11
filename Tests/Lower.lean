@@ -4149,8 +4149,14 @@ def resOf : Except GoPanic (Option GoValue × State) → Option GoValue
 #guard resOf (runF "gcmmini.wide" [.i64 0]) == some (.u64 0)
 #guard resOf (runF "gcmmini.wide" [.i64 1]) == some (.u64 2026619832316723200)
 #guard resOf (runF "gcmmini.wide" [.i64 2]) == some (.u64 16212958658533785600)
--- An index past the table stops the run, as Go panics.
-#guard resOf (runF "gcmmini.wide" [.i64 3]) == none
+-- An index past the table, or a negative one, stops the run (`typeError`,
+-- the evaluator's stop) where Go panics.
+#guard (match runF "gcmmini.wide" [.i64 3] with
+  | .error .typeError => true
+  | _ => false)
+#guard (match runF "gcmmini.wide" [.i64 (-1)] with
+  | .error .typeError => true
+  | _ => false)
 -- probe: `gcmmini chk bad <nil> true`: the guard that holds returns the
 -- package variable's error, the one that does not falls through to `nil`.
 #guard resOf (runF "gcmmini.chk" [.i64 0]) == some (.err (some "bad"))
