@@ -14,9 +14,21 @@
   ## The fuel accounting
 
   The condition is always true, so every pass spends one unit of loop fuel,
-  the breaking pass included: the loop needs exactly `μ st + 1` units.
+  the breaking pass included: the loop needs at least `μ st + 1` units.
   `iterCond_break_eq` takes `μ st < n` and `iterCond_break_outOfFuel` is its
   converse, `n ≤ μ st` gives `.error .outOfFuel`.
+
+  The fuel a loop actually gets is the loop fuel of the body it sits in. A
+  function body run by `invoke` gets `defaultLoopFuel` (`2 ^ 32`, through
+  `evalStmts`), so a loop inside a called function is read with
+  `fuel := defaultLoopFuel` and the side condition `μ st < 2 ^ 32`, not with
+  `μ st + 1` units; the bound `μ st < fuel` is all the lemmas ask.
+
+  `iterCond_pure_idx`, `iterCond_break_idx`, `iterate_exists_idx` and their
+  `forCond`/`forCount` forms are the same loops read through an invariant
+  `P j` indexed by the iteration number, with each step only known to exist
+  (`∃ s'`): what a loop whose body writes the heap needs, the heap after a
+  write being given by `modP` rather than computed from the state.
 
   A loop that a `break` left reports `broke`; the statement list holding the
   loop carries on after it (`evalStmtList_loop_broke`), so the `break` leaves
@@ -157,6 +169,136 @@ theorem forCount_pure_eq_foldl_calls_idx (st : State) (i : String) (bound : GoEx
   exact iterate_pure_eq_foldl_idx (loopStepC i body calls fuel) f P n hpure n 0 st hP
     (by omega)
 
+/-! ## Indexed invariants, steps known to exist -/
+
+/-- **A condition loop through an indexed invariant.** `P j` holds at the
+    start of iteration `j`; the condition is true exactly before iteration
+    `N`; each step leads to some state of the next invariant. `N - j` units
+    of fuel or more end the loop in a state of `P N`. -/
+theorem iterCond_pure_idx (cond : State → Except GoPanic Bool)
+    (step : State → Except GoPanic (State × Flow)) (N : Nat) (P : Nat → State → Prop)
+    (hcond : ∀ j s, j ≤ N → P j s → cond s = .ok (decide (j < N)))
+    (hstep : ∀ j s, j < N → P j s → ∃ s', step s = .ok (s', .fallthrough) ∧ P (j + 1) s') :
+    ∀ (n j : Nat) (st : State), j ≤ N → P j st → N - j ≤ n →
+      ∃ st', iterCond cond step n st = .ok (st', .fallthrough) ∧ P N st' := by
+  intro n
+  induction n with
+  | zero =>
+      intro j st hj hP hle
+      obtain rfl : j = N := by omega
+      refine ⟨st, ?_, hP⟩
+      rw [iterCond_zero, hcond j st hj hP, decide_eq_false (Nat.lt_irrefl j)]
+      rfl
+  | succ m ih =>
+      intro j st hj hP hle
+      by_cases hlt : j < N
+      · obtain ⟨s', hs, hP'⟩ := hstep j st hlt hP
+        obtain ⟨st', h', hN⟩ := ih (j + 1) s' (by omega) hP' (by omega)
+        refine ⟨st', ?_, hN⟩
+        rw [iterCond_succ, hcond j st hj hP, decide_eq_true hlt, hs]
+        exact h'
+      · obtain rfl : j = N := by omega
+        refine ⟨st, ?_, hP⟩
+        rw [iterCond_succ, hcond j st hj hP, decide_eq_false (Nat.lt_irrefl j)]
+        rfl
+
+/-- **A condition loop that ends by `break`, through an indexed invariant.**
+    The condition is always true; iterations `0 … N - 1` lead from `P j` to
+    `P (j + 1)`, and iteration `N` breaks into a state of `Q`. More than
+    `N - j` units of fuel are needed and enough. -/
+theorem iterCond_break_idx (cond : State → Except GoPanic Bool)
+    (step : State → Except GoPanic (State × Flow)) (N : Nat) (P : Nat → State → Prop)
+    (Q : State → Prop)
+    (hcond : ∀ j s, j ≤ N → P j s → cond s = .ok true)
+    (hstep : ∀ j s, j < N → P j s → ∃ s', step s = .ok (s', .fallthrough) ∧ P (j + 1) s')
+    (hbrk : ∀ s, P N s → ∃ s', step s = .ok (s', .broke) ∧ Q s') :
+    ∀ (n j : Nat) (st : State), j ≤ N → P j st → N - j < n →
+      ∃ st', iterCond cond step n st = .ok (st', .broke) ∧ Q st' := by
+  intro n
+  induction n with
+  | zero => intro j st _ _ hlt; exact absurd hlt (Nat.not_lt_zero _)
+  | succ m ih =>
+      intro j st hj hP hle
+      by_cases hlt : j < N
+      · obtain ⟨s', hs, hP'⟩ := hstep j st hlt hP
+        obtain ⟨st', h', hQ⟩ := ih (j + 1) s' (by omega) hP' (by omega)
+        refine ⟨st', ?_, hQ⟩
+        rw [iterCond_succ, hcond j st hj hP, hs]
+        exact h'
+      · obtain rfl : j = N := by omega
+        obtain ⟨s', hs, hQ⟩ := hbrk st hP
+        refine ⟨s', ?_, hQ⟩
+        rw [iterCond_succ, hcond j st hj hP, hs]
+        rfl
+
+/-- `forCond c body` through an indexed invariant, from iteration `0`. -/
+theorem forCond_pure_idx (st : State) (c : GoExpr) (body : List GoStmt) (calls : Calls)
+    (fuel N : Nat) (P : Nat → State → Prop)
+    (hcond : ∀ j s, j ≤ N → P j s → condOf c s = .ok (decide (j < N)))
+    (hstep : ∀ j s, j < N → P j s →
+      ∃ s', condStep body calls fuel s = .ok (s', .fallthrough) ∧ P (j + 1) s')
+    (hP : P 0 st) (hfuel : N ≤ fuel) :
+    ∃ st', evalStmt st (.forCond c body) calls fuel = .ok (st', .fallthrough) ∧ P N st' := by
+  rw [forCond_iterCond]
+  exact iterCond_pure_idx (condOf c) (condStep body calls fuel) N P hcond hstep fuel 0 st
+    (Nat.zero_le N) hP (by omega)
+
+/-- `forCond c body` that ends by `break`, through an indexed invariant, from
+    iteration `0`. -/
+theorem forCond_break_idx (st : State) (c : GoExpr) (body : List GoStmt) (calls : Calls)
+    (fuel N : Nat) (P : Nat → State → Prop) (Q : State → Prop)
+    (hcond : ∀ j s, j ≤ N → P j s → condOf c s = .ok true)
+    (hstep : ∀ j s, j < N → P j s →
+      ∃ s', condStep body calls fuel s = .ok (s', .fallthrough) ∧ P (j + 1) s')
+    (hbrk : ∀ s, P N s → ∃ s', condStep body calls fuel s = .ok (s', .broke) ∧ Q s')
+    (hP : P 0 st) (hfuel : N < fuel) :
+    ∃ st', evalStmt st (.forCond c body) calls fuel = .ok (st', .broke) ∧ Q st' := by
+  rw [forCond_iterCond]
+  exact iterCond_break_idx (condOf c) (condStep body calls fuel) N P Q hcond hstep hbrk fuel 0 st
+    (Nat.zero_le N) hP (by omega)
+
+/-- `iterate` through an indexed invariant, each step known to exist. -/
+theorem iterate_exists_idx (step : Nat → State → Except GoPanic (State × Flow))
+    (P : Nat → State → Prop) (bnd : Nat)
+    (hstep : ∀ j s, j < bnd → P j s → ∃ s', step j s = .ok (s', .fallthrough) ∧ P (j + 1) s') :
+    ∀ (n k : Nat) (st : State), P k st → k + n ≤ bnd →
+      ∃ st', iterate step k n st = .ok (st', .fallthrough) ∧ P (k + n) st' := by
+  intro n
+  induction n with
+  | zero => intro k st hP _; exact ⟨st, rfl, hP⟩
+  | succ m ih =>
+      intro k st hP hle
+      obtain ⟨s', hs, hP'⟩ := hstep k st (by omega) hP
+      obtain ⟨st', h', hN⟩ := ih (k + 1) s' hP' (by omega)
+      refine ⟨st', ?_, by rw [show k + (m + 1) = k + 1 + m by omega]; exact hN⟩
+      show (do match ← step k st with
+            | (st', .returned v) => Except.ok (st', Flow.returned v)
+            | (st', .fallthrough) => iterate step (k + 1) m st'
+            | (st', .broke) => Except.ok (st', Flow.broke)) = _
+      rw [hs]
+      exact h'
+
+/-- **A counted loop with calls through an indexed invariant**, each step
+    known to exist: it ends in a state of `P n`. -/
+theorem forCount_exists_idx (st : State) (i : String) (bound : GoExpr) (body : List GoStmt)
+    (calls : Calls) (fuel : Nat) (bv : GoValue) (n : Nat) (P : Nat → State → Prop)
+    (hsafe : loopBoundSafe i bound body = true)
+    (hbv : evalExpr st bound = some bv) (hn : loopBound bv = some n)
+    (hP : P 0 st)
+    (hstep : ∀ j s, j < n → P j s →
+      ∃ s', loopStepC i body calls fuel j s = .ok (s', .fallthrough) ∧ P (j + 1) s') :
+    ∃ st', evalStmt st (.forCount i bound body) calls fuel = .ok (st', .fallthrough) ∧ P n st' := by
+  rw [forCount_iterate_calls st i bound body calls fuel bv n hsafe hbv hn]
+  obtain ⟨st', h', hN⟩ := iterate_exists_idx (loopStepC i body calls fuel) P n hstep n 0 st hP
+    (by omega)
+  exact ⟨st', h', by rw [Nat.zero_add] at hN; exact hN⟩
+
+end Go.Compose
+
+namespace Go.Compose.BreakTest
+
+open Go Go.Compose
+
 /-! ## Tests
 
   `for { if n > 0 {} else { break }; n = n - 1 }` over an `int` local `n`,
@@ -257,4 +399,38 @@ theorem brLoop_list (calls : Calls) (fuel : Nat) (hfuel : 2 < fuel) (rest : List
     rfl
   exact evalStmtList_loop_broke (cdSt 2) (cdSt 0) brLoop rest calls fuel rfl h
 
-end Go.Compose
+/-- `forCond_break_idx`'s instance: the invariant `P j` is the state
+    `cdSt (2 - j)`, and the loop breaks in `cdSt 0`. -/
+theorem brLoop_idx (calls : Calls) (fuel : Nat) (hfuel : 2 < fuel) :
+    ∃ st', evalStmt (cdSt 2) brLoop calls fuel = .ok (st', .broke) ∧ st' = cdSt 0 := by
+  refine forCond_break_idx (cdSt 2) (.boolLit true) brBody calls fuel 2
+    (fun j s => s = cdSt (2 - j)) (fun s => s = cdSt 0) (fun _ _ _ _ => rfl) ?_ ?_ rfl hfuel
+  · intro j s hj hs
+    subst hs
+    rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl
+    · exact ⟨cdSt 1, (br_step calls fuel (cdSt 2) (Or.inr (Or.inr rfl)) (by show 0 < 2; omega)).1, rfl⟩
+    · exact ⟨cdSt 0, (br_step calls fuel (cdSt 1) (Or.inr (Or.inl rfl)) (by show 0 < 1; omega)).1, rfl⟩
+  · intro s hs
+    subst hs
+    exact ⟨cdSt 0, br_brk calls fuel (cdSt 0) (Or.inl rfl) rfl, rfl⟩
+
+/-- `forCond_pure_idx`'s instance on the countdown `for n > 0 { n = n - 1 }`
+    from `2`. -/
+theorem countdown_idx (calls : Calls) (fuel : Nat) (hfuel : 2 ≤ fuel) :
+    ∃ st', evalStmt (cdSt 2) (.forCond cdCond cdBody) calls fuel = .ok (st', .fallthrough)
+      ∧ st' = cdSt 0 := by
+  refine forCond_pure_idx (cdSt 2) cdCond cdBody calls fuel 2 (fun j s => s = cdSt (2 - j)) ?_ ?_
+    rfl hfuel
+  · intro j s hj hs
+    subst hs
+    rcases (show j = 0 ∨ j = 1 ∨ j = 2 by omega) with rfl | rfl | rfl
+    · exact cd_cond (cdSt 2) (Or.inr (Or.inr rfl))
+    · exact cd_cond (cdSt 1) (Or.inr (Or.inl rfl))
+    · exact cd_cond (cdSt 0) (Or.inl rfl)
+  · intro j s hj hs
+    subst hs
+    rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl
+    · exact ⟨cdSt 1, (cd_step calls fuel (cdSt 2) (Or.inr (Or.inr rfl)) (by show 0 < 2; omega)).1, rfl⟩
+    · exact ⟨cdSt 0, (cd_step calls fuel (cdSt 1) (Or.inr (Or.inl rfl)) (by show 0 < 1; omega)).1, rfl⟩
+
+end Go.Compose.BreakTest

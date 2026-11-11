@@ -699,19 +699,30 @@ THEOREMS=(
   # condition always true, `μ st + 1` units of fuel run the loop to the
   # breaking step after `μ st` pure steps, and `μ st` units or fewer run out;
   # the list holding the loop carries on after it; a counted loop with an
-  # invariant indexed by the iteration number; the instances on a test loop.
+  # invariant indexed by the iteration number; the condition loops (ending by
+  # their condition or by `break`) and the counted loop through an invariant
+  # indexed by the iteration number, each step known to exist; the instances
+  # on a test loop (namespace BreakTest).
   "Go.Compose.iterCond_break_eq"
   "Go.Compose.iterCond_break_outOfFuel"
   "Go.Compose.forCond_break_eq"
   "Go.Compose.evalStmtList_loop_broke"
   "Go.Compose.iterate_pure_eq_foldl_idx"
   "Go.Compose.forCount_pure_eq_foldl_calls_idx"
-  "Go.Compose.br_cond"
-  "Go.Compose.br_step"
-  "Go.Compose.br_brk"
-  "Go.Compose.brLoop_eq"
-  "Go.Compose.brLoop_outOfFuel"
-  "Go.Compose.brLoop_list"
+  "Go.Compose.iterCond_pure_idx"
+  "Go.Compose.iterCond_break_idx"
+  "Go.Compose.forCond_pure_idx"
+  "Go.Compose.forCond_break_idx"
+  "Go.Compose.iterate_exists_idx"
+  "Go.Compose.forCount_exists_idx"
+  "Go.Compose.BreakTest.br_cond"
+  "Go.Compose.BreakTest.br_step"
+  "Go.Compose.BreakTest.br_brk"
+  "Go.Compose.BreakTest.brLoop_eq"
+  "Go.Compose.BreakTest.brLoop_outOfFuel"
+  "Go.Compose.BreakTest.brLoop_list"
+  "Go.Compose.BreakTest.brLoop_idx"
+  "Go.Compose.BreakTest.countdown_idx"
   # Statements over a symbolic state (Compose/Slices.lean): heap slices, struct
   # fields through a heap pointer, writeRange as a splice, copy, append onto an
   # empty slice, stores, storeN of a whole field array, branches, calls, returns
@@ -3095,6 +3106,38 @@ THEOREMS=(
   "Go.Gate.AesLoops.cipherEnv_c"
   "Go.Gate.AesLoops.encLoop_eq"
   "Go.Gate.AesLoops.decLoop_eq"
+  # The AES key expansion (Gate/AesExpand.lean): each of expandKeyGeneric's
+  # three loops, one iteration at a time and as a whole through an invariant
+  # indexed by the iteration number, and the function from any state.
+  "Go.Gate.AesExpand.expLoop1_def"
+  "Go.Gate.AesExpand.getD_drop"
+  "Go.Gate.AesExpand.foldl_len"
+  "Go.Gate.AesExpand.foldl_range_succ"
+  "Go.Gate.AesExpand.condOf_of"
+  "Go.Gate.AesExpand.condStep_mkSt"
+  "Go.Gate.AesExpand.loopStepC_mkSt'"
+  "Go.Gate.AesExpand.ev_i64_bin"
+  "Go.Gate.AesExpand.ev_i64_litr"
+  "Go.Gate.AesExpand.ev_i64_litl"
+  "Go.Gate.AesExpand.bx_after"
+  "Go.Gate.AesExpand.exp1_step"
+  "Go.Gate.AesExpand.encStep_eq"
+  "Go.Gate.AesExpand.expLoop2Body_def"
+  "Go.Gate.AesExpand.rd_enc_at"
+  "Go.Gate.AesExpand.ifElse_nil_true"
+  "Go.Gate.AesExpand.ifElse_nil_false"
+  "Go.Gate.AesExpand.evalStmtList_cons_broke"
+  "Go.Gate.AesExpand.exp2_if"
+  "Go.Gate.AesExpand.exp2_step"
+  "Go.Gate.AesExpand.exp2_brk"
+  "Go.Gate.AesExpand.expInner_def"
+  "Go.Gate.AesExpand.exp3_mix"
+  "Go.Gate.AesExpand.exp3_inner"
+  "Go.Gate.AesExpand.exp3_step"
+  "Go.Gate.AesExpand.expLoop1_eq"
+  "Go.Gate.AesExpand.expLoop2_eq"
+  "Go.Gate.AesExpand.expLoop3_eq"
+  "Go.Gate.AesExpand.expandKeyGeneric_eq"
 )
 
 # ---------------------------------------------------------------------------
