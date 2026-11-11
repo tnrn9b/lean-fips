@@ -9,7 +9,16 @@
   function of the pinned sha512block.go). They cover "abc", every message
   length 0 to 300 (the padding boundaries 111, 112, 127 and 128 mod 128 among
   them), empty writes, pieces that straddle a block, `Sum` twice on one
-  digest, and `Write` after `Sum`.
+  digest, and `Write` after `Sum`. A second list, `resetVectors`, holds 48
+  more (twelve operation sequences for each variant) that call `Reset`, on a
+  digest with state and on a fresh one: the constructors call `Reset` on a
+  zero digest, so only these show what `Reset` does to a digest that has
+  state. In all, 1476 vectors. The generator ran every vector three ways for
+  `Sum(nil)` (`Sum(nil)`, `Sum([]byte{})` and `Sum(make([]byte, 0))`) and
+  refused to write the table unless the three agreed in bytes, length and
+  capacity and none was nil; the harness's `Sum` argument, an empty slice of
+  a heap cell, stands for `nil` (the evaluator has no nil slice), and the
+  last section below pins that stand-in.
 
   Below the table, `check` runs one vector through the harness of
   GoFips140Lean/Phase2/SHA512Prog.lean (`shaRunHex`: the translated hashing
@@ -46,8 +55,8 @@ namespace Go.Tests.SHA512KAT
 inductive Variant | sha384 | sha512 | sha512_224 | sha512_256
   deriving DecidableEq, Repr
 
-/-- `write lo hi` writes `pattern[lo:hi]`; `writeAbc` writes "abc"; `sum` calls `Sum(nil)`. -/
-inductive Op | write (lo hi : Nat) | writeAbc | sum
+/-- `write lo hi` writes `pattern[lo:hi]`; `writeAbc` writes "abc"; `sum` calls `Sum(nil)`; `reset` calls `Reset`. -/
+inductive Op | write (lo hi : Nat) | writeAbc | sum | reset
   deriving DecidableEq, Repr
 
 /-- The ops run on one fresh digest of `variant`; `sums` is the hex of every
@@ -3041,6 +3050,123 @@ def vectors22 : List KatVector := [
 def vectors : List KatVector :=
   vectors00 ++ vectors01 ++ vectors02 ++ vectors03 ++ vectors04 ++ vectors05 ++ vectors06 ++ vectors07 ++ vectors08 ++ vectors09 ++ vectors10 ++ vectors11 ++ vectors12 ++ vectors13 ++ vectors14 ++ vectors15 ++ vectors16 ++ vectors17 ++ vectors18 ++ vectors19 ++ vectors20 ++ vectors21 ++ vectors22
 
+/-! The reset vectors: 48 vectors, 12 operation sequences for each of the four variants, each with at least one Reset. -/
+
+def resetVectors : List KatVector := [
+  ⟨.sha384, [.reset, .sum],
+    ["38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"]⟩
+, ⟨.sha384, [.reset, .writeAbc, .sum],
+    ["cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"]⟩
+, ⟨.sha384, [.write 0 3, .reset, .sum],
+    ["38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"]⟩
+, ⟨.sha384, [.write 0 130, .reset, .sum],
+    ["38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"]⟩
+, ⟨.sha384, [.write 0 100, .reset, .write 0 3, .sum],
+    ["8ede49674697fb7d10a025279f188fe543f3d39ecbec2c1a002361d00763210986d36741e1dedf18aa7737560e83844a"]⟩
+, ⟨.sha384, [.write 0 200, .reset, .write 0 111, .sum],
+    ["5922d169e553267e1846ae2128a026407faf487dab98dfb383e751d3846f82f6edbe70b48b6202327516159d340c56a9"]⟩
+, ⟨.sha384, [.write 0 129, .reset, .write 0 112, .sum],
+    ["b42aff1d6d298152801480cb2b5851c32afe5e5fbae583b0a9b52fe955440c3f276fd812c0f4439cf94c3f9e03068a21"]⟩
+, ⟨.sha384, [.write 0 300, .reset, .write 0 300, .sum],
+    ["b0831e12757eb5cb023427a6f279c515890204848fd86aa7e3a2fb73aa3131b3a5d6e98fcae9cfc83e1075380a8dec69"]⟩
+, ⟨.sha384, [.write 0 5, .sum, .reset, .write 5 50, .sum],
+    ["9786de10e7e6ae2c97e3c6a2f2a4295d92bcb4160952b1dc7275268bb6722b4b33d718f668d68e44e181e3d48e764923",
+     "b9bf2483ec9f1439b78cfa23e6828d06cd8f351cffef732656e1bbca630c0390b15ce5bd13d75e3b10c92e76294ba8e8"]⟩
+, ⟨.sha384, [.write 0 128, .sum, .reset, .sum, .write 0 7, .sum],
+    ["95ab88109cbf117548a8ad35909ffefa175d06a9c42614b9d359548cff5d550b30affb36ff638cd32aa5f5409066c68a",
+     "38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b",
+     "12aa7fae57252247c1ef0c0564d3f9e3258c2db9ee045329a4ee3a5185c12a0bcb8dfc623709400a804e03e97272699a"]⟩
+, ⟨.sha384, [.write 0 50, .reset, .reset, .write 50 290, .sum],
+    ["8fe7cfe3191b6968fd7bd71e8782cca0475bfc6c028a49982f9bf279a4aa54d39624a8de9941d52ef2341897b5abfed3"]⟩
+, ⟨.sha384, [.write 0 77, .reset, .write 0 0, .write 0 13, .write 13 128, .write 128 140, .sum, .sum],
+    ["9b6bf4bd6f81e4d68d6684325c88b82f6dc9c4629ba869687c1bbb685dc1603affd910a1b6a9da4bfa91f3276b9d3ce8",
+     "9b6bf4bd6f81e4d68d6684325c88b82f6dc9c4629ba869687c1bbb685dc1603affd910a1b6a9da4bfa91f3276b9d3ce8"]⟩
+, ⟨.sha512, [.reset, .sum],
+    ["cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e"]⟩
+, ⟨.sha512, [.reset, .writeAbc, .sum],
+    ["ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"]⟩
+, ⟨.sha512, [.write 0 3, .reset, .sum],
+    ["cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e"]⟩
+, ⟨.sha512, [.write 0 130, .reset, .sum],
+    ["cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e"]⟩
+, ⟨.sha512, [.write 0 100, .reset, .write 0 3, .sum],
+    ["a4fb160ae2ee41d19cbec56b514cc5fb0c07adb0a398968a15857c9ef56ba3813d640099a21cd216a543d7e3feb42493cdf5f5787ec7c0f0a853bcb245f8f243"]⟩
+, ⟨.sha512, [.write 0 200, .reset, .write 0 111, .sum],
+    ["da780d8338a8a920ceb6892cb4ecbb0cc0c66956269aadd5dd0f48790a00857bd975890f3b2955a317738cc7a770820c29f922ffbc22020f1909d594cc987d1b"]⟩
+, ⟨.sha512, [.write 0 129, .reset, .write 0 112, .sum],
+    ["053182f7fa4e59f8636e415a77ed4fdc650f0a43834c9d35adf899599c3ab9c4153f02ff50bd01888060cd36a6fa12d9db242fc35164c80135613514186d5843"]⟩
+, ⟨.sha512, [.write 0 300, .reset, .write 0 300, .sum],
+    ["cd8fc4c36e0e79546fca813c67f25da21fb6d02035d86fa340c0fc5d4df796434a5b613d435ddf9fdf2ed55595947135b0e74fb5b13900f9d95da5e4c27905f2"]⟩
+, ⟨.sha512, [.write 0 5, .sum, .reset, .write 5 50, .sum],
+    ["95da0e7999001e1ade443c7f07d906a9aa19e57d133bb11161ad99989c62dda3bf25354bc88f187f5a04ae603c5e1241bf79f29e4d95bbaf185dfaa51cefb46d",
+     "9d54e0cb2583963151aa533f342206be48341e9a47fdcf636db481c68fce931e391df5ecc15f28acbec48770e3e535825a9c60d630fd9905257be3d0b0feeeae"]⟩
+, ⟨.sha512, [.write 0 128, .sum, .reset, .sum, .write 0 7, .sum],
+    ["df007a08f3aaae47e0c92ef840ecd43645ae6098c819f2a4a66174ef1cd49e5c6dfccf0616895e570b7564af641de5863dff9f89c752913d30cf0ecf678e1635",
+     "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
+     "9c2885985971fccd35bd9f3449114afb3e7f89227424b988f8a575602e0e3f2ee1d9abfcfd110a83de835579571a3c700f68217c71cedc78a43ae6a1697fe3e4"]⟩
+, ⟨.sha512, [.write 0 50, .reset, .reset, .write 50 290, .sum],
+    ["54577ca2851deef84aa7163cf26faef79ff894716240ccc69f9ffe0fd66b45c319cad782847b1d276b2a33b039d778f3304293d7ea761a2bda348905eaf15c7b"]⟩
+, ⟨.sha512, [.write 0 77, .reset, .write 0 0, .write 0 13, .write 13 128, .write 128 140, .sum, .sum],
+    ["eb06b9943e1de9bee54bdf8236bb83d4d77739753d98156432109a35943c68ae51451ec9d517606ba9e9d7acb2c37fa71ea418346984cbe98aacdc5c6d04e7a0",
+     "eb06b9943e1de9bee54bdf8236bb83d4d77739753d98156432109a35943c68ae51451ec9d517606ba9e9d7acb2c37fa71ea418346984cbe98aacdc5c6d04e7a0"]⟩
+, ⟨.sha512_224, [.reset, .sum],
+    ["6ed0dd02806fa89e25de060c19d3ac86cabb87d6a0ddd05c333b84f4"]⟩
+, ⟨.sha512_224, [.reset, .writeAbc, .sum],
+    ["4634270f707b6a54daae7530460842e20e37ed265ceee9a43e8924aa"]⟩
+, ⟨.sha512_224, [.write 0 3, .reset, .sum],
+    ["6ed0dd02806fa89e25de060c19d3ac86cabb87d6a0ddd05c333b84f4"]⟩
+, ⟨.sha512_224, [.write 0 130, .reset, .sum],
+    ["6ed0dd02806fa89e25de060c19d3ac86cabb87d6a0ddd05c333b84f4"]⟩
+, ⟨.sha512_224, [.write 0 100, .reset, .write 0 3, .sum],
+    ["201a8d0d552ce88aa87326813ec2da725cb0403363d9ad6131588f21"]⟩
+, ⟨.sha512_224, [.write 0 200, .reset, .write 0 111, .sum],
+    ["2dbbd77b0bcb19f56a497d6c0dc575c639d3d12150188952f6bd3574"]⟩
+, ⟨.sha512_224, [.write 0 129, .reset, .write 0 112, .sum],
+    ["650008d2751b453fe0750708f1f2714d37d8ce935389cec1ad21068d"]⟩
+, ⟨.sha512_224, [.write 0 300, .reset, .write 0 300, .sum],
+    ["2ce3c15a3c1caf7fbe8755fd9ca2bffbf0be0e004823d28f8e175817"]⟩
+, ⟨.sha512_224, [.write 0 5, .sum, .reset, .write 5 50, .sum],
+    ["a372c9b2788de2663287bf2de9c0089ba1f9f10bcfce9e4688278950",
+     "00b824df17d4f7ec2a209f171f4bcdf5f53bd6d724a620ef6a27d6f5"]⟩
+, ⟨.sha512_224, [.write 0 128, .sum, .reset, .sum, .write 0 7, .sum],
+    ["48c98b52459b796fced5d4db47c495fc9f4e1b769b25f572627371d4",
+     "6ed0dd02806fa89e25de060c19d3ac86cabb87d6a0ddd05c333b84f4",
+     "29379a03986b91dc5893aa34bc2ad4d23d28da1a7d92be3fb0846d7c"]⟩
+, ⟨.sha512_224, [.write 0 50, .reset, .reset, .write 50 290, .sum],
+    ["a12a0d3b42b3d47ef3677681bae3588b6a4cd470b77f5d572c3553ab"]⟩
+, ⟨.sha512_224, [.write 0 77, .reset, .write 0 0, .write 0 13, .write 13 128, .write 128 140, .sum, .sum],
+    ["9f84ec730f72a60dc78afe8090b7fc55cbb4ecc58117fcba9f7543f7",
+     "9f84ec730f72a60dc78afe8090b7fc55cbb4ecc58117fcba9f7543f7"]⟩
+, ⟨.sha512_256, [.reset, .sum],
+    ["c672b8d1ef56ed28ab87c3622c5114069bdd3ad7b8f9737498d0c01ecef0967a"]⟩
+, ⟨.sha512_256, [.reset, .writeAbc, .sum],
+    ["53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23"]⟩
+, ⟨.sha512_256, [.write 0 3, .reset, .sum],
+    ["c672b8d1ef56ed28ab87c3622c5114069bdd3ad7b8f9737498d0c01ecef0967a"]⟩
+, ⟨.sha512_256, [.write 0 130, .reset, .sum],
+    ["c672b8d1ef56ed28ab87c3622c5114069bdd3ad7b8f9737498d0c01ecef0967a"]⟩
+, ⟨.sha512_256, [.write 0 100, .reset, .write 0 3, .sum],
+    ["86d3bca2bd955828a03b2c16a775e85b6898acf90b8466e42f20cb0ea12ec5a9"]⟩
+, ⟨.sha512_256, [.write 0 200, .reset, .write 0 111, .sum],
+    ["b20757cfa399545cb49ca9116688d7aabe51f9a44fa0b09df3d33de670870263"]⟩
+, ⟨.sha512_256, [.write 0 129, .reset, .write 0 112, .sum],
+    ["e653d88aeafc8266e9fbce54f780ca7f76bd5518c39574a5a8d1f6c3d809fc5c"]⟩
+, ⟨.sha512_256, [.write 0 300, .reset, .write 0 300, .sum],
+    ["68432077ff51c74ba7a89da63eb55e2b1a0e70eed4fbadd3f89d3c71471da28d"]⟩
+, ⟨.sha512_256, [.write 0 5, .sum, .reset, .write 5 50, .sum],
+    ["395a46d460e6775c38831cb08ed64e386d49665b6d466d954a143f00ba6c2690",
+     "a030559089a3def81034c20406b60d5867b1d7cb41ad2c203fe0240c7209c306"]⟩
+, ⟨.sha512_256, [.write 0 128, .sum, .reset, .sum, .write 0 7, .sum],
+    ["c3c3dbce0b79728008912f8099d005062eb8a0c68baae67c8c0e244951fa4e5e",
+     "c672b8d1ef56ed28ab87c3622c5114069bdd3ad7b8f9737498d0c01ecef0967a",
+     "e13667b102df1657f2a224245cfc6122bccf4934983a7ecd7d908598787232b0"]⟩
+, ⟨.sha512_256, [.write 0 50, .reset, .reset, .write 50 290, .sum],
+    ["de92c8a2f9c074dd60e705be749db71722d82a44d29bdbc2fb954d91f0bb48a7"]⟩
+, ⟨.sha512_256, [.write 0 77, .reset, .write 0 0, .write 0 13, .write 13 128, .write 128 140, .sum, .sum],
+    ["64542ab8c8a36e4368a3190a63cf8ff465969568921fdebce6f0d1eae2607947",
+     "64542ab8c8a36e4368a3190a63cf8ff465969568921fdebce6f0d1eae2607947"]⟩
+]
+
 -- END tools/gen-sha512-kat.sh output
 
 /-- The generator's variant as the harness names it. -/
@@ -3058,6 +3184,7 @@ def Op.step : Op → Go.Phase2.SHA512.Step
   | .write lo hi => .write ((pattern.drop lo).take (hi - lo))
   | .writeAbc => .write Go.Phase2.SHA512.abc
   | .sum => .sum
+  | .reset => .reset
 
 /-- Does the translated hashing path give every sum of the vector? -/
 def check (v : KatVector) : Bool :=
@@ -3070,6 +3197,9 @@ def failures (vs : List KatVector) : List Nat :=
 -- The table is the generator's: 1428 vectors, 357 per variant.
 #guard vectors.length = 1428
 #guard (vectors.filter (·.variant == .sha384)).length = 357
+-- The reset vectors: 48, twelve per variant.
+#guard resetVectors.length = 48
+#guard (resetVectors.filter (·.variant == .sha512)).length = 12
 
 -- The inputs most likely to break, each subset non-empty and every vector in it checked:
 -- messages of length 111, 112, 127 and 128 (and 239, 240, 255, 256) in one write;
@@ -3108,5 +3238,53 @@ def failures (vs : List KatVector) : List Nat :=
 #guard failures vectors20 = []
 #guard failures vectors21 = []
 #guard failures vectors22 = []
+
+-- Every reset vector: each variant's twelve sequences with a `Reset`.
+#guard failures resetVectors = []
+
+/-! ## `Sum(nil)` and other empty slices
+
+The harness's `Sum` argument is an empty slice of a heap cell (the evaluator
+has no nil slice), and the generator checked, for every vector, that Go's
+`Sum(nil)`, `Sum([]byte{})` and `Sum(make([]byte, 0))` agree in bytes, length
+and capacity. `Sum` appends onto its argument, so what it returns must not
+depend on which empty slice it is given, and must leave the argument's cell as
+it was (the result is a fresh array when the capacity is 0). `sumWith v cell
+arg` writes "abc" to a fresh digest of `v`, appends `cell` to the heap as
+cell `c`, calls `Sum(arg c)` and returns the bytes of the result and cell `c`
+afterwards. -/
+
+open Go.Phase2.SHA512 in
+/-- See above. -/
+def sumWith (v : Go.Phase2.SHA512.Variant) (cell : GoValue) (arg : Nat → GoValue) :
+    Option (List UInt8 × Option GoValue) := do
+  let (d, st) ← shaNew v
+  let st ← shaWrite d abc st
+  let c := st.heap.length
+  match runProg sha512Prog shaFuel "Digest.Sum" [d, arg c] { st with heap := st.heap ++ [cell] } with
+  | .ok (some r, st') => (sliceBytes? st' r).map fun bs => (bs, st'.heap[c]?)
+  | _ => none
+
+/-- The bytes `Sum` gives after "abc", from the harness. -/
+def abcSum (v : Go.Phase2.SHA512.Variant) : Option (List UInt8) :=
+  ((Go.Phase2.SHA512.shaRun v [.write Go.Phase2.SHA512.abc, .sum]).bind List.head?)
+
+/-- All four variants. -/
+def allVariants : List Go.Phase2.SHA512.Variant := [.sha384, .sha512, .sha512_224, .sha512_256]
+
+-- (i) The harness's own argument: `.hslice c [] 0 0 0` over a fresh `.arr []`.
+#guard allVariants.all fun v =>
+  (sumWith v (.arr []) fun c => .hslice c [] 0 0 0) == (abcSum v).map (·, some (.arr []))
+-- (ii) A capacity-0 empty slice at the end of a two-element array.
+#guard allVariants.all fun v =>
+  (sumWith v (.arr [.u8 5, .u8 6]) fun c => .hslice c [] 2 0 0)
+    == (abcSum v).map (·, some (.arr [.u8 5, .u8 6]))
+-- (iii) A capacity-0 empty slice of a struct field.
+#guard allVariants.all fun v =>
+  (sumWith v (.strct [("f", .arr [])]) fun c => .hslice c [.fld "f"] 0 0 0)
+    == (abcSum v).map (·, some (.strct [("f", .arr [])]))
+-- The bytes are real ones, so the comparisons are not between `none`s.
+#guard (abcSum .sha512).map (·.length) == some 64 && (abcSum .sha384).map (·.length) == some 48
+#guard (abcSum .sha512_224).map (·.length) == some 28 && (abcSum .sha512_256).map (·.length) == some 32
 
 end Go.Tests.SHA512KAT

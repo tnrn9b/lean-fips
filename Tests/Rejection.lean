@@ -2164,3 +2164,82 @@ def throughA (c : String) : Option (String × String) :=
 #guard chainRefusal true (fromExternal go "return s.C.f") = none
 
 end GoTest.EmbedRefusals
+
+/-! ## Nil slices are refused, by name
+
+The fragment has no nil slice (`zeroVal` of a slice is `none`; there is no
+`GoValue` for one), so every way a nil slice could arise in translated code
+must be refused, by lowering, by the parser or by the evaluator, and never
+given a stand-in value. The sources, and the guard that pins each:
+
+* `nil` passed where a `[]byte` parameter is wanted: lowering, below;
+* `x = nil` for a slice local: lowering, below;
+* `var s []byte` with no value: lowering, below, and Tests/Lower.lean (the
+  `varDecl` refusals), and the evaluator's `varDecl` (Tests/SemanticsStmt.lean);
+* `return nil` from a function with a `[]byte` result: lowering, below;
+* a named `[]byte` result the body names, or a bare `return`: lowering, below,
+  and Tests/Lower.lean (named results of pointer or slice type);
+* `s == nil` (and `!=`, and `nil == s`) for a slice `s`: lowering writes the
+  comparison with the nil error and the evaluator refuses it
+  (Tests/SemanticsStmt.lean, "Nil slices are refused by the evaluator");
+* `[]byte(nil)`: the grammar, below;
+* a variadic call with no trailing arguments: lowering, above ("A call of
+  the variadic `see` with no trailing arguments");
+* `new(T)` for a struct `T` with a slice field: lowering writes `newObj`
+  and the evaluator refuses it (Tests/SemanticsStmt.lean); `T{}` and
+  `var p T`: lowering, below. -/
+
+namespace GoTest.NilSliceRefusals
+
+open Go Go.Surface Tests.Lower
+
+def nilWanted : String :=
+  "nil or an error where a value of a type other than error is wanted (a nil pointer is lowered only as a returned result)"
+def zeroNil : String := "a type whose zero value is nil (a pointer or a slice)"
+def namedRes : String :=
+  "a named result of pointer or slice type that the body names, or that a bare return returns (its zero value nil is not modelled)"
+def sigNR : SSig := fromExternal go_sig "func nr(a []byte) (r []byte, n int)"
+def lpNR (body : List SStmt) : Option (String × String) :=
+  match Go.lowerProgFn Slices.pkF Slices.ttF Slices.stF sigNR body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+def sigS : SSig := fromExternal go_sig "func f(a int) int"
+def lowS (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerFn [("S", .strct [("s", .slice .byte)])] [] sigS body
+
+#guard Slices.lpRefusal Slices.sigMix (fromExternal go "inv(nil); return 0") = some ("exprStmt", nilWanted)
+#guard Slices.lpRefusal Slices.sigMix (fromExternal go "c := a[1:]; c = nil; return 0") = some ("assign", nilWanted)
+#guard Slices.lpRefusal Slices.sigMix (fromExternal go "var s []byte; return 0") = some ("varDecl", zeroNil)
+#guard Slices.lpRefusal Slices.sigBts (fromExternal go "return nil") = some ("ret", nilWanted)
+#guard lpNR (fromExternal go "n = 1; return r, n")
+  = some ("ident", "r is not a parameter or a local (a package-level name, such as a named constant, is not lowered)")
+#guard lpNR (fromExternal go "n = 1; return") = some ("results", namedRes)
+#guard (match Slices.lp Slices.sigMix (fromExternal go "if a == nil { return 1 }; return 0") with
+  | .ok f => f.body == [.ifReturn (.bin .eq (.var "a") .errNil) (.conv .int (.lit 1)), .ret (.conv .int (.lit 0))]
+  | .error _ => false)
+#guard (match Slices.lp Slices.sigMix (fromExternal go "if nil == a { return 1 }; return 0") with
+  | .ok f => f.body == [.ifReturn (.bin .eq .errNil (.var "a")) (.conv .int (.lit 1)), .ret (.conv .int (.lit 0))]
+  | .error _ => false)
+#guard (match Slices.lp Slices.sigMix (fromExternal go "if a != nil { return 1 }; return 0") with
+  | .ok f => f.body == [.ifReturn (.bin .ne (.var "a") .errNil) (.conv .int (.lit 1)), .ret (.conv .int (.lit 0))]
+  | .error _ => false)
+/-- error: Syntax error in input: some (expected '{') -/
+#guard_msgs(error) in
+#check (fromExternal go "c := []byte(nil); return 0" : List Go.Surface.SStmt)
+/-- error: Syntax error in input: some (unexpected end of input; expected '{') -/
+#guard_msgs(error) in
+#check (fromExternal go "return []byte(nil)" : List Go.Surface.SStmt)
+/-- error: Syntax error in input: some (expected '{') -/
+#guard_msgs(error) in
+#check (fromExternal go "inv([]byte(nil))" : List Go.Surface.SStmt)
+#guard (match lowS (fromExternal go "p := new(S); return 0") with
+  | .ok f => f.body == [.define "p" (.newObj (.strct [("s", .slice .byte)])), .ret (.conv .int (.lit 0))]
+  | .error _ => false)
+#guard (match lowS (fromExternal go "p := S{}; return 0") with
+  | .error r => (r.construct, r.detail) == ("define", "T{} for a struct with a pointer or a slice in it (its zero value is nil)")
+  | .ok _ => false)
+#guard (match lowS (fromExternal go "var p S; return 0") with
+  | .error r => (r.construct, r.detail) == ("varDecl", zeroNil)
+  | .ok _ => false)
+
+end GoTest.NilSliceRefusals

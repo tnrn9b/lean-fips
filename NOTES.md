@@ -8170,7 +8170,31 @@ gc in every case that runs, and the aliasing that gc's choice creates
 `afterGrowth`: gc gives `x[3]` = 5) is never given a value; the run stops.
 The price: appending again past the length of `Sum`'s result is refused.
 **Nil slices are not modelled**: the harness calls `Sum` with an empty
-slice of a fresh heap cell, onto which `Sum`'s spread append runs.
+slice of a fresh heap cell, onto which `Sum`'s spread append runs, and
+that stands for Go's `Sum(nil)`. The decision is that nil slices stay
+unmodelled: the evaluator has no value for one (`zeroVal` of a slice is
+`none`), and every source of one in translated code is refused by name,
+none approximated. Each source and the guard that pins its refusal:
+`nil` passed where a `[]byte` parameter is wanted, `x = nil` for a slice
+local, `return nil` from a function with a `[]byte` result, a named
+`[]byte` result the body names (or a bare `return`), `T{}` and `var p T`
+for a struct `T` with a slice field, `var s []byte` (all lowering,
+Tests/Rejection.lean section "Nil slices are refused, by name", with the
+older guards of Tests/Lower.lean); `[]byte(nil)` (the grammar, the same
+section); a variadic call with no trailing arguments (lowering, the
+`see()` guard of Tests/Rejection.lean); and the two that lowering lets
+through and the evaluator refuses: `s == nil` (written as a comparison
+with the nil error, which a slice is never equal to or different from) and
+`new(T)` for a struct `T` with a slice field (Tests/SemanticsStmt.lean,
+section "Nil slices are refused by the evaluator"). The stand-in itself is
+pinned two ways. The generator runs every vector with `Sum(nil)`,
+`Sum([]byte{})` and `Sum(make([]byte, 0))` and refuses to write the table
+unless the three agree in bytes, `len` and `cap` and none is nil (they
+did, for all 1476 vectors); and Tests/SHA512KAT.lean, section "`Sum(nil)`
+and other empty slices", checks that the model's `Sum` gives the same
+bytes, for each variant, on the harness's empty slice, on a capacity-0
+empty slice at the end of a two-element array and on a capacity-0 empty
+slice of a struct field, and leaves the argument's cell as it was.
 
 ### The lowering forms added for it
 
@@ -8267,8 +8291,18 @@ around it, and runs it.
 Tests/SHA512KAT.lean holds tools/gen-sha512-kat.sh's table (go1.24.7,
 purego): 1428 vectors, 357 operation sequences per variant: "abc", every
 length 0 to 300, empty writes and 13-byte pieces straddling a block, `Sum`
-twice and `Write` after `Sum`. Every vector passes, each 64-vector block
-under a `#guard` (107 s for the module). The table's record type is
+twice and `Write` after `Sum`; and a second list, `resetVectors`, of 48
+(twelve sequences per variant, each with a `Reset`: on a fresh digest, after
+a short write, after more than a block, followed by writes of a block's
+edge lengths, twice in a row, after a `Sum`, and between empty and ordinary
+writes), 1476 in all, the 1428 unchanged. The constructors call `Reset` on
+a zero digest, so only the 48 show what `Reset` does to a digest that has
+state. Every vector passes, each 64-vector block under a `#guard` and the
+reset list under one (about 115 s for the module). Every vector is also
+run by the generator three ways for `Sum(nil)`, with the argument `nil`,
+`[]byte{}` and `make([]byte, 0)`, on three fresh digests: the table is
+written only if, at every sum, the three results have equal bytes, equal
+`len` and equal `cap` and none is `nil`; it was, for every vector. The table's record type is
 `KatVector` (core Lean defines `Vector`). The vectors were generated on
 darwin/arm64 (the file's provenance says `GOARCH arm64`), not on the
 version of record's linux/amd64. With the `purego` tag the block function
@@ -8347,6 +8381,15 @@ is a failing `#guard`. The unchanged copy passes all of them first.
   changed file, `tools/normalize-go.py --emit` writes
   GoFips140Lean/Phase1/Sha512Src.lean from it, and the lowering and the
   program are rebuilt from that text.
+* `reset-nx`: in the copy, the pinned sha512.go's `Reset` loses its
+  `d.nx = 0` (it forgets the buffered count), carried through the same
+  normalizer into Sha512Src.lean (the line occurs one time fewer there).
+  The constructors call `Reset` on a zero digest, so the 1428 old vectors
+  cannot see it; only Tests/SHA512KAT.lean is run for it, and exactly one
+  of its guards fails, `failures resetVectors = []`, none of the 23
+  `failures vectorsNN`.
+* `reset-len`: the same with `d.len = 0` (`Reset` forgets the length),
+  caught the same way: one failing guard, `failures resetVectors = []`.
 
 Measured (failing `#guard`s per file; SHA512Prog.lean has 11 guards: 4
 structural ones (the program's function names, the one package variable
@@ -8363,6 +8406,10 @@ table's vectors):
 | `append-past-cap` | 3 of 7 | 26 of 26 | 24 (section `AppendN`) |
 | `switch-default` | 6 of 7 | 26 of 26 | not run |
 | `rotate-amount` | 2 of 7 (the "abc" digests) | 26 of 26 | not run |
+
+(`reset-nx` and `reset-len` are run on Tests/SHA512KAT.lean only: for each,
+exactly one guard fails, `failures resetVectors = []`, and every other
+guard of the file passes.)
 
 Every run peaked under 1.8 GB; the script took 8 to 16 minutes. The
 copies are deleted afterwards and nothing in the repository changes.

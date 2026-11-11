@@ -3,7 +3,12 @@
 # SHA-512/224 and SHA-512/256 on "abc" and on every length 0 to 300 of a
 # fixed byte pattern (the empty message, and the padding boundaries 111, 112,
 # 127, 128, 239, 240, 255 and 256, among them), three multi-piece splits per
-# length class, Sum called twice, and Write after Sum. The table is Lean
+# length class, Sum called twice, and Write after Sum; and, as a second list
+# (`resetVectors`), twelve operation sequences for each variant that call
+# Reset, on a digest with state and on a fresh one. Every vector is run three
+# ways for Sum(nil) (Sum(nil), Sum([]byte{}) and Sum(make([]byte, 0))), and
+# the generator refuses to write the table unless the three agree in bytes,
+# length and capacity and none is nil. The table is Lean
 # data (no `#guard`); Tests/SHA512KAT.lean holds a copy, pasted unchanged
 # between its BEGIN and END markers, and checks every vector. Its record
 # type is `KatVector`, not `Vector`, which core Lean defines.
@@ -137,10 +142,11 @@ cat "$TMP/table.lean"
 } > "$TMP/out.lean"
 
 N="$(sed -n 's/^\/-! The vector table: \([0-9]*\) vectors.*/\1/p' "$TMP/out.lean")"
+M="$(sed -n 's/^\/-! The reset vectors: \([0-9]*\) vectors.*/\1/p' "$TMP/out.lean")"
 if [[ -n "$OUT" ]]; then
   cp "$TMP/out.lean" "$OUT"
-  echo "gen-sha512-kat: wrote $OUT, $N vectors ($GOVER, GOROOT $GR)" >&2
+  echo "gen-sha512-kat: wrote $OUT, $N vectors and $M reset vectors ($GOVER, GOROOT $GR)" >&2
 else
   cat "$TMP/out.lean"
-  echo "gen-sha512-kat: printed $N vectors ($GOVER, GOROOT $GR)" >&2
+  echo "gen-sha512-kat: printed $N vectors and $M reset vectors ($GOVER, GOROOT $GR)" >&2
 fi

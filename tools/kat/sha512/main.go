@@ -7,8 +7,13 @@
 // Every message is a prefix of one fixed byte pattern, byte i being
 // (31*i + 7) mod 256, except "abc". A vector is a sequence of operations on
 // one fresh digest: `write lo hi` writes pattern[lo:hi] (lo = hi is an empty
-// write), `writeAbc` writes "abc", and `sum` calls Sum(nil). The vector
-// records, in order, the hex of every Sum's result.
+// write), `writeAbc` writes "abc", `sum` calls Sum(nil) and `reset` calls
+// Reset. The vector records, in order, the hex of every Sum's result.
+//
+// Every vector is run three times on three fresh digests, with Sum called as
+// Sum(nil), Sum([]byte{}) and Sum(make([]byte, 0)); the program exits 1,
+// naming the vector, unless at every sum the three results have equal bytes,
+// equal len and equal cap and none is nil. The table records the Sum(nil) run.
 package main
 
 import (
@@ -34,7 +39,7 @@ var variants = []variant{
 }
 
 type op struct {
-	kind   int // 0 write, 1 writeAbc, 2 sum
+	kind   int // 0 write, 1 writeAbc, 2 sum, 3 reset
 	lo, hi int
 }
 
@@ -43,6 +48,7 @@ func write(lo, hi int) op { return op{0, lo, hi} }
 var (
 	writeAbc = op{kind: 1}
 	sum      = op{kind: 2}
+	reset    = op{kind: 3}
 )
 
 func patternByte(i int) byte { return byte((31*i + 7) % 256) }
@@ -63,6 +69,8 @@ func (o op) lean() string {
 		return fmt.Sprintf(".write %d %d", o.lo, o.hi)
 	case 1:
 		return ".writeAbc"
+	case 3:
+		return ".reset"
 	}
 	return ".sum"
 }
@@ -73,29 +81,70 @@ type vector struct {
 	sums    []string
 }
 
+// The three ways of passing an empty slice to Sum.
+var sumArgs = []func() []byte{
+	func() []byte { return nil },
+	func() []byte { return []byte{} },
+	func() []byte { return make([]byte, 0) },
+}
+
+type sumResult struct {
+	hex      string
+	len, cap int
+}
+
 func run(v variant, ops []op) vector {
-	h := v.mk()
-	if p := reflect.TypeOf(h).Elem().PkgPath(); p != "crypto/internal/fips140/sha512" {
-		fmt.Fprintf(os.Stderr, "sha512 kat: %s digest comes from %q, not crypto/internal/fips140/sha512\n", v.lean, p)
-		os.Exit(1)
-	}
 	msg := pattern(maxLen)
-	var sums []string
-	for _, o := range ops {
-		switch o.kind {
-		case 0:
-			if _, err := h.Write(msg[o.lo:o.hi]); err != nil {
-				panic(err)
+	var runs [][]sumResult
+	for _, arg := range sumArgs {
+		h := v.mk()
+		if p := reflect.TypeOf(h).Elem().PkgPath(); p != "crypto/internal/fips140/sha512" {
+			fmt.Fprintf(os.Stderr, "sha512 kat: %s digest comes from %q, not crypto/internal/fips140/sha512\n", v.lean, p)
+			os.Exit(1)
+		}
+		var rs []sumResult
+		for _, o := range ops {
+			switch o.kind {
+			case 0:
+				if _, err := h.Write(msg[o.lo:o.hi]); err != nil {
+					panic(err)
+				}
+			case 1:
+				if _, err := h.Write([]byte("abc")); err != nil {
+					panic(err)
+				}
+			case 2:
+				r := h.Sum(arg())
+				if r == nil {
+					fmt.Fprintf(os.Stderr, "sha512 kat: %s %s: Sum returned nil\n", v.lean, leanOps(ops))
+					os.Exit(1)
+				}
+				rs = append(rs, sumResult{hex.EncodeToString(r), len(r), cap(r)})
+			case 3:
+				h.Reset()
 			}
-		case 1:
-			if _, err := h.Write([]byte("abc")); err != nil {
-				panic(err)
-			}
-		case 2:
-			sums = append(sums, hex.EncodeToString(h.Sum(nil)))
+		}
+		runs = append(runs, rs)
+	}
+	for k := 1; k < len(runs); k++ {
+		if !reflect.DeepEqual(runs[0], runs[k]) {
+			fmt.Fprintf(os.Stderr, "sha512 kat: %s %s: Sum(nil), Sum([]byte{}) and Sum(make([]byte, 0)) differ in bytes, length or capacity: %v vs %v\n", v.lean, leanOps(ops), runs[0], runs[k])
+			os.Exit(1)
 		}
 	}
+	sums := make([]string, len(runs[0]))
+	for i, r := range runs[0] {
+		sums[i] = r.hex
+	}
 	return vector{v.lean, ops, sums}
+}
+
+func leanOps(ops []op) string {
+	ss := make([]string, len(ops))
+	for i, o := range ops {
+		ss[i] = o.lean()
+	}
+	return "[" + strings.Join(ss, ", ") + "]"
 }
 
 // The operation sequences, the same for every variant.
@@ -138,7 +187,47 @@ func cases() [][]op {
 	return cs
 }
 
+// The reset sequences, the same for every variant: each has at least one
+// Reset. The constructors call Reset on a zero digest, so these are what
+// show Reset's effect on a digest that has state.
+func resetCases() [][]op {
+	return [][]op{
+		{reset, sum},
+		{reset, writeAbc, sum},
+		{write(0, 3), reset, sum},
+		{write(0, 130), reset, sum},
+		{write(0, 100), reset, write(0, 3), sum},
+		{write(0, 200), reset, write(0, 111), sum},
+		{write(0, 129), reset, write(0, 112), sum},
+		{write(0, 300), reset, write(0, 300), sum},
+		{write(0, 5), sum, reset, write(5, 50), sum},
+		{write(0, 128), sum, reset, sum, write(0, 7), sum},
+		{write(0, 50), reset, reset, write(50, 290), sum},
+		{write(0, 77), reset, write(0, 0), write(0, 13), write(13, 128), write(128, 140), sum, sum},
+	}
+}
+
 const chunk = 64
+
+func emit(b *strings.Builder, name string, vs []vector) {
+	fmt.Fprintf(b, "def %s : List KatVector := [\n", name)
+	for i, v := range vs {
+		ops := make([]string, len(v.ops))
+		for j, o := range v.ops {
+			ops[j] = o.lean()
+		}
+		sums := make([]string, len(v.sums))
+		for j, s := range v.sums {
+			sums[j] = "\"" + s + "\""
+		}
+		sep := "  "
+		if i > 0 {
+			sep = ", "
+		}
+		fmt.Fprintf(b, "%s⟨.%s, [%s],\n    [%s]⟩\n", sep, v.variant, strings.Join(ops, ", "), strings.Join(sums, ",\n     "))
+	}
+	b.WriteString("]\n\n")
+}
 
 func main() {
 	var vs []vector
@@ -147,12 +236,18 @@ func main() {
 			vs = append(vs, run(v, ops))
 		}
 	}
+	var rvs []vector
+	for _, v := range variants {
+		for _, ops := range resetCases() {
+			rvs = append(rvs, run(v, ops))
+		}
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "/-! The vector table: %d vectors, %d operation sequences for each of the\n", len(vs), len(vs)/len(variants))
 	b.WriteString("    four variants. Data only: no `#guard` here. -/\n\n")
 	b.WriteString("inductive Variant | sha384 | sha512 | sha512_224 | sha512_256\n  deriving DecidableEq, Repr\n\n")
-	b.WriteString("/-- `write lo hi` writes `pattern[lo:hi]`; `writeAbc` writes \"abc\"; `sum` calls `Sum(nil)`. -/\n")
-	b.WriteString("inductive Op | write (lo hi : Nat) | writeAbc | sum\n  deriving DecidableEq, Repr\n\n")
+	b.WriteString("/-- `write lo hi` writes `pattern[lo:hi]`; `writeAbc` writes \"abc\"; `sum` calls `Sum(nil)`; `reset` calls `Reset`. -/\n")
+	b.WriteString("inductive Op | write (lo hi : Nat) | writeAbc | sum | reset\n  deriving DecidableEq, Repr\n\n")
 	b.WriteString("/-- The ops run on one fresh digest of `variant`; `sums` is the hex of every\n    `Sum` result, in order. -/\n")
 	b.WriteString("structure KatVector where\n  variant : Variant\n  ops : List Op\n  sums : List String\n  deriving Repr\n\n")
 	b.WriteString("/-- Byte `i` of the message pattern every `write` reads. -/\n")
@@ -161,28 +256,14 @@ func main() {
 	for c := 0; c*chunk < len(vs); c++ {
 		name := fmt.Sprintf("vectors%02d", c)
 		names = append(names, name)
-		fmt.Fprintf(&b, "def %s : List KatVector := [\n", name)
 		end := (c + 1) * chunk
 		if end > len(vs) {
 			end = len(vs)
 		}
-		for i, v := range vs[c*chunk : end] {
-			ops := make([]string, len(v.ops))
-			for j, o := range v.ops {
-				ops[j] = o.lean()
-			}
-			sums := make([]string, len(v.sums))
-			for j, s := range v.sums {
-				sums[j] = "\"" + s + "\""
-			}
-			sep := "  "
-			if i > 0 {
-				sep = ", "
-			}
-			fmt.Fprintf(&b, "%s⟨.%s, [%s],\n    [%s]⟩\n", sep, v.variant, strings.Join(ops, ", "), strings.Join(sums, ",\n     "))
-		}
-		b.WriteString("]\n\n")
+		emit(&b, name, vs[c*chunk:end])
 	}
 	fmt.Fprintf(&b, "def vectors : List KatVector :=\n  %s\n", strings.Join(names, " ++ "))
+	fmt.Fprintf(&b, "\n/-! The reset vectors: %d vectors, %d operation sequences for each of the four variants, each with at least one Reset. -/\n\n", len(rvs), len(rvs)/len(variants))
+	emit(&b, "resetVectors", rvs)
 	os.Stdout.WriteString(b.String())
 }

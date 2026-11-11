@@ -33,8 +33,9 @@
     evaluator has no nil slice; `Sum(in)` appends onto `in`, so an empty
     `in` gives the bytes `Sum(nil)` gives) and reads back the bytes of the
     slice it returns;
-  * `shaRun v ops` runs a fresh digest of `v` through a list of writes and
-    sums and returns every sum, in order.
+  * `shaReset d st` calls `d.Reset()`;
+  * `shaRun v ops` runs a fresh digest of `v` through a list of writes,
+    sums and resets and returns every sum, in order.
 
   Each call runs with `shaFuel` units of call depth and the default loop
   fuel (2^32 per loop). Tests/SHA512KAT.lean checks `shaRun` against
@@ -165,16 +166,25 @@ def shaSum (d : GoValue) (st : State) : Option (List UInt8 × State) :=
   | .ok (some r, st') => (sliceBytes? st' r).map (·, st')
   | _ => none
 
-/-- What a harness run does to the digest: write these bytes, or sum. -/
+/-- `d.Reset()`: the state after it. `none` unless the call returns normally
+    with no result. -/
+def shaReset (d : GoValue) (st : State) : Option State :=
+  match runProg sha512Prog shaFuel "Digest.Reset" [d] st with
+  | .ok (none, st') => some st'
+  | _ => none
+
+/-- What a harness run does to the digest: write these bytes, sum, or reset. -/
 inductive Step where
   | write (msg : List UInt8)
   | sum
+  | reset
 
 /-- Run the steps on the digest `d` from the state `st`: every sum, in
     order. -/
 def runSteps (d : GoValue) : State → List Step → Option (List (List UInt8))
   | _, [] => some []
   | st, .write m :: ss => do runSteps d (← shaWrite d m st) ss
+  | st, .reset :: ss => do runSteps d (← shaReset d st) ss
   | st, .sum :: ss => do
       let (h, st') ← shaSum d st
       return h :: (← runSteps d st' ss)
@@ -220,6 +230,12 @@ def abc : List UInt8 := [0x61, 0x62, 0x63]
   ["ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"]
 #guard shaRunHex .sha384 [.write abc, .sum] == some
   ["cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"]
+-- `Reset` gives what a fresh digest gives, after a write or after a `Sum`.
+#guard shaRunHex .sha512 [.write abc, .reset, .write abc, .sum] == shaRunHex .sha512 [.write abc, .sum]
+#guard shaRunHex .sha384 [.write abc, .sum, .reset, .sum] ==
+  (do let a ← shaRunHex .sha384 [.write abc, .sum]
+      let e ← shaRunHex .sha384 [.sum]
+      pure (a ++ e))
 -- Six levels of call depth are needed and are enough; five are not.
 #guard (do let (d, st) ← shaNew .sha512
            let st ← shaWrite d abc st

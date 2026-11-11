@@ -71,6 +71,16 @@
 #                    guards hash only "abc", which this does not reach, so
 #                    only Tests/SHA512KAT.lean is run for it: its known
 #                    answers at the lengths 112 and 240 catch it
+#   reset-nx         the pinned sha512.go's Reset forgets the buffered count:
+#                    `d.nx = 0` is deleted from Reset (`\td.nx = 0\n\td.len = 0\n}`
+#                    becomes `\td.len = 0\n}`); made in the copy as
+#                    rotate-amount is. The constructors call Reset on a zero
+#                    digest, so the 1428 old vectors cannot catch it; the
+#                    reset vectors of Tests/SHA512KAT.lean do, and only
+#                    that file is run for it
+#   reset-len        the same for the length: `d.len = 0` is deleted from
+#                    Reset (it becomes `\td.nx = 0\n}`); caught by the reset
+#                    vectors alone
 #
 # The three bugs in the reference are caught by the reference's own guards
 # (the standard's examples and the padding rule) and by
@@ -89,7 +99,7 @@
 # Every Lean step runs one at a time. Where /usr/bin/time -l works (macOS),
 # each step's peak memory is printed with its exit code.
 #
-# A full run (the unchanged copy and all nine bugs) took about 10 minutes
+# A full run (the unchanged copy and the first nine bugs) took about 10 minutes
 # from a warm build, but every bug rebuilds modules in its copy, and a run that
 # starts less warm can pass the watchdog's default 20-minute limit; run it
 # under the watchdog with WD_SECS=5400 (90 minutes).
@@ -109,7 +119,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 trap 'exit 130' INT TERM
 
-ALL=(forcond-extra append-past-cap switch-default rotate-amount sigma0-rotate k-constant pad-boundary write-buffer checksum-boundary)
+ALL=(forcond-extra append-past-cap switch-default rotate-amount sigma0-rotate k-constant pad-boundary write-buffer checksum-boundary reset-nx reset-len)
 SEL=("${ALL[@]}")
 if [[ -n "${MUTATIONS+x}" ]]; then
   SEL=()
@@ -191,16 +201,22 @@ elif name == "k-constant":
 elif name == "pad-boundary":
     once("GoFips140Lean/Spec/SHA512.lean",
          "(239 - m.length % 128) % 128", "(240 - m.length % 128) % 128")
-elif name in ("rotate-amount", "write-buffer", "checksum-boundary"):
+elif name in ("rotate-amount", "write-buffer", "checksum-boundary", "reset-nx", "reset-len"):
     if name == "rotate-amount":
         go = "reference/go1.24.7/sha512/sha512block.go"
         change = ("bits.RotateLeft64(e, -14)", "bits.RotateLeft64(e, -15)")
     elif name == "write-buffer":
         go = "reference/go1.24.7/sha512/sha512.go"
         change = ("d.nx = copy(d.x[:], p)\n", "d.nx = copy(d.x[:], p)\n\t\td.nx += 1\n")
-    else:
+    elif name == "checksum-boundary":
         go = "reference/go1.24.7/sha512/sha512.go"
         change = ("if len%128 < 112 {", "if len%128 < 113 {")
+    elif name == "reset-nx":
+        go = "reference/go1.24.7/sha512/sha512.go"
+        change = ("\td.nx = 0\n\td.len = 0\n}", "\td.len = 0\n}")
+    else:
+        go = "reference/go1.24.7/sha512/sha512.go"
+        change = ("\td.nx = 0\n\td.len = 0\n}", "\td.nx = 0\n}")
     old_sha = hashlib.sha256(open(f"{copy}/{go}", "rb").read()).hexdigest()
     once(go, *change)
     new_sha = hashlib.sha256(open(f"{copy}/{go}", "rb").read()).hexdigest()
@@ -227,7 +243,7 @@ runtest() {
   echo "sha512-mutations: $label: $file exit $RC$(peak "$out"), $E errors, $G0 failing guards"
   if [[ "$OK" == 0 ]]; then
     grep -E '^[^ ]+\.lean:[0-9]+:[0-9]+: error' "$out" | sed -E 's/^[^ ]+\.lean:([0-9]+):.*/\1/' \
-      | awk 'NR == 1 { f = $1 } { l = $1 } END { if (NR) printf "sha512-mutations:   failing guards from line %d to line %d\n", f, l }'
+      | awk 'NR == 1 { f = $1 } { l = $1; a = a " " $1 } END { if (NR) printf "sha512-mutations:   failing guards from line %d to line %d\nsha512-mutations:   failing guard lines:%s\n", f, l, a }'
   fi
   if [[ "$OK" == 2 ]]; then head -n 40 "$out" >&2; fi
 }
@@ -312,12 +328,26 @@ for name in "${SEL[@]}"; do
     rotate-amount) MARK='bits.RotateLeft64(e, -15)';;
     write-buffer) MARK='d.nx += 1';;
     checksum-boundary) MARK='len%128 < 113';;
+    reset-nx) MARK='d.nx = 0';;
+    reset-len) MARK='d.len = 0';;
   esac
   if [[ -n "$MARK" ]]; then
     incopy "$TMP/$name.emit" python3 tools/normalize-go.py --emit
     [[ "$RC" == 0 ]] || { cat "$TMP/$name.emit" >&2; echo "sha512-mutations: $name: the normalizer refused the changed file" >&2; exit 1; }
-    if cmp -s "$ROOT/GoFips140Lean/Phase1/Sha512Src.lean" "$COPY/GoFips140Lean/Phase1/Sha512Src.lean" \
-       || ! grep -qF "$MARK" "$COPY/GoFips140Lean/Phase1/Sha512Src.lean"; then
+    # The two Reset bugs delete a line: the carried change is that the line
+    # occurs fewer times in the copy's text than in the repository's (Reset's
+    # text is in it three times: raw, normalized and in `fromExternal`).
+    case "$name" in
+      reset-nx|reset-len)
+        NOLD="$(grep -cF "$MARK" "$ROOT/GoFips140Lean/Phase1/Sha512Src.lean" || true)"
+        NNEW="$(grep -cF "$MARK" "$COPY/GoFips140Lean/Phase1/Sha512Src.lean" || true)"
+        CARRIED=0; if [[ "$NNEW" -lt "$NOLD" ]]; then CARRIED=1; fi;;
+      *)
+        CARRIED=1
+        if cmp -s "$ROOT/GoFips140Lean/Phase1/Sha512Src.lean" "$COPY/GoFips140Lean/Phase1/Sha512Src.lean" \
+           || ! grep -qF "$MARK" "$COPY/GoFips140Lean/Phase1/Sha512Src.lean"; then CARRIED=0; fi;;
+    esac
+    if [[ "$CARRIED" == 0 ]]; then
       echo "sha512-mutations: $name: the normalizer did not carry the change into Sha512Src.lean" >&2; exit 1
     fi
     echo "sha512-mutations: $name: the normalizer wrote Sha512Src.lean from the changed file"
@@ -332,6 +362,9 @@ for name in "${SEL[@]}"; do
     # SHA512Prog.lean's guards hash only "abc" (3 bytes), away from the
     # boundary; the known answers cover every length 0 to 300.
     checksum-boundary) TESTS=(Tests/SHA512KAT.lean);;
+    # The constructors call Reset on a zero digest, so only the reset
+    # vectors of the known answers see Reset's effect.
+    reset-nx|reset-len) TESTS=(Tests/SHA512KAT.lean);;
   esac
   case "$name" in
     sigma0-rotate|k-constant|pad-boundary) ;;

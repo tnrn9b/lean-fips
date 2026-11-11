@@ -1661,3 +1661,32 @@ def stH : State :=
 #guard GoValue.ptrsBelow 0 (.errVal "E" (.i64 5)) = true
 
 end NilErr
+
+/-! ## Nil slices are refused by the evaluator
+
+Where lowering writes a construct that Go reads as a nil slice (assigning
+`nil` to a slice local is refused earlier, by lowering; `s == nil` and
+`new(T)` for a struct `T` with a slice field are not), the evaluator refuses
+it: the nil error is not a slice, a slice is compared with nothing but a slice,
+and `zeroVal` of a slice, or of a struct with a slice in it, is `none`.
+Tests/Rejection.lean lists every source of a nil slice and where each is
+refused. -/
+
+namespace NilSliceEval
+open Go
+def stS : State :=
+  { env := [("a", .hslice 0 [] 0 0 0), ("b", .sl ⟨0, 0, 4⟩)], store := store0, heap := [.arr []] }
+#guard sPanOf (evalStmts stS [.assign "a" .errNil]) = some GoPanic.typeError
+#guard sPanOf (evalStmts stS [.assign "b" .errNil]) = some GoPanic.typeError
+#guard evalExpr stS (.bin .eq (.var "a") .errNil) = none
+#guard evalExpr stS (.bin .ne (.var "a") .errNil) = none
+#guard evalExpr stS (.bin .eq .errNil (.var "a")) = none
+#guard evalExpr stS (.bin .eq (.var "b") .errNil) = none
+#guard evalExpr stS (.bin .eq (.var "a") .nilPtr) = none
+#guard sPanOf (evalStmts stS [.ifReturn (.bin .eq (.var "a") .errNil) (.conv .int (.lit 1))]) = some GoPanic.typeError
+#guard sPanOf (evalStmts est [.define "p" (.newObj (.strct [("s", .slice .byte)]))]) = some GoPanic.typeError
+#guard sPanOf (evalStmts est [.define "p" (.newObj (.slice .byte))]) = some GoPanic.typeError
+#guard sPanOf (evalStmts est [.varDecl "z" (.strct [("s", .slice .byte)])]) = some GoPanic.typeError
+#guard zeroVal (.slice .byte) = none
+#guard zeroVal (.strct [("n", .int), ("s", .slice .byte)]) = none
+end NilSliceEval
