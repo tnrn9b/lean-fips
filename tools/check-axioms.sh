@@ -3169,6 +3169,13 @@ THEOREMS=(
   "Go.Gate.AesSchedule.expandDecRef_spec"
   "Go.Gate.AesSchedule.expandDecRef_fips"
   "Go.Gate.AesSchedule.expandKeyGeneric_fips"
+  # AES encryption (Gate/AesCipher.lean): encryptBlockGeneric, encryptBlock and
+  # EncryptBlockInternal write encRef (the table form of FIPS 197's Cipher) to
+  # the destination from any state, and encryptBlock writes Cipher itself.
+  "Go.Gate.AesCipher.encryptBlockGeneric_eq"
+  "Go.Gate.AesCipher.encryptBlock_eq"
+  "Go.Gate.AesCipher.encryptBlockInternal_eq"
+  "Go.Gate.AesCipher.encryptBlock_cipher"
 )
 
 # ---------------------------------------------------------------------------

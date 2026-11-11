@@ -126,6 +126,7 @@ import GoFips140Lean.Gate.AesRound
 import GoFips140Lean.Gate.AesLoops
 import GoFips140Lean.Gate.AesExpand
 import GoFips140Lean.Gate.AesSchedule
+import GoFips140Lean.Gate.AesCipher
 import GoFips140Lean.Gate.Sha512Put
 import GoFips140Lean.Gate.Sha512Body
 import GoFips140Lean.Gate.Sha512Kernel
