@@ -1799,7 +1799,7 @@ def iterCond (cond : State → Except GoPanic Bool)
   a bound's value is a function of the environment and the store alone and
   these are the only two ways a body can change either. That exhaustiveness is
   a claim about THIS fragment, not a general theorem: the fragment has no
-  re-slicing and no `append`. If a later task adds either, this guard is
+  re-slicing and no `append`. If a later change adds either, this guard is
   where the assumption must be re-examined. `GoStmt.assigned` and
   `GoStmt.writesStore` are each written as a total match over every
   constructor so that adding one forces a decision at both.
@@ -2377,7 +2377,7 @@ def evalStmts (st : State) (ss : List GoStmt) (calls : Calls := Calls.none)
     `.error .typeError`. For example `runFn compareBody ["x","y"] [i64 0, …]`
     fails at `len(x)` rather than at the call boundary. The failure is
     reported, just not localised — which is a real cost, so it is stated here
-    rather than left for a reader to discover. If a later task wants the
+    rather than left for a reader to discover. If a later change wants the
     localised version, the fix is a `List (String × GoType)` parameter list
     checked against `zeroVal`'s type map, not a sentinel here. -/
 

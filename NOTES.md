@@ -594,7 +594,7 @@ inputs, which is why the KAT does not subsume the bridge.
 the `go` grammar plus `Go.runFn`, and bridged to the transliteration by a
 `<name>_derived_eq` theorem. See "The derived definitions".
 
-**`constant_time.go` has SIX functions, not seven.** The plan's prose says
+**`constant_time.go` has SIX functions, not seven.** The design notes' prose says
 seven; the seventh name is `XORBytes`, which is in a different file. Nothing is
 missing from the six.
 
@@ -656,7 +656,7 @@ the build from 3143 jobs to 8. DSLean's one use of it (`Real`, in a
 scientific-literal pattern) was then cut, which let the `[[require]]` go too;
 see "DSLean vendoring" below.
 
-If a later task wants Mathlib back (the field-arithmetic specs were the
+If a later change wants Mathlib back (the field-arithmetic specs were the
 expected reason), re-add the require pinned to the tag matching
 `lean-toolchain`, bumped in the same commit as the toolchain. Qq's pin then
 needs to agree with Mathlib's manifest entry again (same url without `.git`,
@@ -1156,7 +1156,7 @@ modules import, which the early clean build put at about 107 s and which has
 grown since, so the step is estimated at 8 to 9 minutes locally, on a
 machine whose single cores are faster than the runner's. Ten minutes
 locally was the working mark, on this branch, at which the library step was
-to be re-planned; the estimate is close to it. The other remedy, moving the
+to be reconsidered; the estimate is close to it. The other remedy, moving the
 evaluation and canonical-run blocks into a test module, does not fit: the
 stubs' soundness theorems are library theorems that the point layers build
 on, and they need those blocks. So "Build the library" now has
@@ -1342,7 +1342,7 @@ manifest function uses:
 | trailing comma in a call, `a ","` | gofmt writes it in every multi-line call; fixtures `callTrailingComma`, `callMultiLine` |
 | `[N]T{…}`, `[N]T{}` and the elided `{…}`, `{}` | The design's composite-literal list (`[N]T`, nested literals with elided inner types); the composite spike's own probes (`[4]uint64{0x1, …}`) and aliasing use them; nine fixtures |
 | `if c { panic("…") }` | Used only by `ConstantTimeCopy`, the Phase 0 derivation outside the set; its `Ast` and theorems depend on it |
-| the multi-statement `for` body (`blockBody`) | No manifest function's loop has more than one statement; kept because the design includes it and the plan was approved with it; eight fixtures |
+| the multi-statement `for` body (`blockBody`) | No manifest function's loop has more than one statement; kept because the design includes it and the design includes it; eight fixtures |
 
 `[N]T` as a type was used once (`(*[4]uint64)(…)` in
 `edwards25519.Scalar.Equal`). Every other rule (both call forms, the
@@ -1453,7 +1453,7 @@ lists (docs/design/spikes/2026-10-29-{calls,composite-literals,loop-bodies}.md).
 | item | status |
 |---|---|
 | 1. The block-body change, and the prose in `Go/Grammar.lean`, `Tests/GrammarStmt.lean` and `Tests/Rejection.lean` | Done, 658e985 (DSLean change 10, opt-in `blockBody`, fallback kept; every paragraph named is rewritten) |
-| 2. The re-pinned guard, and guards that nothing else is admitted | Done, 658e985 (newline-separated body, `{ }`, `{ v = q; }`); this task adds `{ v = q;; w = r }` and `{ ; }` |
+| 2. The re-pinned guard, and guards that nothing else is admitted | Done, 658e985 (newline-separated body, `{ }`, `{ v = q; }`); this change adds `{ v = q;; w = r }` and `{ ; }` |
 | 3. Its scope if more brace rules are added | Done, 658e985: the change is per rule and set on `for` only, after the all-slots variant was measured to widen composite braces; the re-derivation over the final table is in the note above `stmtLevel` |
 | 4. Statement separation | Done, 18c7786: separators placed from goscan tokens by Go's rule |
 | 5a. Dotted names refused or `sel` | Done, e04820c: always `sel` (change 7); `c.f := uint32(3); return c.f` is pinned as refused |
@@ -1545,7 +1545,7 @@ evidence and the regression guard.
 
 ### Why no change was needed
 
-The plan predicted the gate would fail, on the diagnosis that the `fromExternal`
+The design predicted the gate would fail, on the diagnosis that the `fromExternal`
 elaborator discards the ambient expected type so "the target type never reaches
 unification". The first half of that is true — see the patch below — but it is
 not what the gate depends on. In
@@ -1566,7 +1566,7 @@ Where the ambient type *is* what fixes a type parameter — `Box Nat` vs
 ascription already handles it, again without DSLean's help.
 
 **Scope of what this establishes.** A **constructor-headed** target reaches a
-user-defined inductive. That is the shape the Go grammar uses, so Tasks 7-9 are
+user-defined inductive. That is the shape the Go grammar uses, so the grammar's later statement forms are
 unblocked. It does *not* establish that a target needing the ambient type to
 decide *which* type it is will work — see "Limits" below.
 
@@ -1574,7 +1574,7 @@ decide *which* type it is will work — see "Limits" below.
 
 A `-- GOFIPS` patch to `DSLean/ExternalToLean/Main.lean` was written, tested,
 and then **reverted** so the vendored tree stays byte-identical with upstream.
-Recorded here in full so it can be re-applied if a later task needs
+Recorded here in full so it can be re-applied if a later change needs
 expected-type propagation.
 
 Rationale for reverting: the patch was mandated on a diagnosis that proved
@@ -1663,7 +1663,7 @@ Mechanism: `ExprPattern.unify` (`DSLean/Utils/Pattern.lean:211`) consumes
 over the abstracted mvars without it. So propagating the type reaches
 `elabExternal`'s num branch and the postponed branch, and nothing else.
 
-### Limits found while probing (relevant to Tasks 5 and 7)
+### Limits found while probing (relevant to the grammar's statement forms)
 
 These hold **with and without** the patch — it neither causes nor fixes them.
 They matter because leaf-determined typing (untyped constants) is about exactly
@@ -1830,7 +1830,7 @@ including from inside the namespace itself. The symptom is a bare
 cause.
 
 So `Go/Grammar.lean` declares `external go` outside `namespace Go` and spells
-its targets `Go.GoExpr.…` in full. Tasks 8 and 9 must keep it there.
+its targets `Go.GoExpr.…` in full. The grammar's later statement forms must keep it there.
 
 ### Re-applying on a future carry from upstream
 
@@ -1859,7 +1859,7 @@ elaboration depth for same-kind chains; 6, Go integer literals; 7, a dotted
 identifier re-parsed; 8, Go's lexical pre-scan; 9, forbidden-token scopes;
 10, the block-body slot; 11, a `:` between the brackets of a slice
 expression, stepped over by the bracket-pair test as a `,` is (it came with
-fixed slices; see its section). (The design's list of four planned changes
+fixed slices; see its section). (The design's list of four intended changes
 became 5, 9, 10 and 6; 7 and 8 were found during implementation.) Change 9
 also added one further condition to change 5 (spine blank not under
 `.mdata`). Change 5 is not opt-in and applies to every DSL in the tree;
@@ -2339,7 +2339,7 @@ has five: the `for` body, and the element list of `t "{" es "}"`,
 `"[" n "]" t "{" es "}"`, `"[" "]" t "{" es "}"` and the elided
 `"{" es "}"`. An element list is not a statement list. The change
 was first measured applied to all five (the option forced on for every
-rule): `lake test` failed only in the guards this task adds, every accepted
+rule): `lake test` failed only in the guards this change adds, every accepted
 probe tree was unchanged, but every input measured with a `;` inside
 composite braces, namely `x = T{a; b}`, `x = T{a = 1; b = 2}`,
 `x = []T{a; b}`, `x = [2]T{a; b}`, `x = T{{a; b}}`, `x = T{{a = 1; b = 2}}`,
@@ -3270,10 +3270,10 @@ source text and bridged to the hand-written transliteration. The route is:
 ### Six functions, not seven
 
 The design notes say "the seven functions". `constant_time.go`
-contains **six**. The seventh name in the plan's prose is `XORBytes`, which
+contains **six**. The seventh name in the design notes' prose is `XORBytes`, which
 lives in `xor.go`, not this file, and which is declared rather than modelled
 (see Status at the top of this document and the section on the remaining specs). So the count
-in the plan is an error in the plan. Nothing is missing from `SubtleDerived.lean`.
+in the design notes is an error in them. Nothing is missing from `SubtleDerived.lean`.
 
 ### The normalization is three steps, not two
 
@@ -3414,7 +3414,7 @@ the first, and the bridge was reproved over the derived function
 
 ### `toExternal` cannot round-trip, so a replacement check stands in
 
-The original plan asked for `toExternal go <ast> = <src>`. It is not
+The original design asked for `toExternal go <ast> = <src>`. It is not
 achievable. **Three independent causes**, the first two already diagnosed in
 "DSLean changes the grammar needed" above and the third found later:
 
@@ -3422,7 +3422,7 @@ achievable. **Three independent causes**, the first two already diagnosed in
    elaborates to `GoExpr.lit 1` — an application, not a raw `Nat` — so
    `toExternal`'s numeral test (`e.nat?.isSome || e.isRawNatLit`) is false, the
    numeral route is skipped, and the term falls through and fails. Re-measured
-   in this task: `toExternal go (GoExpr.bin .add (.var "a") (.var "b"))` gives
+   in this change: `toExternal go (GoExpr.bin .add (.var "a") (.var "b"))` gives
    `"a + b"`, while the same tree with `.lit 1` in place of `.var "b"` gives
    `Performed no reduction!`. **Every real body contains a numeral**, so this
    alone is fatal. A pre-existing upstream gap, byte-identical to upstream, not
@@ -3454,7 +3454,7 @@ a bug.
 `SubtleDerived.lean` because the bridge proofs need them as rewrites. Two further guards check the generated
 text parses to the SAME trees as the hand-typed text and the
 hand-built fixtures, so the normalizer did not quietly move what the earlier
-tasks pinned.
+changes pinned.
 
 (b) `containsRejectList <ast> = false` for all six. **Load-bearing, not
 belt-and-braces:** the rejection corpus established that `containsReject` is opt-in and that
@@ -3474,7 +3474,7 @@ nothing about whether some other source text produces the same tree; the KAT
 compares the model against Go on the ONE text that was embedded. **The
 evidence here is not equivalent to what Step 4 asked for, it is weaker in that
 specific way.** The identity paren rule (cause 2) is itself an instance:
-`(a)` and `a` are two texts with one tree, and nothing in this task would
+`(a)` and `a` are two texts with one tree, and nothing in this change would
 notice.
 
 ### How the bridge statements are shaped, given that `Store` has no `DecidableEq`
@@ -3558,7 +3558,7 @@ would survive the first and not the second.
 | `ConstantTimeCopy` | `copy_derived_eq` | induction over the loop's fold (originally over `iterate`; now the fold `forCount_eq_foldl` returns, see the last section) generalised over the ARRAY, then `partialCopy → Array.ofFn` pointwise |
 
 The four scalar ones were free: `runFn` on a closed parse computes, and `rfl`
-sees it. The two loop ones were the task's actual work.
+sees it. The two loop ones were this change's actual work.
 
 **`ConstantTimeCopy` was the one that fought back**, in three places:
 
@@ -3601,7 +3601,7 @@ assuming the case away.
 
 ### `forCount_eq_foldl` is in `Go/Loop.lean`, not `Go/Semantics.lean`
 
-The original plan was to modify `Go/Semantics.lean`, but a **design decision
+The original design was to modify `Go/Semantics.lean`, but a **design decision
 froze that file**, so the theorem lives in a new `GoFips140Lean/Go/Loop.lean`
 and `Semantics.lean` is byte-for-byte untouched (`git diff --stat` on it is
 empty).
@@ -3663,7 +3663,7 @@ included a false claim about the embedded loops, and both are now corrected.
 ### Three near-misses that do NOT close, so the statement is load-bearing
 
 Checked by construction, not asserted (the probes are in `Tests/Loop.lean` and
-the task report):
+the measurement record):
 
 | wrong version | what goes wrong |
 |---|---|
@@ -3673,7 +3673,7 @@ the task report):
 
 ### "Make the derived definitions authoritative" is not a rename
 
-The original plan said to "make the bodies in `Subtle.lean` the derived ones".
+The original design said to "make the bodies in `Subtle.lean` the derived ones".
 **Taken literally that is impossible, for two independent reasons, and the
 `Legacy` arrangement was left exactly as the derivation built it.**
 
@@ -3779,7 +3779,7 @@ hpure : ∀ k s, loopStep i body k s = .ok (f k s, .fallthrough)
 ```
 
 quantified over **all** states. Three places — the theorem's own section header,
-this file, and the task report — claimed it was "stated for the return-free,
+this file, and the measurement record — claimed it was "stated for the return-free,
 panic-free bodies where it actually holds, which is what both embedded loop
 bodies are".
 
@@ -3894,7 +3894,7 @@ cannot discharge a hypothesis about `Int64.ofNat`'s input.
 `forCount_eq_foldl` is used by nothing in `GoFips140Lean/`, so its liveness
 rests on `Tests/Loop.lean` and on the `compare_pure_fold` instance. That
 was judged acceptable for a criterion-3 deliverable rather than
-refactoring the existing loop bridges onto it mid-plan. (Since closed for the
+refactoring the existing loop bridges onto it midway. (Since closed for the
 copy loop: see "`ConstantTimeCopy`'s loop now goes through
 `forCount_eq_foldl`" at the end of this file.)
 
@@ -4117,7 +4117,7 @@ STATEMENT names one except the 1 pair(s) in ALLOW_DECLARED_USE`.
 
 ### A list is not a gate unless it is complete
 
-This is the lesson of the task, so it is stated plainly. A theorem absent from
+This is the lesson of this change, so it is stated plainly. A theorem absent from
 the list is **ungated and the gate still prints PASS**. A later measurement found the
 real gap by enumerating the elaborated environment: **117 named theorems exist
 under `GoFips140Lean/` and the list had 85.** Thirty-two were ungated — the derivation's
@@ -4189,7 +4189,7 @@ elaborate `Tests/`, and a deliberately broken `Tests/Rejection.lean` leaves
 axiom gate at all. `gen-kat.sh` is not in CI (it needs a go1.24.7 toolchain with
 a writable GOROOT); its version guard is what protects the vectors.
 
-### Hygiene settled in the same task
+### Hygiene settled in the same change
 
 - `.idea/` is ignored **and untracked** (`git rm --cached`): it had been swept
   into the first commit, and an ignore rule alone does not remove a tracked
@@ -4519,7 +4519,7 @@ semantics", "Build cost", below.
 ### Decision: direct
 
 The symbolic `p256Mul` theorem is checked in about one second, under the
-60 s bar, and the build did not grow. Later tasks extend the evaluator
+60 s bar, and the build did not grow. Later changes extend the evaluator
 directly, with two conditions:
 
 * symbolic equalities over the evaluator are checked by the kernel
@@ -8240,7 +8240,7 @@ on the architecture; they were not regenerated on amd64.
 
 ### Kernel re-checks: dropped, over budget
 
-**No hash is kernel-checked.** The planned re-check of "abc" and of a
+**No hash is kernel-checked.** The intended re-check of "abc" and of a
 two-block message by `decide +kernel` was dropped: every SHA-384/512
 known answer, "abc" included, is checked by `#guard` only.
 
@@ -8252,7 +8252,7 @@ bring it under: with the rotations replaced by inline shifts in the lowered
 `blockGeneric` (a measurement only), the same check peaks at 4.19 GB. Most
 of the cost is the evaluator's statements themselves, about 2300 per block.
 The budget was not raised, and the evaluator was not reworked for the
-kernel's speed. Kernel checks of the hashing path are planned with its
+kernel's speed. Kernel checks of the hashing path are intended with its
 proofs, as lemmas over one schedule step and one round each; that these
 fit the budget is expected, not measured. (They did: the whole schedule
 loop and the whole round loop over free words are each one check of

@@ -69,7 +69,7 @@ messages, and the run that followed showed three snippets (`s.field`,
 their proper class below. The mechanism found them; it was not taken on trust.
 
 The messages were then re-derived a second time, because the grammar's
-sequencing rule changed mid-task from bare juxtaposition to an explicit `;`
+sequencing rule changed midway from bare juxtaposition to an explicit `;`
 (juxtaposition made the EXPRESSION grammar ambiguous and broke 37 guards in
 `Tests/GrammarExpr.lean`; see the rule's own note in `Go/Grammar.lean`). Six
 snippets' messages moved, and `goto done` moved from an elaborator refusal to

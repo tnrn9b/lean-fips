@@ -4,7 +4,7 @@ import GoFips140Lean.Go.Semantics
 
 `evalExpr` is partial by design: `none` means "outside the fragment or
 ill-typed". The checks below pin the three semantic decisions that carry the
-task — untyped-constant typing, shift behaviour at and beyond the operand
+evaluator — untyped-constant typing, shift behaviour at and beyond the operand
 width, and binary operand typing — as well as the happy path. -/
 
 open Go

@@ -8,7 +8,7 @@ rather than only a `Prop` or a numeral as `DSLean/Examples.lean` does.
 Finding: it can, on the vendored DSLean with **no local modification at all**.
 The constructors in the targets (`Toy.leaf`, `Toy.node`) pin the result type on
 their own, so the ambient expected type is never needed to reach a user
-inductive. The plan expected these guards to fail until `fromExternal` was
+inductive. The design expected these guards to fail until `fromExternal` was
 patched to propagate the expected type; they do not. DSLean stays byte-identical
 with upstream, and this file is the evidence that it is sufficient.
 
@@ -16,7 +16,7 @@ The guards below are the gate. They are load-bearing: mutating an expected value
 (`Toy.leaf 2` to `Toy.leaf 9`) makes the first one fail.
 
 `NOTES.md` records the expected-type patch that was investigated and reverted,
-in case a later task turns out to need it. -/
+in case a later change turns out to need it. -/
 
 inductive Toy where
   | leaf (n : Nat)

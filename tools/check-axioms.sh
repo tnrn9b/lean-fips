@@ -44,7 +44,7 @@
 # script fails if the set differs from the list in either direction. Without
 # that, a theorem nobody remembered to list is ungated and the script still
 # prints PASS — which is how 32 library theorems and ten `Tests/` ones went
-# unchecked for eleven tasks.
+# unchecked for eleven changes.
 #
 # The enumeration sees the modules REACHABLE from `GoFips140Lean.lean`, because
 # the library check file is `import GoFips140Lean`. A library module that
@@ -236,7 +236,7 @@ THEOREMS=(
   "Go.Idioms.mask_recombine"
   "Go.Idioms.and_all_ones"
   "Go.Idioms.and_zero_mask"
-  # The specs the task owns: LessOrEq (over scalar `int`), Compare and Copy
+  # The specs this group owns: LessOrEq (over scalar `int`), Compare and Copy
   # (over `Array UInt8`; Copy with its `v = 0` and `v = 1` corollaries).
   # XORBytes has none, on purpose.
   "Go.Fips140.Subtle.constantTimeLessOrEq_spec"
@@ -269,7 +269,7 @@ THEOREMS=(
   # foil for the store-model versions below.
   "Go.Fips140.Subtle.constantTimeCopy_alias_self"
   "Go.Fips140.Subtle.constantTimeCopy_alias_distinguishable"
-  # aliasing OVER THE STORE MODEL — the task's real content, and the
+  # aliasing OVER THE STORE MODEL — this group's real content, and the
   # reason `SliceRef` + `Store` exists. `copy_alias_self` is the general
   # theorem (exact overlap is the identity, for EVERY v, with no
   # `v = 0 ∨ v = 1`); the rest are the step and induction it rests on, and the
@@ -3318,10 +3318,10 @@ THEOREMS=(
 # WHY THIS LIST EXISTS (the hole it closes). The library check file below
 # imports `GoFips140Lean` alone, and `Tests` is a separate `lean_lib`, so no
 # theorem declared under `Tests/` had its axiom footprint checked by anything.
-# Tasks 10 and 11 each worked AROUND that by moving lemmas into the library,
+# Two earlier changes each worked AROUND that by moving lemmas into the library,
 # which kept the library clean but left the hole open: `Tests/Loop.lean`
 # declares ten named theorems, three of which carry real content, and for
-# eleven tasks nothing looked at them.
+# eleven changes nothing looked at them.
 #
 # The decision was to close it two ways, and both are needed:
 #   1. CHECK today's ten: this list is `#print axioms`'d from a second check
@@ -3871,6 +3871,9 @@ check_declared() {
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
 #                   it was first added (8122ee2), before that.
+#   Semantics.lean  f1d99fc1... 2026-11-11: comment only: wording about how the work was
+#                   organised replaced by what it means; no code, statement
+#                   or message changed. Before that:
 #   Semantics.lean  7c4f385a... 2026-11-06: `ptrsBelow` of an `errVal` is its
 #                   payload's, so no answer rests on the payload being an
 #                   integer. Comment-only otherwise. Before that:
@@ -4042,6 +4045,9 @@ check_declared() {
 #                   (no stored pointer, no dangling return). It was
 #                   360ad512... before that, behaviourally identical to 349babf
 #                   (5172b56f...) apart from header/docstring text.
+#   Value.lean      29004af7... 2026-11-11: comment only: wording about how the work was
+#                   organised replaced by what it means; no code, statement
+#                   or message changed. Before that:
 #   Value.lean      0357ee03... 2026-11-06: `GoValue.nilPtr` (Go's nil
 #                   pointer) and `GoValue.errVal t v` (an error whose dynamic
 #                   type is the declared integer type `t` and whose value is
@@ -4067,6 +4073,9 @@ check_declared() {
 #                   Before that:
 #   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
 #                   `math/bits` stand-ins, as they stand.
+#   Analysis.lean   8987c40f... 2026-11-11: comment only: wording about how the work was
+#                   organised replaced by what it means; no code, statement
+#                   or message changed. Before that:
 #   Analysis.lean   5344529c... 2026-11-06: arms for the expressions `nilPtr`
 #                   (reads nothing) and `errOf` (reads its operand) in
 #                   `vars`, `readsStore`, `addrRoots` and `slicedRoots`. No
@@ -4548,10 +4557,10 @@ check_declared() {
 # Format: "<sha256>  <path>", exactly `sha256sum` output.
 TRUSTED_SHA256=(
   "178a97bc3d2b21b0299d993111ddb13109744adcef84da2ea0618365e99d6448  GoFips140Lean/Go/Prelude.lean"
-  "7c4f385ad8e769cd4a0f1cc494c08d6173190184868310bc4bb69bd958193606  GoFips140Lean/Go/Semantics.lean"
-  "0357ee03c091d7384e130e9aa1d5faa25adefb835a44a42e7c79863a9e0e1b28  GoFips140Lean/Go/Value.lean"
+  "f1d99fc141864072b87af8258b9f8510e35988ccdd004b78a571f44161fdc423  GoFips140Lean/Go/Semantics.lean"
+  "29004af7694838d4b234aea8673e89b5b6c77d29c20cac87714997d40cbdb4aa  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
-  "5344529cc3526978ed32d32f8a90eae142bebce8752818508129e32b0d6c0dbc  GoFips140Lean/Go/Analysis.lean"
+  "8987c40f046995de2dfddb500cd0d30a0bb62700996b7f3a1f4aae1a7f80b409  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
   "4df8e9985470654cac425b85c0399928e3c17a0df1a2cbeec4834920b5735c64  GoFips140Lean/Go/Lower.lean"
   "5b017c0a2c0b48eaa4c567b261ea67bdd404679f450c2c288c6b9a7f3ff8958a  GoFips140Lean/Go/Syntax.lean"

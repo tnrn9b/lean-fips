@@ -18,7 +18,7 @@
 
   ## Why a new file and not `Go/Semantics.lean`
 
-  The original plan was to modify `Go/Semantics.lean`; a design decision
+  The original design was to modify `Go/Semantics.lean`; a design decision
   froze that file, so the theorem lives here instead and `Semantics.lean` is
   untouched. Nothing is lost: `iterate` is already `def`ined there with `step`
   as a parameter, which is exactly the interface this proof needs, so no

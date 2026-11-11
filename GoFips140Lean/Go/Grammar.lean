@@ -41,7 +41,7 @@ import GoFips140Lean.Go.StmtBuilders
   "Syntax error in input: unexpected trailing characters - 1" when wrapped in
   `namespace Go`.
 
-  So the category name `go` is global, which is also what Tasks 8 and 9 want:
+  So the category name `go` is global, which is also what the grammar's later statement forms want:
   they write `fromExternal go "..."` without qualification. The AST
   constructors in the targets are written out as `Go.GoExpr.…` rather than
   relying on an `open`, so each rule names its target unambiguously. -/
@@ -203,7 +203,7 @@ def typeLevel : Int := 16
   with their old messages; `Tests/Rejection.lean` pins all three.
 
   **Why no previously accepted tree changes.** Re-derived against the final
-  rule set (Phase 1, Tasks 4 to 7 included).
+  rule set (Phase 1, the expression and statement rules included).
 
   1. *Node precedences.* Every LEADING rule has node precedence 1024
      (DSLean's `declareExternalSyntax`), whatever its `(precedence := k)`,

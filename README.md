@@ -137,7 +137,7 @@ Lean 4.35.0 (`lean-toolchain`), core only, no Mathlib.
   Read "Status" and "What this does not cover" before relying on anything.
 - `reference/go1.24.7/` holds the pinned Go source and its sha256s.
 - `tools/check-axioms.sh` is the axiom gate (see below).
-- `docs/design/` holds the design spec and the implementation plan.
+- `docs/design/` holds the design documents.
 
 ## Build, test, check
 

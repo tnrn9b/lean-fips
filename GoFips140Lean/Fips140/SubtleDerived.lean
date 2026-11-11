@@ -8,7 +8,7 @@
   The design notes say "the seven functions". `constant_time.go`
   contains SIX: `ConstantTimeCompare`, `ConstantTimeSelect`,
   `ConstantTimeByteEq`, `ConstantTimeEq`, `ConstantTimeCopy` and
-  `ConstantTimeLessOrEq`. The seventh name in the plan's prose is `XORBytes`,
+  `ConstantTimeLessOrEq`. The seventh name in the design notes' prose is `XORBytes`,
   which lives in a DIFFERENT file (`crypto/internal/fips140/subtle/xor.go`)
   and which `NOTES.md` has recorded from the start as "not embedded — needs
   the aliasing story", which is treated separately below. So six is the whole of this
@@ -51,7 +51,7 @@
     its bridge goes through `arrOf`, which projects ONE backing array by
     index. That is an `Array UInt8`, which does have `DecidableEq`.
 
-  None of these statements is closed by `decide`, which the original plan's first step
+  None of these statements is closed by `decide`, which the original design's first step
   suggests: `decide` on a `Store` cannot even be stated, and on the value
   functions the domains are 2^16 at smallest and 2^192 at largest. The four
   scalar bodies close by `rfl` instead — `runFn` on a fully-applied parse is a
@@ -1375,7 +1375,7 @@ theorem copy_panics_of_ne (v : Int64) (x y : Array UInt8)
 
   **the re-pointing, and what it could and could not be.**
 
-  The original plan said to "make the bodies in `Subtle.lean` the derived
+  The original design said to "make the bodies in `Subtle.lean` the derived
   ones". Taken literally that is impossible here, and an earlier design decision
   already settled why: the derivation moved the hand-written transliterations into
   `Go.Fips140.Subtle.Legacy` precisely so that making a derived definition take
@@ -1401,7 +1401,7 @@ theorem copy_panics_of_ne (v : Int64) (x y : Array UInt8)
   `∀ x y, constantTimeByteEq x y = if x = y then 1 else 0`, a statement about
   an `int`; the derived counterpart is about an `Option GoValue` and would need
   `some (.i64 …)` on the right. So re-pointing by substitution would change
-  every spec statement's text, and the original plan itself forbids that: "keeping
+  every spec statement's text, and the original design itself forbids that: "keeping
   every existing spec statement textually unchanged".
 
   **So the re-pointing that actually remained after the derivation is this section.**
@@ -1658,7 +1658,7 @@ theorem compare_pure_fold (x y : Array UInt8) (hxy : x.size = y.size)
 
 /-! # ALIASING, over the STORE MODEL
 
-  **This section is the task's real content, and the reason the store model
+  **This section is the real content, and the reason the store model
   exists at all.**
 
   `Fips140/Subtle.lean`'s two slice specs (`constantTimeCompare_spec` and

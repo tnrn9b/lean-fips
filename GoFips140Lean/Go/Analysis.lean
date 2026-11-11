@@ -196,7 +196,7 @@ end
     array. It changes the slice's CONTENTS and not its header, so `len(x)` is
     unaffected — which matters, because `ConstantTimeCopy`'s body does
     exactly this to the slice its own loop is bounded by. Collecting it would
-    refuse the one function this task exists to support.
+    refuse the one function this check exists to support.
 
     **This exemption is about NAMES only, and it is not the whole story.** An
     `assignIdx` still writes the store, so it can move a bound that READS the

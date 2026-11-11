@@ -15,7 +15,7 @@ open Go
 /-! ## Comparing results
 
   `Store` is function-valued, so it has no `DecidableEq` and a result
-  containing one cannot be `#guard`ed directly. The original plan writes
+  containing one cannot be `#guard`ed directly. The original design writes
 
       #guard runFn compareBody ["x", "y"] [emptySlice, emptySlice] store0
         = .ok (some (GoValue.i64 1), store0)
@@ -710,7 +710,7 @@ def copyBody : List GoStmt :=
 -- NOT refused: `assignIdx` through the bound slice. It writes into the backing
 -- array, so the slice HEADER and hence `len(x)` are unchanged. This is exactly
 -- `ConstantTimeCopy`'s body, so refusing it would break the one function this
--- task exists to support.
+-- check exists to support.
 #guard sArrOf (evalStmts { env := [("x", fullA)], store := store0 }
     [ .forCount "i" (.len (.var "x"))
         [ .assignIdx (.var "x") (.var "i") (.conv .byte (.lit 5)) ] ]) 0

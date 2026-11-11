@@ -37,7 +37,7 @@
   address-of and `||` all have no constructor, and the normalizer refuses the
   body outright over its `// arch-specific` comment. All four were measured;
   the assessment is in `SubtleDerived.lean`'s `XORBytes` section and the
-  measurements with their exact error text are in the task report. So what this
+  measurements with their exact error text are in the measurement record. So what this
   file can run is `XORBytes.Pre` — the documented "overlap exactly or not at
   all" rule as a decidable predicate — and NOT a parse of the Go body panicking.
 
@@ -45,7 +45,7 @@
   overlap and rejects inexact overlap. It does not say the implementation
   panics, because the implementation is `alias.InexactOverlap` plus assembly,
   and neither is modelled. Calling the guard anything stronger would be the
-  silent weakening this task was told not to commit.
+  silent weakening this work was told not to commit.
 
   ## THE UNTESTED-CASE DISCIPLINE
 
@@ -273,7 +273,7 @@ example : ¬ XORBytes.Pre ⟨0, 0, 4⟩ ⟨0, 1, 4⟩ ⟨1, 0, 4⟩ := (xorBytes
 #guard XORBytes.result #[1, 2, 3] #[0xFF, 0xFF, 0xFF] #[0, 1, 2] 1
   == #[0xFF, 2, 3]
 
-/-! ## 6. The two `Fips140/Subtle.lean` specs this task added that have
+/-! ## 6. The two `Fips140/Subtle.lean` specs this work added that have
      ALIASING content, re-run
 
   `constantTimeCopy_alias_self` is the `Array`-level shadow of

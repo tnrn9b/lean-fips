@@ -76,7 +76,7 @@ namespace Go
      reaching such a slot still failed to unify, so it was not unsound. It was
      then **REVERTED**, because route 3 does the same job inside the DSL and a
      fifth permanent change to a CC BY 4.0 file that nothing needs is cost
-     without benefit. Recorded in NOTES.md in case a later task needs it.
+     without benefit. Recorded in NOTES.md in case a later change needs it.
 
   3. **A partial builder in the rule's target** — what is below. The rule's
      slot stays a `GoExpr`, and the builder pattern-matches: a `.var x`

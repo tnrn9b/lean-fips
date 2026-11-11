@@ -8,14 +8,14 @@ is derived from the Go source text — normalized by `tools/normalize-go.py`,
 parsed by the `go` category, run by `Go.runFn` — and bridged to the
 hand-written transliteration now living in `Go.Fips140.Subtle.Legacy`.
 
-**Six, not seven.** The plan's prose says seven; the file holds six. The
+**Six, not seven.** The design notes' prose says seven; the file holds six. The
 seventh name is `XORBytes`, which lives in `xor.go` and which `NOTES.md` has
 recorded from the start as not embedded, handled separately. See the
 header of `GoFips140Lean/Fips140/SubtleDerived.lean`.
 
 ## This file implements the REPLACEMENT for a `toExternal` round-trip
 
-The original plan asked for a `toExternal` round-trip — `toExternal go <ast> = <src>`.
+The original design asked for a `toExternal` round-trip — `toExternal go <ast> = <src>`.
 That is not achievable so it was replaced. The replacement
 is three things, and the first two are here:
 
@@ -126,7 +126,7 @@ open Go Go.Fips140.Subtle Go.Fips140.Subtle.Src Go.Fips140.Subtle.Derived
   `Tests/GrammarStmt.lean` parses `ConstantTimeCopy` from hand-typed text and
   checks the result against the hand-built fixture. This guard says the
   GENERATED text parses to the same tree, so the normalizer did not quietly
-  change what the earlier tasks pinned. `copyParsed` has no trailing
+  change what the earlier changes pinned. `copyParsed` has no trailing
   `.retVoid`, matching the note in `Tests/GrammarStmt.lean`. (Its
   `compareParsed` is a hand fixture of the earlier, rewritten text, which no
   derived definition uses now.) -/
