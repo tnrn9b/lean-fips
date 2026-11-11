@@ -2846,9 +2846,9 @@ THEOREMS=(
   "Go.Spec.AES.sbox_invSbox"
   # The AES reference's inverse (Spec/AESInv.lean): the Equivalent Inverse Cipher is
   # InvCipher, and InvCipher undoes Cipher.
-  "Go.Spec.AES.topBit_all"
-  "Go.Spec.AES.topBit"
-  "Go.Spec.AES.xor_and_topBit"
+  "Go.Spec.AES.byte_topBit_all"
+  "Go.Spec.AES.byte_topBit"
+  "Go.Spec.AES.xor_and_0x80"
   "Go.Spec.AES.xtime_xor"
   "Go.Spec.AES.repeat_xtime_xor"
   "Go.Spec.AES.gmulFold_xor"
@@ -2876,7 +2876,7 @@ THEOREMS=(
   "Go.Spec.AES.invMixColumn_zero"
   "Go.Spec.AES.getD_dwOf"
   "Go.Spec.AES.roundKey_dwOf"
-  "Go.Spec.AES.foldl_congr_mem"
+  "Go.Spec.AES.aes_foldl_congr_mem"
   "Go.Spec.AES.eqInvCipher_dwOf"
   "Go.Spec.AES.decryptEIC_eq"
   "Go.Spec.AES.invRounds_encRounds"
@@ -3229,6 +3229,22 @@ THEOREMS=(
   "Go.Gate.AesCipher.encryptBlock_short_dst"
   "Go.Gate.AesCipher.encryptBlockInternal_short_src"
   "Go.Gate.AesCipher.encryptBlockInternal_short_dst"
+  # AES decryption (Gate/AesCipher.lean): decryptBlockGeneric and decryptBlock
+  # write decRef (the table form of the Equivalent Inverse Cipher) from any
+  # state, and FIPS 197's InvCipher for the Equivalent Inverse Cipher's round
+  # keys; the frame after a call and the bounds stops, as for encryption.
+  "Go.Gate.AesCipher.decryptBlockGeneric_eq"
+  "Go.Gate.AesCipher.decryptBlock_eq"
+  "Go.Gate.AesCipher.decRef_invCipher"
+  "Go.Gate.AesCipher.decryptBlockGeneric_invCipher"
+  "Go.Gate.AesCipher.decryptBlock_invCipher"
+  "Go.Gate.AesCipher.decryptBlock_frame"
+  "Go.Gate.AesCipher.decryptBlockGeneric_short_src"
+  "Go.Gate.AesCipher.decTail_short_free"
+  "Go.Gate.AesCipher.decTail_short"
+  "Go.Gate.AesCipher.decryptBlockGeneric_short_dst"
+  "Go.Gate.AesCipher.decryptBlock_short_src"
+  "Go.Gate.AesCipher.decryptBlock_short_dst"
 )
 
 # ---------------------------------------------------------------------------

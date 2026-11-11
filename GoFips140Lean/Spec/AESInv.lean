@@ -41,21 +41,21 @@ private def bytesU : List UInt8 := [0x00, 0x01, 0x57, 0x80, 0x83, 0xca, 0xfe, 0x
 
 -- The top bit of a byte is clear or set: 256 cases.
 #guard (List.range 256).all fun n => n.toUInt8 &&& 0x80 == 0 || n.toUInt8 &&& 0x80 == 0x80
-theorem topBit_all :
+theorem byte_topBit_all :
     ((List.range 256).all fun n => n.toUInt8 &&& 0x80 == 0 || n.toUInt8 &&& 0x80 == 0x80) = true := by
   decide +kernel
 
 #guard bytesU.all fun a => a &&& 0x80 == 0 || a &&& 0x80 == 0x80
-theorem topBit (a : UInt8) : a &&& 0x80 = 0 ∨ a &&& 0x80 = 0x80 := by
+theorem byte_topBit (a : UInt8) : a &&& 0x80 = 0 ∨ a &&& 0x80 = 0x80 := by
   obtain ⟨hm, hb⟩ := byte_cases a
-  have h := List.all_eq_true.mp topBit_all _ hm
+  have h := List.all_eq_true.mp byte_topBit_all _ hm
   rw [hb] at h
   simp only [Bool.or_eq_true, beq_iff_eq] at h
   exact h
 
 #guard bytesU.all fun a => bytesU.all fun b =>
   (a ^^^ b) &&& 0x80 == (a &&& 0x80) ^^^ (b &&& 0x80)
-theorem xor_and_topBit (a b : UInt8) : (a ^^^ b) &&& 0x80 = (a &&& 0x80) ^^^ (b &&& 0x80) := by
+theorem xor_and_0x80 (a b : UInt8) : (a ^^^ b) &&& 0x80 = (a &&& 0x80) ^^^ (b &&& 0x80) := by
   apply UInt8.toNat_inj.mp
   simp only [UInt8.toNat_and, UInt8.toNat_xor, Nat.and_xor_distrib_right]
 
@@ -64,9 +64,9 @@ theorem xor_and_topBit (a b : UInt8) : (a ^^^ b) &&& 0x80 = (a &&& 0x80) ^^^ (b 
     term depends only on the top bit, which XOR adds. -/
 theorem xtime_xor (a b : UInt8) : xtime (a ^^^ b) = xtime a ^^^ xtime b := by
   unfold xtime
-  rw [UInt8.shiftLeft_xor, xor_and_topBit]
+  rw [UInt8.shiftLeft_xor, xor_and_0x80]
   have h80 : ((0x80 : UInt8) = 0) = False := eq_false (by simp)
-  rcases topBit a with ha | ha <;> rcases topBit b with hb | hb <;> rw [ha, hb] <;>
+  rcases byte_topBit a with ha | ha <;> rcases byte_topBit b with hb | hb <;> rw [ha, hb] <;>
     simp only [UInt8.xor_self, UInt8.zero_xor, UInt8.xor_zero, h80, ↓reduceIte]
   · ac_rfl
   · ac_rfl
@@ -313,7 +313,7 @@ theorem roundKey_dwOf (Nr : Nat) (w : List Word) (r : Nat) :
   l.foldl (fun s j => addRoundKey s (roundKey wA1 j)) sX ==
     l.foldl (fun s j => addRoundKey (addRoundKey (addRoundKey s (roundKey wA1 j)) sY) sY) sX
 /-- Two folds over the same list agree when their steps agree on its members. -/
-theorem foldl_congr_mem {α β : Type} (f g : β → α → β) (l : List α) (b : β)
+theorem aes_foldl_congr_mem {α β : Type} (f g : β → α → β) (l : List α) (b : β)
     (h : ∀ x ∈ l, ∀ s, f s x = g s x) : l.foldl f b = l.foldl g b := by
   induction l generalizing b with
   | nil => rfl
@@ -336,7 +336,7 @@ theorem eqInvCipher_dwOf (Nr : Nat) (w : List Word) (inp : List UInt8) :
     roundKey_dwOf Nr w 0, ite_eq_right (fun h' => Nat.not_succ_le_zero _ h'.1),
     invSubBytes_invShiftRows]
   congr 4
-  apply foldl_congr_mem
+  apply aes_foldl_congr_mem
   intro j hj s
   have hj' := List.mem_range.mp hj
   rw [roundKey_dwOf, ite_eq_left ⟨by omega, by omega⟩, invMixColumns_addRoundKey,
@@ -377,7 +377,7 @@ theorem invRounds_encRounds (w : List Word) (n : Nat) (s : St) :
           (invMixColumns (addRoundKey (invSubBytes (invShiftRows X)) (roundKey w (n + 1)))) := by
       intro X
       simp only [List.range_succ_eq_map, List.foldl_cons, List.foldl_map, Nat.sub_zero]
-      apply foldl_congr_mem
+      apply aes_foldl_congr_mem
       intro j _ t
       simp only [Nat.succ_eq_add_one, Nat.add_sub_add_right]
     rw [hi]
@@ -401,6 +401,9 @@ theorem invCipher_cipher (Nr : Nat) (w : List Word) (inp : List UInt8) (h : inp.
   encrypt kC3 bX == hx "8ea2b7ca516745bfeafc49904b496089"
 #guard [kC1, kC2, kC3, kA1, kA2, kA3].all fun k =>
   decrypt k (encrypt k bX) == bX && decrypt k (encrypt k bY) == bY
+/-- `decrypt` undoes `encrypt` for every key: no key-length hypothesis is
+    needed, since `invCipher_cipher` holds for any `Nr` and any key schedule
+    `w`; only the block must have sixteen bytes. -/
 theorem decrypt_encrypt (key inp : List UInt8) (h : inp.length = 16) :
     decrypt key (encrypt key inp) = inp := by
   unfold decrypt encrypt
