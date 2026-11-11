@@ -4158,6 +4158,15 @@ check_declared() {
 #                   Before that:
 #   Bits.lean       be487415... 2026-10-30: first pinned; the three declared
 #                   `math/bits` stand-ins, as they stand.
+#   Analysis.lean   c612faa0... 2026-11-11: `GoStmt.readOnly` and
+#                   `readOnlyList`, new, at the end: a statement writes
+#                   nothing its caller can see when it holds no `store`,
+#                   `store2` or `storeN` to a place through a pointer or a
+#                   heap slice (`GoPlace.indirect`), no `assignIdx`,
+#                   `copyTo`, `appendTo` or `appendSpread`, no `call`,
+#                   `callTo` or `tuple`, and no `varDeclHeap`, recursing
+#                   into loops and branches. For lowering's read-only
+#                   callees. No existing definition changes. Before that:
 #   Analysis.lean   8987c40f... 2026-11-11: comment only: wording about how the work was
 #                   organised replaced by what it means; no code, statement
 #                   or message changed. Before that:
@@ -4255,6 +4264,24 @@ check_declared() {
 #                   Before that:
 #   Program.lean    5badda73... 2026-10-30: first pinned, after a comment-only
 #                   change (`invoke`'s docstring on `addrShadowFree`).
+#   Lower.lean      77a5a03f... 2026-11-11: read-only callees, for
+#                   `y.low ^= byteorder.BEUint64(blocks)`. `Pkg.readOnly`
+#                   (default empty) lists functions by the name a body
+#                   calls them, each with its lowered body, set by
+#                   `Pkg.withReadOnly`; `Analysis.readOnly` of a `GoFunc` is
+#                   `GoStmt.readOnlyList` of its body. `lowerFnCore` first
+#                   refuses (construct `readOnly`, the callee named by
+#                   `notReadOnly`) when a listed body is not read-only.
+#                   `Scope.late` keeps each statement's late reads
+#                   (`lateReads`, unchanged) with the lowered statements
+#                   they came from (`fstmts`; `lateGroup` in
+#                   `Scope.lateThree` and `guardedRet`), and the order check
+#                   (`lateOk`) passes a group whose calls, in blocks and
+#                   loops too (`callsOnlyList`), are all of listed names
+#                   (`readOnlyCalls`, false when none is listed); every
+#                   other read is checked as before. With
+#                   `Pkg.readOnly` empty every translation, and the order
+#                   check's refusal text, is unchanged. Before that:
 #   Lower.lean      bf732c5d... 2026-11-11: the lowering forms of AES-GCM's
 #                   core. A package variable `var x = []T{c…}` of constants
 #                   (`T` an integer type or `uint16`, each constant below
@@ -4684,9 +4711,9 @@ TRUSTED_SHA256=(
   "fa331aeb53eeea5511ac4a38856880b263fdbbd1623cf505f6dd1a9ea9f487ba  GoFips140Lean/Go/Semantics.lean"
   "58a084a503b714dd57fa7d722432e779018009f912d9bf581226debf6865f456  GoFips140Lean/Go/Value.lean"
   "e771142a327d26636aae5c8b63ae4c00732b19677a4f32a03806a385d970eae2  GoFips140Lean/Go/Bits.lean"
-  "8987c40f046995de2dfddb500cd0d30a0bb62700996b7f3a1f4aae1a7f80b409  GoFips140Lean/Go/Analysis.lean"
+  "c612faa0181ce1eb67fbd3be7bc8269fbf729f86c88cf35f71f0d346dffe4bea  GoFips140Lean/Go/Analysis.lean"
   "ca549286f3adc88bcf2b2b2912c993736522515b381cbb1c46135e7ea39064ac  GoFips140Lean/Go/Program.lean"
-  "bf732c5d29fee3130e24d1725e47990da0b615078dbf41d2e3d5da0830e6a7ca  GoFips140Lean/Go/Lower.lean"
+  "77a5a03f4d211fae4493faf04fa7a42886374b7a0606cc242e48b2cf3ab1f7ff  GoFips140Lean/Go/Lower.lean"
   "3f4259d20ab8fefa8ab2ddcd681911726de122046b5d04c09f5ebf691ff3868d  GoFips140Lean/Go/Syntax.lean"
 )
 

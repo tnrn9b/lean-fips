@@ -55,6 +55,7 @@
 //	gcmmini orderOp 34 4
 //	gcmmini elems 102 102
 //	gcmmini mk 60
+//	gcmmini upd 8863650332417591051 1374181813275465619
 //
 // `Sum` declares its checksum `var hash [4]byte; hash = d0.check()` where
 // the pinned sha512.Digest.Sum writes `hash := d0.checkSum()`: an array bound
@@ -441,7 +442,9 @@ func other1() int {
 // one that does not, `errors.New` in a guarded multi-value return behind
 // `||`, `a[f(…)] = g(&a[f(…)])` and `a[f(…)] += …` with `f` recording its
 // calls, so their order is visible, `t := a[i]; t.lo ^ t.hi` through a
-// pointer to an array of structs and through a slice of them, and `make`.
+// pointer to an array of structs and through a slice of them, `make`, and
+// `y.lo ^= ro(b)`, a field read next to a call of a function that writes
+// nothing.
 
 var tab = []uint16{0x0000, 0x1c20, 0xe100}
 
@@ -536,6 +539,21 @@ func mk() int {
 	return int(b[5]) + int(b[15])
 }
 
+// ro reads its slice and writes nothing, as byteorder.BEUint64 does; upd
+// reads a field through a pointer next to a call of it, `y.lo ^= ro(b)`, as
+// ghashUpdate does with `y.low ^= byteorder.BEUint64(blocks)`. Go leaves the
+// order of the field's read and the call unspecified; since ro writes
+// nothing, both orders give the same result.
+func ro(b []byte) uint64 {
+	_ = b[7]
+	return uint64(b[0]) | uint64(b[7])<<56
+}
+
+func upd(y *E, b []byte) {
+	y.lo ^= ro(b)
+	y.hi ^= ro(b[8:])
+}
+
 // postCall1: a post statement holding a call.
 func step(i int) int {
 	return i + 1
@@ -579,4 +597,11 @@ func main() {
 	fmt.Println("gcmmini orderOp", fmt.Sprint(orderOp()))
 	fmt.Println("gcmmini elems", fmt.Sprint(elems()))
 	fmt.Println("gcmmini mk", mk())
+	y := &E{0x0102030405060708, 0x1112131415161718}
+	b := make([]byte, 16)
+	for i := 0; i < 16; i++ {
+		b[i] = byte(i*17 + 3)
+	}
+	upd(y, b)
+	fmt.Println("gcmmini upd", y.lo, y.hi)
 }

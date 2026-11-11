@@ -458,10 +458,20 @@ abbrev PkgTable := List (String × List (String × ExtFn))
       (`liftTable`); every other use is refused, so no translation writes
       the cell or lets its address out, and the array keeps its initial
       value for the whole run.
+    * `readOnly`: functions the package's bodies call, each by the name a
+      body calls it (`byteorder.BEUint64`) with its lowered body. Lowering
+      checks each body with `Analysis.readOnly` and refuses the function
+      being lowered if one is not read-only (`lowerFnCore`). An operand read
+      next to calls in one statement is then left out of the order check
+      when every call among that statement's lowered statements is of one
+      of these names (`Lower.readOnlyCalls`): such a callee writes nothing its
+      caller can see, so Go's two orders of the read and the call agree.
+      Empty, every translation is what it was before the field existed.
 
     `pkgOf` builds one from a package's signatures and declarations, with no
     imports and no name, and the variadic functions marked; `withImports`,
-    `withName`, `withTypes` and `withHeapStructs` add the rest. -/
+    `withName`, `withTypes`, `withHeapStructs` and `withReadOnly` add the
+    rest. -/
 structure Pkg where
   results : List (String × List Surface.SType) := []
   globals : List (String × Surface.SType) := []
@@ -473,6 +483,16 @@ structure Pkg where
   decls : List Surface.STypeDecl := []
   heapStructs : Bool := false
   tables : List (String × Nat × GoType) := []
+  readOnly : List (String × GoFunc) := []
+
+/-- Is the function read-only: does its body write nothing its caller can
+    see (`GoStmt.readOnlyList`, Go/Analysis.lean)? Stated here, where
+    `GoFunc` is defined in scope. -/
+def Analysis.readOnly (f : GoFunc) : Bool := GoStmt.readOnlyList f.body
+
+/-- `pk` with the functions `fs` its bodies call listed as read-only, each
+    by the name a body calls it with its lowered body. -/
+def Pkg.withReadOnly (pk : Pkg) (fs : List (String × GoFunc)) : Pkg := { pk with readOnly := fs }
 
 /-- `pk` with the packages `pt` it may call into. -/
 def Pkg.withImports (pk : Pkg) (pt : PkgTable) : Pkg := { pk with imports := pt }
@@ -692,7 +712,9 @@ def typeTableFrom (all : List STypeDecl) : List STypeDecl → Except Refusal Typ
     belong to enclosing blocks, so that a `:=` with several names can tell a
     name of the current block (assigned) from a new one (declared); `late`
     collects the operands read after a lifted call in the same statement,
-    which `lowerFnCore` checks no call could have changed; `prog` says
+    which `lowerFnCore` checks no call could have changed, each group with
+    the statements that one statement became, whose calls `lowerFnCore`
+    looks at (`readOnlyCalls`); `prog` says
     whether several results are returned as one struct (`lowerProgFn`); and
     `resTypes` and `resNames` are the function's result types and the names
     of its named results. `loop` says whether the statement being
@@ -711,7 +733,7 @@ structure Scope where
   next : Nat := 0
   temps : List String := []
   outer : Nat := 0
-  late : List GoExpr := []
+  late : List (List GoStmt × List GoExpr) := []
   prog : Bool := false
   resTypes : List GoType := []
   resNames : List String := []
@@ -2291,7 +2313,11 @@ def retValue (tt : TypeTable) (sc : Scope) (e : SExpr) : Except Refusal GoExpr :
   of those reads and the calls makes no difference. The one load let
   through is an element read of a package table, of which only the index
   is checked (`tabElemOk`): no translation writes a table or lets its address
-  out, so no call can change it. -/
+  out, so no call can change it. And when every call a statement lifts is
+  of a function the package lists as read-only (`Pkg.readOnly`, whose
+  bodies `lowerFnCore` checks with `Analysis.readOnly`), its reads pass
+  (`readOnlyCalls`): no such call writes anything its caller can see, so
+  the reads give one value on either side of it. -/
 
 /-- The surface type a type name denotes, as written. -/
 def stypeName (n : String) : SType :=
@@ -3099,6 +3125,51 @@ def lateReads (ss : List GoStmt) : List GoExpr :=
 
 mutual
 
+/-- Is every call in the statement, `call f …` or `callTo _ f …`, of a name
+    in `ro`, recursing into blocks and loop bodies? A statement with no call
+    is. -/
+def callsOnly (ro : List String) : GoStmt → Bool
+  | .call f _ | .callTo _ f _ => ro.contains f
+  | .forCount _ _ body | .forRange _ _ _ body | .forCond _ body => callsOnlyList ro body
+  | .ifElse _ t e => callsOnlyList ro t && callsOnlyList ro e
+  | _ => true
+
+/-- `callsOnly` over a statement list. -/
+def callsOnlyList (ro : List String) : List GoStmt → Bool
+  | [] => true
+  | s :: ss => callsOnly ro s && callsOnlyList ro ss
+
+end
+
+/-- Does the package list functions as read-only (`Pkg.readOnly`), and is
+    every call among the statements `ss` (in blocks and loops too) of one of
+    them (`callsOnlyList`)? False when none is listed. Such a callee writes
+    nothing its caller can see (`lowerFnCore` checks each listed body with
+    `Analysis.readOnly`), so whether Go reads an operand before or after it,
+    the read gives one value: the order check passes the reads that `ss`,
+    the statements one surface statement became, make next to their calls. -/
+def readOnlyCalls (pk : Pkg) (ss : List GoStmt) : Bool :=
+  match pk.readOnly with
+  | [] => false
+  | ro => callsOnlyList (ro.map Prod.fst) ss
+
+/-- The name of the first function the package lists as read-only whose
+    lowered body is not (`Analysis.readOnly`), for `lowerFnCore`'s refusal;
+    empty when there is none. -/
+def notReadOnly (pk : Pkg) : String :=
+  match pk.readOnly.find? (fun (_, f) => !Analysis.readOnly f) with
+  | some (n, _) => n
+  | none => ""
+
+/-- The statements `ss` with their late reads (`lateReads`), for the order
+    check, or nothing when there are none. -/
+def lateGroup (ss : List GoStmt) : List (List GoStmt × List GoExpr) :=
+  match lateReads ss with
+  | [] => []
+  | l => [(ss, l)]
+
+mutual
+
 /-- The temporaries the statement binds to the cell of one of the package
     tables `tabs` (by their names as the body uses them), `define p (global
     x)`, recursing into blocks: only `liftTable` makes such a statement for
@@ -3183,6 +3254,20 @@ end
 def tabElemOk (addr ps : List String) : GoExpr → Bool
   | .load (.idx (.deref (.var p)) i) => ps.contains p && stable addr i
   | _ => false
+
+/-- Do the late reads pass the order check, given the locals `addr` whose
+    address the function takes and the temporaries `ps` holding a package
+    table's cell? Each group, the reads one statement made next to its
+    calls with the statements it became, passes when every call among those
+    statements is of a function listed as read-only (`readOnlyCalls`), and
+    otherwise when each read is `stable` or a table's element read
+    (`tabElemOk`). With nothing listed, every read is checked. -/
+@[simp] def lateOk (pk : Pkg) (addr ps : List String) :
+    List (List GoStmt × List GoExpr) → Bool
+  | [] => true
+  | (gs, l) :: r =>
+      (readOnlyCalls pk gs || l.all (fun e => stable addr e || tabElemOk addr ps e))
+        && lateOk pk addr ps r
 
 mutual
 
@@ -3889,7 +3974,7 @@ def threeLoop (init' pre : List GoStmt) (g : GoExpr) (body' post' : List GoStmt)
     sees neither, and each is a statement of its own in Go, evaluated before
     every iteration and after the body. -/
 def Scope.lateThree (sc : Scope) (pre : List GoStmt) (g : GoExpr) (post' : List GoStmt) : Scope :=
-  { sc with late := sc.late ++ lateReads (pre ++ [.ifElse g [] [.brk]]) ++ lateReads post' }
+  { sc with late := sc.late ++ lateGroup (pre ++ [.ifElse g [] [.brk]]) ++ lateGroup post' }
 
 /-- The condition of a three-clause loop, from the scope `scI` its init
     left: its lifted statements (`liftIf`, in the loop body's block, where
@@ -3971,7 +4056,7 @@ def guardedRet (tt : TypeTable) (st : SigTable) (rt : Option GoType) (rs : List 
         let (p, s, vs) ← retValues tt st sc1.block rs es
         pure (p ++ [GoStmt.ret (packResults vs)], s)
   let sc2 := sc1.after scR
-  return (pre ++ [.ifElse g body []], { sc2 with late := sc2.late ++ lateReads body })
+  return (pre ++ [.ifElse g body []], { sc2 with late := sc2.late ++ lateGroup body })
 
 /-- `p op= e` for a location `p`: `p = p op e`, `p` read and written once
     each (its operands are pure reads). A call in the index of `p`, when `p`
@@ -4255,7 +4340,8 @@ termination_by structural _ cls => cls
 /-- A function body, statement by statement, each in the scope the ones
     before it leave, and the scope after the last. A local constant yields
     no statement: it only extends the scope (`constStep`). The operands read
-    after a call in one statement are collected in the scope's `late`. -/
+    after a call in one statement are collected in the scope's `late`
+    with the statements they came from (see `Scope`). -/
 def fstmts (tt : TypeTable) (st : SigTable) (rt : Option GoType) :
     Scope → List SStmt → Except Refusal (List GoStmt × Scope)
   | sc, [] => .ok ([], sc)
@@ -4267,7 +4353,7 @@ def fstmts (tt : TypeTable) (st : SigTable) (rt : Option GoType) :
       let (gs, sc1) ← fstmt tt st rt sc s
       let sc1 := match lateReads gs with
         | [] => sc1
-        | l => { sc1 with late := sc1.late ++ l }
+        | l => { sc1 with late := sc1.late ++ [(gs, l)] }
       let (rest, sc2) ← fstmts tt st rt sc1 ss
       return (gs ++ rest, sc2)
 termination_by structural _ ss => ss
@@ -4889,10 +4975,16 @@ def resultNames (sig : Surface.SSig) : List String :=
     with fields `%r0`, `%r1`, … (`Lower.resField`), which a caller's
     `a, b := f(…)` reads back by position.
 
+    First, every function the package lists as read-only (`Pkg.readOnly`)
+    must have a read-only lowered body (`Analysis.readOnly`), or the
+    function is refused, the callee named (construct `readOnly`).
+
     Last, every operand read next to a lifted call in the same statement
     (`Lower.lateReads`) must be one no call can change (`Lower.stable`), given the locals whose
     address the body takes; see "Lifting", where an element read of a
-    package table is let through too (`Lower.tabElemOk`). The local arrays
+    package table is let through too (`Lower.tabElemOk`), and where the
+    reads next to calls only of read-only functions pass
+    (`Lower.readOnlyCalls`). The local arrays
     that must live on the heap are then moved there (`Lower.promoteArrays`;
     in a program the `:=` ones of the body's own block first declared by
     `var`, `Lower.splitHeapDefs`), and in a
@@ -4903,7 +4995,11 @@ def lowerFnCore (pk : Pkg) (prog : Bool) (tt : TypeTable) (st : SigTable) (sig :
     (body : List Surface.SStmt) : Except Refusal GoFunc := do
   let (ps, pts) ← Lower.params tt (Lower.sigParams sig)
   let nrs := sig.namedResults
-  if !prog && sig.results.length > 1 then Lower.refuse "results" "at most one result"
+  if !pk.readOnly.all (fun (_, f) => Analysis.readOnly f) then
+    Lower.refuse "readOnly" (s!"{Lower.notReadOnly pk}, listed as read-only, whose lowered " ++
+      "body writes through a pointer, a slice element or a heap place, copies, appends, calls, " ++
+      "or declares a heap local")
+  else if !prog && sig.results.length > 1 then Lower.refuse "results" "at most one result"
   else if !sig.results.isEmpty && !nrs.isEmpty then
     Lower.refuse "results" "unnamed and named results together"
   else if !Lower.distinct (resultNames sig) then
@@ -4933,9 +5029,8 @@ def lowerFnCore (pk : Pkg) (prog : Bool) (tt : TypeTable) (st : SigTable) (sig :
       Lower.refuse "results" ("a named result of pointer or slice type that the body names, " ++
         "or that a bare return returns (its zero value nil is not modelled)")
     else if Lower.distinct names && addrShadowFree names b then
-      if sc'.late.all (fun e => Lower.stable (GoStmt.addrRootsList b) e
-          || Lower.tabElemOk (GoStmt.addrRootsList b)
-               (Lower.tabPtrsList (pk.tables.map fun t => pk.qual t.1) b) e) then
+      if Lower.lateOk pk (GoStmt.addrRootsList b)
+          (Lower.tabPtrsList (pk.tables.map fun t => pk.qual t.1) b) sc'.late then
         -- In a program, the `:=` locals of array type of the body's own
         -- block that must live on the heap are declared by `var` first
         -- (`splitHeapDefs`), and the body is then finished as below

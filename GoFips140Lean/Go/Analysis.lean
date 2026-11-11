@@ -726,4 +726,47 @@ def loopBoundSafe (i : String) (bound : GoExpr) (body : List GoStmt) : Bool :=
                 && !(GoStmt.addrRootsList body).any (fun y => bound.vars.contains y)))
           && !(GoStmt.addrRootsList body).contains i))
 
+/-! ## Read-only bodies
+
+  A function whose body writes nothing its caller can see: lowering lets an
+  operand read next to a call of such a function in the same statement
+  (`Pkg.readOnly` in Go/Lower.lean), since Go leaves the order of the read
+  and the call unspecified and, when the callee writes nothing, the two
+  orders agree.
+
+  A body is read-only when it holds no write through a pointer, a heap
+  slice's element or any place reached through one (`GoPlace.indirect`), in
+  `store`, `store2` or `storeN`; no `assignIdx` (a write into a backing
+  array); no `copyTo`, `appendTo` or `appendSpread` (each may write a backing
+  array in place); no `call`, `callTo` or `tuple`; and no `varDeclHeap`. It
+  may define, declare and assign its own locals, write a place of one
+  reached by name only, and hold guards, returns, panics, `break` and loops
+  and branches whose statements are read-only in turn. A write to a place
+  rooted at a name lands in the callee's own frame, which its caller cannot
+  see. Conservative: a `false` is a refused package, never a wrong value. -/
+
+mutual
+
+/-- Is the statement read-only (see above)? -/
+def GoStmt.readOnly : GoStmt → Bool
+  | .varDecl _ _ | .define _ _ | .assign _ _ | .compound _ _ _ => true
+  | .ifReturn _ _ | .ifPanic _ _ | .ret _ | .retVoid | .brk | .brkIf _ => true
+  | .defineN _ _ => true
+  | .store p _ => !p.indirect
+  | .store2 p1 p2 _ _ => !p1.indirect && !p2.indirect
+  | .storeN ps _ => ps.all (fun p => !p.indirect)
+  | .assignIdx _ _ _ => false
+  | .copyTo _ _ _ | .appendTo _ _ _ | .appendSpread _ _ _ => false
+  | .call _ _ | .callTo _ _ _ | .tuple _ _ _ => false
+  | .varDeclHeap _ _ => false
+  | .forCount _ _ body | .forRange _ _ _ body | .forCond _ body => GoStmt.readOnlyList body
+  | .ifElse _ t e => GoStmt.readOnlyList t && GoStmt.readOnlyList e
+
+/-- `GoStmt.readOnly` over a statement list. -/
+def GoStmt.readOnlyList : List GoStmt → Bool
+  | [] => true
+  | s :: rest => s.readOnly && GoStmt.readOnlyList rest
+
+end
+
 end Go

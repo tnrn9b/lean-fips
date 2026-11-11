@@ -2,6 +2,7 @@ import GoFips140Lean.Go.Lower
 import GoFips140Lean.Go.Sexp
 import GoFips140Lean.Fips140.SubtleSrc
 import GoFips140Lean.Phase1.BitsSrc
+import GoFips140Lean.Phase1.ByteorderSrc
 import GoFips140Lean.Phase1.Edwards25519FieldSrc
 import GoFips140Lean.Phase1.NistecSrc
 import GoFips140Lean.Phase1.NistecFiatSrc
@@ -3902,6 +3903,7 @@ on go1.24.7 darwin/arm64, quoted beside it:
     gcmmini orderOp 34 4
     gcmmini elems 102 102
     gcmmini mk 60
+    gcmmini upd 8863650332417591051 1374181813275465619
 
 Each function has the shape of a line of crypto/internal/fips140/aes/gcm:
 `wide` reads the `[]uint16` package table `tab` and widens it, as ghashMul
@@ -3934,11 +3936,17 @@ def sigElemSumS : SSig := fromExternal go_sig "func elemSumS(a []E) uint64"
 def sigElems : SSig := fromExternal go_sig "func elems() (uint64, uint64)"
 def sigMk : SSig := fromExternal go_sig "func mk() int"
 def sigElemSumA : SSig := fromExternal go_sig "func elemSumA(a [4]E) uint64"
+def sigRo : SSig := fromExternal go_sig "func ro(b []byte) uint64"
+def sigUpd : SSig := fromExternal go_sig "func upd(y *E, b []byte)"
+def sigUpdRun : SSig := fromExternal go_sig "func updRun() (uint64, uint64)"
+def sigWr : SSig := fromExternal go_sig "func wr(y *E) uint64"
+def sigBad : SSig := fromExternal go_sig "func bad(y *E)"
 
-/-- `gcmmini`'s signatures (`elemSumA` for a tree only). -/
+/-- `gcmmini`'s signatures (`elemSumA` for a tree only; `updRun` is the
+    driver of `upd`, and `wr` and `bad` are not in the Go program). -/
 def sigsG : List SSig :=
   [sigWide, sigChk, sigPair, sigF, sigG, sigOrder, sigOrderOp, sigElemSum, sigElemSumS, sigElems,
-   sigMk, sigElemSumA]
+   sigMk, sigElemSumA, sigRo, sigUpd, sigUpdRun, sigWr, sigBad]
 #guard (sigTable ttG sigsG).isOk
 def stG : SigTable := sigTabled ttG sigsG (by decide)
 
@@ -4181,6 +4189,109 @@ def resOf : Except GoPanic (Option GoValue × State) → Option GoValue
 #guard resOf (runF "gcmmini.elems") == some (.strct [("%r0", .u64 102), ("%r1", .u64 102)])
 -- probe: `gcmmini mk 60`.
 #guard resOf (runF "gcmmini.mk") == some (.i64 60)
+
+/-! ### A field read next to a call of a read-only function
+
+`upd` writes `y.lo ^= ro(b)`, as ghashUpdate writes `y.low ^=
+byteorder.BEUint64(blocks)`: the field `y.lo` is read through a pointer next
+to the call `ro(b)`, and Go leaves the order of the read and the call
+unspecified. `ro` writes nothing (its lowered body is `Analysis.readOnly`),
+so both orders give one result: with `ro` listed in `Pkg.readOnly` the
+statement is lowered, and without it the order check refuses it with its
+old text. `bad` writes `y.lo ^= wr(y)`, whose callee writes `y.lo`; Go's
+result for it is unspecified, so it is not in the Go program. It is refused
+either way: with `wr` listed, because lowering finds `wr`'s body not
+read-only (construct `readOnly`), and unlisted by the order check.
+`updRun` is the Lean text of the lines of the Go program's `main` that
+build `y` and `b` and call `upd`; go1.24.7 darwin/arm64 prints:
+
+    gcmmini upd 8863650332417591051 1374181813275465619 -/
+
+def roBody : List SStmt := fromExternal go "_ = b[7];
+return uint64(b[0]) | uint64(b[7])<<56"
+def updBody : List SStmt := fromExternal go "y.lo ^= ro(b);
+y.hi ^= ro(b[8:])"
+def updRunBody : List SStmt := fromExternal go "y := &E{0x0102030405060708, 0x1112131415161718};
+b := make([]byte, 16);
+for i := 0; i < 16; i++ {
+    b[i] = byte(i*17 + 3)
+};
+upd(y, b);
+return y.lo, y.hi"
+def wrBody : List SStmt := fromExternal go "y.lo = 7;
+return 1"
+def badBody : List SStmt := fromExternal go "y.lo ^= wr(y)"
+
+#guard (lp sigRo roBody).isOk
+#guard (lp sigWr wrBody).isOk
+#guard (lp sigUpdRun updRunBody).isOk
+/-- `ro`, lowered. -/
+def roFn : GoFunc := fnOf (lp sigRo roBody)
+/-- `wr`, lowered. -/
+def wrFn : GoFunc := fnOf (lp sigWr wrBody)
+
+/-- `gcmmini` with `ro` listed as read-only, by the name its callers use. -/
+def pkR : Pkg := pkG.withReadOnly [("gcmmini.ro", roFn)]
+/-- `gcmmini` with `wr` listed as read-only. -/
+def pkW : Pkg := pkG.withReadOnly [("gcmmini.wr", wrFn)]
+
+/-- `lowerProgFn` in the package `pk`, as construct and detail when it refuses. -/
+def lpInRefusal (pk : Pkg) (sig : SSig) (body : List SStmt) : Option (String × String) :=
+  match Go.lowerProgFn pk ttG stG sig body with
+  | .error r => some (r.construct, r.detail)
+  | .ok _ => none
+
+/-- `lowerProgFn` in the package `pk`, its body when it translates. -/
+def lpInBody (pk : Pkg) (sig : SSig) (body : List SStmt) : Option (List GoStmt) :=
+  match Go.lowerProgFn pk ttG stG sig body with
+  | .ok f => some f.body
+  | .error _ => none
+
+-- The analysis: `ro`'s body reads only; so does byteorder's `BEUint32`;
+-- `BEPutUint64` stores through its slice, and `wr` through its pointer.
+#guard Analysis.readOnly roFn
+#guard Analysis.readOnly Go.Phase1.Byteorder.byteorderBEUint32Fn
+#guard !Analysis.readOnly Go.Phase1.Byteorder.byteorderBEPutUint64Fn
+#guard !Analysis.readOnly wrFn
+-- `readOnly` is empty in every package that does not set it.
+#guard pkG.readOnly.isEmpty
+#guard pkR.readOnly.map Prod.fst == ["gcmmini.ro"]
+
+-- `upd` with `ro` listed: each call into a temporary, then the field read
+-- and written through the pointer.
+#guard lpInBody pkR sigUpd updBody ==
+  some [ .callTo (some (.var "%t0")) "gcmmini.ro" [.var "b"]
+       , .store (.fld (.deref (.var "y")) "lo")
+           (.bin .xor (.load (.fld (.deref (.var "y")) "lo")) (.var "%t0"))
+       , .callTo (some (.var "%t1")) "gcmmini.ro" [.slice (.var "b") (.lit 8) (.len (.var "b"))]
+       , .store (.fld (.deref (.var "y")) "hi")
+           (.bin .xor (.load (.fld (.deref (.var "y")) "hi")) (.var "%t1")) ]
+-- `upd` with nothing listed: refused, the order check's text unchanged.
+#guard lpRefusal sigUpd updBody
+  == some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+-- `bad` with `wr` listed: `wr`'s body stores through its pointer, so the
+-- package is refused, naming it.
+#guard lpInRefusal pkW sigBad badBody
+  == some ("readOnly", "gcmmini.wr, listed as read-only, whose lowered body writes through a pointer, a slice element or a heap place, copies, appends, calls, or declares a heap local")
+-- `bad` with nothing listed, and with only `ro` listed: the order check.
+#guard lpRefusal sigBad badBody
+  == some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+#guard lpInRefusal pkR sigBad badBody
+  == some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+-- Listing `ro` changes no other translation of `gcmmini`.
+#guard fnsG.all fun (_, s, b) => lpInBody pkR s b == lpBody s b
+
+/-- `gcmmini` with `ro`, `upd` (lowered with `ro` listed) and `updRun`. -/
+def pkgsR : List GoPackage :=
+  [{ name := "gcmmini",
+     funcs := fnsG.map (fun (n, s, b) => (n, fnOf (lp s b))) ++
+       [("ro", roFn), ("upd", fnOf (Go.lowerProgFn pkR ttG stG sigUpd updBody)),
+        ("updRun", fnOf (lp sigUpdRun updRunBody))],
+     globals := pkG.inits }]
+
+-- probe: `gcmmini upd 8863650332417591051 1374181813275465619`.
+#guard resOf (runPkgs pkgsR 40 "gcmmini.updRun" [] { env := [], store := { arrays := fun _ => #[] } })
+  == some (.strct [("%r0", .u64 8863650332417591051), ("%r1", .u64 1374181813275465619)])
 
 end Gcm
 

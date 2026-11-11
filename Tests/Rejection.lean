@@ -2446,5 +2446,42 @@ def declRefusal (ds : List SStmt) : Option (String × String) :=
 #guard declRefusal (fromExternal go "t := [2]uint16{1, 2}")
   = some ("varInit", "the package array t of an element type that is not an integer type")
 #guard declRefusal (fromExternal go "t := []uint64{1, 2}") = none
+-- A read-only listing is checked against the listed body, whichever
+-- function is being lowered: `f` stores through its pointer, so listing it
+-- refuses even `wide`, which calls nothing; listing `ro` and `wr` together
+-- refuses on `wr`.
+#guard lpInRefusal (pkG.withReadOnly [("gcmmini.f", fnOf (lp sigF fBody))]) sigWide wideBody
+  = some ("readOnly", "gcmmini.f, listed as read-only, whose lowered body writes through a pointer, a slice element or a heap place, copies, appends, calls, or declares a heap local")
+#guard lpInRefusal (pkG.withReadOnly [("gcmmini.ro", roFn), ("gcmmini.wr", wrFn)]) sigBad badBody
+  = some ("readOnly", "gcmmini.wr, listed as read-only, whose lowered body writes through a pointer, a slice element or a heap place, copies, appends, calls, or declares a heap local")
+-- A statement that calls a listed function and one that is not listed
+-- keeps the order check: `f` writes `c.calls`.
+#guard lpInRefusal pkR sigUpd (fromExternal go "c := new(C);\ny.lo ^= ro(b) + uint64(f(c, 1))")
+  = some ("func", "an operand read next to a call in the same statement, which a call could change (Go leaves the order of the two unspecified)")
+-- The analysis on each form it refuses, alone and under a loop or a
+-- branch, and on the writes it allows: a local's place reached by name.
+/-- A function of no parameters with body `b`. -/
+def fnB (b : List GoStmt) : GoFunc := { params := [], body := b }
+#guard !Analysis.readOnly (fnB [.store (.deref (.var "p")) (.lit 1)])
+#guard !Analysis.readOnly (fnB [.store (.fld (.deref (.var "p")) "lo") (.lit 1)])
+#guard !Analysis.readOnly (fnB [.store (.sliceIdx (.var "s") (.lit 0)) (.lit 1)])
+#guard !Analysis.readOnly (fnB [.store2 (.var "x") (.sliceIdx (.var "s") (.lit 0)) (.lit 1) (.lit 2)])
+#guard !Analysis.readOnly (fnB [.storeN [.var "x", .deref (.var "p")] [.lit 1, .lit 2]])
+#guard !Analysis.readOnly (fnB [.assignIdx (.var "s") (.lit 0) (.lit 1)])
+#guard !Analysis.readOnly (fnB [.copyTo none (.var "d") (.var "s")])
+#guard !Analysis.readOnly (fnB [.appendTo (.var "s") (.var "s") [.lit 1]])
+#guard !Analysis.readOnly (fnB [.appendSpread (.var "s") (.var "s") (.var "t")])
+#guard !Analysis.readOnly (fnB [.call "g" []])
+#guard !Analysis.readOnly (fnB [.callTo none "g" []])
+#guard !Analysis.readOnly (fnB [.tuple [none, none] .add64 [.lit 1, .lit 2, .lit 0]])
+#guard !Analysis.readOnly (fnB [.varDeclHeap "a" (.array 4 .uint64)])
+#guard !Analysis.readOnly (fnB [.forCount "i" (.lit 4) [.call "g" []]])
+#guard !Analysis.readOnly (fnB [.forRange "i" none (.var "s") [.assignIdx (.var "s") (.var "i") (.lit 0)]])
+#guard !Analysis.readOnly (fnB [.forCond (.boolLit true) [.brk, .call "g" []]])
+#guard !Analysis.readOnly (fnB [.ifElse (.boolLit true) [] [.store (.deref (.var "p")) (.lit 1)]])
+#guard Analysis.readOnly (fnB [.varDecl "a" (.array 4 .uint64), .store (.idx (.var "a") (.lit 0)) (.lit 1),
+  .storeN [.var "x", .fld (.var "t") "lo"] [.lit 1, .lit 2], .compound .add "x" (.lit 1),
+  .forCount "i" (.lit 4) [.define "y" (.load (.deref (.var "p"))), .brkIf (.var "c")],
+  .ifElse (.var "c") [.ifPanic (.var "c") "m"] [.ret (.var "x")]])
 
 end GoTest.GcmRefusals
