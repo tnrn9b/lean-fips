@@ -12,7 +12,9 @@
   * Key expansion: `aesNew_ok`, `aesRoundKeys_ok`.
   * The ciphers: `aesEncrypt_ok`, `aesEncryptInternal_ok` (FIPS 197's
     `Cipher`), `aesDecrypt_ok` (`InvCipher`), `aes_roundTrip`
-    (`Decrypt (Encrypt x) = x`).
+    (`Decrypt (Encrypt x) = x`). From the start state in one statement:
+    `aesNew_encrypt`, `aesNew_encryptInternal`, `aesNew_decrypt`,
+    `aesNew_roundTrip`.
   * A bad key length: `aesNew_bad` (the error, and the zero block left in
     cell 12). A source shorter than sixteen bytes: `aesEncrypt_short`,
     `aesEncryptInternal_short`, `aesDecrypt_short` (Go's index panic). The
@@ -465,11 +467,55 @@ theorem aesNew_decrypt (key src : List UInt8)
   simp only []
   exact aesDecrypt_ok key src hk hs
 
+-- `New`, then `EncryptBlockInternal`, from the start state: Cipher (C.1–C.3).
+#guard [16, 24, 32].all fun n =>
+  (aesNew (seqBytes n) >>= fun r => match r with
+    | (.block b, st) => aesEncryptInternal b pt st
+    | _ => none)
+    == some (Spec.AES.cipher (n / 4 + 6) (Spec.AES.keyExpansion (n / 4) (n / 4 + 6) (seqBytes n)) pt) &&
+  Spec.AES.cipher (n / 4 + 6) (Spec.AES.keyExpansion (n / 4) (n / 4 + 6) (seqBytes n)) pt == hCt n
+
+/-- **End to end, `EncryptBlockInternal`**: from the harness's start state,
+    `New(key)` then `EncryptBlockInternal` on the block it returns is FIPS 197's
+    `Cipher` under `KeyExpansion` of the key. -/
+theorem aesNew_encryptInternal (key src : List UInt8)
+    (hk : key.length = 16 ∨ key.length = 24 ∨ key.length = 32) (hs : src.length = 16) :
+    (aesNew key >>= fun r => match r with
+      | (.block b, st) => aesEncryptInternal b src st
+      | _ => none)
+      = some (Spec.AES.cipher (nrOf key) (Spec.AES.keyExpansion (nkOf key) (nrOf key) key) src) := by
+  rw [aesNew_ok key hk, option_some_bind]
+  simp only []
+  exact aesEncryptInternal_ok key src hk hs
+
 /-- **Theorem 4, `Decrypt (Encrypt x) = x`.** -/
 theorem aes_roundTrip (key src : List UInt8)
     (hk : key.length = 16 ∨ key.length = 24 ∨ key.length = 32) (hs : src.length = 16) :
     aesDecrypt (.hptr 12 []) (Spec.AES.encrypt key src) (keyedSt key) = some src := by
   rw [aesDecrypt_ok key _ hk (encrypt_length key src), Spec.AES.decrypt_encrypt key src hs]
+
+-- `New`, then `encryptBlock`, then `decryptBlock` of its output on the state
+-- `New` left: the source again (C.1–C.3).
+#guard [16, 24, 32].all fun n =>
+  (aesNew (seqBytes n) >>= fun r => match r with
+    | (.block b, st) => aesEncrypt b pt st >>= fun ct => aesDecrypt b ct st
+    | _ => none)
+    == some pt
+
+/-- **End to end, round trip**: from the harness's start state, `New(key)`, then
+    `encryptBlock` of a 16-byte `src` on the block it returns, then
+    `decryptBlock` of that ciphertext on the same state (the harness's calls
+    leave no state behind), gives back `src`. -/
+theorem aesNew_roundTrip (key src : List UInt8)
+    (hk : key.length = 16 ∨ key.length = 24 ∨ key.length = 32) (hs : src.length = 16) :
+    (aesNew key >>= fun r => match r with
+      | (.block b, st) => aesEncrypt b src st >>= fun ct => aesDecrypt b ct st
+      | _ => none)
+      = some src := by
+  rw [aesNew_ok key hk, option_some_bind]
+  simp only []
+  rw [aesEncrypt_ok key src hk hs, option_some_bind]
+  exact aes_roundTrip key src hk hs
 
 /-- **Theorem 4, a bad key length**: `KeySizeError(len)`, and the zero block
     `New` allocated before the check left in cell 12. -/

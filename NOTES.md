@@ -39,7 +39,7 @@ meaning, and no theorem uses them. Nothing of `fips140` (but the declared
 `RecordApproved`), `mlkem`, `sha3`, `hmac`, `rsa`, `ecdh`, `tls13`,
 `pbkdf2` or `alias` translates.
 
-**Proved.** The axiom gate passes over **2790 library theorems and 118
+**Proved.** The axiom gate passes over **2792 library theorems and 118
 `Tests/` theorems** with an empty `ALLOW_NATIVE`; every footprint is within
 `{propext, Classical.choice, Quot.sound}`. In substance:
 
@@ -125,8 +125,9 @@ meaning, and no theorem uses them. Nothing of `fips140` (but the declared
   `encryptBlock` and `EncryptBlockInternal` on a 16-byte block give FIPS
   197's `Cipher`, `decryptBlock` its `InvCipher`, and decryption undoes
   encryption (`aesEncrypt_ok`, `aesEncryptInternal_ok`, `aesDecrypt_ok`,
-  `aesNew_encrypt`, `aesNew_decrypt`, `aes_roundTrip`); any other key
-  length gives `KeySizeError(len)` (`aesNew_bad`), and `BlockSize` is 16
+  `aesNew_encrypt`, `aesNew_encryptInternal`, `aesNew_decrypt`,
+  `aes_roundTrip`, `aesNew_roundTrip`); any other key length below 2^63
+  gives `KeySizeError(len)` (`aesNew_bad`), and `BlockSize` is 16
   (Gate/AesHarness.lean). The reference is written from FIPS 197 alone
   (GoFips140Lean/Spec/AES.lean) and checked against the standard's
   appendices. On the way, `expandKeyGeneric`, `encryptBlockGeneric`,
@@ -9052,7 +9053,7 @@ proofs against FIPS 197, with its status section and amendments. No
 trusted file under `Go/` changed (`TRUSTED_SHA256` is as it was), no
 definition was declared (`DECLARED_COUNT` stays 2, `ALLOW_DECLARED_USE`
 unchanged), and no existing statement, guard or known answer changed. The
-library gained 489 theorems (2301 before, 2790 after); `Tests/` is
+library gained 491 theorems (2301 before, 2792 after); `Tests/` is
 unchanged at 118.
 
 ### What is proved
@@ -9123,10 +9124,13 @@ unchanged at 118.
   24 or 32 bytes and a 16-byte source: `aesEncrypt_ok` and
   `aesEncryptInternal_ok` give `Spec.AES.encrypt key src`, `aesDecrypt_ok`
   gives `Spec.AES.decrypt key src`, `aes_roundTrip` gives back `src`;
-  `aesNew_encrypt` and `aesNew_decrypt` state `New` then encryption or
-  decryption from the real start state, equal to `Cipher`/`InvCipher` under
-  `KeyExpansion`, in one statement. `aesNew_bad`: any other key length
-  below 2^63 gives `KeySizeError(len)` and leaves a zero block in cell 12.
+  `aesNew_encrypt`, `aesNew_encryptInternal` and `aesNew_decrypt` state
+  `New` then encryption (through `encryptBlock` or `EncryptBlockInternal`)
+  or decryption from the real start state, equal to `Cipher`/`InvCipher`
+  under `KeyExpansion`, in one statement; `aesNew_roundTrip` states `New`,
+  then encryption, then decryption of its output, giving back the source.
+  `aesNew_bad`: any other key length below 2^63 gives `KeySizeError(len)`
+  and leaves a zero block in cell 12.
   `aesEncrypt_short`, `aesEncryptInternal_short`, `aesDecrypt_short`: a
   source shorter than 16 bytes gives no result. `aesBlockSize_ok`:
   `BlockSize` is 16. `aesRoundKeys_ok` reads back the schedules
@@ -9147,7 +9151,8 @@ unchanged at 118.
   writes to the block, so the key must not share the block's cell. The
   ciphers need nothing like it: every read happens before the first
   `BEPutUint32`, so `dst` may alias `src`.
-* `11 ≤ cb`: the block is not one of the eleven table cells, so the writes
+* `11 ≤ cb` (the key expansion; `11 ≤ cd` in the frame lemmas): the block
+  (the destination) is not one of the eleven table cells, so the writes
   keep `TablesOK`.
 * `len < 2^63` (`aesNew_bad`, `new_badKey`): the key length is an `int`.
 * The zero block a bad key leaves: `New` allocates `&Block{}` before
@@ -9297,7 +9302,7 @@ module's own time and peak):
 | Gate/AesCipher | 20.8 s | 1.61 GB |
 | Gate/AesNew | 3.4 s | 1.47 GB |
 | Gate/AesHarness | 16.2 s | 1.51 GB |
-| Tests/AESSpec | 62 to 66 s | 1.37 GB |
+| Tests/AESSpec | 62 to 72 s | 1.37 GB |
 | Tests/AESSchedule | 2.4 s | 1.41 GB |
 
 No theorem's tactic elaboration reached 3 s (the largest single entry,
@@ -9354,7 +9359,10 @@ s and 1.37 GB. The six earlier bugs are caught as before.
   about them. The theorems are about `encryptBlock`, `decryptBlock` and
   `EncryptBlockInternal`, which the public methods end in.
 * CBC, CTR and GCM; `KeySizeError.Error`; the CAST self-test; the
-  assembly; constant-time behaviour, as everywhere.
+  assembly; constant-time behaviour, as everywhere. The proofs are about
+  the generic Go functions that the `purego` build compiles (aes_generic.go,
+  aes_noasm.go), not the assembly path a default build takes on amd64,
+  arm64 and other architectures with AES instructions.
 * **For GCM, later.** `aes_encrypt_decrypt_seq` is a demonstration of two
   calls in a row from the harness. GCM calls `EncryptBlockInternal` many
   times, often in place, with the `Block` at a struct-field path; the frame
@@ -9387,10 +9395,10 @@ time:
   module from Spec/AES on).
 - Tests/AESKAT, Tests/AESSpec (72 s, 1.38 GB) and Tests/AESSchedule built by
   name, one at a time, then `lake test`: exit 0.
-- `SERIAL_BUILD=1 tools/check-axioms.sh`: PASS, 2790 library and 118
+- `SERIAL_BUILD=1 tools/check-axioms.sh`: PASS, 2792 library and 118
   `Tests/` theorems, `ALLOW_NATIVE` empty, the eight trusted files at their
   recorded sha256, 140 modules on disk and loaded, 2 declared definitions
-  named by no theorem statement but the one listed pair; 696 s, 1.52 GB.
+  named by no theorem statement but the one listed pair; 737 s, 1.52 GB.
 - tools/aes-mutations.sh: PASS, all ten bugs caught (the six of the
   translation with the counts of "The planted bugs for AES", the four in
   the reference with the counts above), the baseline copy clean

@@ -215,7 +215,7 @@ theorem nbx_switch (cb : Nat) (q : List Step) (ck : Nat) (qk : List Step) (offk 
     refine (ifElse_true_S _ _ _ E hp' .fallthrough calls fuel
       ((hc hp 16 (by omega)).trans (by simp)) ?_).trans ?_
     · rw [evalStmtList_cons _ _ _ _ _ _ hs]
-      (simp only [evalStmtList]) <;> rfl
+      simp only [evalStmtList, E]
     · rw [scopeOut_self]
   · let E : List (String × GoValue) := [("c", .hptr cb q), ("key", .hslice ck qk offk (4 * 6) capk)]
     obtain ⟨hp', hm, hs⟩ := store_rounds_at
@@ -227,9 +227,9 @@ theorem nbx_switch (cb : Nat) (q : List Step) (ck : Nat) (qk : List Step) (offk 
     · refine (evalStmtList_cons _ _ _ _ _ _ (ifElse_true_S _ _ _ E hp' .fallthrough calls fuel
         ((hc hp 24 (by omega)).trans (by simp)) ?_)).trans ?_
       · rw [evalStmtList_cons _ _ _ _ _ _ hs]
-        (simp only [evalStmtList]) <;> rfl
+        simp only [evalStmtList, E]
       · rw [scopeOut_self]
-        (simp only [evalStmtList]) <;> rfl
+        simp only [evalStmtList, E]
     · rw [scopeOut_self]
   · let E : List (String × GoValue) := [("c", .hptr cb q), ("key", .hslice ck qk offk (4 * 8) capk)]
     obtain ⟨hp', hm, hs⟩ := store_rounds_at
@@ -243,11 +243,11 @@ theorem nbx_switch (cb : Nat) (q : List Step) (ck : Nat) (qk : List Step) (offk 
       · refine (evalStmtList_cons _ _ _ _ _ _ (ifElse_true_S _ _ _ E hp' .fallthrough calls fuel
           ((hc hp 32 (by omega)).trans (by simp)) ?_)).trans ?_
         · rw [evalStmtList_cons _ _ _ _ _ _ hs]
-          (simp only [evalStmtList]) <;> rfl
+          simp only [evalStmtList, E]
         · rw [scopeOut_self]
-          (simp only [evalStmtList]) <;> rfl
+          simp only [evalStmtList, E]
       · rw [scopeOut_self]
-        (simp only [evalStmtList]) <;> rfl
+        simp only [evalStmtList, E]
     · rw [scopeOut_self]
 
 /-- The `switch len(key)` of `newOutlined` on a key of `4 nk` bytes: no branch

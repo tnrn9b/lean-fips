@@ -103,7 +103,8 @@ Proved for all inputs:
   `encryptBlock` and `EncryptBlockInternal` on a 16-byte block return FIPS
   197's `Cipher` and `decryptBlock` its `InvCipher`, so decryption undoes
   encryption (`aesEncrypt_ok`, `aesEncryptInternal_ok`, `aesDecrypt_ok`,
-  `aesNew_encrypt`, `aesNew_decrypt`, `aes_roundTrip`); any other key length
+  `aesNew_encrypt`, `aesNew_encryptInternal`, `aesNew_decrypt`,
+  `aes_roundTrip`, `aesNew_roundTrip`); any other key length
   below 2^63 returns `KeySizeError(len)` (`aesNew_bad`); `BlockSize` is 16
   (`aesBlockSize_ok`), all in GoFips140Lean/Gate/AesHarness.lean, against
   GoFips140Lean/Spec/AES.lean, written from the standard and checked against

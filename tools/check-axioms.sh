@@ -3299,6 +3299,8 @@ THEOREMS=(
   "Go.Gate.AesHarness.aesDecrypt_ok"
   "Go.Gate.AesHarness.aesNew_encrypt"
   "Go.Gate.AesHarness.aesNew_decrypt"
+  "Go.Gate.AesHarness.aesNew_encryptInternal"
+  "Go.Gate.AesHarness.aesNew_roundTrip"
   "Go.Gate.AesHarness.aes_roundTrip"
   "Go.Gate.AesHarness.aesNew_bad"
   "Go.Gate.AesHarness.aesEncrypt_short"

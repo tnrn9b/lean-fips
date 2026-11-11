@@ -533,17 +533,23 @@ from FIPS 197 alone, for the three key sizes:
    reference.
 4. **From the harness** (theorem 4): `aesEncrypt_ok`,
    `aesEncryptInternal_ok`, `aesDecrypt_ok`, `aesNew_encrypt`,
-   `aesNew_decrypt`, `aes_roundTrip` (`Decrypt (Encrypt p) = p`, through
+   `aesNew_encryptInternal`, `aesNew_decrypt`, `aes_roundTrip` and
+   `aesNew_roundTrip` (`Decrypt (Encrypt p) = p`, through
    `invCipher_cipher`), `aesNew_bad` (the nil pointer and
    `KeySizeError(len)`), `aesBlockSize_ok`, and the short-source stops
    `aesEncrypt_short`, `aesEncryptInternal_short`, `aesDecrypt_short`.
 
-The library gained 489 theorems (2790 in all, 118 in `Tests/`); no trusted
+The library gained 491 theorems (2792 in all, 118 in `Tests/`); no trusted
 file changed, `DECLARED_COUNT` is 2 and `ALLOW_DECLARED_USE` unchanged.
 NOTES.md, "AES proved against FIPS 197", has the theorems with their
 hypotheses, the kernel checks and their cost, the module builds and the
-planted bugs. The text above is the design; this section wins where they
-differ.
+planted bugs. The final gate ran the generator checks, the library build,
+the AES Tests modules, `lake test`, `SERIAL_BUILD=1 tools/check-axioms.sh`
+and tools/aes-mutations.sh; it did not run `normalize-go.py --selftest`,
+the `oracle-check.sh` modes or the other planted-bug scripts, because the
+branch changed no Go source, normalizer, lowering, trusted file or
+Phase1/Phase2 module (CI runs those). The text above is the design; this
+section wins where they differ.
 
 ### Amendments made by the proof plan
 
@@ -613,9 +619,10 @@ differ.
    four 256-case identities, one per offset of the circulant matrices,
    instead of sixteen; the `Int64` table of small integers is four 16-row
    kernel checks (the whole table peaked at 3.90 GB).
-7. **Two end-to-end corollaries**, `aesNew_encrypt` and `aesNew_decrypt`,
-   state `New` then encryption or decryption from the real start state in
-   one statement.
+7. **Four end-to-end corollaries**, `aesNew_encrypt`,
+   `aesNew_encryptInternal`, `aesNew_decrypt` and `aesNew_roundTrip`, state
+   `New` then encryption, decryption, or encryption followed by decryption,
+   from the real start state in one statement.
 8. **FIPS 197 numbering** follows the 2023 update (upd1); the example
    vectors of Appendix C and C.1's equivalent-inverse schedule come from
    the 2001 text, since upd1 moved them to NIST's example-values page.
