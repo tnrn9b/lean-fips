@@ -2,7 +2,9 @@
 
 Date: 2026-11-04
 Status: plans 1 and 2 implemented (plan 1 on feat/sha512, plan 2 on
-feat/sha512-proofs), each with the amendments below.
+feat/sha512-proofs), each with the amendments below; the five items they left
+open are decided in "Completion: the five open items" at the end, and planned
+in docs/design/plans/2026-11-11-phase2-sha512-finish.md.
 
 ## Plan 1 status and amendments
 
@@ -296,3 +298,215 @@ script.
 State marshalling; constant-time behaviour; the assembly implementations;
 HMAC and the other users of SHA-512; AES, GCM, SHA-3, ML-KEM (later
 pieces); ML-DSA (deferred).
+
+## Completion: the five open items
+
+Date: 2026-11-11. Plan: docs/design/plans/2026-11-11-phase2-sha512-finish.md (the
+completion plan). After plans 1 and 2, five items were reported as still open. This
+section takes one decision for each, with the options weighed, and states the theorems
+the completion plan delivers. Measurements made for it are in the plan's workspace
+(`measurements.md`) and are carried into NOTES.md by the plan's last step.
+
+### C1. The declared `RecordApproved` and `ALLOW_DECLARED_USE`
+
+Plan 2's amendment 4 narrowed decision 3 ("named by no theorem statement") to "named
+only by allowlisted theorems": `lookup_recordApproved` says the linked program's entry
+for `fips140.RecordApproved` is the declared `recordApprovedFn`, and that pair is in
+`ALLOW_DECLARED_USE`.
+
+Options:
+
+- *Derive `RecordApproved` from the pinned source.* Not possible without declaring
+  something else. Its body (reference/go1.24.7/indicator.go) calls `getIndicator` and
+  `setIndicator`, which have no Go body: `//go:linkname` binds them to the runtime,
+  which keeps the indicator in the running goroutine. Translating `RecordApproved`
+  would replace one declared no-op by two declared runtime stand-ins and an indicator
+  cell in every state, and would change what every SHA-512 theorem says about the heap.
+- *Keep the pair permanently.* Honest, but not a one-off: the pinned tree calls
+  `fips140.RecordApproved()` from GCM (the next piece), SHA-3's SHAKE, HMAC-DRBG,
+  ECDSA and PBKDF2, so each later piece would add its own pair and the allowlist would
+  grow with the coverage.
+- *Restate, with the reliance as an explicit hypothesis.* Chosen.
+
+The decision. A new library module, GoFips140Lean/Gate/Indicator.lean, defines
+
+```lean
+def IndicatorNoop (prog : Program) : Prop :=
+  ∀ (n : Nat) (S : State), callWith prog (n + 1) "fips140.RecordApproved" [] S = .ok (none, S)
+```
+
+(a call of `fips140.RecordApproved` returns nothing and leaves the modelled state as it
+was, which is Go's documented behaviour: it sets only the per-goroutine service
+indicator, which nothing modelled reads) and proves, once for every program,
+`indicatorNoop_of_lookup`: a program whose entry for the name is the empty function
+`{ params := [], body := [] }` satisfies it. `lookup_recordApproved` is restated by
+value (`sha512Prog.lookup "fips140.RecordApproved" = some { params := [], body := [] }`),
+`recordApproved_eq` keeps its statement and is proved from the two, and `sum_eq` gains
+a general form `sum_eq_of` that takes `IndicatorNoop sha512Prog` as a hypothesis and
+does not use the declared body at all (`sum_eq` becomes `sum_eq_of` applied to
+`recordApproved_eq`). The new theorems of C2 come in the same two forms. No theorem
+statement names `recordApprovedFn` any more; `ALLOW_DECLARED_USE` is empty (the
+mechanism stays, empty, as `ALLOW_NATIVE` does) and decision 3 holds as written.
+`DECLARED_COUNT` stays 2.
+
+Plan 2 rejected a statement by value because it would hide the reliance. Here the
+reliance is not hidden. The general theorems carry it as a hypothesis in Go's terms.
+The gate's information listing (`GATE-DECLARED-VIA`) still names every theorem that
+reaches the declared definition through its constants; it over-approximates, since
+every theorem about `sha512Prog` reaches the program's entry for `RecordApproved`, the
+`_of` forms included. The finer claim, that the `_of` forms' proofs never use the
+declared body, is pinned by a check in `Tests/` that walks each proof's constants
+through theorems (not through definitions) and fails if it reaches
+`lookup_recordApproved`, `recordApproved_eq` or `indicatorNoop_of_lookup`; the same
+check confirms that `sum_eq` and `sha_steps` do reach them, so it can fail. The
+by-value lemma states exactly what the declared body is. Later pieces state their
+theorems with `IndicatorNoop` and discharge it the same way, without an allowlist
+pair.
+
+### C2. Any sequence of `Write`, `Sum` and `Reset`
+
+Theorem 4 covers the constructor, the writes, then one `Sum`. Go's `Sum` works on a
+copy of the digest (`d0 := new(Digest); *d0 = *d`), so a `Write` after `Sum` and a
+second `Sum` are allowed, and `Reset` (in scope, decision 1) returns a digest to its
+initial value. `sum_eq` already says that `Sum` changes no cell of the caller's heap,
+so the gap is the harness and the induction, plus `Reset` from any state.
+
+The harness gains a step: `Step.reset`, run by `shaReset d st` (`d.Reset()`), so
+`shaRun` takes any list of writes, sums and resets. The known answers gain the
+sequences with `Reset` (below); the 1428 existing vectors are unchanged.
+
+The reference for a sequence. In GoFips140Lean/Gate/Sha512Steps.lean (not in Spec/: it
+is the contract of Go's `hash.Hash` interface, "Sum appends the current hash to b … It
+does not change the underlying hash state" and "Reset resets the Hash to its initial
+state", with every value taken from the FIPS 180-4 reference):
+
+```lean
+def refSteps (a : Spec.SHA512.Alg) : List UInt8 → List Go.Phase2.SHA512.Step → List (List UInt8)
+  | _, [] => []
+  | msg, .write m :: ss => refSteps a (msg ++ m) ss
+  | msg, .sum :: ss => Spec.SHA512.hash a msg :: refSteps a msg ss
+  | _, .reset :: ss => refSteps a [] ss
+```
+
+and the hypotheses, exactly what the proof needs and no more: a write of at most 2^39
+bytes (the loop-fuel bound of theorem 4), and a message shorter than 2^61 bytes at each
+`Sum` (Go's `len <<= 3`), the message being everything written since the constructor
+or the last `Reset`:
+
+```lean
+def StepsOK : Nat → List Go.Phase2.SHA512.Step → Prop
+  | _, [] => True
+  | n, .write m :: ss => m.length ≤ 2 ^ 39 ∧ StepsOK (n + m.length) ss
+  | n, .sum :: ss => n < 2 ^ 61 ∧ StepsOK n ss
+  | _, .reset :: ss => StepsOK 0 ss
+```
+
+The theorems promised (namespaces as in the plan; `Step` is
+`Go.Phase2.SHA512.Step`, not the path step `Go.Step`):
+
+1. `reset_eq` (Gate/Sha512Reset.lean): for every `m`, state `st`, cell `cd`, algorithm
+   `a`, words `H`, buffer `xs` and counts `nx len` with
+   `nth? st.heap cd = some (digestValue H xs nx len a.size)`:
+   `∃ heap', setNth? st.heap cd (digestValue a.iv xs 0 0 a.size) = some heap' ∧
+   invoke sha512Prog (callWith sha512Prog m) "Digest.Reset" [.hptr cd []] st
+   = .ok (none, { st with heap := heap' })`. From any state and any call depth; the
+   buffer is left as it was, as Go leaves it.
+2. `size_eq` and `blockSize_eq` (same module): `Digest.Size` returns
+   `.i64 (Int64.ofNat size)` and `Digest.BlockSize` returns `.i64 128`, the state
+   unchanged, from any state with a digest at `cd`.
+3. `steps_ref` (Gate/Sha512Steps.lean), the induction: given `IndicatorNoop sha512Prog`,
+   from any state with no frame below the call, `_K` first in the globals and its cell
+   first in the heap, and a digest at cell 1 on the streaming model of `pre`:
+   `StepsOK pre.length ss → runSteps (.hptr 1 []) st ss = some (refSteps a pre ss)`.
+4. `sha_steps_of (hra : IndicatorNoop sha512Prog) (v : Variant) (ss) (hok : StepsOK 0 ss) :
+   shaRun v ss = some (refSteps v.alg [] ss)`, and `sha_steps`, the same without `hra`
+   (discharged by `recordApproved_eq`); the four variants as corollaries
+   `sha384_steps`, `sha512_steps`, `sha512_224_steps`, `sha512_256_steps`.
+5. The shapes the reports named, for every variant, from `sha_steps`:
+   `sha_sum_twice` (writes, then `Sum` twice: the same hash twice),
+   `sha_write_after_sum` (writes `ps`, `Sum`, writes `qs`, `Sum`: the hash of `ps`, then
+   the hash of `ps` followed by `qs`), and `sha_reset` (writes `ps`, `Reset`, writes
+   `qs`, `Sum`: the hash of `qs` alone).
+
+`sha_hash` and its corollaries keep their statements. The proof shape was measured
+before it was promised: Reset's stores over a symbolic digest (a general store into a
+field's array element, and any list of such stores by induction) elaborate in about
+0.1 s over the import, and `steps_ref` has the shape of the existing `steps_hash` with
+one case more for `Sum` (whose invariants `sum_eq` already returns) and one for `Reset`.
+
+### C3. Wording in tracked files
+
+`GoFips140Lean/Go/Value.lean:7` refers to a plan. A search of every tracked file
+outside docs/design for wording about plans, tasks, reviews, agents or assistants finds
+61 lines in 17 files, among them two more trusted files (`Go/Semantics.lean`, two
+comments; `Go/Analysis.lean`, one), NOTES.md (29 lines), README.md (one),
+tools/check-axioms.sh (five comment lines) and comments and docstrings in
+`Go/Grammar.lean`, `Go/Loop.lean`, `Go/StmtBuilders.lean`, `Fips140/SubtleDerived.lean`
+and seven `Tests/` files. Each is reworded to say what it means without the word ("the
+design", "a later change", "this check"); no code, statement, guard or compared string
+changes. The three trusted files are re-pinned in `TRUSTED_SHA256` with a history line
+each ("comment only"). The search is part of the completion plan's final gate.
+
+### C4. The library build from a cold cache
+
+NOTES.md ("Build time") asks whether CI's "Build the library" step still fits on a cold
+cache; its limit is now 25 minutes (it was 15 when that was written). Pushing to
+GitHub to time the runner is out of scope: it is a side effect on a shared remote, and
+the user's to take. The stand-in is local:
+
+- a scratch clone of the branch (after the wording change of C3, which rebuilds
+  everything) under the plan's workspace, with `.lake/packages` copied from the main
+  repository and no `.lake/build`, so the main repository's cache is never touched;
+- the step's own two commands, `tools/build-heavy.sh lib` then `lake build`, with
+  `SERIAL_BUILD=1` (the parallel build of the library passes the 16 GB watchdog on the
+  12-core Mac, NOTES "Build time"), through the watchdog with a 60-minute limit;
+- recorded: the wall time `L`, each module's time from lake's `Built … (Ns)` lines, the
+  longest import chain `C` (the sum of the times along it; no parallel build can beat
+  it), the slowest modules and the peak.
+
+The runner is estimated as `R = 2 × max(C, L / 4)`: four jobs, each core taken as half
+as fast as the Mac's. The factor 2 is an assumption (NOTES has the runner's cores as
+"fewer and slower" with no figure) and is written down as one. If `R ≤ 20` minutes (80%
+of the limit) nothing changes in CI. If `R > 20` minutes, the completion plan changes
+`.github/workflows/lean_action_ci.yml` on the branch: the step's `timeout-minutes` to
+the smallest multiple of 5 at least `1.5 × R`, the job's limit raised by the same
+amount, with the figures in the comment above the step and in NOTES. The change takes
+effect only when the user pushes. Either way the scratch clone's build then warms the
+worktree, so the proofs that follow start from a built library.
+
+### C5. Nil slices
+
+The harness calls `Sum` with an empty slice over a fresh empty cell where Go code calls
+`Sum(nil)`. Options:
+
+- *Model nil slices.* A change to the trusted `Value` and `Semantics`, re-pinned, and a
+  soundness argument across every existing proof, whose statements quantify over
+  values that would gain a constructor. Nothing on the hashing path needs it.
+- *Refuse nil slices in the translator.* Already the case. Inside translated code no
+  nil slice can arise: lowering refuses `nil` where a slice is wanted, a slice `var`
+  with no value, a named result of slice type that the body names, and a call of a
+  variadic function with no trailing arguments; the evaluator's `zeroVal` refuses a
+  slice. Each refusal is by name, and the completion plan pins each one with a
+  rejection guard where none exists yet. So no nil reaches evaluated code; nothing is
+  approximated there.
+- *Keep the harness gap documented, with the equivalence pinned.* Chosen, on top of the
+  refusals. The only place a nil slice stands for anything is the harness's argument,
+  written by hand. Go's `Sum(in)` returns `append(in, hash[:d.size]...)`; for `in` of
+  capacity 0, nil or not, `append` allocates a fresh array and copies the bytes, so the
+  result has the same bytes, length and capacity, and is not nil. The evidence is on
+  both sides. Go side: the known-answer generator runs every vector three times, with
+  `Sum(nil)`, `Sum([]byte{})` and `Sum(make([]byte, 0))`, and refuses to write the
+  table unless the three runs agree in bytes, length and capacity and every result is
+  non-nil; so the known answers, which the evaluator's `Sum`-on-an-empty-slice matches,
+  are Go's `Sum(nil)` and its equivalents at once. Model side: `#guard`s that `Sum` on
+  other capacity-0 empty slices (over a non-empty cell at an offset, and over a struct
+  field) gives the same bytes as the harness's, with the argument's cell unchanged.
+
+`Go/Value.lean`, `Go/Semantics.lean` and the lowering are not changed for C5.
+
+### What the completion leaves out
+
+State marshalling (`MarshalBinary`, `AppendBinary`, `UnmarshalBinary`), out of scope by
+decision 1; the FIPS service indicator itself (C1 makes the reliance explicit, it does
+not model the indicator); messages of 2^61 bytes or more at a `Sum`, and single writes
+over 2^39 bytes; constant-time behaviour.
