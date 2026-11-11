@@ -95,7 +95,7 @@ def ivNat : Spec.SHA512.Alg → List Nat
 def tH : Spec.SHA512.Vars := ⟨11, 22, 33, 44, 55, 66, 77, 88⟩
 
 /-- 128 nonzero bytes. -/
-def tX : List UInt8 := (List.range 128).map fun i => UInt8.ofNat (i + 1)
+def resetX : List UInt8 := (List.range 128).map fun i => UInt8.ofNat (i + 1)
 
 /-- A caller with frames `fr` and the digest `dig` in cell 1. -/
 def rCaller (fr : List (List (String × GoValue))) (dig : GoValue) : State :=
@@ -107,28 +107,28 @@ def rCaller (fr : List (List (String × GoValue))) (dig : GoValue) : State :=
     heap `[kCell, want]`, the rest of the caller's state unchanged (field by
     field: `State` has no `BEq`). -/
 def resetOk (fr : List (List (String × GoValue))) (size : Nat) (want : GoValue) : Bool :=
-  let st := rCaller fr (digestValue tH tX 5 133 size)
+  let st := rCaller fr (digestValue tH resetX 5 133 size)
   match invoke sha512Prog (callWith sha512Prog 1) "Digest.Reset" [.hptr 1 []] st with
   | .ok (v, st') => v == none && st'.heap == [kCell, want] && st'.env == st.env &&
       st'.frames == st.frames && st'.globals == st.globals
   | .error _ => false
 
-#guard (tX.all (· != 0)) && tX.length == 128
+#guard (resetX.all (· != 0)) && resetX.length == 128
 #guard [Spec.SHA512.Alg.sha384, .sha512, .sha512_224, .sha512_256].all fun a =>
-  resetOk [] a.size (digestValue a.iv tX 0 0 a.size)
+  resetOk [] a.size (digestValue a.iv resetX 0 0 a.size)
 #guard [Spec.SHA512.Alg.sha384, .sha512, .sha512_224, .sha512_256].all fun a =>
-  resetOk [[], []] a.size (digestValue a.iv tX 0 0 a.size)
+  resetOk [[], []] a.size (digestValue a.iv resetX 0 0 a.size)
 -- The size picks the initial value: 48 is SHA-384's, not SHA-512's.
-#guard !resetOk [] 48 (digestValue Spec.SHA512.iv512 tX 0 0 48)
+#guard !resetOk [] 48 (digestValue Spec.SHA512.iv512 resetX 0 0 48)
 -- Any other size panics, as `ifPanic` does.
 #guard match invoke sha512Prog (callWith sha512Prog 1) "Digest.Reset" [.hptr 1 []]
-    (rCaller [] (digestValue tH tX 5 133 40)) with
+    (rCaller [] (digestValue tH resetX 5 133 40)) with
   | .error (.msg m) => m == "unknown size"
   | _ => false
 
 /-- `Size` on a digest of size `size`. -/
 def sizeOk (size : Nat) : Bool :=
-  let st := rCaller [] (digestValue tH tX 5 133 size)
+  let st := rCaller [] (digestValue tH resetX 5 133 size)
   match invoke sha512Prog (callWith sha512Prog 1) "Digest.Size" [.hptr 1 []] st with
   | .ok (v, st') => v == some (.i64 (Int64.ofNat size)) && st'.heap == st.heap &&
       st'.env == st.env && st'.frames == st.frames && st'.globals == st.globals
@@ -137,8 +137,8 @@ def sizeOk (size : Nat) : Bool :=
 #guard [48, 28, 32, 64, 7].all sizeOk
 
 #guard match invoke sha512Prog (callWith sha512Prog 1) "Digest.BlockSize" [.hptr 1 []]
-    (rCaller [] (digestValue tH tX 5 133 64)) with
-  | .ok (v, st') => v == some (.i64 128) && st'.heap == [kCell, digestValue tH tX 5 133 64] &&
+    (rCaller [] (digestValue tH resetX 5 133 64)) with
+  | .ok (v, st') => v == some (.i64 128) && st'.heap == [kCell, digestValue tH resetX 5 133 64] &&
       st'.env == [("q", .i64 1)] && st'.frames == []
   | .error _ => false
 
@@ -245,7 +245,7 @@ theorem applyH_ivNat (a : Spec.SHA512.Alg) (ws : List UInt64) (hw : ws.length = 
 /-! ## `Reset` -/
 
 /-- Reset's size tests: `d.size == n` on a digest of size `size`. -/
-theorem size_test (S : State) (cd : Nat) (H : Spec.SHA512.Vars) (xs : List UInt8)
+theorem reset_size_test (S : State) (cd : Nat) (H : Spec.SHA512.Vars) (xs : List UInt8)
     (nx len size n : Nat) (hd : S.env.lookup "d" = some (.hptr cd []))
     (hc : nth? S.heap cd = some (digestValue H xs nx len size)) :
     evalExpr S (.bin .eq (.load (dFld "size")) (.lit n))
@@ -256,7 +256,7 @@ theorem size_test (S : State) (cd : Nat) (H : Spec.SHA512.Vars) (xs : List UInt8
 
 /-- `if c { t } else { … }` with `c` true, inside a method: the block's
     scope closes on the method's frame. -/
-theorem ifT (st : State) (e : List (String × GoValue)) (hp hp' : List GoValue) (c : GoExpr)
+theorem reset_ifT (st : State) (e : List (String × GoValue)) (hp hp' : List GoValue) (c : GoExpr)
     (t el : List GoStmt) (calls : Calls) (fuel : Nat)
     (hc : evalExpr (cSt st e hp) c = some (.bool true))
     (ht : evalStmtList (cSt st e hp) t calls fuel = .ok (cSt st e hp', .fallthrough)) :
@@ -265,7 +265,7 @@ theorem ifT (st : State) (e : List (String × GoValue)) (hp hp' : List GoValue) 
   simp only [cSt, scopeOut_self]
 
 /-- `if c { … } else { el }` with `c` false, inside a method. -/
-theorem ifF (st : State) (e : List (String × GoValue)) (hp hp' : List GoValue) (c : GoExpr)
+theorem reset_ifF (st : State) (e : List (String × GoValue)) (hp hp' : List GoValue) (c : GoExpr)
     (t el : List GoStmt) (calls : Calls) (fuel : Nat)
     (hc : evalExpr (cSt st e hp) c = some (.bool false))
     (he : evalStmtList (cSt st e hp) el calls fuel = .ok (cSt st e hp', .fallthrough)) :
@@ -274,7 +274,7 @@ theorem ifF (st : State) (e : List (String × GoValue)) (hp hp' : List GoValue) 
   simp only [cSt, scopeOut_self]
 
 /-- A one-statement list that falls through. -/
-theorem single_eq (S S' : State) (s : GoStmt) (calls : Calls) (fuel : Nat)
+theorem reset_single_eq (S S' : State) (s : GoStmt) (calls : Calls) (fuel : Nat)
     (h : evalStmt S s calls fuel = .ok (S', .fallthrough)) :
     evalStmtList S [s] calls fuel = .ok (S', .fallthrough) := by
   rw [evalStmtList_cons _ _ _ _ _ _ h]; simp only [evalStmtList]
@@ -322,7 +322,7 @@ theorem zero_run (st : State) (e : List (String × GoValue)) (hp : List GoValue)
     store_field_eq (cSt st e hp1) "d" "len" cd _ (.u64 0) (.u64 (UInt64.ofNat len)) _ _ hp2 calls
       fuel hd hc1
       (by simp [evalExpr, litLike, coerceLitToType, coerceLit]) rfl rfl rfl rfl hh2
-  rw [evalStmtList_cons _ _ _ _ _ _ h1]; exact single_eq _ _ _ _ _ h2
+  rw [evalStmtList_cons _ _ _ _ _ _ h1]; exact reset_single_eq _ _ _ _ _ h2
 
 /-- Reset's `if` chain picks the branch of the digest's size. -/
 theorem chain_run (st : State) (e : List (String × GoValue)) (hp : List GoValue) (cd : Nat)
@@ -340,7 +340,7 @@ theorem chain_run (st : State) (e : List (String × GoValue)) (hp : List GoValue
   have ht : ∀ n, evalExpr (cSt st e hp) (.bin .eq (.load (dFld "size")) (.lit n))
       = (coerceLit n (.i64 (Int64.ofNat a.size))).bind
           fun b => binVal .eq (.i64 (Int64.ofNat a.size)) b :=
-    fun n => size_test _ cd H xs nx len a.size n hd hc
+    fun n => reset_size_test _ cd H xs nx len a.size n hd hc
   have hsn : ∀ s, evalStmt (cSt st e hp) s calls fuel = .ok (cSt st e hp', .fallthrough) →
       evalStmtList (cSt st e hp) (s :: [.store (dFld "nx") (.conv .int (.lit 0)),
         .store (dFld "len") (.conv .uint64 (.lit 0))]) calls fuel
@@ -351,16 +351,16 @@ theorem chain_run (st : State) (e : List (String × GoValue)) (hp : List GoValue
   unfold resetBody
   apply hsn
   cases a
-  · exact ifT _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (by rw [setH_storesH]; exact hs)
-  · refine ifF _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (single_eq _ _ _ _ _ ?_)
-    refine ifF _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (single_eq _ _ _ _ _ ?_)
-    refine ifF _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (single_eq _ _ _ _ _ ?_)
-    exact ifT _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (by rw [setH_storesH]; exact hs)
-  · refine ifF _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (single_eq _ _ _ _ _ ?_)
-    exact ifT _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (by rw [setH_storesH]; exact hs)
-  · refine ifF _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (single_eq _ _ _ _ _ ?_)
-    refine ifF _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (single_eq _ _ _ _ _ ?_)
-    exact ifT _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (by rw [setH_storesH]; exact hs)
+  · exact reset_ifT _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (by rw [setH_storesH]; exact hs)
+  · refine reset_ifF _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (reset_single_eq _ _ _ _ _ ?_)
+    refine reset_ifF _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (reset_single_eq _ _ _ _ _ ?_)
+    refine reset_ifF _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (reset_single_eq _ _ _ _ _ ?_)
+    exact reset_ifT _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (by rw [setH_storesH]; exact hs)
+  · refine reset_ifF _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (reset_single_eq _ _ _ _ _ ?_)
+    exact reset_ifT _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (by rw [setH_storesH]; exact hs)
+  · refine reset_ifF _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (reset_single_eq _ _ _ _ _ ?_)
+    refine reset_ifF _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (reset_single_eq _ _ _ _ _ ?_)
+    exact reset_ifT _ _ _ _ _ _ _ _ _ (by rw [ht]; rfl) (by rw [setH_storesH]; exact hs)
 
 /-- **`Reset` from any state.** `d.Reset()` on a digest of one of the four
     sizes, whatever its words, buffer, fill and length, gives the initial
