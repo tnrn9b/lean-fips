@@ -217,7 +217,7 @@ Each decision gives its reason and what it costs if it turns out wrong.
    existing `rename` rewrite: `New` → `gcmNew` and `checkGenericIsExpected`
    → `gcmCheckGenericIsExpected` (both names exist in aes), `seal` →
    `gcmSeal` and `open` → `gcmOpen` (Lean tokens). `gcmProg` is `aesProg ++
-   gcmFns ++ gcmDeps` and its globals `aesGlobals ++ gcmGlobals`, so the
+   gcmFns ++ gcmDeps` and its globals `aesGlobals ++ aesGcmLinkGlobals`, so the
    eleven AES tables keep cells 0 to 10 and every function of `aesProg` is
    found first under its own name. *Reason:* the AES theorems are stated
    for `aesProg`, its names and its table cells (`TablesOK`); keeping
@@ -452,7 +452,7 @@ Each decision gives its reason and what it costs if it turns out wrong.
 
 GoFips140Lean/Phase2/XorBytes.lean: `xorBytesSig`, `xorBytesFn` (the body
 of Decision 4, parsed and lowered, marked `GOFIPS: declared`),
-`subtleImports` and `subtleXorPkg` for linking, as Phase2/Indicator.lean is
+`subtleXorImports` and `subtleXorPkg` for linking, as Phase2/Indicator.lean is
 built. `XORBytes.result` loses the marker and its docstring says what it
 now is. Guards: the stand-in's run equals `XORBytes.result` on the
 generator's `XORBytes` vectors, the exact-overlap ones included.
@@ -501,7 +501,7 @@ module built alone under the 16 GB, 20-minute watchdog):
 | Phase1/ByteorderSrc.lean (+ `BEUint64`) | + 2 s | one function of four statements |
 | Phase2/XorBytes.lean | 10 s, 1.4 GB | one lowering, a dozen guards |
 | Phase2/GCMProg.lean | 20 s, 1.5 GB | GcmRun.lean |
-| Tests/GCMKAT.lean (184 vectors, none over 256 bytes but one of 1024) | 45 s, 1.5 GB | 0.17 s per round trip |
+| Tests/GCMKAT.lean (178 vectors, none over 256 bytes but one of 1024) | 45 s, 1.5 GB | 0.17 s per round trip |
 | Tests/GCMCavp256.lean (750 entries: 375 sealed and opened, 375 failing) | 120 s, 1.6 GB | about 0.1 s per operation; 128-byte nonces cost nine `ghashMul`s |
 | Tests/GCMCavp128.lean, GCMCavp192.lean (300 entries each) | 50 s each | the same |
 | tools/gcm-mutations.sh | 30 to 40 minutes, under 3 GB | ten bugs; aes-mutations.sh took 818 s for six, two of them in trusted files |
