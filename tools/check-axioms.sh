@@ -1111,6 +1111,23 @@ THEOREMS=(
   "Go.Gate.Sha512Reset.reset_streaming"
   "Go.Gate.Sha512Reset.size_eq"
   "Go.Gate.Sha512Reset.blockSize_eq"
+  # SHA-384/512, any sequence of Write, Sum and Reset (Gate/Sha512Steps.lean)
+  "Go.Gate.Sha512Steps.shaReset_of"
+  "Go.Gate.Sha512Steps.step_write"
+  "Go.Gate.Sha512Steps.step_sum"
+  "Go.Gate.Sha512Steps.step_reset"
+  "Go.Gate.Sha512Steps.steps_ref"
+  "Go.Gate.Sha512Steps.sha_steps_of"
+  "Go.Gate.Sha512Steps.sha_steps"
+  "Go.Gate.Sha512Steps.sha384_steps"
+  "Go.Gate.Sha512Steps.sha512_steps"
+  "Go.Gate.Sha512Steps.sha512_224_steps"
+  "Go.Gate.Sha512Steps.sha512_256_steps"
+  "Go.Gate.Sha512Steps.refSteps_writes"
+  "Go.Gate.Sha512Steps.stepsOK_writes"
+  "Go.Gate.Sha512Steps.sha_sum_twice"
+  "Go.Gate.Sha512Steps.sha_write_after_sum"
+  "Go.Gate.Sha512Steps.sha_reset"
   # Patched calls (Compose/Calls.lean): `stubbed` is `callWith` for sound stubs,
   # at every fuel. Paths, relocation and the fiat fragment (Compose/Paths.lean,
   # Compose/Reloc.lean): a fiat call from any state is the call from a small

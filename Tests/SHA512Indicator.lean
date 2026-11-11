@@ -13,6 +13,7 @@
   (`dischargedForms`) do, so the walk is shown able to find them.
 -/
 import GoFips140Lean.Gate.Sha512Hash
+import GoFips140Lean.Gate.Sha512Steps
 
 open Lean Meta
 
@@ -49,10 +50,12 @@ def reached (env : Environment) (start : Name) (fuel : Nat := 1000000) : MetaM N
   | .error e => throwError "{e}"
 
 /-- The forms that take the indicator as a hypothesis. -/
-def generalForms : List Name := [`Go.Gate.Sha512Hash.sum_eq_of]
+def generalForms : List Name :=
+  [`Go.Gate.Sha512Hash.sum_eq_of, `Go.Gate.Sha512Steps.steps_ref,
+   `Go.Gate.Sha512Steps.sha_steps_of]
 
 /-- The forms that discharge it from the linked program. -/
-def dischargedForms : List Name := [`Go.Gate.Sha512Hash.sum_eq]
+def dischargedForms : List Name := [`Go.Gate.Sha512Hash.sum_eq, `Go.Gate.Sha512Steps.sha_steps]
 
 /-- The lemmas in which the declared body is used. -/
 def declaredUsers : List Name :=
