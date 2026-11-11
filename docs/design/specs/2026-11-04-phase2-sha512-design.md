@@ -372,8 +372,9 @@ initial value. `sum_eq` already says that `Sum` changes no cell of the caller's 
 so the gap is the harness and the induction, plus `Reset` from any state.
 
 The harness gains a step: `Step.reset`, run by `shaReset d st` (`d.Reset()`), so
-`shaRun` takes any list of writes, sums and resets. The known answers gain the
-sequences with `Reset` (below); the 1428 existing vectors are unchanged.
+`shaRun` takes any list of writes, sums and resets. The known answers gain 48
+vectors with `Reset` (twelve sequences per variant, listed in the completion plan); the
+1428 existing vectors are unchanged.
 
 The reference for a sequence. In GoFips140Lean/Gate/Sha512Steps.lean (not in Spec/: it
 is the contract of Go's `hash.Hash` interface, "Sum appends the current hash to b … It
