@@ -1131,6 +1131,8 @@ and every other generated module took 10 s or less.
 not carry before, and more on the slower runner. No build from an empty
 `.lake` has been timed since. The first CI run after this change must
 confirm that "Build the library" still fits its 15 minutes on a cold cache.
+(Measured locally from a cold cache on 2026-11-11; see "The library from a
+cold cache, measured locally" below.)
 The limit was then left at 15 minutes, because it is the design's budget and
 no run had yet shown it exceeded (it has since been raised to 25 minutes; see
 the next paragraph). The budget looks tight for the two curves
@@ -1247,6 +1249,35 @@ before the split, P521Eval (10.0 s) and P521 (1.6 s), so the split adds
 about 266 s. CI's library step builds the library and DSLean, 1145 s here one
 module at a time, inside its 25 minutes; on the runner it builds four at a
 time on slower cores, which has not been timed.
+
+**The library from a cold cache, measured locally (2026-11-11).** Commit
+30d46bf024388ea11d25c8323a3ed8864a6731df. Method: a scratch clone of the
+worktree at that commit, with the main repository's `.lake/packages` copied
+in and an empty `.lake/build`; then, under the watchdog (limit raised to
+90 minutes), `SERIAL_BUILD=1 tools/build-heavy.sh lib` followed by
+`lake build`, as CI's library step runs them, so that one `lean` process ran
+at a time. `L`, the wall time of the whole step, is 1916 s (31 min 56 s); the
+following `lake build` found nothing to build (0 s). The 151 modules built
+(GoFips140Lean and DSLean, with the project modules they import) sum to
+1915 s, so `L` is the sum of the module times. `C`, the largest sum of module
+times along an import chain, is 561 s (9 min 21 s), a chain of 19 modules
+from DSLean.Utils.Syntax through DSLean, Go.Grammar, Fips140.SubtleSrc,
+Phase1.NistecFiatSrc and Phase1.NistecFiatProg, then the P-521 chain
+(Gate.P521MulRows, P521BodySplit, P521Eval, P521, P521Any, P521Points,
+P521PointAny) to GoFips140Lean. The ten slowest modules: Gate.P384Any 196 s,
+Phase1.NistecFiatSrc 184 s, Gate.P521MulRows 106 s, Gate.P521BodySplit 97 s,
+Gate.P384Eval 87 s, Gate.P224Any 79 s, Gate.P256Any 75 s, Gate.AesBody 67 s,
+Phase1.AesSrc 64 s and Gate.P521Any 57 s. The peak (`/usr/bin/time -l`,
+maximum resident set size of the build-heavy step) is 6.40 GB; the final
+`lake build` peaked at 0.07 GB. The runner estimate is
+`R = 2 × max(C, L / 4)` = 2 × max(561 s, 479 s) = 1122 s (18 min 42 s). The
+factor 2 is an assumption (four jobs on the runner, each core half as fast as
+the Mac's); nothing here measures the runner. The serial `L` (31 min 56 s) is above
+the step's 25 minutes, which the runner is expected to meet by building four
+modules at a time; `R` is above the 15-minute budget of the Phase 1 design
+and below the step's 25 minutes. Decision: `R` is at most
+20 minutes, so the workflow is left as it is. The runner itself remains
+untimed: timing it needs a push, which is the user's to make.
 
 **How the per-function table was measured.** For each generated module
 (`GoFips140Lean/Phase1/*Src.lean` and `Fips140/SubtleSrc.lean`), a copy was
