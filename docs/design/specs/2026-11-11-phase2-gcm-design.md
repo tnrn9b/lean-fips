@@ -583,9 +583,9 @@ not. Beyond the text of Decision 5:
   selector named `make` no longer parses (no pinned body has one).
   `make([]T, k)` takes an element type written as a name, `pkg.T` or a
   pointer to one.
-- Errors made by `errors.New` compare by message in the evaluator, while Go
-  compares them by pointer; the core never compares two errors, no guard
-  depends on it, and it is recorded for whoever adds error comparison.
+- Two non-nil errors are not compared: `binVal` compares an error with `nil`
+  only and refuses two non-nil errors, since Go compares them by pointer.
+  The core never compares two errors, and no guard depends on it.
 - Compose/Reloc.lean and Compose/RelocAlloc.lean gained the arms the new
   `GoType` and `GoValue` constructors force; no statement changed.
 
@@ -653,7 +653,9 @@ vectors of go1.24.7.
 checks its pin; the CAVP tables' first lines name NIST CAVP as their source;
 the checks refuse an empty `field` row. The counts are as Decision 6 gives
 them: GCMKAT 178 vectors, the CAVP tables 150 + 150 for each key size (AES-256 was
-cut from 375 + 375, see "Test time" below).
+cut from 375 + 375, see "Test time" below). The known answers were generated
+on darwin/arm64; the generic path they run (`purego`) does not depend on the
+architecture, and the same go1.24.7 sources are pinned by sha256.
 
 **Planted bugs.** tools/gcm-mutations.sh plants the ten bugs of Decision 8
 in copies and catches all ten by failing `#guard`s only. Two details differ
@@ -670,11 +672,11 @@ Tests/GCMKAT.lean fail: only the one holding the `inc32` and `ctr` vectors
 holding test case 6, the `nonce` vectors and the `j0` vectors (00, 02, 04);
 it failed none outside them.
 
-**Cost, measured.** Against the estimates above: AesGcmSrc.lean 15.7 s and
-1.66 GB (estimated 40 s, 1.7 GB), the largest single `decide +kernel`
-under 1 s; Phase2/XorBytes.lean about 4 s; Phase2/GCMProg.lean 4.7 s and
-1.56 GB (12 s to build); Tests/GCMKAT.lean 21 s and 1.43 GB; GCMCavp128 30
-s, GCMCavp192 32 s, GCMCavp256 81 s, each under 1.5 GB; `gcm_readOnlyLinked`
+**Cost, measured.** Against the estimates above: AesGcmSrc.lean 15.3 s and
+1.67 GB (estimated 40 s, 1.7 GB), the largest single `decide +kernel`
+under 1 s; Phase2/XorBytes.lean 2.1 s; Phase2/GCMProg.lean 4.8 s and
+1.56 GB (12 s to build); Tests/GCMKAT.lean 24 s and 1.42 GB; GCMCavp128 31
+s, GCMCavp192 33 s, GCMCavp256 36 s (81 s before the cut), each under 1.5 GB; `gcm_readOnlyLinked`
 4.3 s and 1.52 GB; tools/gcm-mutations.sh 22 min 24 s with a largest peak of 3.80 GB (estimated 30 to 40 minutes and under 3 GB; the peak is the rebuild of AesGcmSrc.lean after the change to Prelude.lean in `u16-conv`, and the other steps stay under 2.9 GB).
 No module reaches 4 GB, so tools/build-heavy.sh's lists did not change.
 **Test time, and the cut.** Each module of `Tests` was elaborated alone
@@ -684,7 +686,7 @@ the modules by name when they are already built takes 22 s in all, which
 measures nothing.) The AES-256 selection was therefore halved to `Taglen` 96
 and 128, as Decision 6 provides: tools/gen-gcm-cavp.py now selects 150 + 150
 entries for each key size, tools/kat/gcm-cavp.tsv and the four tables were
-regenerated, and Tests/GCMCavp256.lean went from 79 s to 33 s, so the serial
+regenerated, and Tests/GCMCavp256.lean went from 79 s to 36 s, so the serial
 sum is about 920 s (15 min 20 s). It is still over 10 minutes: the other
 modules of `Tests` that exist before this work already take about 13
 minutes (the largest are NistecKAT 148 s, SHA512KAT 111 s and TablesKAT 79
@@ -692,14 +694,42 @@ s), so the cut cannot bring the sum under the limit, and the limit of the
 "Build and run the tests" step is not raised. That step is still untimed on
 the runner.
 
-**Known open items.** Two gaps of the generator, tools/normalize-go.py
-`--emit`, are left for a separate change: it writes `sigTabled … (by
-decide)` and `<prefix>Fn … (by decide +kernel)` without a preceding
-`#guard` of the same claim (nine generated modules carry the first; a
-refused lowering is not found fast, and `ghashFn` before the read-only list
-was complete needed 13 GB and over two minutes to fail), and `build`
-defaults to the one file it is given when no file list is passed (every
-caller passes the manifest's).
+**Known open items.**
+
+- Done before the merge, and no longer open: tools/normalize-go.py
+  `--emit` now writes a concrete `#guard (…).isOk` of the exact claim before
+  every form the kernel decides (`Go.lowered`, `Go.typeTabled`,
+  `Go.sigTabled`, `Go.extTabled`, `Go.pkgOfd`, `Go.loweredFn`,
+  `Go.loweredProgFn`), so a refused lowering fails at the guard and not as a
+  long kernel evaluation (`ghashFn`, before the read-only list was complete,
+  needed 13 GB and over two minutes to fail). Thirteen generated modules were
+  regenerated and each built by name. `build`'s `files` argument is now
+  required.
+- `readOnlyLinked` is an obligation held by convention: a package that sets
+  `read_only` needs a `readOnlyLinked` theorem in the gate's list, and
+  nothing makes tools/check-axioms.sh fail if a later package omits it. For
+  gcm it exists (`gcm_readOnlyLinked`).
+- `||` (and `&&`) between two operands not known to be bools lowers to the
+  bitwise operator. Go's type checker rejects that source, so no pinned file
+  holds it and no pinned result depends on it; lowering does not check types
+  of Go that does not compile.
+- CI cannot re-derive the CAVP rows (that needs NIST's archive) or the four
+  tables from Go (`gen-gcm-kat.sh --check` needs a go1.24.7 with a writable
+  GOROOT). Without either, `gen-gcm-cavp.py --check` now ties the committed
+  selection to the three CAVP tables (their sha256 line and every row); that
+  the selection is NIST's remains a local check (`--check ZIP`).
+- Every self-test case that needs the gcm build builds it again; sharing one
+  build across the cases would shorten `--selftest` (6 min 40 s), and is left
+  until CI needs it.
+- Four older generators (gen-bits-kat.sh, gen-ed25519-kat.sh, gen-fiat-kat.sh,
+  gen-kat.sh) have no `--check`: they ignore the argument and regenerate
+  their tables.
+- The generators of the nistec, points, slices and tables known answers
+  (`gen-nistec-lower.sh`, `gen-nistec-kat.sh`, `gen-points-kat.sh`,
+  `gen-slices-kat.sh`, `gen-tables-kat.sh`, `gen-ed25519-kat.sh`) and
+  `gen-p521-rows.py` write `decide +kernel` theorems of their own, which this
+  change does not touch; that each follows a guard of its claim was not
+  audited here.
 
 ## Plan 2: proved against SP 800-38D
 

@@ -1339,12 +1339,12 @@ take 22 s in all, which measures nothing, so the first figure is the one
 used. It is over the 10 minutes allowed, so the selection of NIST CAVP
 vectors for AES-256 was halved (`Taglen` 96 and 128, as for AES-128 and
 AES-192): tools/gen-gcm-cavp.py, tools/kat/gcm-cavp.tsv and the four
-GCM tables were regenerated, and Tests/GCMCavp256.lean fell from 79 s to 33
+GCM tables were regenerated, and Tests/GCMCavp256.lean fell from 79 s to 36
 s (750 entries to 300). The serial sum is now about 920 s (15 min 20 s),
 still over 10 minutes, because the modules that existed before add up to
 about 13 minutes by themselves (NistecKAT 148 s, SHA512KAT 111 s, TablesKAT
 79 s, AESSpec 62 s, NistecVars 53 s, AESKAT 49 s, FiatKAT 44 s). The GCM
-modules are 21 s (GCMKAT), 28 s, 31 s and 33 s (CAVP). The step's limit of 25
+modules are 24 s (GCMKAT), 31 s, 33 s and 36 s (CAVP). The step's limit of 25
 minutes is not raised and the runner remains untimed.
 
 **How the per-function table was measured.** For each generated module
@@ -10011,14 +10011,14 @@ With `/usr/bin/time -l lake env lean -M 6000`, from the warm build:
 
 | what | time | peak |
 |---|---|---|
-| Phase1/AesGcmSrc.lean (regenerated) | 15.7 s | 1.66 GB |
-| Phase2/XorBytes.lean | 3.9 s | 1.4 GB |
-| Phase2/GCMProg.lean | 4.7 s (12 s to build) | 1.56 GB |
+| Phase1/AesGcmSrc.lean (regenerated) | 15.3 s | 1.67 GB |
+| Phase2/XorBytes.lean | 2.1 s | 1.41 GB |
+| Phase2/GCMProg.lean | 4.8 s (12 s to build) | 1.56 GB |
 | `gcm_readOnlyLinked` alone | 4.3 s | 1.52 GB |
-| Tests/GCMKAT.lean (178 vectors) | 21 s | 1.43 GB |
-| Tests/GCMCavp128.lean (300 entries) | 30 s | 1.43 GB |
-| Tests/GCMCavp192.lean (300 entries) | 32 s | 1.43 GB |
-| Tests/GCMCavp256.lean (300 entries; 79 s with 750) | 33 s | 1.45 GB |
+| Tests/GCMKAT.lean (178 vectors) | 24 s | 1.42 GB |
+| Tests/GCMCavp128.lean (300 entries) | 31 s | 1.42 GB |
+| Tests/GCMCavp192.lean (300 entries) | 33 s | 1.42 GB |
+| Tests/GCMCavp256.lean (300 entries; 79 s with 750) | 36 s | 1.42 GB |
 
 These are below the estimates of the design (40, 10, 20, 45, 50, 50 and 120
 s); no module is near 4 GB, so tools/build-heavy.sh's lists did not change.
@@ -10095,14 +10095,38 @@ own guards and then builds the module without them.
 
 ### Known open items
 
-* The generator (`tools/normalize-go.py --emit`) writes `sigTabled … (by
-  decide)` and `<prefix>Fn … (by decide +kernel)` without a preceding
-  `#guard` of the same claim, so a refusal is found slowly and at a cost in
-  memory (before the read-only list was complete, `ghashFn` needed 13 GB and
-  more than two minutes to fail). The fix is one change to the generator and
-  the regeneration of the nine generated modules that carry them.
-* `build(files=None)` of the normalizer defaults to the one file it is given;
-  every caller passes the manifest's list.
+Done before the merge, and no longer open: `tools/normalize-go.py --emit` now
+writes a concrete `#guard (…).isOk` of the exact claim before every form the
+kernel decides (`Go.lowered`, `Go.typeTabled`, `Go.sigTabled`,
+`Go.extTabled`, `Go.pkgOfd`, `Go.loweredFn`, `Go.loweredProgFn`), so a
+refusal fails at the guard and not as a long kernel evaluation (before the
+read-only list was complete, `ghashFn` needed 13 GB and more than two
+minutes to fail). Thirteen generated modules changed and were each built by
+name; `normalize-go.py --check`, `--selftest` and `--check-scope` pass.
+`build`'s `files` argument is required.
+
+* `readOnlyLinked` is an obligation held by convention: a package that sets
+  `read_only` needs a `readOnlyLinked` theorem listed in
+  tools/check-axioms.sh, and nothing makes the gate fail if a later package
+  omits it. For gcm it exists.
+* `||` and `&&` between two operands not known to be bools lower to the
+  bitwise operator (`fexpr`, `isBoolE`). Go's type checker rejects that
+  source, so no pinned file holds it and no pinned result depends on it;
+  lowering does not check the types of source that does not compile.
+* CI cannot re-derive the CAVP rows (that needs NIST's archive) or the tables
+  from Go (`gen-gcm-kat.sh --check` needs a go1.24.7 with a writable GOROOT).
+  `gen-gcm-cavp.py --check` without an archive now ties the committed
+  selection to the three tables (their sha256 line and every row, in order);
+  that the selection is NIST's is a local check (`--check ZIP`).
+* Every self-test case that needs the gcm build builds it again; sharing one
+  build across the cases would shorten `--selftest` (6 min 40 s) and is left
+  until CI needs it.
+* Four older generators (gen-bits-kat.sh, gen-ed25519-kat.sh,
+  gen-fiat-kat.sh, gen-kat.sh) have no `--check`: they ignore the argument
+  and regenerate their tables.
+* The generators of the nistec, points, slices, tables and ed25519 known
+  answers and gen-p521-rows.py write `decide +kernel` theorems of their own;
+  that each follows a guard of its claim was not audited here.
 * `aesGcmLinkReadOnlyReverseBitsFn` is a second lowering of `reverseBits`,
   held equal to `reverseBitsFn` by a `#guard`, not by a theorem; the theorem
   `gcm_readOnlyLinked` covers the linked body.
@@ -10115,19 +10139,25 @@ All steps ran one at a time, each through the watchdog, with go1.24.7 first on t
 
 | Step | Result |
 |---|---|
-| `SERIAL_BUILD=1 tools/check-axioms.sh` | PASS, 825 s: the eight trusted files at their recorded sha256, 2838 library and 118 Tests theorems, `[declared] 2` (no statement names one, 0 pairs), `ALLOW_NATIVE has 0 entries`; `gcm_readOnlyLinked` rests on `propext` alone |
+| `SERIAL_BUILD=1 tools/check-axioms.sh` | PASS, 796 s when everything was built (a cold serial rebuild after the generator change needs more than the 45 minutes the watchdog gives it; it is then run again on the built tree): the eight trusted files at their recorded sha256, 2838 library and 118 Tests theorems, `[declared] 2` (no statement names one, 0 pairs), `ALLOW_NATIVE has 0 entries`; `gcm_readOnlyLinked` rests on `propext` alone |
 | `normalize-go.py --check`, `--check-scope tools/phase1-set.tsv` | pass, 8 s each |
-| `normalize-go.py --selftest` | pass, 396 s |
+| `normalize-go.py --selftest` | pass, 414 s |
 | `--check` of gen-gcm-cavp.py, gen-gcm-kat.sh, gen-aes-kat.sh, gen-aes-round.py, gen-aes-tables.py, gen-certs.py, gen-elem-any.py, gen-formula-kat.py, gen-nistec-kat.sh, gen-nistec-lower.sh, gen-nistec-vars.sh, gen-p521-rows.py, gen-points-kat.sh, gen-points-vars.sh, gen-sha512-deps-kat.sh, gen-sha512-kernel.py, gen-slices-kat.sh, gen-tables-kat.sh, shallow-go.py | pass, 2 to 4 s each |
 | `tools/oracle-check.sh asts`, `mutation-asts`, `bodies`, `mutation-bodies` | pass (17, 59, 4 and 4 s) |
 | every `Tests` module by name (65), then `lake test` | pass |
-| tools/gcm-mutations.sh | pass, 22 min 24 s from a cold build and 11 min 6 s when warm, the same failing-guard counts both times; largest peak 3.80 GB |
-| tools/aes-mutations.sh, tools/sha512-mutations.sh | pass, 944 s and 1041 s |
+| tools/gcm-mutations.sh | pass, 22 min 24 s from a cold build and 11 min 6 s when warm (11 min 58 s on the last run), the same failing-guard counts each time; largest peak 3.80 GB |
+| tools/aes-mutations.sh, tools/sha512-mutations.sh | pass, 17 min and 19 min (`promoted-depth` of the first was re-run alone after the change described below) |
+
+A generated `#guard` of a lowering now fails beside the `decide` that follows
+it, so a refused lowering shows two errors, the first at the guard, which
+stands before the `def` it guards. tools/aes-mutations.sh, which expects the
+errors of `promoted-depth` inside the three refused `def`s, now counts an
+error at a `#guard` line towards the `def` after it.
 
 tools/gen-bits-kat.sh, gen-ed25519-kat.sh, gen-fiat-kat.sh, gen-kat.sh and
 gen-sha512-kat.sh have no `--check`: the first four ignore the argument and
 regenerate their tables (only the `GOARCH` line of the provenance differed on
 this machine, `arm64` for `amd64`, and the four files were restored), and
 gen-sha512-kat.sh wants a GOROOT. The points, nistec and formula mutation
-scripts plant nothing in the files this piece changed and were not run.
+scripts were not run, since the guards they exercise pass unchanged.
 

@@ -101,7 +101,9 @@ jobs:
       # the Tests/GCMCavp*.lean tables are built): `--check` without an
       # archive fails if the committed file's own header is not what the
       # script holds, the sha256 of NIST's archive and of its six members
-      # and the row counts per key size. It needs no network and no Go.
+      # and the row counts per key size, or if a table Tests/GCMCavp*.lean
+      # does not name the file's sha256 or differs from its rows. It needs
+      # no network and no Go.
       # Re-deriving the selection (`--check ZIP`) needs the archive, and
       # tools/gen-gcm-kat.sh --check, which rebuilds the four tables, needs
       # a go1.24.7 toolchain with a writable GOROOT, like the other

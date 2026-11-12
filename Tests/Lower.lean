@@ -4328,11 +4328,15 @@ def pkgsR : List GoPackage :=
 -- The linked program runs a read-only body under each listed name
 -- (`readOnlyLinked`, against the bodies `invoke` looks up): `ro` in the
 -- program above. Linking `wr` under `ro`'s name, linking nothing under it,
--- or listing `wr`, fails.
+-- or listing `wr`, fails. The third and the fourth fail because a listed name
+-- is not linked (`ro` is not under `upd`'s name; `wr` is not in `pkgsR`), not
+-- because of a body; the fifth links `wr` and fails on its body.
 #guard Lower.readOnlyLinked pkR (linkFuncs pkgsR)
 #guard !Lower.readOnlyLinked pkR (linkFuncs [{ name := "gcmmini", funcs := [("ro", wrFn)] }])
 #guard !Lower.readOnlyLinked pkR (linkFuncs [{ name := "gcmmini", funcs := [("upd", roFn)] }])
 #guard !Lower.readOnlyLinked pkW (linkFuncs pkgsR)
+-- `wr` linked under its own name and listed: its body writes, so the list fails.
+#guard !Lower.readOnlyLinked pkW (linkFuncs [{ name := "gcmmini", funcs := [("wr", wrFn)] }])
 
 end Gcm
 

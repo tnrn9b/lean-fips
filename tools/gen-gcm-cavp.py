@@ -5,9 +5,12 @@ the known-answer tables (tools/gen-gcm-kat.sh) are built from.
     tools/gen-gcm-cavp.py ZIP           write tools/kat/gcm-cavp.tsv from ZIP
     tools/gen-gcm-cavp.py --check ZIP   derive the selection from ZIP and fail
                                         if the committed file differs
-    tools/gen-gcm-cavp.py --check       check only the committed file's own
-                                        header: the recorded sha256s and the
-                                        row counts (needs no archive)
+    tools/gen-gcm-cavp.py --check       check only the committed file: its own
+                                        header (the recorded sha256s and the
+                                        row counts), and that the three
+                                        tables Tests/GCMCavp*.lean name its
+                                        sha256 and hold its rows, in order
+                                        (needs neither the archive nor Go)
 
 ZIP is gcmtestvectors.zip ("CAVS 14.0"), fetched from
   https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/mac/gcmtestvectors.zip
@@ -235,6 +238,49 @@ def check_header():
         nofail))
 
 
+def check_tables():
+    """Offline: the three tables Tests/GCMCavp{128,192,256}.lean hold exactly
+    the rows of the committed selection, in its order, and name its sha256 in
+    their headers. Needs neither the archive nor Go (tools/gen-gcm-kat.sh
+    --check re-derives the tables with Go; this is what is left without it)."""
+    with open(TSV, "rb") as f:
+        tsv_sha = hashlib.sha256(f.read()).hexdigest()
+    want = {128: [], 192: [], 256: []}
+    with open(TSV, "r", encoding="ascii") as f:
+        for ln in f.read().split("\n"):
+            if not ln or ln.startswith("#"):
+                continue
+            c = ln.split("\t")
+            kind, bits = c[0], int(c[1])
+            label = '"%s %s #%s"' % (c[2], c[3], c[4])
+            if kind == "enc":
+                row = ('{ label := %s, kind := .enc, bits := %d, key := "%s", iv := "%s", '
+                       'pt := "%s", aad := "%s", ct := "%s", tag := "%s" }'
+                       % (label, bits, c[5], c[6], c[7], c[8], c[9], c[10]))
+            elif kind == "fail":
+                row = ('{ label := %s, kind := .fail, bits := %d, key := "%s", iv := "%s", '
+                       'pt := "", aad := "%s", ct := "%s", tag := "%s" }'
+                       % (label, bits, c[5], c[6], c[8], c[7], c[10]))
+            else:
+                die("row of kind %s" % kind)
+            want[bits].append(row)
+    for bits in (128, 192, 256):
+        path = os.path.join(ROOT, "Tests", "GCMCavp%d.lean" % bits)
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read()
+        if "tools/kat/gcm-cavp.tsv  sha256 " + tsv_sha not in text:
+            die("%s does not name the sha256 of %s (%s)" % (os.path.relpath(path, ROOT),
+                                                              os.path.relpath(TSV, ROOT), tsv_sha))
+        have = [ln[2:] for ln in text.split("\n") if ln.startswith(("  { label := ", ", { label := "))]
+        if have != want[bits]:
+            bad = next((i for i, (a, b) in enumerate(zip(have, want[bits])) if a != b),
+                       min(len(have), len(want[bits])))
+            die("%s: its rows differ from the selection (%d against %d rows; first difference at row %d)"
+                % (os.path.relpath(path, ROOT), len(have), len(want[bits]), bad))
+    print("gen-gcm-cavp: the three tables hold the %d rows of the selection (sha256 %s)"
+          % (sum(len(v) for v in want.values()), tsv_sha[:8]))
+
+
 def main(argv):
     args = argv[1:]
     check = False
@@ -246,6 +292,7 @@ def main(argv):
         sys.exit(2)
     if check and not args:
         check_header()
+        check_tables()
         return
     rows, nofail = select(load_members(args[0]))
     c = counts(rows)

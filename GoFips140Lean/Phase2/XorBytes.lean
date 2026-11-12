@@ -195,16 +195,26 @@ def XorVec.runOk (v : XorVec) : Bool :=
   runXor v.dstAlias.1 (hexBytes v.x) (hexBytes v.y) v.dstAlias.2
     == some (Int64.ofNat v.n, hexBytes v.out)
 
-/-- `XORBytes.result` on the same arrays gives go1.24.7's bytes. -/
+/-- The bytes of `dst` before the call, as `XORBytes.result` takes them: the
+    bytes of `x` or of `y` for an exact overlap (`dst` is that slice), 0xa5
+    otherwise. -/
+def XorVec.dstBytes (v : XorVec) : List UInt8 :=
+  match v.overlap with
+  | "x" => hexBytes v.x
+  | "y" => hexBytes v.y
+  | _ => List.replicate v.dstLen 0xa5
+
+/-- `XORBytes.result` on the same arrays gives go1.24.7's bytes, the two
+    exact-overlap vectors included. -/
 def XorVec.resultOk (v : XorVec) : Bool :=
-  (Go.Fips140.Subtle.Derived.XORBytes.result v.dstAlias.1.toArray (hexBytes v.x).toArray
+  (Go.Fips140.Subtle.Derived.XORBytes.result v.dstBytes.toArray (hexBytes v.x).toArray
       (hexBytes v.y).toArray (min (hexBytes v.x).length (hexBytes v.y).length)).toList
     == hexBytes v.out
 
 #guard xorVecs.length == 8
 #guard xorVecs.all (·.runOk)
-#guard (xorVecs.filter (·.overlap == "")).length == 6
-#guard (xorVecs.filter (·.overlap == "")).all (·.resultOk)
+#guard (xorVecs.filter (·.overlap != "")).length == 2
+#guard xorVecs.all (·.resultOk)
 #guard xorVecs.all fun v => v.n == min (hexBytes v.x).length (hexBytes v.y).length
 
 #guard runXor [] [] [2] none = some (0, [])

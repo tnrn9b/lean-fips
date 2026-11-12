@@ -98,12 +98,19 @@
 # seconds.
 #
 # Run it under the watchdog with WD_SECS=5400 (90 minutes): every bug
-# rebuilds modules in its copy.
+# rebuilds modules in its copy. It exits 2 unless WD_SECS is set.
 #
 # Usage:  tools/gcm-mutations.sh
 #         MUTATIONS="len-swap" tools/gcm-mutations.sh
 #           (only the named bugs; the unchanged copy is still checked first)
 set -eu
+
+# Every step rebuilds modules and some peak at several GB: run it through the
+# watchdog, with the limit in seconds in WD_SECS.
+if [[ -z "${WD_SECS:-}" ]]; then
+  echo "gcm-mutations: WD_SECS is not set; run it as WD_SECS=5400 /tmp/wd.sh LOG zsh -c tools/gcm-mutations.sh" >&2
+  exit 2
+fi
 
 if [[ -n "${MUTATIONS+x}" && -z "${MUTATIONS//[[:space:]]/}" ]]; then
   echo "gcm-mutations: no bugs selected (MUTATIONS is empty or only whitespace); unset it to run every bug" >&2
@@ -387,14 +394,14 @@ for name in "${SEL[@]}"; do
     reduction-table) MARK='0xe101';;
     tag-short) MARK='tagSize-1';;
     len-swap) MARK='lenBlock[8:], uint64(len(additionalData))';;
-    j0-bits) MARK='uint64(len(nonce))';;
+    j0-bits) MARK='';;  # the changed text also occurs unchanged: only the cmp below tells
     open-order) MARK='ciphertext = ciphertext[:len(ciphertext)-g.tagSize]';;
   esac
-  if [[ -n "$MARK" ]]; then
+  if [[ -n "$MARK" || "$name" == j0-bits ]]; then
     incopy "$TMP/$name.emit" python3 tools/normalize-go.py --emit
     [[ "$RC" == 0 ]] || { cat "$TMP/$name.emit" >&2; echo "gcm-mutations: $name: the normalizer refused the changed file" >&2; exit 1; }
     if cmp -s "$ROOT/GoFips140Lean/Phase1/AesGcmSrc.lean" "$COPY/GoFips140Lean/Phase1/AesGcmSrc.lean" \
-       || ! grep -qF "$MARK" "$COPY/GoFips140Lean/Phase1/AesGcmSrc.lean"; then
+       || { [[ -n "$MARK" ]] && ! grep -qF "$MARK" "$COPY/GoFips140Lean/Phase1/AesGcmSrc.lean"; }; then
       echo "gcm-mutations: $name: the normalizer did not carry the change into AesGcmSrc.lean" >&2; exit 1
     fi
     echo "gcm-mutations: $name: the normalizer wrote AesGcmSrc.lean from the changed file"
@@ -442,7 +449,7 @@ for name in "${SEL[@]}"; do
     fi
     if [[ "$f" == Tests/GCMKAT.lean ]] && ! stripprog "$name"; then
       echo "gcm-mutations: $name: GCMProg without its guards does not build" >&2
-      BAD=1; continue
+      BAD=1; continue 2
     fi
     runtest "$name" "$f"
     if [[ "$OK" == 0 ]]; then
@@ -470,8 +477,8 @@ for name in "${SEL[@]}"; do
     fi
   done
 done
-rm -rf "$COPY"
 
+echo "gcm-mutations: caught by (bug:file:failing guards): ${SUMMARY[*]:-none}"
 if [[ "$BAD" != 0 ]]; then
   echo "gcm-mutations: FAIL: a planted bug was not caught" >&2
   exit 1
