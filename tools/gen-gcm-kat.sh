@@ -129,15 +129,13 @@ DEPS_PIN="$(awk '/fips140deps\/byteorder/ { on = 1 } on && match($0, /sha256 `[0
   s = substr($0, RSTART + 8, RLENGTH - 9); print s; exit }' "$ROOT/reference/go1.24.7/README.md")"
 check "fips140deps/byteorder/byteorder.go" "$DEPS_PIN" "" \
   "$GOSRC/crypto/internal/fips140deps/byteorder/byteorder.go"
+# subtle's generic XOR core (the `purego` build) is on the vectors' path.
+check "subtle/xor_generic.go" "$(pin_of_manifest xor_generic.go)" \
+  "$ROOT/reference/go1.24.7/xor_generic.go" "$F140/subtle/xor_generic.go"
 if [[ "$BAD" != 0 ]]; then
   echo "gen-gcm-kat: REFUSING to regenerate: the sources in $GOROOT_" >&2
   echo "gen-gcm-kat: are not the pinned ones. Do NOT re-baseline by editing a pin." >&2
   exit 1
-fi
-# subtle's generic XOR core (the `purego` build) is on the vectors' path but not
-# pinned; its hash is recorded in the provenance only.
-if [[ -f "$F140/subtle/xor_generic.go" ]]; then
-  SHAS="$SHAS--     subtle/xor_generic.go (not pinned)  $(sha_of "$F140/subtle/xor_generic.go")"$'\n'
 fi
 
 # ---------------------------------------------------------------------------
@@ -366,7 +364,7 @@ for spec in $TABLES; do
     fi
   else
     if [[ -f "$TAB" ]]; then
-      grep -qxF "$BEGIN_MARK" "$TAB" && grep -qxF "$END_MARK" "$TAB" \
+      grep -qxF -- "$BEGIN_MARK" "$TAB" && grep -qxF -- "$END_MARK" "$TAB" \
         || { echo "gen-gcm-kat: $TAB has no BEGIN/END markers" >&2; exit 1; }
       awk -v b="$BEGIN_MARK" -v e="$END_MARK" -v r="$TMP/$stem.region" '
         $0 == b { while ((getline line < r) > 0) print line; skip = 1; next }
