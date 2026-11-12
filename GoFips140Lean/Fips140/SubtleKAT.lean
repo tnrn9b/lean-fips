@@ -215,6 +215,7 @@ def byteEqVectors : List (UInt8 × UInt8 × Int64) := [
   (145, 177, 0)
 ]
 
+#guard decide (byteEqVectors.all (fun v => constantTimeByteEq v.1 v.2.1 == v.2.2) = true)
 theorem byteEq_kat :
     byteEqVectors.all (fun v => constantTimeByteEq v.1 v.2.1 == v.2.2) = true := by
   decide
@@ -383,6 +384,7 @@ def eqVectors : List (Int32 × Int32 × Int64) := [
   (971672141, (-92180155), 0)
 ]
 
+#guard decide (eqVectors.all (fun v => constantTimeEq v.1 v.2.1 == v.2.2) = true)
 theorem eq_kat :
     eqVectors.all (fun v => constantTimeEq v.1 v.2.1 == v.2.2) = true := by
   decide
@@ -488,6 +490,7 @@ def selectVectors : List (Int64 × Int64 × Int64 × Int64) := [
   (1, 9223372036854775807, 9223372036854775807, 9223372036854775807)
 ]
 
+#guard decide (selectVectors.all (fun v => constantTimeSelect v.1 v.2.1 v.2.2.1 == v.2.2.2) = true)
 theorem select_kat :
     selectVectors.all (fun v => constantTimeSelect v.1 v.2.1 v.2.2.1 == v.2.2.2) = true := by
   decide
@@ -611,6 +614,7 @@ def lessOrEqVectors : List (Int64 × Int64 × Int64) := [
   (820697447, 1990513749, 1)
 ]
 
+#guard decide (lessOrEqVectors.all (fun v => constantTimeLessOrEq v.1 v.2.1 == v.2.2) = true)
 theorem lessOrEq_kat :
     lessOrEqVectors.all (fun v => constantTimeLessOrEq v.1 v.2.1 == v.2.2) = true := by
   decide
@@ -738,6 +742,7 @@ def compareVectors : List (Array UInt8 × Array UInt8 × Int64) := [
   (#[235,219,196,36,120,162,82], #[204,45,155,83,155,205,98], 0)
 ]
 
+#guard decide (compareVectors.all (fun v => constantTimeCompare v.1 v.2.1 == v.2.2) = true)
 theorem compare_kat :
     compareVectors.all (fun v => constantTimeCompare v.1 v.2.1 == v.2.2) = true := by
   decide
@@ -785,6 +790,7 @@ def copyVectors : List (Int64 × Array UInt8 × Array UInt8 × Array UInt8) := [
   (0, #[0,255], #[255,0], #[0,255])
 ]
 
+#guard decide (copyVectors.all (fun v => copyKat v.1 v.2.1 v.2.2.1 == v.2.2.2) = true)
 theorem copy_kat :
     copyVectors.all (fun v => copyKat v.1 v.2.1 v.2.2.1 == v.2.2.2) = true := by
   decide

@@ -7,10 +7,15 @@
 # dropped into GOROOT for the duration of the run and removed afterwards, as
 # tools/gen-kat.sh does for the subtle package.
 #
-# Usage:  tools/gen-fiat-kat.sh
+# Usage:  tools/gen-fiat-kat.sh           regenerate Tests/FiatKAT.lean
+#         tools/gen-fiat-kat.sh --check   regenerate into a temporary file
+#                                         and fail if it differs
 set -eu
 cd "$(dirname "$0")/.." || exit 1
 ROOT="$(pwd)"
+
+MODE=write
+if [[ "${1:-}" == "--check" ]]; then MODE=check; fi
 
 command -v go >/dev/null 2>&1 || { echo "gen-fiat-kat: no go toolchain on PATH" >&2; exit 1; }
 
@@ -71,11 +76,38 @@ if [[ "$BAD" != 0 ]]; then
 fi
 
 GEN="$PKG/zz_fiat_kat_gen_test.go"
-cleanup() { rm -f "$GEN"; }
+TMP="$(mktemp -d)"
+cleanup() { rm -f "$GEN"; rm -rf "$TMP"; }
 trap cleanup EXIT INT TERM
 
-cp "$ROOT/tools/kat/zz_fiat_kat_gen_test.go" "$GEN"
-( cd "$PKG" && KAT_SRC_SHAS="${SHAS%$'\n'}" KAT_OUT="$ROOT/Tests/FiatKAT.lean" \
-    go test -run 'TestGenFiatKAT' -v )
+TARGET="$ROOT/Tests/FiatKAT.lean"
+OUT="$TARGET"
+if [[ "$MODE" == check ]]; then OUT="$TMP/FiatKAT.lean"; fi
 
+cp "$ROOT/tools/kat/zz_fiat_kat_gen_test.go" "$GEN"
+( cd "$PKG" && KAT_SRC_SHAS="${SHAS%$'\n'}" KAT_OUT="$OUT" \
+    go test -tags purego -run 'TestGenFiatKAT' -v )
+
+if [[ "$MODE" == check ]]; then
+  # The two provenance lines naming the toolchain's version and GOARCH are
+  # left out of the comparison: under the sha256 guard above, the files the
+  # vectors come from are the pinned ones whatever the Go patch release or
+  # architecture, so only the vectors and the rest of the text must match.
+  # The tracked file is not touched.
+  noprov() { grep -v -e '^    go version   ' -e '^    GOARCH       ' "$1"; }
+  [[ "$(grep -c '^    go version   ' "$TARGET")" -eq 1 && "$(grep -c '^    GOARCH       ' "$TARGET")" -eq 1 ]] || {
+    echo "gen-fiat-kat: Tests/FiatKAT.lean does not have exactly one go version and one GOARCH line" >&2
+    exit 1
+  }
+  noprov "$TARGET" > "$TMP/old.lean"
+  noprov "$OUT" > "$TMP/new.lean"
+  if diff -u "$TMP/old.lean" "$TMP/new.lean" > "$TMP/diff"; then
+    echo "gen-fiat-kat: Tests/FiatKAT.lean is up to date"
+  else
+    cat "$TMP/diff" >&2
+    echo "gen-fiat-kat: Tests/FiatKAT.lean differs from a fresh generation" >&2
+    exit 1
+  fi
+else
 echo "gen-fiat-kat: wrote Tests/FiatKAT.lean ($(go env GOVERSION), GOROOT $(go env GOROOT))"
+fi

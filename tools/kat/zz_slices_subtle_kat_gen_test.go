@@ -233,6 +233,10 @@ func TestGenSlicesSubtleKAT(t *testing.T) {
 	var names []string
 	for _, d := range ds {
 		fmt.Fprintf(&b, "/-- `%s`. -/\ndef %sSig : SSig := fromExternal go_sig \"%s\"\n", d.sig, d.name, d.sig)
+		// The compiler runs the translation first (the same claim the kernel
+		// checks below): a refusal fails at these guards, at once.
+		fmt.Fprintf(&b, "set_option maxRecDepth 100000 in\n#guard (Go.sigTable [] [%sSig]).isOk\n", d.name)
+		fmt.Fprintf(&b, "set_option maxRecDepth 100000 in\n#guard (Go.lowerProgFn ((({} : Pkg)).withName \"drv\") [] (sigTabled [] [%sSig] (by decide)) %sSig\n    (fromExternal go \"%s\")).isOk\n", d.name, d.name, d.body)
 		fmt.Fprintf(&b, "set_option maxRecDepth 100000 in\n/-- `%s`'s body, translated. -/\n", d.name)
 		fmt.Fprintf(&b, "def %sFn : GoFunc :=\n  Go.loweredProgFn ((({} : Pkg)).withName \"drv\") [] (sigTabled [] [%sSig] (by decide)) %sSig\n    (fromExternal go \"%s\") (by decide +kernel)\n\n",
 			d.name, d.name, d.name, d.body)

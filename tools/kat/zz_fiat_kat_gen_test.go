@@ -544,21 +544,22 @@ func (c curveGen[T, P]) gen(t *testing.T, b *strings.Builder, kernel bool) int {
 	b.WriteString("\n")
 
 	if kernel {
+		// A list of `decide`s rather than one conjunction: instance search
+		// for the `Decidable` of a 44-fold `∧` exceeds its size limit.
+		ps := make([]string, len(props))
+		for i, p := range props {
+			ps[i] = "decide (" + p + ")"
+		}
+		// The same list, run by the compiler first: a vector that fails fails
+		// here, at once, and not as a long kernel evaluation.
+		b.WriteString("#guard [ " + strings.Join(ps, "\n    , ") + " ].all id\n\n")
 		// The kernel reduction of the P-256 vectors sits close to the default
 		// 200000 heartbeats; the limit is doubled so that it has headroom.
 		fmt.Fprintf(b, "set_option maxHeartbeats 400000 in\n")
 		fmt.Fprintf(b, "set_option maxRecDepth 100000 in\n")
 		fmt.Fprintf(b, "/-- Every P-%s vector above, checked again by the kernel: `decide +kernel`\n    reduces each run of the evaluator in the kernel itself. -/\n", c.name[1:])
-		// A list of `decide`s rather than one conjunction: instance search
-		// for the `Decidable` of a 44-fold `∧` exceeds its size limit.
 		fmt.Fprintf(b, "theorem %s_kat_kernel :\n    [ ", c.name)
-		b.WriteString(strings.Join(func() []string {
-			ps := make([]string, len(props))
-			for i, p := range props {
-				ps[i] = "decide (" + p + ")"
-			}
-			return ps
-		}(), "\n    , "))
+		b.WriteString(strings.Join(ps, "\n    , "))
 		b.WriteString(" ].all id = true := by\n  decide +kernel\n\n")
 	}
 	return len(props)

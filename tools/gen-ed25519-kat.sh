@@ -14,10 +14,15 @@
 # feMul and feSquare (amd64) instead of fe_arm64_noasm.go and
 # fe_amd64_noasm.go, the files the Lean definitions are derived from.
 #
-# Usage:  tools/gen-ed25519-kat.sh
+# Usage:  tools/gen-ed25519-kat.sh           regenerate Tests/Ed25519KAT.lean
+#         tools/gen-ed25519-kat.sh --check   regenerate into a temporary file
+#                                            and fail if it differs
 set -eu
 cd "$(dirname "$0")/.." || exit 1
 ROOT="$(pwd)"
+
+MODE=write
+if [[ "${1:-}" == "--check" ]]; then MODE=check; fi
 
 command -v go >/dev/null 2>&1 || { echo "gen-ed25519-kat: no go toolchain on PATH" >&2; exit 1; }
 
@@ -127,7 +132,9 @@ for p in "${KERNEL_PREFIXES[@]}"; do
   KERNEL+=("${line#\#guard }")
 done
 
-OUT="$ROOT/Tests/Ed25519KAT.lean"
+TARGET="$ROOT/Tests/Ed25519KAT.lean"
+OUT="$TARGET"
+if [[ "$MODE" == check ]]; then OUT="$TMP/Ed25519KAT.lean"; fi
 {
 cat <<EOF
 /-
@@ -193,6 +200,14 @@ namespace Tests.Ed25519KAT
 
 EOF
 cat "$TMP/field.lean" "$TMP/scalar.lean"
+# The theorem's own claim, run by the compiler first.
+SEP="#guard [ "
+for k in "${KERNEL[@]}"; do
+  echo "${SEP}decide ($k)"
+  SEP="        , "
+done
+echo "        ].all id"
+echo
 echo "set_option maxRecDepth 100000 in"
 echo "/-- Nine of the vectors above, checked again by the kernel: \`decide +kernel\`"
 echo "    reduces each run of the evaluator in the kernel itself. -/"
@@ -208,4 +223,26 @@ echo
 echo "end Tests.Ed25519KAT"
 } > "$OUT"
 
+if [[ "$MODE" == check ]]; then
+  # The two provenance lines naming the toolchain's version and GOARCH are
+  # left out of the comparison: under the sha256 guard above, the files the
+  # vectors come from are the pinned ones whatever the Go patch release or
+  # architecture, so only the vectors and the rest of the text must match.
+  # The tracked file is not touched.
+  noprov() { grep -v -e '^    go version   ' -e '^    GOARCH       ' "$1"; }
+  [[ "$(grep -c '^    go version   ' "$TARGET")" -eq 1 && "$(grep -c '^    GOARCH       ' "$TARGET")" -eq 1 ]] || {
+    echo "gen-ed25519-kat: Tests/Ed25519KAT.lean does not have exactly one go version and one GOARCH line" >&2
+    exit 1
+  }
+  noprov "$TARGET" > "$TMP/old.lean"
+  noprov "$OUT" > "$TMP/new.lean"
+  if diff -u "$TMP/old.lean" "$TMP/new.lean" > "$TMP/diff"; then
+    echo "gen-ed25519-kat: Tests/Ed25519KAT.lean is up to date"
+  else
+    cat "$TMP/diff" >&2
+    echo "gen-ed25519-kat: Tests/Ed25519KAT.lean differs from a fresh generation" >&2
+    exit 1
+  fi
+else
 echo "gen-ed25519-kat: wrote Tests/Ed25519KAT.lean, $TOTAL vectors ($(go env GOVERSION), GOROOT $(go env GOROOT))"
+fi

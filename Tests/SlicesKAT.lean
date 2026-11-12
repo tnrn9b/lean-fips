@@ -1016,6 +1016,11 @@ def p521Op9 : Vector UInt64 9 := #v[0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x20
 /-- `func copySelf(s []byte) int`. -/
 def copySelfSig : SSig := fromExternal go_sig "func copySelf(s []byte) int"
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable [] [copySelfSig]).isOk
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn ((({} : Pkg)).withName "drv") [] (sigTabled [] [copySelfSig] (by decide)) copySelfSig
+    (fromExternal go "n := copy(s, s); return n")).isOk
+set_option maxRecDepth 100000 in
 /-- `copySelf`'s body, translated. -/
 def copySelfFn : GoFunc :=
   Go.loweredProgFn ((({} : Pkg)).withName "drv") [] (sigTabled [] [copySelfSig] (by decide)) copySelfSig
@@ -1023,6 +1028,11 @@ def copySelfFn : GoFunc :=
 
 /-- `func copyUp(s []byte) int`. -/
 def copyUpSig : SSig := fromExternal go_sig "func copyUp(s []byte) int"
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable [] [copyUpSig]).isOk
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn ((({} : Pkg)).withName "drv") [] (sigTabled [] [copyUpSig] (by decide)) copyUpSig
+    (fromExternal go "n := copy(s[1:], s); return n")).isOk
 set_option maxRecDepth 100000 in
 /-- `copyUp`'s body, translated. -/
 def copyUpFn : GoFunc :=
@@ -1032,6 +1042,11 @@ def copyUpFn : GoFunc :=
 /-- `func copyDown(s []byte) int`. -/
 def copyDownSig : SSig := fromExternal go_sig "func copyDown(s []byte) int"
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable [] [copyDownSig]).isOk
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn ((({} : Pkg)).withName "drv") [] (sigTabled [] [copyDownSig] (by decide)) copyDownSig
+    (fromExternal go "n := copy(s, s[1:]); return n")).isOk
+set_option maxRecDepth 100000 in
 /-- `copyDown`'s body, translated. -/
 def copyDownFn : GoFunc :=
   Go.loweredProgFn ((({} : Pkg)).withName "drv") [] (sigTabled [] [copyDownSig] (by decide)) copyDownSig
@@ -1039,6 +1054,11 @@ def copyDownFn : GoFunc :=
 
 /-- `func copyHalvesUp(s []byte) int`. -/
 def copyHalvesUpSig : SSig := fromExternal go_sig "func copyHalvesUp(s []byte) int"
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable [] [copyHalvesUpSig]).isOk
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn ((({} : Pkg)).withName "drv") [] (sigTabled [] [copyHalvesUpSig] (by decide)) copyHalvesUpSig
+    (fromExternal go "n := copy(s[2:6], s[:4]); return n")).isOk
 set_option maxRecDepth 100000 in
 /-- `copyHalvesUp`'s body, translated. -/
 def copyHalvesUpFn : GoFunc :=
@@ -1048,6 +1068,11 @@ def copyHalvesUpFn : GoFunc :=
 /-- `func copyHalvesDown(s []byte) int`. -/
 def copyHalvesDownSig : SSig := fromExternal go_sig "func copyHalvesDown(s []byte) int"
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable [] [copyHalvesDownSig]).isOk
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn ((({} : Pkg)).withName "drv") [] (sigTabled [] [copyHalvesDownSig] (by decide)) copyHalvesDownSig
+    (fromExternal go "n := copy(s[:4], s[2:6]); return n")).isOk
+set_option maxRecDepth 100000 in
 /-- `copyHalvesDown`'s body, translated. -/
 def copyHalvesDownFn : GoFunc :=
   Go.loweredProgFn ((({} : Pkg)).withName "drv") [] (sigTabled [] [copyHalvesDownSig] (by decide)) copyHalvesDownSig
@@ -1056,6 +1081,11 @@ def copyHalvesDownFn : GoFunc :=
 /-- `func copyDisjoint(s []byte) int`. -/
 def copyDisjointSig : SSig := fromExternal go_sig "func copyDisjoint(s []byte) int"
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable [] [copyDisjointSig]).isOk
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn ((({} : Pkg)).withName "drv") [] (sigTabled [] [copyDisjointSig] (by decide)) copyDisjointSig
+    (fromExternal go "n := copy(s[4:], s[:4]); return n")).isOk
+set_option maxRecDepth 100000 in
 /-- `copyDisjoint`'s body, translated. -/
 def copyDisjointFn : GoFunc :=
   Go.loweredProgFn ((({} : Pkg)).withName "drv") [] (sigTabled [] [copyDisjointSig] (by decide)) copyDisjointSig
@@ -1063,6 +1093,11 @@ def copyDisjointFn : GoFunc :=
 
 /-- `func copyShort(s []byte) int`. -/
 def copyShortSig : SSig := fromExternal go_sig "func copyShort(s []byte) int"
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable [] [copyShortSig]).isOk
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn ((({} : Pkg)).withName "drv") [] (sigTabled [] [copyShortSig] (by decide)) copyShortSig
+    (fromExternal go "n := copy(s[6:], s); return n")).isOk
 set_option maxRecDepth 100000 in
 /-- `copyShort`'s body, translated. -/
 def copyShortFn : GoFunc :=
@@ -1101,6 +1136,23 @@ def drvProg : Program :=
 #guard runSlices drvProg 1 "drv.copyHalvesUp" [[11, 12, 13, 14, 15, 16, 17, 18, 19]] [.sl 0 1 8] = some (some (.i64 4), [[11, 12, 13, 12, 13, 14, 15, 18, 19]])
 -- copyHalvesDown(a[1:9]), a = [11, 12, 13, 14, 15, 16, 17, 18, 19]
 #guard runSlices drvProg 1 "drv.copyHalvesDown" [[11, 12, 13, 14, 15, 16, 17, 18, 19]] [.sl 0 1 8] = some (some (.i64 4), [[11, 14, 15, 16, 17, 16, 17, 18, 19]])
+
+#guard [ decide (lePutUint64 byteorderProg [0, 0, 0, 0, 0, 0, 0, 0] 0 8 0x102030405060708 = some [8, 7, 6, 5, 4, 3, 2, 1])
+        , decide (lePutUint64Panics byteorderProg [170, 170, 170, 170, 170, 170, 170, 170, 170, 170] 1 7 0x102030405060708)
+        , decide (ctCompare subtleLinkProg [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (1, 0, 16) = some (.i64 1))
+        , decide (ctCompare subtleLinkProg [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] (0, 0, 16) (0, 0, 16) = some (.i64 1))
+        , decide (runSlices drvProg 1 "drv.copyUp" [[1, 2, 3, 4, 5, 6, 7, 8]] [.sl 0 0 8] = some (some (.i64 7), [[1, 1, 2, 3, 4, 5, 6, 7]]))
+        , decide (runSlices drvProg 1 "drv.copyHalvesUp" [[1, 2, 3, 4, 5, 6, 7, 8]] [.sl 0 0 8] = some (some (.i64 4), [[1, 2, 1, 2, 3, 4, 7, 8]]))
+        , decide (fiatInvert p256LinkProg "p256InvertEndianness" [1, 2] 0 2 = some [2, 1])
+        , decide (fiatInvert p256LinkProg "p256InvertEndianness" [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32] 0 32 = some [32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])
+        , decide (runElement p256LinkProg "P256Element.One" p256Op2 [] = some #v[0x1, 0xffffffff00000000, 0xffffffffffffffff, 0xfffffffe])
+        , decide (runElement p256LinkProg "P256Element.Set" p256Op2 [p256Op0] = some #v[0x0, 0x0, 0x0, 0x0])
+        , decide (fiatBytes p256LinkProg "P256Element.Bytes" p256Op2 = some [255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 254])
+        , decide (fiatEqual p256LinkProg "P256Element.Equal" p256Op9 p256Op1 = some (.i64 1))
+        , decide (fieldBytes edFieldLinkProg fOp3 = some [18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        , decide (fieldIsNegative edFieldLinkProg fOp2 = some (.i64 0))
+        , decide (fieldEqual edFieldLinkProg fOp8 fOp0 = some (.i64 1))
+        ].all id
 
 set_option maxRecDepth 100000 in
 /-- 15 of the vectors above, checked again by the kernel: `decide +kernel`

@@ -753,6 +753,17 @@ def scOp7 : Vector UInt64 4 := #v[0x630c4f42a8980af3, 0x759a2b5e2ae6d2e8, 0x12c4
 -- fiatScalarFromBytes(&o, &x) with x the bytes of operand 6, o the value of operand 7
 #guard runFiatLimbs "fiatScalarFromBytes" [0x64ede5118bb76280, 0xffb06d235ca029eb, 0xb6d95526a41a9503, 0xfb90badb37c5821] [.inl (u8Arr [251, 236, 82, 92, 99, 1, 254, 209, 1, 190, 238, 76, 248, 175, 125, 113, 232, 70, 39, 242, 124, 198, 243, 135, 93, 4, 132, 71, 164, 24, 157, 11])] = some [0xd1fe01635c52ecfb, 0x717daff84ceebe01, 0x87f3c67cf22746e8, 0xb9d18a44784045d]
 
+#guard [ decide (runField "Element.Select" feOp3 [feOp0, feOp1] [.i64 0] = some #v[0x1, 0x0, 0x0, 0x0, 0x0])
+        , decide (runField "Element.Add" feOp3 [feOp0, feOp1] = some #v[0x1, 0x0, 0x0, 0x0, 0x0])
+        , decide (runField "Element.Negate" feOp3 [feOp0] = some #v[0x7ffffffffffed, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff, 0x7ffffffffffff])
+        , decide (runField "Element.Multiply" feOp3 [feOp0, feOp1] = some #v[0x0, 0x0, 0x0, 0x0, 0x0])
+        , decide (runNegateTwice feOp2 feOp3 feOp4 = some (#v[0x27ddef803029b, 0x565f0a0c0e9b0, 0x7b238996a8de2, 0xfb4484b283fc, 0x57a7eb6391d2e], #v[0x27ddef803029b, 0x565f0a0c0e9b0, 0x7b238996a8de2, 0xfb4484b283fc, 0x57a7eb6391d2e], #v[0x0, 0x0, 0x0, 0x0, 0x0], #v[0x1, 0x0, 0x0, 0x0, 0x0]))
+        , decide (runScalar "Scalar.Add" scOp3 [scOp0, scOp1] = some #v[0xd6ec31748d98951d, 0xc6ef5bf4737dcf70, 0xfffffffffffffffe, 0xfffffffffffffff])
+        , decide (runScalar "Scalar.Multiply" scOp3 [scOp0, scOp1] = some #v[0x0, 0x0, 0x0, 0x0])
+        , decide (runScalarEqual scOp0 scOp0 = some (.i64 1))
+        , decide (runNewScalar = some (scalarValue #v[0x0, 0x0, 0x0, 0x0]))
+        ].all id
+
 set_option maxRecDepth 100000 in
 /-- Nine of the vectors above, checked again by the kernel: `decide +kernel`
     reduces each run of the evaluator in the kernel itself. -/

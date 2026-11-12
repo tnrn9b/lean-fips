@@ -114,7 +114,7 @@ def copyKat (v : Int64) (x y : Array UInt8) : Array UInt8 :=
 		}
 		fmt.Fprintf(&b, "  (%d, %d, %s)%s\n", v.x, v.y, i64(ConstantTimeByteEq(v.x, v.y)), sep)
 	}
-	fmt.Fprintf(&b, "]\n\ntheorem byteEq_kat :\n    byteEqVectors.all (fun v => constantTimeByteEq v.1 v.2.1 == v.2.2) = true := by\n  decide\n\n")
+	fmt.Fprintf(&b, "]\n\n#guard decide (byteEqVectors.all (fun v => constantTimeByteEq v.1 v.2.1 == v.2.2) = true)\ntheorem byteEq_kat :\n    byteEqVectors.all (fun v => constantTimeByteEq v.1 v.2.1 == v.2.2) = true := by\n  decide\n\n")
 
 	// ---- ConstantTimeEq -----------------------------------------------------
 	edges32 := []int32{math.MinInt32, math.MinInt32 + 1, -2, -1, 0, 1, 2, math.MaxInt32 - 1, math.MaxInt32}
@@ -138,7 +138,7 @@ def copyKat (v : Int64) (x y : Array UInt8) : Array UInt8 :=
 		}
 		fmt.Fprintf(&b, "  (%s, %s, %s)%s\n", i32(v.x), i32(v.y), i64(ConstantTimeEq(v.x, v.y)), sep)
 	}
-	fmt.Fprintf(&b, "]\n\ntheorem eq_kat :\n    eqVectors.all (fun v => constantTimeEq v.1 v.2.1 == v.2.2) = true := by\n  decide\n\n")
+	fmt.Fprintf(&b, "]\n\n#guard decide (eqVectors.all (fun v => constantTimeEq v.1 v.2.1 == v.2.2) = true)\ntheorem eq_kat :\n    eqVectors.all (fun v => constantTimeEq v.1 v.2.1 == v.2.2) = true := by\n  decide\n\n")
 
 	// ---- ConstantTimeSelect -------------------------------------------------
 	selEdges := []int{math.MinInt64, -1, 0, 1, 0xAA, 0x55, math.MaxInt64}
@@ -159,7 +159,7 @@ def copyKat (v : Int64) (x y : Array UInt8) : Array UInt8 :=
 		}
 		fmt.Fprintf(&b, "  (%s, %s, %s, %s)%s\n", i64(s.v), i64(s.x), i64(s.y), i64(ConstantTimeSelect(s.v, s.x, s.y)), sep)
 	}
-	fmt.Fprintf(&b, "]\n\ntheorem select_kat :\n    selectVectors.all (fun v => constantTimeSelect v.1 v.2.1 v.2.2.1 == v.2.2.2) = true := by\n  decide\n\n")
+	fmt.Fprintf(&b, "]\n\n#guard decide (selectVectors.all (fun v => constantTimeSelect v.1 v.2.1 v.2.2.1 == v.2.2.2) = true)\ntheorem select_kat :\n    selectVectors.all (fun v => constantTimeSelect v.1 v.2.1 v.2.2.1 == v.2.2.2) = true := by\n  decide\n\n")
 
 	// ---- ConstantTimeLessOrEq -----------------------------------------------
 	// Documented domain is 0 <= x,y <= 2^31-1. Stay inside it: outside, the Go
@@ -185,7 +185,7 @@ def copyKat (v : Int64) (x y : Array UInt8) : Array UInt8 :=
 		}
 		fmt.Fprintf(&b, "  (%s, %s, %s)%s\n", i64(v.x), i64(v.y), i64(ConstantTimeLessOrEq(v.x, v.y)), sep)
 	}
-	fmt.Fprintf(&b, "]\n\ntheorem lessOrEq_kat :\n    lessOrEqVectors.all (fun v => constantTimeLessOrEq v.1 v.2.1 == v.2.2) = true := by\n  decide\n\n")
+	fmt.Fprintf(&b, "]\n\n#guard decide (lessOrEqVectors.all (fun v => constantTimeLessOrEq v.1 v.2.1 == v.2.2) = true)\ntheorem lessOrEq_kat :\n    lessOrEqVectors.all (fun v => constantTimeLessOrEq v.1 v.2.1 == v.2.2) = true := by\n  decide\n\n")
 
 	// ---- ConstantTimeCompare ------------------------------------------------
 	type cmpv struct{ x, y []byte }
@@ -225,7 +225,7 @@ def copyKat (v : Int64) (x y : Array UInt8) : Array UInt8 :=
 		}
 		fmt.Fprintf(&b, "  (%s, %s, %s)%s\n", bytesLit(v.x), bytesLit(v.y), i64(ConstantTimeCompare(v.x, v.y)), sep)
 	}
-	fmt.Fprintf(&b, "]\n\ntheorem compare_kat :\n    compareVectors.all (fun v => constantTimeCompare v.1 v.2.1 == v.2.2) = true := by\n  decide\n\n")
+	fmt.Fprintf(&b, "]\n\n#guard decide (compareVectors.all (fun v => constantTimeCompare v.1 v.2.1 == v.2.2) = true)\ntheorem compare_kat :\n    compareVectors.all (fun v => constantTimeCompare v.1 v.2.1 == v.2.2) = true := by\n  decide\n\n")
 
 	// ---- ConstantTimeCopy ---------------------------------------------------
 	type cpv struct {
@@ -258,7 +258,7 @@ def copyKat (v : Int64) (x y : Array UInt8) : Array UInt8 :=
 		}
 		fmt.Fprintf(&b, "  (%s, %s, %s, %s)%s\n", i64(c.v), bytesLit(c.x), bytesLit(c.y), bytesLit(dst), sep)
 	}
-	fmt.Fprintf(&b, "]\n\ntheorem copy_kat :\n    copyVectors.all (fun v => copyKat v.1 v.2.1 v.2.2.1 == v.2.2.2) = true := by\n  decide\n\n")
+	fmt.Fprintf(&b, "]\n\n#guard decide (copyVectors.all (fun v => copyKat v.1 v.2.1 v.2.2.1 == v.2.2.2) = true)\ntheorem copy_kat :\n    copyVectors.all (fun v => copyKat v.1 v.2.1 v.2.2.1 == v.2.2.2) = true := by\n  decide\n\n")
 
 	fmt.Fprintf(&b, "end Go.Fips140.Subtle.KAT\n")
 

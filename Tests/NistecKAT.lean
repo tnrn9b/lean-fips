@@ -779,6 +779,9 @@ def kernelP224 : Bool :=
   , decide (nCall p224Prog c224 "P224Point.Double" [p224G3] [0, 0] [] = some [(nPoint [[8012654419254069203, 10524167875045933131, 7542658142236156762, 3445612912], [7842332416132825831, 17347868736484728047, 13122254630215607638, 4257828021], [5211925859101984179, 14904364737541452562, 749474225471620088, 4034241712]])])
   ].all id
 
+-- The theorem below, run by the compiler first.
+#guard kernelP224
+
 set_option maxRecDepth 100000 in
 /-- The vectors of `kernelP224`, checked again by the kernel: `decide +kernel`
     reduces each run of the evaluator in the kernel itself. -/
@@ -790,6 +793,9 @@ def kernelP256Add : Bool :=
   [ decide (nCall p256Prog c256 "P256Point.Add" [p256G2, p256G3, p256G] [0, 1, 2] [] = some [(nPoint [[14785108459960679090, 3838023279095023581, 3555615526157830307, 5177066488380472871], [18218186719108038403, 16281556341699656105, 1524227924561461191, 4148060517641909597], [2858290374115363433, 8942772026334130620, 3034451298319885113, 8447866036736640940]]), p256G3, p256G])
   , decide (nCall p256Prog c256 "P256Point.Add" [p256G3] [0, 0, 0] [] = some [(nPoint [[4997226935828183383, 16224587657055946750, 4035047045746472029, 3456188832529652001], [12144588119390013199, 14659011577190436635, 17044452146402065941, 7293107620679114455], [3066047076053923592, 5037566817507133740, 16354063088125850302, 6431222899961051216]])])
   ].all id
+
+-- The theorem below, run by the compiler first.
+#guard kernelP256Add
 
 set_option maxRecDepth 100000 in
 /-- The vectors of `kernelP256Add`, checked again by the kernel: `decide +kernel`
@@ -803,6 +809,9 @@ def kernelP256Double : Bool :=
   , decide (nCall p256Prog c256 "P256Point.Double" [p256G3] [0, 0] [] = some [(nPoint [[4997226935828183383, 16224587657055946750, 4035047045746472029, 3456188832529652001], [12144588119390013199, 14659011577190436635, 17044452146402065941, 7293107620679114455], [3066047076053923592, 5037566817507133740, 16354063088125850302, 6431222899961051216]])])
   ].all id
 
+-- The theorem below, run by the compiler first.
+#guard kernelP256Double
+
 set_option maxRecDepth 100000 in
 /-- The vectors of `kernelP256Double`, checked again by the kernel: `decide +kernel`
     reduces each run of the evaluator in the kernel itself. -/
@@ -815,6 +824,9 @@ def kernelP256AddAffine : Bool :=
   [ decide (nCall p256Prog c256 "P256Point.AddAffine" [p256Zero, p256G2, p256aG] [0, 1, 2] [.i64 1] = some [p256G2, p256G2, p256aG])
   , decide (nCall p256Prog c256 "P256Point.AddAffine" [p256G3, p256aG] [0, 0, 1] [.i64 0] = some [(nPoint [[14785108459960679090, 3838023279095023581, 3555615526157830307, 5177066488380472871], [18218186719108038403, 16281556341699656105, 1524227924561461191, 4148060517641909597], [2858290374115363433, 8942772026334130620, 3034451298319885113, 8447866036736640940]]), p256aG])
   ].all id
+
+-- The theorem below, run by the compiler first.
+#guard kernelP256AddAffine
 
 set_option maxRecDepth 100000 in
 /-- The vectors of `kernelP256AddAffine`, checked again by the kernel: `decide +kernel`
@@ -837,6 +849,9 @@ def kernelP256Small : Bool :=
   , decide (nFresh p256Prog c256 "p256AffinePoint.Projective" [p256aG] [0] [] = some (p256G, [p256aG]))
   , decide (nFresh p256Prog c256 "p256AffinePoint.Projective" [p256aG2] [0] [] = some ((nPoint [[9583737883674400333, 12279877754802111101, 8296198976379850969, 17778859909846088251], [3401986641240187301, 1525831644595056632, 1849003687033449918, 8702493044913179195], [1, 18446744069414584320, 18446744073709551615, 4294967294]]), [p256aG2]))
   ].all id
+
+-- The theorem below, run by the compiler first.
+#guard kernelP256Small
 
 set_option maxRecDepth 100000 in
 /-- The vectors of `kernelP256Small`, checked again by the kernel: `decide +kernel`

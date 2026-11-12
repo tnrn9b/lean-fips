@@ -253,6 +253,14 @@ namespace Tests.SlicesKAT
 
 EOF
 cat "$TMP/field.lean" "$TMP/fiat.lean" "$TMP/subtle.lean"
+# The theorem's own claim, run by the compiler first.
+SEP="#guard [ "
+for k in "${KERNEL[@]}"; do
+  echo "${SEP}decide ($k)"
+  SEP="        , "
+done
+echo "        ].all id"
+echo
 echo "set_option maxRecDepth 100000 in"
 echo "/-- $NKERNEL of the vectors above, checked again by the kernel: \`decide +kernel\`"
 echo "    reduces each run of the evaluator in the kernel itself. -/"

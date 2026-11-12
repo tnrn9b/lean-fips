@@ -296,6 +296,9 @@ for g in "${KGROUPS[@]}"; do
   done < "$TMP/k$s"
   echo "  ].all id"
   echo
+  echo "-- The theorem below, run by the compiler first."
+  echo "#guard kernel$s"
+  echo
   echo "set_option maxRecDepth 100000 in"
   echo "/-- The vectors of \`kernel$s\`, checked again by the kernel: \`decide +kernel\`"
   echo "    reduces each run of the evaluator in the kernel itself. -/"
