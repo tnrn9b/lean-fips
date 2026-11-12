@@ -52,13 +52,25 @@ convenience and not the basis of the pin — the sha above is. The fetch route
 was validated by pulling `constant_time.go` from the same `go1.24.7` tag and
 reproducing `2ff54c8b…`, the sha already recorded here.
 
+## xor_generic.go — pinned, but NOT derived
+
+    file     crypto/internal/fips140/subtle/xor_generic.go
+    go       go1.24.7
+    sha256   048d123df7306a2e0cff4ab2ab26992bdca3bebe8352b468485851dcbd56c6f3
+
+The `xorBytes` that `XORBytes` calls under the `purego` tag: `unsafe.Slice`,
+a cast of the bytes to `[]uintptr` and a word loop, none of it in the
+fragment. Pinned so that the declared stand-in `xorBytesFn` (above) refers
+to a fixed text; nothing is derived from it. The copy was taken from the
+go1.24.7 GOROOT (its `VERSION` reads `go1.24.7`).
+
 ## The Phase 1 files
 
 Every other `.go` file here holds at least one Phase 1 function
 (`tools/phase1-set.tsv`) and is pinned for the same reason as
 `constant_time.go`. Each sits at its package path below
 `crypto/internal/fips140`, so `aes/gcm/gcm.go` is
-`crypto/internal/fips140/aes/gcm/gcm.go`; the two files above keep their
+`crypto/internal/fips140/aes/gcm/gcm.go`; the three files above keep their
 flat paths. Each file's sha256, over the original bytes, is recorded in
 `tools/manifest.toml`, and `tools/manifest.py` refuses a file that differs.
 
@@ -166,8 +178,8 @@ own files against them before it computes the known answers.
 The generic AES-GCM core: `sealGeneric`, `openGeneric`, `deriveCounterGeneric`,
 `gcmCounterCryptGeneric`, `gcmInc32` and `gcmAuthGeneric`, which `gcm_noasm.go`
 calls under the `purego` tag. The copy was taken from the go1.24.7 GOROOT
-(its `VERSION` reads `go1.24.7`). It is pinned in `tools/manifest.toml` with
-no derived definition yet.
+(its `VERSION` reads `go1.24.7`). Its six functions are derived as link
+functions of the gcm package (GoFips140Lean/Phase1/AesGcmSrc.lean).
 
 ## GCM known-answer inputs: the NIST CAVP archive
 

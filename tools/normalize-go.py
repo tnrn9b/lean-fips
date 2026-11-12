@@ -501,6 +501,7 @@ class Record:
     whole: bool = False  # translated with its signature into `<prefix>Fn` (`is_whole`)
     link: bool = False  # its `<prefix>Fn` is in the link section (`is_link`)
     sig_applied: tuple = ()  # the rewrites that changed the head (`heads` in REWRITE_FILES)
+    renamed: tuple = ()  # (old name, calls renamed in the fragment) per rename of the package
 
     @property
     def table_name(self):
@@ -746,6 +747,22 @@ def emit_phase1(group):
             "  their parse into the Go-shaped surface tree. Regenerate with\n"
             "  `tools/normalize-go.py --emit`; `--check` fails if this file is not what\n"
             "  the normalizer writes now."))
+    if any("%s\t%s\t%s" % (pf.set_path, r.fn.receiver, r.fn.name)
+           in SCOPE_GCM_PATH | SCOPE_GCM_REFUSED for pf, records in group for r in records):
+        # The gcm package also holds functions outside the Phase 1 set: the
+        # GCM core and the functions recorded only as refused.
+        old = ("  functions (tools/phase1-set.tsv) and their parse into the Go-shaped surface\n"
+               "  tree. Regenerate with `tools/normalize-go.py --emit`; `--check` fails if\n"
+               "  this file is not what the normalizer writes now.")
+        if old not in out[0]:
+            sys.exit("normalize-go: the Phase 1 header no longer opens as expected")
+        out[0] = out[0].replace(old, (
+            "  functions (tools/phase1-set.tsv), of the functions of the GCM core\n"
+            "  outside that set and of the functions recorded only as refused\n"
+            "  (`SCOPE_GCM_PATH` and `SCOPE_GCM_REFUSED` in tools/normalize-go.py), and\n"
+            "  their parse into the Go-shaped surface tree. Regenerate with\n"
+            "  `tools/normalize-go.py --emit`; `--check` fails if this file is not what\n"
+            "  the normalizer writes now."))
     if any(pf.path in SIG_FILES for pf, _records in group):
         old = "\n\n  **A Phase 1 `<prefix>Ast` is a translation"
         if old not in out[0]:
@@ -782,10 +799,13 @@ def emit_phase1(group):
                 point = point + (B_VAR_TAG,)
             if pf.path in FILE_RENAMES:
                 point = point + (RENAME_TAG,)
-            if any(a not in point and not (a == CONST_LEN_TAG and r.link) for a in r.applied):
+            if any(a not in point
+                   and not (a == CONST_LEN_TAG and (r.link or pf.path in CONST_LEN_FILES))
+                   for a in r.applied):
                 sys.exit("normalize-go: %s: %s: a Phase 1 module has no fragment rewrites but %s "
-                         "in a link function, those of REWRITE_FILES, and %s in the functions "
-                         "of B_VAR_FUNCS" % (pf.path, key, CONST_LEN_TAG, B_VAR_TAG))
+                         "in a link function or a function of CONST_LEN_FILES, those of "
+                         "REWRITE_FILES, and %s in the functions of B_VAR_FUNCS"
+                         % (pf.path, key, CONST_LEN_TAG, B_VAR_TAG))
             out.append("")
             out.append("/-! ### `%s` (%s) -/" % (key, os.path.basename(pf.path)))
             out.append("")
@@ -982,6 +1002,22 @@ def emit_package_decls(group):
     types_src = "; ".join(types)
     prog = is_prog_package(group)
     out = [PROG_DECLS_SECTION if prog else DECLS_SECTION, ""]
+    if is_linked_prog(group):
+        old = ("of the pinned files that have whole functions, or link functions not\n"
+               "  linked with another package, in file order")
+        if old not in out[0]:
+            sys.exit("normalize-go: the declarations section no longer reads as expected")
+        out[0] = out[0].replace(old, (
+            "of the pinned files that have whole or link functions (a linked\n"
+            "  program package, `is_linked_prog` in tools/normalize-go.py), with\n"
+            "  the files' rewrites (`REWRITE_FILES`), in file order"))
+        old = ("  `<pkg>DeclsSrc` holds the package-level `const` and `var` declarations\n"
+               "  that the whole functions use")
+        if old not in out[0]:
+            sys.exit("normalize-go: the declarations section no longer reads as expected")
+        out[0] = out[0].replace(old, (
+            "  `<pkg>ProgTypes` is the type declarations of the packages it is\n"
+            "  linked with, then its own.\n\n" + old))
     if prog and any(pf.path in SIG_FILES for pf, _records in group):
         old = ("constants and variables, and (above, beside each whole function) each\n"
                "  whole function's head, for")
@@ -1016,6 +1052,17 @@ def emit_package_decls(group):
         out.append("  [fromExternal go_typedecl " + lean_str(types_src) + "]")
     else:
         out.append("  fromExternal go_typedecl " + lean_str(types_src))
+    if is_linked_prog(group):
+        withs = link_with_pkgs(group)
+        out.append("")
+        out.append("/-- The type declarations the package's functions, whole and link, are"
+                   " translated")
+        out.append("    against: those of %s, which it is linked with under unqualified names"
+                   % ", ".join("`%s`" % p["package"] for p in withs))
+        out.append("    (`link_with` in tools/manifest.toml), then the package's own. -/")
+        out.append("def %sProgTypes : List Go.Surface.STypeDecl :=" % pre)
+        out.append("  " + " ++ ".join(["%s.%sTypes" % (p["namespace"], p["pre"]) for p in withs]
+                                      + ["%sTypes" % pre]))
     if prog:
         decls, _vpaths = prog_decls(group, ROOT)
         out.append("")
@@ -1086,6 +1133,22 @@ def is_decl_package(group):
     """Does the module of `group` carry a `## Declarations` section: a
     DECL_PACKAGES package or a program package?"""
     return group[0][0].package in DECL_PACKAGES or is_prog_package(group)
+
+
+def is_linked_prog(group):
+    """Is the package of `group` a LINKED PROGRAM package: a program package
+    whose link functions are linked `link_with` another package, under
+    unqualified names, and also call into named packages (`link_imports`)?
+    aes/gcm, linked with aes and calling `byteorder` and `subtle`. Its type
+    declarations are those of every file with whole or link functions
+    (`<pkg>Types`), and its functions, whole and link, are translated
+    against the declarations of the packages it is linked with followed by
+    its own (`<pkg>ProgTypes`); its link section is the plain one
+    (`emit_link_fns`), with the linked packages' functions it calls in its
+    signature table and its package-level declarations read as a program
+    package's are."""
+    return is_prog_package(group) and bool(group_link(group, "link_with")) \
+        and group_link(group, "link_imports") is not None
 
 
 # The longest body whose `<prefix>Fn` is checked by `decide +kernel`. Reducing a
@@ -1309,8 +1372,10 @@ PROG_SECTION = '''
 # in their `link_with` sections; the other program packages need none, and
 # their tables are unchanged. aes needs them for the promoted field
 # `&c.blockExpanded` on `c *Block` and for `c.rounds` on `c *blockExpanded`.
+# aes/gcm needs them for `g.cipher`, `g.tagSize` on `g *GCM` and the fields
+# of `gcmFieldElement` (its `<pkg>ProgTypes`, with aes's).
 # Adding to this set must be a deliberate edit.
-TYPED_PKGS = frozenset({"sha512", "aes"})
+TYPED_PKGS = frozenset({"sha512", "aes", "aes/gcm"})
 
 
 def emit_prog_fns(group, pre, wholes):
@@ -1319,11 +1384,20 @@ def emit_prog_fns(group, pre, wholes):
     `<prefix>Fn` per whole function, by `Go.lowerProgFn`."""
     pf0 = group[0][0]
     out = [PROG_SECTION % (pre, pre, pre, pre, FN_DECIDE_MAX_STMTS), ""]
+    # A linked program package's functions are translated against the
+    # declarations of the packages it is linked with too (`<pkg>ProgTypes`).
+    types = "%sProgTypes" % pre if is_linked_prog(group) else "%sTypes" % pre
+    if is_linked_prog(group):
+        old = "from the parsed type declarations above;"
+        if old not in out[0]:
+            sys.exit("normalize-go: the whole-functions section no longer reads as expected")
+        out[0] = out[0].replace(old, "from `%s`, the parsed type declarations\n"
+                                "    of the packages it is linked with and its own;" % types)
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The package's type table: each declared type name with the type it"
                " denotes. -/")
     out.append("def %sTypeTable : Go.TypeTable :=" % pre)
-    out.append("  Go.typeTabled %sTypes (by decide)" % pre)
+    out.append("  Go.typeTabled %s (by decide)" % types)
     sigs = "    [ " + "\n    , ".join("%sSig" % r.fn.prefix for _pf, r in wholes) + " ]"
     out.append("")
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
@@ -1343,7 +1417,7 @@ def emit_prog_fns(group, pre, wholes):
     if pf0.package in TYPED_PKGS:
         out.append("  (Go.pkgOfd %sTypeTable" % pre)
         out.append(sigs)
-        out.append("    %sDecls (by decide)).withTypes %sTypes" % (pre, pre))
+        out.append("    %sDecls (by decide)).withTypes %s" % (pre, types))
     else:
         out.append("  Go.pkgOfd %sTypeTable" % pre)
         out.append(sigs)
@@ -1412,17 +1486,28 @@ def package_int_consts(group, root):
     form `const_group_specs` splits (an explicit value, no `iota`)."""
     out = {}
     for pf, _records in group:
-        data = read_pinned(pf, root).encode("utf-8")
-        for kw, toks in _top_level_decls(data, pf.path):
-            if kw == "const" and len(toks) == 4 and toks[1].kind == "ident" \
-                    and toks[2].text == b"=" and toks[3].kind == "lit" \
-                    and toks[3].text[:1].isdigit():
-                out[toks[1].text.decode("utf-8")] = toks[3].text.decode("utf-8")
-            elif kw == "const" and toks[1].kind == "punct" and toks[1].text == b"(":
-                for s in const_group_specs(toks) or []:
-                    if len(s) == 3 and s[2].kind == "lit" and s[2].text[:1].isdigit():
-                        out[s[0].text.decode("utf-8")] = s[2].text.decode("utf-8")
+        text = read_pinned(pf, root)
+        key = (pf.path, text)
+        if key not in _FILE_CONSTS:
+            consts = {}
+            data = text.encode("utf-8")
+            for kw, toks in _top_level_decls(data, pf.path):
+                if kw == "const" and len(toks) == 4 and toks[1].kind == "ident" \
+                        and toks[2].text == b"=" and toks[3].kind == "lit" \
+                        and toks[3].text[:1].isdigit():
+                    consts[toks[1].text.decode("utf-8")] = toks[3].text.decode("utf-8")
+                elif kw == "const" and toks[1].kind == "punct" and toks[1].text == b"(":
+                    for s in const_group_specs(toks) or []:
+                        if len(s) == 3 and s[2].kind == "lit" and s[2].text[:1].isdigit():
+                            consts[s[0].text.decode("utf-8")] = s[2].text.decode("utf-8")
+            _FILE_CONSTS[key] = consts
+        out.update(_FILE_CONSTS[key])
     return out
+
+
+# The constants of each pinned file, by its path and text (`package_int_consts`
+# reads every file of a package for each of its files).
+_FILE_CONSTS = {}
 
 
 def go_int_lit(text):
@@ -1612,6 +1697,30 @@ REWRITE_FILES = {
 }
 REWRITE_FILES.update({f: NISTEC_REWRITE for f in NISTEC_POINT_FILES})
 
+# The four gcm files with link functions (docs/design/specs/
+# 2026-11-11-phase2-gcm-design.md, decision 3). They are linked with the AES
+# block cipher under unqualified names, so `field-qual` writes away the
+# qualifier `aes`: before the type `Block` (`aes.Block`, in bodies, heads and
+# type declarations) and, through `funcs`, before a call of
+# `EncryptBlockInternal` (`aes.EncryptBlockInternal(…)`, a name that may stand
+# only as a callee). Any other `aes.X` is refused. They take neither
+# `var-split` (VAR_SPLIT_FILES) nor `define-split` and `var-define`.
+GCM_FILES = tuple("reference/go1.24.7/aes/gcm/%s" % f
+                  for f in ("gcm.go", "gcm_noasm.go", "ghash.go", "gcm_generic.go"))
+GCM_REWRITE = {"qualifier": "aes", "names": ("Block",), "funcs": ("EncryptBlockInternal",),
+               "heads": True}
+REWRITE_FILES.update({f: GCM_REWRITE for f in GCM_FILES})
+
+# The files whose functions take `var-split` (VAR_SPLIT_TAG): the
+# edwards25519 and nistec point files. The gcm files' `var H, counter,
+# tagMask [16]byte` is read by the grammar as it is.
+VAR_SPLIT_FILES = frozenset((POINT_FILE,) + NISTEC_POINT_FILES)
+
+# The files whose every listed function, not only its link functions, takes
+# `const-len` (CONST_LEN_TAG): the gcm files, whose refused `GHASH` declares
+# `var out [gcmBlockSize]byte`, which the grammar reads only as `[16]byte`.
+CONST_LEN_FILES = frozenset(GCM_FILES)
+
 # The manifest rewrite of each nistec `pNNNB()` (B_VAR_TAG): its body, a
 # `sync.Once` whose closure sets the package variable `_pNNNB` with the
 # field's `SetBytes` on a literal, is replaced by `return _pNNNB`, the
@@ -1668,15 +1777,20 @@ def rewrite_doc(tag, path):
         return "; ".join("the function `%s` written `%s`, at its declaration and its calls "
                          "(its manifest `rename`)" % (o, n) for o, n in FILE_RENAMES[path])
     rw = REWRITE_FILES.get(path)
+    if tag == FIELD_QUAL_TAG and rw is not None and rw.get("funcs"):
+        return ("each qualified type `%s.T` written `T`, and each call `%s.F(…)` of %s "
+                "written `F(…)`" % (rw["qualifier"], rw["qualifier"],
+                                    ", ".join("`%s`" % f for f in rw["funcs"])))
     if tag == FIELD_QUAL_TAG and rw is not None and rw["qualifier"] != "field":
         return "each qualified type `%s.T` written `T`" % rw["qualifier"]
     return REWRITE_DOCS[tag]
 
 
-def field_qual(text, qualifier, names, where):
-    """`text` with every `qualifier.N`, N in `names`, written `N` (see
-    FIELD_QUAL_TAG), and whether anything changed. Any other selector on the
-    qualifier is refused, naming `where`."""
+def field_qual(text, qualifier, names, where, funcs=()):
+    """`text` with every `qualifier.N`, N in `names`, written `N`, and every
+    `qualifier.F(`, F in `funcs`, written `F(` (see FIELD_QUAL_TAG), and
+    whether anything changed. Any other selector on the qualifier, a name of
+    `funcs` that is not called included, is refused, naming `where`."""
     data = text.encode("utf-8")
     toks = goscan.tokens(data)
     q = qualifier.encode("utf-8")
@@ -1687,13 +1801,20 @@ def field_qual(text, qualifier, names, where):
         if k > 0 and toks[k - 1].kind == "punct" and toks[k - 1].text == b".":
             continue  # a field or method named like the qualifier
         if k + 1 < len(toks) and toks[k + 1].kind == "punct" and toks[k + 1].text == b".":
-            if k + 2 < len(toks) and toks[k + 2].kind == "ident" \
-                    and toks[k + 2].text.decode("utf-8") in names \
-                    and t.end == toks[k + 1].start and toks[k + 1].end == toks[k + 2].start:
+            adjacent = k + 2 < len(toks) and toks[k + 2].kind == "ident" \
+                and t.end == toks[k + 1].start and toks[k + 1].end == toks[k + 2].start
+            name = toks[k + 2].text.decode("utf-8") if adjacent else None
+            if adjacent and name in names:
+                cuts.append((t.start, toks[k + 1].end))
+                continue
+            if adjacent and name in funcs and k + 3 < len(toks) \
+                    and toks[k + 3].kind == "punct" and toks[k + 3].text == b"(":
                 cuts.append((t.start, toks[k + 1].end))
                 continue
             sys.exit("normalize-go: %s: `%s.` before something other than %s is not rewritten "
-                     "(%s)" % (where, qualifier, ", ".join(names), FIELD_QUAL_TAG))
+                     "(%s)" % (where, qualifier,
+                               ", ".join(list(names) + ["a call of %s" % f for f in funcs]),
+                               FIELD_QUAL_TAG))
     if not cuts:
         return text, False
     out, prev = bytearray(), 0
@@ -1895,28 +2016,53 @@ def define_split(text, head, where):
     return out.decode("utf-8"), True
 
 
-def check_renames(pf, root, renames):
-    """Refuse the renames `renames` ({old: manifest.Rename}) of the pinned
-    file `pf` unless, in the Go files of its package's directory, comments
-    aside, each old name occurs (with no `.` before it) exactly once for its
-    declaration and once for each of its `calls` calls, and unless no new
-    name occurs anywhere in the pinned Go tree (see RENAME_TAG)."""
+def check_renames(pf, root, renames, listed=None):
+    """Refuse the renames `renames` ({old: manifest.Rename}) of the package
+    of the pinned file `pf` unless, in the Go files of its package's
+    directory, comments aside, each old name occurs (with no `.` before it)
+    exactly once for its declaration (after `func`), as the callee of a call
+    `old(` in the body of a function `listed` names exactly `calls` times,
+    and as such a callee in the body of any other function exactly
+    `calls_unlisted` times, and nowhere else; and unless no new name occurs
+    anywhere in the pinned Go tree (see RENAME_TAG). `listed` maps a file's
+    base name to the (receiver, name) of its manifest functions; by default,
+    those of `pf` alone."""
+    if listed is None:
+        listed = {os.path.basename(pf.path): {(fn.receiver, fn.name) for fn in pf.functions}}
     pkg_dir = os.path.dirname(os.path.join(root, pf.path))
-    seen = {old: 0 for old in renames}
+    seen = {old: [0, 0, 0] for old in renames}  # declaration, listed calls, other calls
     for name in sorted(os.listdir(pkg_dir)):
         if not name.endswith(".go"):
             continue
         with open(os.path.join(pkg_dir, name), "rb") as f:
-            toks = goscan.tokens(f.read())
+            data = f.read()
+        toks = goscan.tokens(data)
+        funcs = goscan.find_functions(data)
         for k, t in enumerate(toks):
-            if t.kind == "ident" and t.text.decode("utf-8") in seen \
-                    and not (k > 0 and toks[k - 1].kind == "punct" and toks[k - 1].text == b"."):
-                seen[t.text.decode("utf-8")] += 1
+            if t.kind != "ident" or t.text.decode("utf-8") not in seen \
+                    or (k > 0 and toks[k - 1].kind == "punct" and toks[k - 1].text == b"."):
+                continue
+            old = t.text.decode("utf-8")
+            if k > 0 and toks[k - 1].kind == "ident" and toks[k - 1].text == b"func":
+                seen[old][0] += 1
+                continue
+            body = [d for d in funcs if d.body_start <= t.start < d.body_end]
+            call = k + 1 < len(toks) and toks[k + 1].kind == "punct" and toks[k + 1].text == b"("
+            if not body or not call:
+                sys.exit("normalize-go: %s: rename of %s: %s names it other than as its "
+                         "declaration or the callee of a call in a function body (%s)"
+                         % (pf.path, old, name, RENAME_TAG))
+            d = body[-1]
+            seen[old][1 if (d.recv, d.name) in listed.get(name, set()) else 2] += 1
     for old, rn in renames.items():
-        if seen[old] != 1 + rn.calls:
-            sys.exit("normalize-go: %s: rename of %s: its package names it %d times; the manifest "
-                     "wants its declaration and %d calls (%s)"
-                     % (pf.path, old, seen[old], rn.calls, RENAME_TAG))
+        decl, calls, others = seen[old]
+        if decl != 1 or calls != rn.calls or others != rn.calls_unlisted:
+            sys.exit("normalize-go: %s: rename of %s: its package names it %d times (%d "
+                     "declaration, %d calls in listed functions, %d in others); the manifest "
+                     "wants its declaration and %d calls, and %d calls in functions it does "
+                     "not list (%s)"
+                     % (pf.path, old, decl + calls + others, decl, calls, others, rn.calls,
+                        rn.calls_unlisted, RENAME_TAG))
     tree = os.path.join(root, os.path.dirname(os.path.dirname(pf.path)))
     for dirpath, _dirs, files in os.walk(tree):
         for name in sorted(files):
@@ -2007,8 +2153,11 @@ def drop_incomparable(decls, struct, field, ftype):
 # here by its key in the set's format, `file\treceiver\tname`: a variadic
 # function whose signature goes into the package's `Pkg` with the rest, and
 # whose calls the lowering tests cover (Tests/Lower.lean, "The edwards25519
-# points"). Adding to it is a deliberate act.
-VARIADIC_LOWERED = frozenset({"fips140/edwards25519/edwards25519.go\t-\tcheckInitialized"})
+# points"). Adding to it is a deliberate act. gcm's `ghash(out, H *[16]byte,
+# inputs ...[]byte)`, called by `deriveCounterGeneric` and `gcmAuthGeneric`
+# with its trailing arguments, is the second.
+VARIADIC_LOWERED = frozenset({"fips140/edwards25519/edwards25519.go\t-\tcheckInitialized",
+                              "fips140/aes/gcm/ghash.go\t-\tghash"})
 
 
 def head_is_variadic(head):
@@ -2116,14 +2265,94 @@ DECLARED_LINK_PKGS = {
                 "table": "Go.Phase2.Indicator.fips140Imports"},
 }
 
+# The same, for one importing package only, by its package path: a name of
+# its `link_imports` that, for it alone, is a declared package instead of
+# the derived one of that `link_name`. aes/gcm calls `subtle.XORBytes`,
+# whose declared stand-in (GoFips140Lean/Phase2/XorBytes.lean) is in the
+# package table `subtleXorImports` with the derived `ConstantTimeCompare`;
+# every other importer of `subtle` keeps the derived package's table.
+# Adding to this map must be a deliberate edit.
+DECLARED_LINK_PKGS_FOR = {
+    "aes/gcm": {"subtle": {"module": "GoFips140Lean.Phase2.XorBytes",
+                           "table": "Go.Phase2.XorBytes.subtleXorImports"}},
+}
+
+# The link functions of a named package that an importer's package table
+# (`<pkg>LinkImports`) lists only when the importer's link functions call
+# them, `p.F(`; every other link function of the package is listed for
+# every importer, called or not. `byteorder.BEUint64`, which only aes/gcm
+# calls, so that the other importers' tables are what they were. Adding to
+# this map must be a deliberate edit.
+LINK_IMPORT_ON_CALL = {"byteorder": frozenset({"BEUint64"})}
+
+
+def declared_link_pkg(group, n):
+    """The DECLARED_LINK_PKGS_FOR or DECLARED_LINK_PKGS entry for the name
+    `n` of `group`'s `link_imports`, or None for a derived package."""
+    return DECLARED_LINK_PKGS_FOR.get(group[0][0].package, {}).get(n) \
+        or DECLARED_LINK_PKGS.get(n)
+
+
+def link_calls(group, pkg, name):
+    """Does a link function of `group` call `pkg.name(`?"""
+    for _pf, r in link_records(group):
+        toks = goscan.tokens(r.frag.encode("utf-8"))
+        for k in range(len(toks) - 3):
+            if toks[k].kind == "ident" and toks[k].text.decode("utf-8") == pkg \
+                    and toks[k + 1].text == b"." and toks[k + 2].kind == "ident" \
+                    and toks[k + 2].text.decode("utf-8") == name and toks[k + 3].text == b"(":
+                return True
+    return False
+
+
+def import_prefixes(group, n):
+    """The prefixes of the link functions of the named package `n` that
+    `group`'s package table lists (see LINK_IMPORT_ON_CALL)."""
+    on_call = LINK_IMPORT_ON_CALL.get(n, frozenset())
+    return [p for name, p in LINK_PKGS[n]["names"]
+            if name not in on_call or link_calls(group, n, name)]
+
+
+def read_only_fns(group):
+    """[(name as called, the Lean constant of its lowered body, own record or
+    None)] for `group`'s `read_only` list. A qualified name `p.F` is a link
+    function of a derived package of its `link_imports`, given by its
+    `<namespace>.<prefix>Fn`. An unqualified name is a link function of the
+    package itself, called by that name (a plain function, not renamed); its
+    body for the list is lowered in the link section before the package,
+    against the package without the list, as `<pkg>LinkReadOnly<Prefix>Fn`
+    (`emit_link_fns`), and a `#guard` holds it equal to its `<prefix>Fn`. Any
+    other name is refused."""
+    out = []
+    for t in group_link(group, "read_only") or []:
+        n, _, name = t.partition(".")
+        if not name:
+            own = [r for _pf, r in link_records(group)
+                   if r.fn.receiver == "-" and r.fn.name == t and r.fn.rename is None]
+            if len(own) != 1:
+                sys.exit("normalize-go: package %s: read_only names %r, which is not a link "
+                         "function of the package" % (group[0][0].package, t))
+            out.append((t, "%sLinkReadOnly%sFn" % (decl_prefix(group[0][0].package),
+                                                   cap_first(own[0].fn.prefix)), own[0]))
+            continue
+        if declared_link_pkg(group, n) is not None or n not in LINK_PKGS:
+            sys.exit("normalize-go: package %s: read_only names %r, which is not a function of "
+                     "a derived package" % (group[0][0].package, t))
+        found = [p for f, p in LINK_PKGS[n]["names"] if f == name]
+        if len(found) != 1:
+            sys.exit("normalize-go: package %s: read_only names %r, which is not a link function "
+                     "of %s" % (group[0][0].package, t, n))
+        out.append((t, "%s.%sFn" % (LINK_PKGS[n]["namespace"], found[0]), None))
+    return out
+
 
 def link_import_modules(group):
     """The generated modules of the packages `group`'s link functions call
     into, for the module's imports (and the declared packages' modules)."""
     out = []
     for n in group_link(group, "link_imports") or []:
-        if n in DECLARED_LINK_PKGS:
-            out.append(DECLARED_LINK_PKGS[n]["module"])
+        if declared_link_pkg(group, n) is not None:
+            out.append(declared_link_pkg(group, n)["module"])
             continue
         if n not in LINK_PKGS:
             sys.exit("normalize-go: package %s: link_imports names %r, which no file's link_name is"
@@ -2176,7 +2405,8 @@ def link_decls(group, root):
     declarations are its whole functions' only: the package variables its
     link functions read are typed in the link section instead (see
     `link_vars`)."""
-    return prog_decls(group, root, with_link=not group_link(group, "link_with"))[0]
+    return prog_decls(group, root, with_link=not group_link(group, "link_with")
+                      or is_linked_prog(group))[0]
 
 
 def emit_link_fns(group):
@@ -2184,11 +2414,14 @@ def emit_link_fns(group):
     links = link_records(group)
     if not links:
         return []
-    if group_link(group, "link_with"):
+    if group_link(group, "link_with") and not is_linked_prog(group):
         return emit_link_with_fns(group)
     pf0 = group[0][0]
     pre = decl_prefix(pf0.package)
     name = group_link(group, "link_name")
+    linked = is_linked_prog(group)
+    withs = link_with_pkgs(group) if linked else []
+    ro = read_only_fns(group)
     imports = group_link(group, "link_imports") or []
     named = ("\n    It is named `%s` (`Go.Pkg.withName`), so its functions call one\n"
              "    another by their qualified names, as linking keys them." % name) if name else \
@@ -2196,14 +2429,34 @@ def emit_link_fns(group):
          "    join the package's program table as they are.")
     imp = ("\n    It calls into %s, through `%sLinkImports`."
            % (", ".join("`%s`" % n for n in imports), pre)) if imports else ""
+    if linked:
+        named = ("\n    It has no name, so its functions keep their unqualified names, and\n"
+                 "    it is linked with %s under unqualified names (`link_with`): the\n"
+                 "    signature table also holds the signatures of the functions of\n"
+                 "    %s that the link functions call (`linked_callees` in\n"
+                 "    tools/normalize-go.py), and the type table is the one above, from\n"
+                 "    `%sProgTypes`."
+                 % tuple([", ".join("`%s`" % p["package"] for p in withs)] * 2 + [pre]))
+    if ro:
+        imp += ("\n    Lowering is given %s as read-only, each with its lowered body\n"
+                "    (`Go.Pkg.withReadOnly`); the `#guard` below checks each body is\n"
+                "    read-only (`Go.Analysis.readOnly`), as lowering does."
+                % ", ".join("`%s`" % t for t, _f, _r in ro))
+    if any(r is not None for _t, _f, r in ro):
+        imp += ("\n    A function of the package in that list is lowered first, against\n"
+                "    the package without the list (`%sLinkPkgBase`), as\n"
+                "    `%sLinkReadOnly<Prefix>Fn`; a `#guard` after its `<prefix>Fn`\n"
+                "    holds the two equal." % (pre, pre))
     out = [LINK_SECTION % {"pre": pre, "named": named, "imports": imp}, ""]
     has_types = is_decl_package(group)
     out.append("/-- The package's type table%s. -/"
                % (" (the one above)" if has_types else ": empty, as the package declares no types"))
     out.append("def %sLinkTypeTable : Go.TypeTable := %s"
                % (pre, "%sTypeTable" % pre if has_types else "[]"))
-    sigs = [r for _pf, r in links] + [r for _pf, r in link_callees(group)]
-    sig_list = "    [ " + "\n    , ".join("%sSig" % r.fn.prefix for r in sigs) + " ]"
+    sigs = ["%sSig" % r.fn.prefix for _pf, r in links] + \
+        ["%sSig" % r.fn.prefix for _pf, r in link_callees(group)] + \
+        ["%s.%sSig" % (p["namespace"], r.fn.prefix) for p, r in linked_callees(group)]
+    sig_list = "    [ " + "\n    , ".join(sigs) + " ]"
     out.append("")
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The link functions' signature table, with the whole functions they call. -/")
@@ -2239,13 +2492,15 @@ def emit_link_fns(group):
         out.append("def %sLinkImports : Go.PkgTable :=" % pre)
         items = []
         for n in imports:
-            if n in DECLARED_LINK_PKGS:
+            if declared_link_pkg(group, n) is not None:
                 continue
             lp = LINK_PKGS[n]
             items.append('("%s", Go.extTabled %s.%sLinkTypeTable\n      [ %s ]\n      (by decide))'
                          % (n, lp["namespace"], lp["pre"],
-                            "\n      , ".join("%s.%sSig" % (lp["namespace"], p) for p in lp["prefixes"])))
-        declared = [DECLARED_LINK_PKGS[n]["table"] for n in imports if n in DECLARED_LINK_PKGS]
+                            "\n      , ".join("%s.%sSig" % (lp["namespace"], p)
+                                               for p in import_prefixes(group, n))))
+        declared = [declared_link_pkg(group, n)["table"] for n in imports
+                    if declared_link_pkg(group, n) is not None]
         line = "  [ " + "\n  , ".join(items) + " ]" if items else "  []"
         for t in declared:
             line += "\n  ++ %s" % t
@@ -2256,13 +2511,61 @@ def emit_link_fns(group):
     out.append("def %sLinkPkg : Go.Pkg :=" % pre)
     body = "Go.pkgOfd %sLinkTypeTable\n%s\n    %sLinkDecls (by decide)" % (pre, sig_list, pre)
     if pf0.package in TYPED_PKGS:
-        body = "(%s).withTypes %sTypes" % (body, pre)
+        body = "(%s).withTypes %s%s" % (body, pre, "ProgTypes" if linked else "Types")
     if imports:
         body = "(%s).withImports %sLinkImports" % (body, pre)
+    if ro and any(r is not None for _t, _f, r in ro):
+        if name:
+            sys.exit("normalize-go: package %s: a read_only function of a named package"
+                     % pf0.package)
+        # The package without its read-only list, against which the
+        # package's own read-only functions are lowered first.
+        del out[-2:]  # the docstring and head of `<pkg>LinkPkg`, written below
+        out.append("/-- The package of the link functions, before its read-only list. -/")
+        out.append("def %sLinkPkgBase : Go.Pkg :=" % pre)
+        out.append("  " + body)
+        for t, f, r in ro:
+            if r is None:
+                continue
+            args = "%sLinkPkgBase %sLinkTypeTable %sLinkSigTable %sSig %sSurface" % (
+                pre, pre, pre, r.fn.prefix, r.fn.prefix)
+            out.append("")
+            out.append("-- `Go.lowerProgFn` accepts `%s` against the package without its" % t)
+            out.append("-- read-only list.")
+            out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+            out.append("#guard (Go.lowerProgFn %s).isOk" % args)
+            out.append("")
+            out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+            out.append("set_option maxHeartbeats %d in" % FN_MAX_HEARTBEATS)
+            out.append("/-- `%s`, lowered against the package without its read-only list, for"
+                       % t)
+            out.append("    that list. -/")
+            out.append("def %s : Go.GoFunc :=" % f)
+            out.append("  Go.loweredProgFn %s (by decide +kernel)" % args)
+        out.append("")
+        out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
+        out.append("/-- The package of the link functions. -/")
+        out.append("def %sLinkPkg : Go.Pkg :=" % pre)
+        body = "%sLinkPkgBase" % pre
+    if ro:
+        body = "(%s).withReadOnly\n    [ %s ]" % (body, "\n    , ".join(
+            '("%s", %s)' % (t, f) for t, f, _r in ro))
     if name:
         body = "(%s).withName \"%s\"" % (body, name)
     out.append("  " + body)
     out.append("")
+    for t, f, _r in ro:
+        out.append("-- `%s`'s lowered body, which lowering is given as read-only, is" % t)
+        out.append("-- read-only.")
+        out.append("#guard Go.Analysis.readOnly %s" % f)
+        out.append("")
+    if linked:
+        out.append("-- The package's variadic functions are exactly those whose signature in the")
+        out.append("-- list both tables are built from is variadic.")
+        out.append("#guard (%s).filterMap" % sig_list.strip())
+        out.append("  (fun s => if s.variadic then (Go.Lower.sigKey s).toOption else none) =")
+        out.append("  %sLinkPkg.variadic" % pre)
+        out.append("")
     out.append("/-- The package variables with their initialisers, in declaration order. -/")
     out.append("def %sLinkGlobals : List (String × Go.GoExpr) := %sLinkPkg.inits" % (pre, pre))
     for pf, r in links:
@@ -2280,6 +2583,14 @@ def emit_link_fns(group):
         out.append("    in the source body. -/")
         out.append("def %sFn : Go.GoFunc :=" % r.fn.prefix)
         out.append("  Go.loweredProgFn %s (by decide +kernel)" % args)
+        for t, f, own in ro:
+            if own is r:
+                out.append("")
+                out.append("-- The body lowering is given as read-only for `%s` is `%sFn`'s:"
+                           % (t, r.fn.prefix))
+                out.append("-- the package's read-only list does not change its translation.")
+                out.append("#guard %sFn.params == %s.params && %sFn.body == %s.body"
+                           % (r.fn.prefix, f, r.fn.prefix, f))
     return out
 
 
@@ -2695,6 +3006,31 @@ def link_with_callees(group):
             and r.fn.receiver in types and r.sig_src is not None]
 
 
+def linked_callees(group):
+    """[(UNQUAL_PKGS entry, record)] of the whole and link functions of the
+    packages a linked program package (`is_linked_prog`) is linked with that
+    its link functions call, in those packages' manifest order: a plain
+    function called by name, `F(` with no `.` before it, and a method `.M(`
+    whose receiver's type a link function's head or body names. `[]` for
+    any other package."""
+    if not is_linked_prog(group):
+        return []
+    plain, methods, types = set(), set(), set()
+    for _pf, r in link_records(group):
+        for text in (r.frag, r.sig_src or ""):
+            toks = goscan.tokens(text.encode("utf-8"))
+            types |= {t.text.decode("utf-8") for t in toks if t.kind == "ident"}
+            for k in range(len(toks) - 1):
+                if toks[k].kind != "ident" or toks[k + 1].text != b"(":
+                    continue
+                dot = k > 0 and toks[k - 1].kind == "punct" and toks[k - 1].text == b"."
+                (methods if dot else plain).add(toks[k].text.decode("utf-8"))
+    return [(p, r) for p in link_with_pkgs(group) for r in p["records"]
+            if r.whole and r.sig_src is not None
+            and ((r.fn.receiver == "-" and r.fn.name in plain)
+                 or (r.fn.receiver != "-" and r.fn.name in methods and r.fn.receiver in types))]
+
+
 def cap_first(s):
     return s[:1].upper() + s[1:]
 
@@ -2936,15 +3272,58 @@ def load_refusals(path, files):
     return table
 
 
+_MANIFEST_FILES = []
+
+
+def manifest_files():
+    """The manifest's files, loaded once (`build` reads the other files of a
+    file's package)."""
+    if not _MANIFEST_FILES:
+        try:
+            _MANIFEST_FILES.extend(manifest.load_manifest(MANIFEST))
+        except manifest.ManifestError as e:
+            sys.exit("normalize-go: %s" % e)
+    return _MANIFEST_FILES
+
+
+def package_files(pf):
+    """`pf` and the other manifest files of its package, `pf` standing in for
+    the manifest's entry of its own path."""
+    return [pf if q.path == pf.path else q for q in manifest_files()
+            if q.package == pf.package and q.std == pf.std] + \
+        ([] if any(q.path == pf.path for q in manifest_files()) else [pf])
+
+
+def package_renames(pf):
+    """{old: (manifest.Rename, declaring path)} for the renames of the
+    functions of every manifest file of `pf`'s package (RENAME_TAG): a call
+    of a renamed function is renamed in every file of its package."""
+    out = {}
+    for q in package_files(pf):
+        for fn in q.functions:
+            if fn.rename is not None:
+                if fn.name in out:
+                    sys.exit("normalize-go: package %s: two renames of %s" % (pf.package, fn.name))
+                out[fn.name] = (fn.rename, q.path)
+    return out
+
+
 def build(pf, root, refusals=None):
     """The records for every function the manifest lists for `pf`."""
     text = read_pinned(pf, root)
     records = []
-    renames = {fn.name: fn.rename for fn in pf.functions if fn.rename is not None}
+    pkg_renames = package_renames(pf)
+    renames = {old: rn for old, (rn, _p) in pkg_renames.items()}
     if renames:
-        check_renames(pf, root, renames)
+        listed = {}
+        for q in package_files(pf):
+            listed.setdefault(os.path.basename(q.path), set()).update(
+                (fn.receiver, fn.name) for fn in q.functions)
+        own = {old: rn for old, (rn, p) in pkg_renames.items() if p == pf.path}
+        if own:
+            check_renames(pf, root, own, listed)
         FILE_RENAMES[pf.path] = [(old, rn.to) for old, rn in renames.items()]
-    renamed = {old: 0 for old in renames}
+    pkg_consts = package_int_consts([(q, None) for q in package_files(pf)], root)
     for fn in pf.functions:
         go_src = extract_body(text, fn.name, pf.path, fn.receiver)
         # Refuse a body the separator pass cannot handle, BEFORE normalizing
@@ -2966,19 +3345,23 @@ def build(pf, root, refusals=None):
         sig_src = extract_sig_src(text, fn.name, pf.path, fn.receiver) \
             if (pf.package in SIG_PACKAGES or whole or pf.path in SIG_FILES) \
             and (pf.path, fn.receiver, fn.name) not in SIG_DEFERRED else None
-        if link:
-            consts = package_int_consts([(pf, None)], root)
-            frag, ch_body = const_len(frag, consts)
-            sig_src, ch_sig = const_len(sig_src, consts)
+        if link or pf.path in CONST_LEN_FILES:
+            # The constants of every manifest file of the package: a gcm file
+            # names gcm.go's `gcmBlockSize`.
+            frag, ch_body = const_len(frag, pkg_consts)
+            ch_sig = False
+            if sig_src is not None:
+                sig_src, ch_sig = const_len(sig_src, pkg_consts)
             if ch_body or ch_sig:
                 applied = applied + [CONST_LEN_TAG]
         rw = REWRITE_FILES.get(pf.path)
         sig_applied = ()
         if rw is not None:
             where = "%s: %s" % (pf.path, fn.key)
-            frag, ch_split = var_split(frag)
-            if ch_split:
-                applied = applied + [VAR_SPLIT_TAG]
+            if pf.path in VAR_SPLIT_FILES:
+                frag, ch_split = var_split(frag)
+                if ch_split:
+                    applied = applied + [VAR_SPLIT_TAG]
             if rw.get("var_define"):
                 frag, ch_vd = var_define(frag)
                 if ch_vd:
@@ -2988,7 +3371,8 @@ def build(pf, root, refusals=None):
                     frag, extract_sig_src(text, fn.name, pf.path, fn.receiver), where)
                 if ch_def:
                     applied = applied + [DEFINE_SPLIT_TAG]
-            frag, ch_qual = field_qual(frag, rw["qualifier"], rw["names"], where)
+            frag, ch_qual = field_qual(frag, rw["qualifier"], rw["names"], where,
+                                       rw.get("funcs", ()))
             if sig_src is not None:
                 sig_new, ch_sig = field_qual(sig_src, rw["qualifier"], rw["names"], where)
                 if ch_sig and not rw.get("heads"):
@@ -2998,26 +3382,42 @@ def build(pf, root, refusals=None):
                     sig_src, sig_applied = sig_new, (FIELD_QUAL_TAG,)
             if ch_qual or sig_applied:
                 applied = applied + [FIELD_QUAL_TAG]
+        counts = {}
         if renames:
             where = "%s: %s" % (pf.path, fn.key)
             frag, counts = rename_calls(frag, {o: rn.to for o, rn in renames.items()}, where)
-            for o, c in counts.items():
-                renamed[o] += c
-            if fn.name in renames:
+            declared = fn.receiver == "-" and fn.name in renames \
+                and pkg_renames[fn.name][1] == pf.path
+            if declared:
                 if sig_src is None:
                     sys.exit("normalize-go: %s: a renamed function needs its head emitted (%s)"
                              % (where, RENAME_TAG))
                 sig_src = rename_head(sig_src, fn.name, renames[fn.name].to, where)
                 sig_applied = sig_applied + (RENAME_TAG,)
-            if any(counts.values()) or fn.name in renames:
+            if any(counts.values()) or declared:
                 applied = applied + [RENAME_TAG]
         records.append(Record(pf, fn, go_src, src, frag, applied, tr, refusal, detail, sig_src,
-                              whole, link, sig_applied))
-    for old, rn in renames.items():
-        if renamed[old] != rn.calls:
-            sys.exit("normalize-go: %s: rename of %s: %d calls renamed in the manifest's functions; "
-                     "the manifest wants %d (%s)" % (pf.path, old, renamed[old], rn.calls, RENAME_TAG))
+                              whole, link, sig_applied, tuple(sorted(counts.items()))))
     return records
+
+
+def check_rename_counts(built):
+    """Refuse unless, for each rename of a package (RENAME_TAG), the calls
+    renamed in the fragments of the package's manifest functions, across its
+    files, are the manifest's `calls`. `check_renames` holds the pinned
+    files to the same count; this holds the normalized texts to it."""
+    done = set()
+    for pf, _records in built:
+        if pf.package in done:
+            continue
+        done.add(pf.package)
+        group = [(q, rs) for q, rs in built if q.package == pf.package and q.std == pf.std]
+        for old, (rn, path) in package_renames(pf).items():
+            n = sum(dict(r.renamed).get(old, 0) for _q, rs in group for r in rs)
+            if n != rn.calls:
+                sys.exit("normalize-go: %s: rename of %s: %d calls renamed in the manifest's "
+                         "functions; the manifest wants %d (%s)"
+                         % (path, old, n, rn.calls, RENAME_TAG))
 
 
 def emit_outs(built):
@@ -3025,6 +3425,7 @@ def emit_outs(built):
     order. Files that share an `out` (one Go package) go into one module; a
     file with no `translate` list is in the Phase 0 form (`emit`)."""
     variadic_tripwire(built, ROOT)
+    check_rename_counts(built)
     groups = register_link_pkgs(built)
     result = []
     for out, group in groups.items():
@@ -3051,7 +3452,8 @@ def register_link_pkgs(built):
             LINK_PKGS[name] = {
                 "module": group[0][0].lean_module, "namespace": group[0][0].lean_namespace,
                 "pre": decl_prefix(group[0][0].package),
-                "prefixes": [r.fn.prefix for _pf, r in link_records(group)]}
+                "prefixes": [r.fn.prefix for _pf, r in link_records(group)],
+                "names": [(r.fn.name, r.fn.prefix) for _pf, r in link_records(group)]}
     UNQUAL_PKGS.clear()
     for out, group in groups.items():
         if group_link(group, "link_name") is None \
@@ -3162,6 +3564,34 @@ SCOPE_AES_REFUSED = frozenset(
     {"fips140/aes/aes.go\tBlock\t%s" % m for m in ("Encrypt", "Decrypt")})
 
 
+# The functions of the GCM core (docs/design/specs/
+# 2026-11-11-phase2-gcm-design.md, decision 2) outside the Phase 1 set, in
+# the set file's format: the constructor `New` and `newGCM`, `open`, the six
+# functions of gcm_generic.go, and `ghash`, `ghashDouble`, `ghashMul`,
+# `updateBlocks` and `ghashUpdate`. Each is accepted only when `is_whole`
+# holds of it; all fourteen are link functions in tools/manifest.toml.
+# Adding to this set must be a deliberate edit.
+SCOPE_GCM_PATH = frozenset(
+    {"fips140/aes/gcm/gcm.go\t-\t%s" % f for f in ("New", "newGCM")}
+    | {"fips140/aes/gcm/gcm_noasm.go\t-\topen"}
+    | {"fips140/aes/gcm/gcm_generic.go\t-\t%s" % f
+       for f in ("sealGeneric", "openGeneric", "deriveCounterGeneric", "gcmCounterCryptGeneric",
+                 "gcmInc32", "gcmAuthGeneric")}
+    | {"fips140/aes/gcm/ghash.go\t-\t%s" % f
+       for f in ("ghash", "ghashDouble", "ghashMul", "updateBlocks", "ghashUpdate")})
+
+# The functions of the gcm package outside the Phase 1 set that the manifest
+# lists only to record why they are not translated (decision 2 of the same
+# spec): `GCM.Seal` and `GHASH`, which call `fips140.RecordNonApproved`, and
+# `GCM.sealAfterIndicator`, which calls `sliceForAppend` and the `alias`
+# checks. Each is accepted only when it is not whole, not translated and
+# has a line in tools/refusals.tsv. Adding to this set must be a deliberate
+# edit.
+SCOPE_GCM_REFUSED = frozenset(
+    {"fips140/aes/gcm/gcm.go\tGCM\t%s" % m for m in ("Seal", "sealAfterIndicator")}
+    | {"fips140/aes/gcm/ghash.go\t-\tGHASH"})
+
+
 def refused_keys():
     """The (file, receiver, name) keys of tools/refusals.tsv."""
     try:
@@ -3210,7 +3640,8 @@ def called_in_set(pf, fn, files, want_set, callees=None, seen=()):
 
 def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
                 deferred=SCOPE_DEFERRED_CALLEES, hash_path=SCOPE_HASH_PATH,
-                aes_path=SCOPE_AES_PATH, aes_refused=SCOPE_AES_REFUSED):
+                aes_path=SCOPE_AES_PATH, aes_refused=SCOPE_AES_REFUSED,
+                gcm_path=SCOPE_GCM_PATH, gcm_refused=SCOPE_GCM_REFUSED):
     """`--check-scope SET`: the manifest's functions must be exactly the set.
 
     A manifest function outside the set is accepted only when its key
@@ -3222,9 +3653,11 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
     (`SCOPE_DEFERRED_CALLEES`) that is not whole, has a refusal line or is
     translated, and is so called. So is a whole function named in
     `hash_path` (`SCOPE_HASH_PATH`, the SHA-384/512 hashing path), or in
-    `aes_path` (`SCOPE_AES_PATH`, the AES block cipher path). So is a
-    function named in `aes_refused` (`SCOPE_AES_REFUSED`) that is neither
-    whole nor translated and has a refusal line. So is every
+    `aes_path` (`SCOPE_AES_PATH`, the AES block cipher path), or in
+    `gcm_path` (`SCOPE_GCM_PATH`, the GCM core). So is a function named in
+    `aes_refused` (`SCOPE_AES_REFUSED`) or `gcm_refused`
+    (`SCOPE_GCM_REFUSED`) that is neither whole nor translated and has a
+    refusal line. So is every
     function of a standard-library file
     outside fips140 (`std` in the manifest: math/bits), which the
     inventory's set cannot hold. The check fails closed for everything else: any other
@@ -3273,7 +3706,12 @@ def check_scope(set_path, files, exempt=SCOPE_EXEMPT, callees=SCOPE_CALLEES,
             print("normalize-go: --check-scope: note: %s is outside the set but whole, a "
                   "function of the AES block cipher path" % line.replace("\t", " "))
             continue
-        if line in aes_refused and pf.out is not None and not is_whole(pf, fn) \
+        if line in gcm_path and pf.out is not None and is_whole(pf, fn):
+            print("normalize-go: --check-scope: note: %s is outside the set but whole, a "
+                  "function of the GCM core" % line.replace("\t", " "))
+            continue
+        if line in (aes_refused | gcm_refused) and pf.out is not None \
+                and not is_whole(pf, fn) \
                 and not pf.translates(fn) \
                 and (pf.set_path, fn.receiver, fn.name) in refused_keys():
             print("normalize-go: --check-scope: note: %s is outside the set, listed only "
@@ -3349,7 +3787,8 @@ def emit_ast_table(built):
             pre = decl_prefix(pf.package)
             types.append('("%s", %s.%sTypes)' % (pf.package, pf.lean_namespace, pre))
             pkgs.append('("%s", %s.%sPackage)' % (pf.package, pf.lean_namespace, pre))
-            if group_link(group, "link_with") and not has_link_sets(group):
+            if group_link(group, "link_with") and not has_link_sets(group) \
+                    and not is_linked_prog(group):
                 types.append('("%s%s", %s.%sLinkOwnTypes)'
                              % (pf.package, LINK_TYPES_SUFFIX, pf.lean_namespace, pre))
                 pkgs.append('("%s%s", %s.%sPackage)'
@@ -3706,15 +4145,20 @@ def package_decls(group, root):
     aes's `block` is declared in aes_noasm.go, whose functions are link
     functions only."""
     clauses, types, paths = [], [], []
-    if is_prog_package(group):
+    if is_linked_prog(group):
+        # A linked program package (`is_linked_prog`): every file with whole
+        # or link functions, link functions linked `link_with` included.
+        group = [(pf, rs) for pf, rs in group if pf.whole is not None or pf.link is not None]
+    elif is_prog_package(group):
         group = [(pf, rs) for pf, rs in group
                  if pf.whole is not None or (pf.link is not None and not pf.link_with)]
     for pf, _records in group:
         text = read_pinned(pf, root)
         clauses.append(extract_package(text, pf.path))
-        # An array length written as a constant of the file (`x [chunk]byte`)
-        # is written as its value, as in a link function (CONST_LEN_TAG).
-        consts = package_int_consts([(pf, None)], root)
+        # An array length written as a constant of the package (`x
+        # [chunk]byte`) is written as its value, as in a link function
+        # (CONST_LEN_TAG).
+        consts = package_int_consts([(q, None) for q in package_files(pf)], root)
         types.extend(const_len(t, consts)[0] for t in extract_type_decls(text, pf.path))
         paths.append(pf.path)
     if len(set(clauses)) != 1:
@@ -3809,6 +4253,10 @@ def prog_decls(group, root, with_link=False):
     if with_link:
         for _pf, r in link_records(group):
             used |= body_names(r.frag)
+            if is_linked_prog(group):
+                # The constants the source body names too, those `const-len`
+                # wrote away as array lengths (`gcmTagSize`) among them.
+                used |= body_names(r.src)
     found, paths = [], []
     for pf, _records in group:
         paths.append(pf.path)
@@ -4014,6 +4462,7 @@ def fragments_json(built, root):
     if mutate and mutate not in FRAGMENT_MUTATIONS:
         sys.exit("normalize-go: unknown NORMALIZE_GO_MUTATE_FRAGMENTS=%r (known: %s)"
                  % (mutate, ", ".join(FRAGMENT_MUTATIONS)))
+    check_rename_counts(built)
     out = []
     for pf, records in built:
         text = read_pinned(pf, root)
@@ -4044,14 +4493,22 @@ def fragments_json(built, root):
                         mutate = None
                 entry["sigsrc"] = sig
                 entry["sigfile"] = os.path.join(root, pf.path)
+            elif CONST_LEN_TAG in r.applied:
+                # A `const-len` body without a head (a refused function of a
+                # file of CONST_LEN_FILES): the pinned file whose package's
+                # constants tools/oracle-check.sh gives go-oracle to read the
+                # original with. With no `sigsrc`, no `#sig` line is printed.
+                entry["sigfile"] = os.path.join(root, pf.path)
             if FIELD_QUAL_TAG in r.applied:
                 # The qualifier and names `field-qual` wrote away: go-oracle
                 # reads the pinned head (sigLine) and, through
                 # tools/oracle-check.sh, the original body with the same
-                # rewrite made.
+                # rewrite made. The called names (`funcs`) are among them:
+                # go-oracle writes `aes.EncryptBlockInternal` away as it
+                # writes `aes.Block`.
                 rw = REWRITE_FILES[pf.path]
                 entry["stripqual"] = rw["qualifier"]
-                entry["stripnames"] = list(rw["names"])
+                entry["stripnames"] = list(rw["names"]) + list(rw.get("funcs", ()))
             if RENAME_TAG in r.applied:
                 # The renames of the file: go-oracle reads the pinned head
                 # (sigLine) and, through tools/oracle-check.sh, the original
@@ -4081,7 +4538,11 @@ def fragments_json(built, root):
                          "rewrite, with no zero-size field removed" % pf.package)
             entry["stripqual"] = prw[0]["qualifier"]
             entry["stripnames"] = list(prw[0]["names"])
-        lw = bool(group_link(group, "link_with"))
+        # A package linked `link_with` another reads its link functions'
+        # package variables in its link section (`link_vars`), unless it is
+        # a linked program package (`is_linked_prog`), whose link section
+        # declares them as the plain one does.
+        lw = bool(group_link(group, "link_with")) and not is_linked_prog(group)
         if is_prog_package(group) or (link_records(group) and link_decls(group, root)):
             # With link functions, the declarations are the link section's
             # (`<pkg>LinkDecls`), which hold the whole functions' too; with
@@ -4609,11 +5070,27 @@ def selftest_manifest(failures, expect):
                  "a.go", "link_with is for a file with link functions")
         toml_err("selftest_manifest_link_with: not with link_name",
                  head + mod + 'link = ["A"]\nlink_with = ["p"]\nlink_name = "q"\n' + fn % ("A", "a"),
-                 "a.go", "link_with may not be combined with link_name or link_imports")
-        toml_err("selftest_manifest_link_with: not with link_imports",
-                 head + mod + 'link = ["A"]\nlink_with = ["p"]\nlink_imports = ["q"]\n'
-                 + fn % ("A", "a"),
-                 "a.go", "link_with may not be combined with link_name or link_imports")
+                 "a.go", "link_with may not be combined with link_name")
+        # With link_imports, link_with makes a linked program package
+        # (`is_linked_prog`), as aes/gcm is: the two may be combined.
+        p = write(d, "lw.toml", head + mod + 'link = ["A"]\nlink_with = ["p"]\n'
+                  'link_imports = ["q"]\n' + fn % ("A", "a"))
+        lw = mf.load_manifest(p)[0]
+        expect("selftest_manifest_link_with: with link_imports",
+               (lw.link_with, lw.link_imports), (["p"], ["q"]))
+        # `read_only`: `p.F` for a package under link_imports, or the
+        # unqualified name of a function of the package (a link function,
+        # which the normalizer checks: `read_only_fns`).
+        p = write(d, "ro.toml", head + mod + 'link = ["A"]\nlink_imports = ["q"]\n'
+                  'read_only = ["q.F", "A"]\n' + fn % ("A", "a"))
+        expect("selftest_manifest_read_only: a qualified and an unqualified name",
+               mf.load_manifest(p)[0].read_only, ["q.F", "A"])
+        toml_err("selftest_manifest_read_only: a package not under link_imports",
+                 head + mod + 'link = ["A"]\nlink_imports = ["q"]\nread_only = ["r.F"]\n'
+                 + fn % ("A", "a"), "a.go", "read_only names 'r.F'")
+        toml_err("selftest_manifest_read_only: an unqualified name without link functions",
+                 head + mod + 'link_imports = ["q"]\nread_only = ["A"]\n' + fn % ("A", "a"),
+                 "a.go", "read_only names 'A'")
         toml_err("selftest_manifest_duplicate_prefix",
                  head + 'out = "x.lean"\nlean_module = "M"\nlean_namespace = "N"\n'
                  + fn % ("A", "p") + '[[file]]\npath = "b.go"\nsha256 = "%s"\n'
@@ -4816,7 +5293,7 @@ def selftest_manifest(failures, expect):
 
     # selftest_manifest_roundtrip
     files = mf.load_manifest(os.path.join(ROOT, "tools", "manifest.toml"))
-    expect("selftest_manifest_roundtrip: file count", len(files), 62)
+    expect("selftest_manifest_roundtrip: file count", len(files), 63)
     expect("selftest_manifest_roundtrip: a standard-library file's path below GOROOT/src",
            [pf.set_path for pf in files if pf.std],
            ["math/bits/bits.go", "internal/byteorder/byteorder.go"])
@@ -4825,8 +5302,10 @@ def selftest_manifest(failures, expect):
            "deferred nistec callees, sha512's RotateLeft64 and BEPutUint64, the five "
            "functions of sha512's hashing path outside the set, aes's BEUint32 and "
            "BEPutUint32, the six functions of the AES block cipher path outside the set, and "
-           "Block.Encrypt and Block.Decrypt, listed for their refusal lines)",
-           sum(len(pf.functions) for pf in files), 364)
+           "Block.Encrypt and Block.Decrypt, listed for their refusal lines; the fourteen "
+           "functions of the GCM core outside the set, GCM.Seal, GCM.sealAfterIndicator and "
+           "GHASH, listed for their refusal lines, and BEUint64)",
+           sum(len(pf.functions) for pf in files), 382)
     expect("selftest_manifest_roundtrip: functions",
            [f.name for f in files[0].functions],
            ["ConstantTimeCompare", "ConstantTimeSelect", "ConstantTimeByteEq",
@@ -4892,14 +5371,60 @@ def selftest_manifest(failures, expect):
                                     [p for p in files if p.out is not None]], ROOT))
     fr_pkgs = [e for e in fr if "fragment" not in e]
     fr = [e for e in fr if "fragment" in e]
-    expect("selftest_fragments: one entry per function", len(fr), 364)
-    # The aes package entry is checked on its own here; the expectations
-    # below index the other packages' entries, which it precedes.
-    expect("selftest_fragments: the package entries, aes first",
+    expect("selftest_fragments: one entry per function", len(fr), 382)
+    # The aes and aes/gcm package entries are checked on their own here; the
+    # expectations below index the other packages' entries, which they
+    # precede.
+    expect("selftest_fragments: the package entries, aes and aes/gcm first",
            [e["name"] for e in fr_pkgs],
-           ["aes", "edwards25519", "edwards25519#link", "edwards25519/field", "nistec",
-            "nistec/fiat", "sha512"])
-    fr_aes, fr_pkgs = fr_pkgs[0], fr_pkgs[1:]
+           ["aes", "aes/gcm", "edwards25519", "edwards25519#link", "edwards25519/field",
+            "nistec", "nistec/fiat", "sha512"])
+    fr_aes, fr_gcm, fr_pkgs = fr_pkgs[0], fr_pkgs[1], fr_pkgs[2:]
+    expect("selftest_fragments: aes/gcm (a linked program package) has its type declarations "
+           "from its four files with whole or link functions, `aes.` written away, its "
+           "declarations (the four constants, errOpen, ghashReductionTable) and its 21 whole "
+           "and link functions as their users",
+           (sorted(fr_gcm), [os.path.basename(p) for p in fr_gcm["declfiles"]],
+            fr_gcm["decls"], fr_gcm["stripqual"], fr_gcm["stripnames"],
+            [d.split(" ")[1] if d.startswith("const ") else d.split(" ")[0]
+             for d in fr_gcm["vars"].split("; ")][:6],
+            len(fr_gcm["varusers"])),
+           (["declfiles", "decls", "name", "package", "stripnames", "stripqual", "varfiles",
+             "vars", "varusers"],
+            ["gcm.go", "gcm_noasm.go", "ghash.go", "gcm_generic.go"],
+            "type GCM struct { cipher Block; nonceSize int; tagSize int; gcmPlatformData }; "
+            "type gcmPlatformData struct{}; type gcmFieldElement struct { low uint64; "
+            "high uint64 }", "aes", ["Block"],
+            ["gcmBlockSize", "gcmTagSize", "gcmMinimumTagSize", "gcmStandardNonceSize",
+             "errOpen", "ghashReductionTable"], 21))
+    gcm_seal = [e for e in fr if e["name"] in ("aes/gcm.GCM.sealAfterIndicator", "aes/gcm.seal",
+                                                "aes/gcm.gcmCounterCryptGeneric", "aes/gcm.GHASH")]
+    expect("selftest_fragments: the gcm renames across files, the qualifier rewrite of a call "
+           "and of a head, and `const-len` on a refused function without a head",
+           [(e["name"], e["rewrites"], e.get("sigsrc"), e.get("stripnames"),
+             e.get("renames", {}).get("seal")) for e in gcm_seal],
+           [("aes/gcm.GCM.sealAfterIndicator", ["rename"], None, None, "gcmSeal"),
+            ("aes/gcm.seal", ["rename"],
+             "func gcmSeal(out []byte, g *GCM, nonce, plaintext, data []byte)", None, "gcmSeal"),
+            ("aes/gcm.GHASH", ["const-len"], None, None, None),
+            ("aes/gcm.gcmCounterCryptGeneric", ["const-len", "field-qual"],
+             "func gcmCounterCryptGeneric(b *Block, out, src []byte, counter *[16]byte)",
+             ["Block", "EncryptBlockInternal"], None)])
+    # `read_only` with a function of the package itself (`read_only_fns`):
+    # its body for the list is lowered before the package, and an unknown
+    # name, or one that is renamed, is refused.
+    gcm_group = lambda ro: [(q, build(q, ROOT)) for q in
+                            [dataclasses.replace(q, read_only=ro if q.link else None)
+                             for q in files if q.package == "aes/gcm" and q.out is not None]]
+    expect("selftest_read_only: an unqualified name is a link function of the package",
+           [(t, f, r.fn.key) for t, f, r in read_only_fns(gcm_group(["reverseBits"]))],
+           [("reverseBits", "aesGcmLinkReadOnlyReverseBitsFn", "reverseBits")])
+    raises("selftest_read_only: an unknown unqualified name is refused",
+           lambda: read_only_fns(gcm_group(["nope"])), SystemExit,
+           "read_only names 'nope', which is not a link function of the package")
+    raises("selftest_read_only: a renamed function is refused under its old name",
+           lambda: read_only_fns(gcm_group(["seal"])), SystemExit,
+           "read_only names 'seal', which is not a link function of the package")
     expect("selftest_fragments: aes's type declarations from its files with whole or link "
            "functions (block from aes_noasm.go), its declarations from every file (the "
            "tables from const.go), and its fifteen whole and link functions",
@@ -4928,12 +5453,12 @@ def selftest_manifest(failures, expect):
            (len([e for e in fr if "sigsrc" in e]),
             all(e["name"].startswith(("nistec/fiat.", "math/bits.", "edwards25519/field.",
                                       "edwards25519.", "subtle.", "internal/byteorder.",
-                                      "nistec.", "sha512.", "aes."))
+                                      "nistec.", "sha512.", "aes.", "aes/gcm."))
                 for e in fr if "sigsrc" in e),
             [e["name"] for e in fr if e["name"].startswith("edwards25519/field.Element.")
              and "sigsrc" not in e],
             [e["name"] for e in fr if e["name"].startswith("nistec.") and "sigsrc" not in e]),
-           (92 + 31 + 18 + 2 + 4 + 26 + 6 + 43 + 12 + 15, True, [],
+           (92 + 31 + 18 + 2 + 5 + 26 + 6 + 43 + 12 + 15 + 21, True, [],
             ["nistec.boothW5", "nistec.boothW6"]))
     expect("selftest_fragments: a nistec head with its qualified types written away, and the "
            "qualifier the entry carries for go-oracle's reading of the pinned head",
@@ -5014,11 +5539,28 @@ def selftest_manifest(failures, expect):
            swap_sig_params("func (e *P) Square(t *P) *P"), None)
     expect("selftest_fragments: the original is the body between the braces, tabs kept",
            fr[0]["original"].startswith("\n\t"), True)
-    expect("selftest_fragments: only the point files' functions (var-split, field-qual, "
-           "define-split, var-define, b-var in the four pNNNB, and rename in p256Square and "
-           "its caller p256Sqrt), the fiat encoders and sha512's checkSum (const-len) are rewritten",
+    expect("selftest_fragments: only the gcm functions (const-len, field-qual with `aes`, the "
+           "four renames and their calls across files), the point files' functions (var-split, "
+           "field-qual, define-split, var-define, b-var in the four pNNNB, and rename in "
+           "p256Square and its caller p256Sqrt), the fiat encoders and sha512's checkSum "
+           "(const-len) are rewritten",
            [(e["name"], e["rewrites"]) for e in fr if e["rewrites"]],
-           [("edwards25519.affineCached.FromP3", [FIELD_QUAL_TAG])]
+           [("aes/gcm.New", [FIELD_QUAL_TAG, RENAME_TAG]),
+            ("aes/gcm.newGCM", [FIELD_QUAL_TAG]),
+            ("aes/gcm.GCM.sealAfterIndicator", [RENAME_TAG]),
+            ("aes/gcm.checkGenericIsExpected", [RENAME_TAG]),
+            ("aes/gcm.seal", [RENAME_TAG]),
+            ("aes/gcm.open", [RENAME_TAG]),
+            ("aes/gcm.GHASH", [CONST_LEN_TAG]),
+            ("aes/gcm.ghash", [CONST_LEN_TAG]),
+            ("aes/gcm.ghashUpdate", [CONST_LEN_TAG]),
+            ("aes/gcm.sealGeneric", [CONST_LEN_TAG, FIELD_QUAL_TAG]),
+            ("aes/gcm.openGeneric", [CONST_LEN_TAG, FIELD_QUAL_TAG]),
+            ("aes/gcm.deriveCounterGeneric", [CONST_LEN_TAG]),
+            ("aes/gcm.gcmCounterCryptGeneric", [CONST_LEN_TAG, FIELD_QUAL_TAG]),
+            ("aes/gcm.gcmInc32", [CONST_LEN_TAG]),
+            ("aes/gcm.gcmAuthGeneric", [CONST_LEN_TAG, RENAME_TAG])]
+           + [("edwards25519.affineCached.FromP3", [FIELD_QUAL_TAG])]
            + [("edwards25519.projP1xP1.%s" % m, [VAR_SPLIT_TAG, FIELD_QUAL_TAG])
               for m in ("Add", "Sub", "AddAffine", "SubAffine", "Double")]
            + [("edwards25519.Point.Equal", [VAR_SPLIT_TAG, FIELD_QUAL_TAG]),
@@ -5209,9 +5751,11 @@ def selftest_manifest(failures, expect):
            "f.go P Add: it calls the variadic f.go - check")
     expect("selftest_variadic: the manifest's whole and link functions pass the tripwire",
            variadic_tripwire([(q, build(q, ROOT)) for q in files if q.out is not None], ROOT), None)
-    expect("selftest_variadic: VARIADIC_LOWERED names checkInitialized and nothing else",
+    expect("selftest_variadic: VARIADIC_LOWERED names checkInitialized and gcm's ghash and "
+           "nothing else",
            sorted(VARIADIC_LOWERED),
-           ["fips140/edwards25519/edwards25519.go\t-\tcheckInitialized"])
+           ["fips140/aes/gcm/ghash.go\t-\tghash",
+            "fips140/edwards25519/edwards25519.go\t-\tcheckInitialized"])
     # The real key lifts the refusal for checkInitialized's callers only: a
     # whole caller of another variadic function of the same file is still
     # refused, and so is a whole variadic function other than it.
@@ -5502,7 +6046,7 @@ def selftest_manifest(failures, expect):
             [("ConstantTimeCompare", "compare"), ("ConstantTimeSelect", "select"),
              ("ConstantTimeByteEq", "byteEq"), ("ConstantTimeEq", "eq"),
              ("ConstantTimeCopy", "copy"), ("ConstantTimeLessOrEq", "lessOrEq")]])
-    expect("selftest_ast_table: one entry per manifest function", len(entries), 364)
+    expect("selftest_ast_table: one entry per manifest function", len(entries), 382)
     expect("selftest_ast_table: a method, package-qualified",
            '("nistec/fiat.P256Element.Add", Go.Phase1.NistecFiat.Src.p256ElementAddSurface)'
            in entries, True)
@@ -5510,13 +6054,13 @@ def selftest_manifest(failures, expect):
            table.count("import GoFips140Lean.Phase1.NistecFiatSrc\n"), 1)
     expect("selftest_ast_table: one signature per nistec/fiat and math/bits function, "
            "per whole edwards25519 function (25 field, 18 scalar) and per link function "
-           "(6 field, 2 subtle, 4 byteorder; the fiat ones and RotateLeft64 are among its 92), "
+           "(6 field, 2 subtle, 5 byteorder; the fiat ones and RotateLeft64 are among its 92), "
            "and per function "
            "of the point file (25 targets and checkInitialized) and of the table file (6), "
            "and per nistec function (45) but boothW5 and boothW6 (SIG_DEFERRED), "
-           "and per whole or link aes function (15)",
+           "and per whole or link aes function (15) and aes/gcm function (21)",
            len([l for l in table.splitlines() if l.endswith("Sig)")]),
-           92 + 31 + 18 + 2 + 4 + 26 + 6 + 43 + 12 + 15)
+           92 + 31 + 18 + 2 + 5 + 26 + 6 + 43 + 12 + 15 + 21)
     expect("selftest_ast_table: the table file's type declarations are the link files' own, "
            "with no entry of their own",
            ('("edwards25519#link", Go.Phase1.Edwards25519.Src.edwards25519LinkOwnTypes)' in table,

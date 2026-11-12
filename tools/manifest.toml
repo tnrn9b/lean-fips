@@ -69,11 +69,19 @@
 #
 # A plain function may have one `rename` entry: `to`, the name it is written
 # under at its declaration and at every call of it in its package, `calls`,
-# the number of those calls, and `why`. Every occurrence of the old name in
-# the package's Go files must be the declaration or one of exactly `calls`
-# calls in the bodies of the file's listed functions, and the new name may
-# occur nowhere in the pinned tree, or the normalizer fails (RENAME_TAG in
-# tools/normalize-go.py).
+# the number of those calls, `calls_unlisted` (default 0), the number of its
+# calls in the bodies of the package's functions the manifest does not list,
+# which are left as they are, and `why`. Every occurrence of the old name in
+# the package's Go files must be the declaration, one of exactly `calls`
+# calls in the bodies of the listed functions of the package's files, or one
+# of exactly `calls_unlisted` calls in the bodies of its other functions, and
+# the new name may occur nowhere in the pinned tree, or the normalizer fails
+# (RENAME_TAG in tools/normalize-go.py).
+#
+# `read_only`, on a file with `link_imports`, names functions of those
+# packages, as the bodies call them (`byteorder.BEUint64`), or of the
+# package itself, by their unqualified names (`reverseBits`), that lowering
+# is given as read-only with their lowered bodies (`Go.Pkg.withReadOnly`).
 
 [[file]]
 path = "reference/go1.24.7/constant_time.go"
@@ -123,6 +131,15 @@ params = ["x", "y"]
 [[file]]
 path = "reference/go1.24.7/xor.go"
 sha256 = "7ee3aa840d46884e788f1fa42fc9d276dd8272fc44f9df3f57bf6467291f13c0"
+package = "subtle"
+# no out, no functions: pinned, not derived
+
+# The `purego` core of `XORBytes`, `xorBytes` (unsafe.Slice and a word loop),
+# which the declared `Go.Phase2.XorBytes.xorBytesFn` stands in for as the
+# byte loop of its doc comment (reference/go1.24.7/README.md).
+[[file]]
+path = "reference/go1.24.7/xor_generic.go"
+sha256 = "048d123df7306a2e0cff4ab2ab26992bdca3bebe8352b468485851dcbd56c6f3"
 package = "subtle"
 # no out, no functions: pinned, not derived
 
@@ -349,6 +366,42 @@ out = "GoFips140Lean/Phase1/AesGcmSrc.lean"
 lean_module = "GoFips140Lean.Phase1.AesGcmSrc"
 lean_namespace = "Go.Phase1.AesGcm.Src"
 translate = []
+# The GCM core (docs/design/specs/2026-11-11-phase2-gcm-design.md, decision
+# 2): the constructor and the generic seal and open, translated whole. The
+# link functions of gcm.go, gcm_noasm.go, gcm_generic.go and ghash.go are
+# linked with the AES block cipher under unqualified names (`link_with`, as
+# the edwards25519 points are with the field): `aes.Block` is written
+# `Block` and `aes.EncryptBlockInternal(` `EncryptBlockInternal(` (the
+# qualifier rewrite `field-qual`, REWRITE_FILES in tools/normalize-go.py),
+# and they call `byteorder` and `subtle` by qualified name (`link_imports`;
+# `subtle` is the package with the declared `XORBytes`,
+# GoFips140Lean/Phase2/XorBytes.lean). `byteorder.BEUint64` is read-only
+# (`read_only`): `y.low ^= byteorder.BEUint64(blocks)` reads `y.low` next to
+# the call. So is the package's own `reverseBits`: `ghash` writes
+# `productTable[reverseBits(1)] = x`, reading `x`, whose address it takes
+# later, next to the call. New, newGCM, open, the six functions of
+# gcm_generic.go, ghash, ghashDouble, ghashMul, updateBlocks and ghashUpdate
+# are outside the Phase 1 set (SCOPE_GCM_PATH); GCM.Seal,
+# GCM.sealAfterIndicator and GHASH are listed only for their refusal lines
+# (SCOPE_GCM_REFUSED).
+whole = ["GCM.NonceSize", "GCM.Overhead"]
+link = ["New", "newGCM"]
+link_with = ["aes"]
+link_imports = ["byteorder", "subtle"]
+read_only = ["byteorder.BEUint64", "reverseBits"]
+
+[[file.function]]
+name = "New"
+prefix = "gcmNew"
+
+[[file.function.rename]]
+to = "gcmNew"
+calls = 0
+why = "aes has a function New, and the two are linked in one program under unqualified names"
+
+[[file.function]]
+name = "newGCM"
+prefix = "newGCM"
 
 [[file.function]]
 name = "NonceSize"
@@ -360,6 +413,16 @@ name = "Overhead"
 receiver = "GCM"
 prefix = "gCMOverhead"
 
+[[file.function]]
+name = "Seal"
+receiver = "GCM"
+prefix = "gCMSeal"
+
+[[file.function]]
+name = "sealAfterIndicator"
+receiver = "GCM"
+prefix = "gCMSealAfterIndicator"
+
 [[file]]
 path = "reference/go1.24.7/aes/gcm/gcm_noasm.go"
 sha256 = "cfdf828aa34498dd358b86e7711abed4a6302eb1d09b0ade74951d51bedcd8b3"
@@ -367,11 +430,20 @@ package = "aes/gcm"
 out = "GoFips140Lean/Phase1/AesGcmSrc.lean"
 lean_module = "GoFips140Lean.Phase1.AesGcmSrc"
 lean_namespace = "Go.Phase1.AesGcm.Src"
-translate = ["checkGenericIsExpected", "initGCM"]
+translate = []
+link = ["checkGenericIsExpected", "initGCM", "seal", "open"]
+link_with = ["aes"]
+link_imports = ["byteorder", "subtle"]
+read_only = ["byteorder.BEUint64", "reverseBits"]
 
 [[file.function]]
 name = "checkGenericIsExpected"
 prefix = "checkGenericIsExpected"
+
+[[file.function.rename]]
+to = "gcmCheckGenericIsExpected"
+calls = 1
+why = "aes has a function checkGenericIsExpected, and the two are linked in one program under unqualified names; its one call is in gcmAuthGeneric"
 
 [[file.function]]
 name = "initGCM"
@@ -380,6 +452,22 @@ prefix = "initGCM"
 [[file.function]]
 name = "seal"
 prefix = "seal"
+
+[[file.function.rename]]
+to = "gcmSeal"
+calls = 1
+calls_unlisted = 1
+why = "seal is a token of Lean, which the grammar cannot read as a name; its calls are in GCM.sealAfterIndicator and, not listed, SealWithRandomNonce"
+
+[[file.function]]
+name = "open"
+prefix = "gcmOpen"
+
+[[file.function.rename]]
+to = "gcmOpen"
+calls = 0
+calls_unlisted = 1
+why = "open is a token of Lean, which the grammar cannot read as a name; its one call is in GCM.Open, which is not listed"
 
 [[file]]
 path = "reference/go1.24.7/aes/gcm/gcm_nonces.go"
@@ -437,7 +525,20 @@ package = "aes/gcm"
 out = "GoFips140Lean/Phase1/AesGcmSrc.lean"
 lean_module = "GoFips140Lean.Phase1.AesGcmSrc"
 lean_namespace = "Go.Phase1.AesGcm.Src"
-translate = ["reverseBits"]
+translate = []
+link = ["ghash", "reverseBits", "ghashAdd", "ghashDouble", "ghashMul", "updateBlocks",
+        "ghashUpdate"]
+link_with = ["aes"]
+link_imports = ["byteorder", "subtle"]
+read_only = ["byteorder.BEUint64", "reverseBits"]
+
+[[file.function]]
+name = "GHASH"
+prefix = "gHASH"
+
+[[file.function]]
+name = "ghash"
+prefix = "ghash"
 
 [[file.function]]
 name = "reverseBits"
@@ -447,11 +548,59 @@ prefix = "reverseBits"
 name = "ghashAdd"
 prefix = "ghashAdd"
 
+[[file.function]]
+name = "ghashDouble"
+prefix = "ghashDouble"
+
+[[file.function]]
+name = "ghashMul"
+prefix = "ghashMul"
+
+[[file.function]]
+name = "updateBlocks"
+prefix = "updateBlocks"
+
+[[file.function]]
+name = "ghashUpdate"
+prefix = "ghashUpdate"
+
 [[file]]
 path = "reference/go1.24.7/aes/gcm/gcm_generic.go"
 sha256 = "def1fd72eb31bd265956d1c1cc7212a0debdb0349f6edef349a5901ab3576b00"
 package = "aes/gcm"
-# no out, no functions: pinned, not derived (yet)
+out = "GoFips140Lean/Phase1/AesGcmSrc.lean"
+lean_module = "GoFips140Lean.Phase1.AesGcmSrc"
+lean_namespace = "Go.Phase1.AesGcm.Src"
+translate = []
+link = ["sealGeneric", "openGeneric", "deriveCounterGeneric", "gcmCounterCryptGeneric",
+        "gcmInc32", "gcmAuthGeneric"]
+link_with = ["aes"]
+link_imports = ["byteorder", "subtle"]
+read_only = ["byteorder.BEUint64", "reverseBits"]
+
+[[file.function]]
+name = "sealGeneric"
+prefix = "sealGeneric"
+
+[[file.function]]
+name = "openGeneric"
+prefix = "openGeneric"
+
+[[file.function]]
+name = "deriveCounterGeneric"
+prefix = "deriveCounterGeneric"
+
+[[file.function]]
+name = "gcmCounterCryptGeneric"
+prefix = "gcmCounterCryptGeneric"
+
+[[file.function]]
+name = "gcmInc32"
+prefix = "gcmInc32"
+
+[[file.function]]
+name = "gcmAuthGeneric"
+prefix = "gcmAuthGeneric"
 
 [[file]]
 path = "reference/go1.24.7/alias/alias.go"
@@ -2449,7 +2598,10 @@ prefix = "bitsRotateLeft64"
 # LEPutUint64 only calls this one (see reference/go1.24.7/README.md). Only
 # the functions the link functions call are listed; each is a link function
 # of the package `byteorder`. sha512 calls `byteorder.BEPutUint64` through
-# the same forwarding package, so it resolves here too.
+# the same forwarding package, so it resolves here too. aes/gcm calls
+# `byteorder.BEUint64` the same way; it is listed in an importer's package
+# table only when the importer's link functions call it (LINK_IMPORT_ON_CALL
+# in tools/normalize-go.py).
 [[file]]
 path = "reference/go1.24.7/internal/byteorder/byteorder.go"
 sha256 = "c31dade373ba9a6970fdec0943cdf95b2a8ae1f0e057fdd581e50165aca26fbb"
@@ -2459,7 +2611,7 @@ out = "GoFips140Lean/Phase1/ByteorderSrc.lean"
 lean_module = "GoFips140Lean.Phase1.ByteorderSrc"
 lean_namespace = "Go.Phase1.Byteorder"
 translate = []
-link = ["LEPutUint64", "BEPutUint64", "BEUint32", "BEPutUint32"]
+link = ["LEPutUint64", "BEPutUint64", "BEUint32", "BEPutUint32", "BEUint64"]
 link_name = "byteorder"
 
 [[file.function]]
@@ -2477,3 +2629,7 @@ prefix = "byteorderBEUint32"
 [[file.function]]
 name = "BEPutUint32"
 prefix = "byteorderBEPutUint32"
+
+[[file.function]]
+name = "BEUint64"
+prefix = "byteorderBEUint64"

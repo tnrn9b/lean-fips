@@ -311,13 +311,18 @@ Each decision gives its reason and what it costs if it turns out wrong.
      `Analysis.readOnly` (no store through a pointer or slice, no `copy`,
      no call) and refuses the package otherwise. Go leaves the order of the
      read and the call unspecified; when the callee writes nothing the two
-     orders agree, so nothing is chosen.
+     orders agree, so nothing is chosen. The gcm package lists two:
+     `byteorder.BEUint64`, for `y.low ^= byteorder.BEUint64(blocks)`, and
+     its own `reverseBits`, because `ghash` writes `productTable[reverseBits(1)]
+     = x` while `x`'s address is taken later in the body (`ghashAdd(…, &x)`),
+     so the read of `x` stands next to the lifted call of `reverseBits`.
 
    *Grammar and normalizer (not trusted):* `errors.New("…")` as an
    expression; `make([]T, k)`; `uint16`; gcm_generic.go pinned; the
    qualifier rewrite and renames of Decision 3; `const-len` on the gcm
-   files; `byteorder.BEUint64` as a link function; scope sets for the
-   functions outside the Phase 1 set.
+   files; `byteorder.BEUint64` as a link function; the read-only list
+   (`read_only`: `byteorder.BEUint64` and the package's own `reverseBits`);
+   scope sets for the functions outside the Phase 1 set.
 
    Trusted files changed: Prelude, Semantics, Value, Syntax, Analysis,
    Lower, each re-pinned in `TRUSTED_SHA256` with a history line. Program

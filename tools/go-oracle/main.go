@@ -72,6 +72,7 @@ import (
 	"go/token"
 	"math/big"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -324,7 +325,7 @@ func sigLine(e fragmentEntry) string {
 		fail("asts: %s: a signature with no pinned file", e.Name)
 	}
 	pfset, pf := parsePinned(e.SigFile)
-	pc := &converter{fset: pfset, fn: e.Name + " (pinned file)", consts: fileConsts(pf),
+	pc := &converter{fset: pfset, fn: e.Name + " (pinned file)", consts: pkgConsts(e.SigFile),
 		stripQual: e.StripQual, renames: e.Renames}
 	if e.StripQual != "" {
 		if len(e.StripNames) == 0 {
@@ -597,7 +598,7 @@ func declLines(e fragmentEntry) (string, string) {
 		// (`x [chunk]byte`) renders as its value, as the normalizer writes
 		// it (`const-len`).
 		pc := &converter{fset: pfset, fn: e.Name + " (" + path + ")", stripQual: e.StripQual,
-			consts: fileConsts(pf)}
+			consts: pkgConsts(path)}
 		if e.StripQual != "" {
 			if len(e.StripNames) == 0 {
 				fail("asts: %s: stripqual %q with no stripnames", e.Name, e.StripQual)
@@ -873,8 +874,7 @@ func astLine(e fragmentEntry) string {
 		}
 	}
 	if e.ConstsFile != "" {
-		_, pf := parsePinned(e.ConstsFile)
-		c.consts = fileConsts(pf)
+		c.consts = pkgConsts(e.ConstsFile)
 	}
 	return c.stmts(fn.Body.List)
 }
@@ -979,6 +979,39 @@ func fileConsts(f *ast.File) map[string]*big.Int {
 			if n, ok := new(big.Int).SetString(lit.Value, 0); ok {
 				out[vs.Names[0].Name] = n
 			}
+		}
+	}
+	return out
+}
+
+// pkgConsts collects, as fileConsts does, the constants of the pinned file
+// at path and of every other `.go` file of its directory that declares the
+// same package: a file names its package's constants (gcm_generic.go's
+// `[gcmBlockSize]byte` names gcm.go's), and the normalizer reads them so
+// too (`const-len` in tools/normalize-go.py). Two files that give one name
+// different values are refused.
+func pkgConsts(path string) map[string]*big.Int {
+	_, pf := parsePinned(path)
+	out := fileConsts(pf)
+	dir := filepath.Dir(path)
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		fail("asts: %v", err)
+	}
+	for _, ent := range ents {
+		q := filepath.Join(dir, ent.Name())
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".go") || q == filepath.Clean(path) {
+			continue
+		}
+		_, qf := parsePinned(q)
+		if qf.Name.Name != pf.Name.Name {
+			continue
+		}
+		for n, v := range fileConsts(qf) {
+			if w, ok := out[n]; ok && w.Cmp(v) != 0 {
+				fail("asts: %s and %s give the constant %s two values", path, q, n)
+			}
+			out[n] = v
 		}
 	}
 	return out

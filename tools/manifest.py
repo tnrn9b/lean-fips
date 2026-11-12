@@ -42,10 +42,14 @@ class Rewrite:
 class Rename:
     """A function's `rename` (`[[file.function.rename]]`): the name `to` it
     is written under, at its declaration and at each of its `calls` calls in
-    the package, and `why`. See RENAME_TAG in tools/normalize-go.py."""
+    the bodies of the package's manifest functions, and `why`.
+    `calls_unlisted` counts its calls in the bodies of the package's
+    functions the manifest does not list, which are left as they are
+    (default 0). See RENAME_TAG in tools/normalize-go.py."""
     to: str
     calls: int
     why: str
+    calls_unlisted: int = 0
 
 
 @dataclass(frozen=True)
@@ -99,6 +103,10 @@ class PinnedFile:
     # In the Phase 0 form (no `translate` list), the link functions whose
     # `<prefix>Ast` is not emitted: they are translated only whole.
     link_only: list[str] | None = None
+    # The functions of the `link_imports` packages that the link functions
+    # call and that lowering is told are read-only (`Go.Pkg.withReadOnly`),
+    # each by the name a body calls it with, `byteorder.BEUint64`.
+    read_only: list[str] | None = None
 
     def translates(self, fn: Function) -> bool:
         """Is `fn` one whose `<prefix>Ast` is emitted? With no `translate`
@@ -179,11 +187,16 @@ def _rewrite(table, where):
 
 
 def _rename(table, where):
-    _no_unknown_keys(table, {"to", "calls", "why"}, where, "[[file.function.rename]]")
+    _no_unknown_keys(table, {"to", "calls", "calls_unlisted", "why"}, where,
+                     "[[file.function.rename]]")
     calls = _get(table, "calls", int, where)
     if isinstance(calls, bool) or calls < 0:
         raise ManifestError("%s: key 'calls' must be a count" % where)
-    return Rename(to=_get(table, "to", str, where), calls=calls, why=_get(table, "why", str, where))
+    unlisted = _get(table, "calls_unlisted", int, where, required=False, default=0)
+    if isinstance(unlisted, bool) or unlisted < 0:
+        raise ManifestError("%s: key 'calls_unlisted' must be a count" % where)
+    return Rename(to=_get(table, "to", str, where), calls=calls, why=_get(table, "why", str, where),
+                  calls_unlisted=unlisted)
 
 
 def _function(table, where):
@@ -224,7 +237,7 @@ def _file(table, index):
         table,
         {"path", "sha256", "package", "out", "lean_module", "lean_namespace", "function",
          "translate", "std", "whole", "link", "link_name", "link_imports", "link_only",
-         "link_with", "link_set"},
+         "link_with", "link_set", "read_only"},
         where, "[[file]]",
     )
     functions = [
@@ -279,9 +292,19 @@ def _file(table, index):
     if link_with is not None:
         if not link:
             raise ManifestError("%s: link_with is for a file with link functions" % where)
-        if "link_name" in table or "link_imports" in table:
-            raise ManifestError("%s: link_with may not be combined with link_name or "
-                                "link_imports" % where)
+        if "link_name" in table:
+            raise ManifestError("%s: link_with may not be combined with link_name" % where)
+    link_imports = _string_list(table, "link_imports", where, required=False)
+    read_only = _string_list(table, "read_only", where, required=False)
+    for t in read_only or []:
+        pkg, _, name = t.partition(".")
+        if name and pkg in (link_imports or []) and name.isidentifier():
+            continue
+        if not name and t.isidentifier() and link:
+            continue  # a function of the package itself (checked by the normalizer)
+        raise ManifestError("%s: read_only names %r, which is neither `p.F` for a package p "
+                            "under link_imports nor the name of a function of the package"
+                            % (where, t))
     link_set = _get(table, "link_set", str, where, required=False)
     if link_set is not None:
         if link_with is None:
@@ -301,10 +324,11 @@ def _file(table, index):
         whole=whole,
         link=link,
         link_name=_get(table, "link_name", str, where, required=False),
-        link_imports=_string_list(table, "link_imports", where, required=False),
+        link_imports=link_imports,
         link_only=link_only,
         link_with=link_with,
         link_set=link_set,
+        read_only=read_only,
     )
 
 

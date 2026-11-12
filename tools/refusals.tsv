@@ -8,10 +8,9 @@ fips140/aes/ctr.go	-	NewCTR	call	callee or arity (want len(e), min(a, b) or T(e)
 fips140/aes/ctr.go	-	add128	define	one name and one value
 fips140/aes/gcm/cmac.go	-	NewCMAC	addrOf	address-of
 fips140/aes/gcm/ctrkdf.go	-	NewCounterKDF	addrOf	address-of
-fips140/aes/gcm/gcm.go	GCM	NonceSize	sel	selector .nonceSize
-fips140/aes/gcm/gcm.go	GCM	Overhead	sel	selector .tagSize
-fips140/aes/gcm/gcm_noasm.go	-	seal	exprStmt	expression statement
-fips140/aes/gcm/ghash.go	-	ghashAdd	composite	composite literal
+fips140/aes/gcm/gcm.go	GCM	Seal	exprStmt	expression statement
+fips140/aes/gcm/gcm.go	GCM	sealAfterIndicator	sel	selector .nonceSize
+fips140/aes/gcm/ghash.go	-	GHASH	exprStmt	expression statement
 fips140/alias/alias.go	-	InexactOverlap	binop	operator ||
 fips140/bigmod/nat.go	-	bigEndianUint	call	callee or arity (want len(e), min(a, b) or T(e))
 fips140/bigmod/nat.go	-	ctEq	define	one name and one value
