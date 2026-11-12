@@ -221,6 +221,8 @@ def plainPersonalizationStringIsPersonalizationStringSrc : String :=
 def plainPersonalizationStringIsPersonalizationStringSurface : List Go.Surface.SStmt := []
 
 set_option maxRecDepth 100000 in
+#guard (Go.lower plainPersonalizationStringIsPersonalizationStringSurface).isOk
+set_option maxRecDepth 100000 in
 /-- `plainPersonalizationString.isPersonalizationString`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and
     types are not modelled; see the module header). -/
@@ -241,6 +243,8 @@ def blockAlignedPersonalizationStringIsPersonalizationStringSrc : String :=
     is the empty list. -/
 def blockAlignedPersonalizationStringIsPersonalizationStringSurface : List Go.Surface.SStmt := []
 
+set_option maxRecDepth 100000 in
+#guard (Go.lower blockAlignedPersonalizationStringIsPersonalizationStringSurface).isOk
 set_option maxRecDepth 100000 in
 /-- `blockAlignedPersonalizationString.isPersonalizationString`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and

@@ -151,6 +151,8 @@ def digestBlockSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return blockSize"
 
 set_option maxRecDepth 100000 in
+#guard (Go.lower digestBlockSizeSurface).isOk
+set_option maxRecDepth 100000 in
 /-- `Digest.BlockSize`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and
     types are not modelled; see the module header). -/

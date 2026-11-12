@@ -97,6 +97,8 @@ def notSurface : List Go.Surface.SStmt :=
   fromExternal go "return 1 ^ c"
 
 set_option maxRecDepth 100000 in
+#guard (Go.lower notSurface).isOk
+set_option maxRecDepth 100000 in
 /-- `not`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and
     types are not modelled; see the module header). -/
@@ -250,6 +252,8 @@ set_option maxRecDepth 100000 in
 def minusInverseModWSurface : List Go.Surface.SStmt :=
   fromExternal go "y := x;\nfor i := 0; i < 5; i++ {\n    y = y * (2 - x*y)\n};\nreturn -y"
 
+set_option maxRecDepth 100000 in
+#guard (Go.lower minusInverseModWSurface).isOk
 set_option maxRecDepth 100000 in
 /-- `minusInverseModW`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and

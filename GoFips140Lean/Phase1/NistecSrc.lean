@@ -1612,6 +1612,8 @@ def nistecP224LinkTypes : List Go.Surface.STypeDecl :=
   Go.Phase1.NistecFiat.Src.nistecFiatTypes ++ nistecTypes
 
 set_option maxRecDepth 100000 in
+#guard (Go.typeTable nistecP224LinkTypes).isOk
+set_option maxRecDepth 100000 in
 /-- The link section's type table, from `nistecP224LinkTypes`. -/
 def nistecP224LinkTypeTable : Go.TypeTable :=
   Go.typeTabled nistecP224LinkTypes (by decide)
@@ -1635,6 +1637,8 @@ def nistecP224LinkSigs : List Go.Surface.SSig :=
   , Go.Phase1.NistecFiat.Src.p224ElementSelectSig ]
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable nistecP224LinkTypeTable nistecP224LinkSigs).isOk
+set_option maxRecDepth 100000 in
 /-- The link section's signature table. -/
 def nistecP224LinkSigTable : Go.SigTable :=
   Go.sigTabled nistecP224LinkTypeTable nistecP224LinkSigs (by decide)
@@ -1656,6 +1660,8 @@ def nistecP224Link_p224BBytes : List UInt8 :=
   [0xb4, 0x5, 0xa, 0x85, 0xc, 0x4, 0xb3, 0xab, 0xf5, 0x41, 0x32, 0x56, 0x50, 0x44, 0xb0, 0xb7, 0xd7, 0xbf, 0xd8, 0xba, 0x27, 0xb, 0x39, 0x43, 0x23, 0x55, 0xff, 0xb4]
 
 set_option maxRecDepth 100000 in
+#guard (Go.pkgOf nistecP224LinkTypeTable nistecP224LinkSigs []).isOk
+set_option maxRecDepth 100000 in
 /-- The package of the link functions. -/
 def nistecP224LinkPkg : Go.Pkg :=
   { ((Go.pkgOfd nistecP224LinkTypeTable nistecP224LinkSigs [] (by decide)).withTypes
@@ -1674,12 +1680,16 @@ def nistecP224LinkPkg : Go.Pkg :=
     !Go.Lower.isTypeName nistecP224LinkTypeTable n && (nistecP224LinkPkg.consts.lookup n).isNone
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable newP224PointSig newP224PointSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `NewP224Point` (p224.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def newP224PointFn : Go.GoFunc :=
   Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable newP224PointSig newP224PointSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PointSetSig p224PointSetSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Point.Set` (p224.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
@@ -1688,12 +1698,16 @@ def p224PointSetFn : Go.GoFunc :=
   Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PointSetSig p224PointSetSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224BSig p224BSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224B` (p224.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def p224BFn : Go.GoFunc :=
   Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224BSig p224BSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PolynomialSig p224PolynomialSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224Polynomial` (p224.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
@@ -1702,6 +1716,8 @@ def p224PolynomialFn : Go.GoFunc :=
   Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PolynomialSig p224PolynomialSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PointAddSig p224PointAddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Point.Add` (p224.go), translated whole by `Go.lowerProgFn` for linking: 47 statements
     in the source body. -/
@@ -1709,12 +1725,16 @@ def p224PointAddFn : Go.GoFunc :=
   Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PointAddSig p224PointAddSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PointDoubleSig p224PointDoubleSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Point.Double` (p224.go), translated whole by `Go.lowerProgFn` for linking: 38 statements
     in the source body. -/
 def p224PointDoubleFn : Go.GoFunc :=
   Go.loweredProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PointDoubleSig p224PointDoubleSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP224LinkPkg nistecP224LinkTypeTable nistecP224LinkSigTable p224PointSelectSig p224PointSelectSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Point.Select` (p224.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
@@ -1729,6 +1749,8 @@ def p224PointSelectFn : Go.GoFunc :=
 def nistecP256LinkTypes : List Go.Surface.STypeDecl :=
   Go.Phase1.NistecFiat.Src.nistecFiatTypes ++ nistecTypes
 
+set_option maxRecDepth 100000 in
+#guard (Go.typeTable nistecP256LinkTypes).isOk
 set_option maxRecDepth 100000 in
 /-- The link section's type table, from `nistecP256LinkTypes`. -/
 def nistecP256LinkTypeTable : Go.TypeTable :=
@@ -1760,6 +1782,8 @@ def nistecP256LinkSigs : List Go.Surface.SSig :=
   , Go.Phase1.NistecFiat.Src.p256ElementSelectSig ]
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable nistecP256LinkTypeTable nistecP256LinkSigs).isOk
+set_option maxRecDepth 100000 in
 /-- The link section's signature table. -/
 def nistecP256LinkSigTable : Go.SigTable :=
   Go.sigTabled nistecP256LinkTypeTable nistecP256LinkSigs (by decide)
@@ -1781,6 +1805,8 @@ def nistecP256Link_p256BBytes : List UInt8 :=
   [0x5a, 0xc6, 0x35, 0xd8, 0xaa, 0x3a, 0x93, 0xe7, 0xb3, 0xeb, 0xbd, 0x55, 0x76, 0x98, 0x86, 0xbc, 0x65, 0x1d, 0x6, 0xb0, 0xcc, 0x53, 0xb0, 0xf6, 0x3b, 0xce, 0x3c, 0x3e, 0x27, 0xd2, 0x60, 0x4b]
 
 set_option maxRecDepth 100000 in
+#guard (Go.pkgOf nistecP256LinkTypeTable nistecP256LinkSigs []).isOk
+set_option maxRecDepth 100000 in
 /-- The package of the link functions. -/
 def nistecP256LinkPkg : Go.Pkg :=
   { ((Go.pkgOfd nistecP256LinkTypeTable nistecP256LinkSigs [] (by decide)).withTypes
@@ -1799,12 +1825,16 @@ def nistecP256LinkPkg : Go.Pkg :=
     !Go.Lower.isTypeName nistecP256LinkTypeTable n && (nistecP256LinkPkg.consts.lookup n).isNone
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable newP256PointSig newP256PointSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `NewP256Point` (p256.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
     in the source body. -/
 def newP256PointFn : Go.GoFunc :=
   Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable newP256PointSig newP256PointSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointSetSig p256PointSetSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Point.Set` (p256.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
@@ -1813,12 +1843,16 @@ def p256PointSetFn : Go.GoFunc :=
   Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointSetSig p256PointSetSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256BSig p256BSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256B` (p256.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def p256BFn : Go.GoFunc :=
   Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256BSig p256BSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PolynomialSig p256PolynomialSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256Polynomial` (p256.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
@@ -1827,12 +1861,16 @@ def p256PolynomialFn : Go.GoFunc :=
   Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PolynomialSig p256PolynomialSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointAddSig p256PointAddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Point.Add` (p256.go), translated whole by `Go.lowerProgFn` for linking: 47 statements
     in the source body. -/
 def p256PointAddFn : Go.GoFunc :=
   Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointAddSig p256PointAddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointDoubleSig p256PointDoubleSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Point.Double` (p256.go), translated whole by `Go.lowerProgFn` for linking: 38 statements
@@ -1841,12 +1879,16 @@ def p256PointDoubleFn : Go.GoFunc :=
   Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointDoubleSig p256PointDoubleSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256AffinePointProjectiveSig p256AffinePointProjectiveSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256AffinePoint.Projective` (p256.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
     in the source body. -/
 def p256AffinePointProjectiveFn : Go.GoFunc :=
   Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256AffinePointProjectiveSig p256AffinePointProjectiveSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointAddAffineSig p256PointAddAffineSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Point.AddAffine` (p256.go), translated whole by `Go.lowerProgFn` for linking: 40 statements
@@ -1855,12 +1897,16 @@ def p256PointAddAffineFn : Go.GoFunc :=
   Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointAddAffineSig p256PointAddAffineSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointSelectSig p256PointSelectSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Point.Select` (p256.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
     in the source body. -/
 def p256PointSelectFn : Go.GoFunc :=
   Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointSelectSig p256PointSelectSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointNegateSig p256PointNegateSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Point.Negate` (p256.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
@@ -1869,6 +1915,8 @@ def p256PointNegateFn : Go.GoFunc :=
   Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256PointNegateSig p256PointNegateSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256AffinePointNegateSig p256AffinePointNegateSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256AffinePoint.Negate` (p256.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
     in the source body. -/
@@ -1876,12 +1924,16 @@ def p256AffinePointNegateFn : Go.GoFunc :=
   Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256AffinePointNegateSig p256AffinePointNegateSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256SqrtSig p256SqrtSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256Sqrt` (p256.go), translated whole by `Go.lowerProgFn` for linking: 21 statements
     in the source body. -/
 def p256SqrtFn : Go.GoFunc :=
   Go.loweredProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable p256SqrtSig p256SqrtSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP256LinkPkg nistecP256LinkTypeTable nistecP256LinkSigTable nistecP256SquareSig nistecP256SquareSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256Square` (p256.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
@@ -1896,6 +1948,8 @@ def nistecP256SquareFn : Go.GoFunc :=
 def nistecP384LinkTypes : List Go.Surface.STypeDecl :=
   Go.Phase1.NistecFiat.Src.nistecFiatTypes ++ nistecTypes
 
+set_option maxRecDepth 100000 in
+#guard (Go.typeTable nistecP384LinkTypes).isOk
 set_option maxRecDepth 100000 in
 /-- The link section's type table, from `nistecP384LinkTypes`. -/
 def nistecP384LinkTypeTable : Go.TypeTable :=
@@ -1923,6 +1977,8 @@ def nistecP384LinkSigs : List Go.Surface.SSig :=
   , Go.Phase1.NistecFiat.Src.p384ElementSelectSig ]
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable nistecP384LinkTypeTable nistecP384LinkSigs).isOk
+set_option maxRecDepth 100000 in
 /-- The link section's signature table. -/
 def nistecP384LinkSigTable : Go.SigTable :=
   Go.sigTabled nistecP384LinkTypeTable nistecP384LinkSigs (by decide)
@@ -1944,6 +2000,8 @@ def nistecP384Link_p384BBytes : List UInt8 :=
   [0xb3, 0x31, 0x2f, 0xa7, 0xe2, 0x3e, 0xe7, 0xe4, 0x98, 0x8e, 0x5, 0x6b, 0xe3, 0xf8, 0x2d, 0x19, 0x18, 0x1d, 0x9c, 0x6e, 0xfe, 0x81, 0x41, 0x12, 0x3, 0x14, 0x8, 0x8f, 0x50, 0x13, 0x87, 0x5a, 0xc6, 0x56, 0x39, 0x8d, 0x8a, 0x2e, 0xd1, 0x9d, 0x2a, 0x85, 0xc8, 0xed, 0xd3, 0xec, 0x2a, 0xef]
 
 set_option maxRecDepth 100000 in
+#guard (Go.pkgOf nistecP384LinkTypeTable nistecP384LinkSigs []).isOk
+set_option maxRecDepth 100000 in
 /-- The package of the link functions. -/
 def nistecP384LinkPkg : Go.Pkg :=
   { ((Go.pkgOfd nistecP384LinkTypeTable nistecP384LinkSigs [] (by decide)).withTypes
@@ -1962,12 +2020,16 @@ def nistecP384LinkPkg : Go.Pkg :=
     !Go.Lower.isTypeName nistecP384LinkTypeTable n && (nistecP384LinkPkg.consts.lookup n).isNone
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable newP384PointSig newP384PointSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `NewP384Point` (p384.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def newP384PointFn : Go.GoFunc :=
   Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable newP384PointSig newP384PointSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PointSetSig p384PointSetSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Point.Set` (p384.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
@@ -1976,12 +2038,16 @@ def p384PointSetFn : Go.GoFunc :=
   Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PointSetSig p384PointSetSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384BSig p384BSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384B` (p384.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def p384BFn : Go.GoFunc :=
   Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384BSig p384BSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PolynomialSig p384PolynomialSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384Polynomial` (p384.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
@@ -1990,12 +2056,16 @@ def p384PolynomialFn : Go.GoFunc :=
   Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PolynomialSig p384PolynomialSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PointAddSig p384PointAddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Point.Add` (p384.go), translated whole by `Go.lowerProgFn` for linking: 47 statements
     in the source body. -/
 def p384PointAddFn : Go.GoFunc :=
   Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PointAddSig p384PointAddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PointDoubleSig p384PointDoubleSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Point.Double` (p384.go), translated whole by `Go.lowerProgFn` for linking: 38 statements
@@ -2004,6 +2074,8 @@ def p384PointDoubleFn : Go.GoFunc :=
   Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PointDoubleSig p384PointDoubleSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PointSelectSig p384PointSelectSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Point.Select` (p384.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
     in the source body. -/
@@ -2011,12 +2083,16 @@ def p384PointSelectFn : Go.GoFunc :=
   Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384PointSelectSig p384PointSelectSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384SqrtSig p384SqrtSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384Sqrt` (p384.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
     in the source body. -/
 def p384SqrtFn : Go.GoFunc :=
   Go.loweredProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384SqrtSig p384SqrtSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP384LinkPkg nistecP384LinkTypeTable nistecP384LinkSigTable p384SqrtCandidateSig p384SqrtCandidateSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384SqrtCandidate` (p384.go), translated whole by `Go.lowerProgFn` for linking: 37 statements
@@ -2031,6 +2107,8 @@ def p384SqrtCandidateFn : Go.GoFunc :=
 def nistecP521LinkTypes : List Go.Surface.STypeDecl :=
   Go.Phase1.NistecFiat.Src.nistecFiatTypes ++ nistecTypes
 
+set_option maxRecDepth 100000 in
+#guard (Go.typeTable nistecP521LinkTypes).isOk
 set_option maxRecDepth 100000 in
 /-- The link section's type table, from `nistecP521LinkTypes`. -/
 def nistecP521LinkTypeTable : Go.TypeTable :=
@@ -2058,6 +2136,8 @@ def nistecP521LinkSigs : List Go.Surface.SSig :=
   , Go.Phase1.NistecFiat.Src.p521ElementSelectSig ]
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable nistecP521LinkTypeTable nistecP521LinkSigs).isOk
+set_option maxRecDepth 100000 in
 /-- The link section's signature table. -/
 def nistecP521LinkSigTable : Go.SigTable :=
   Go.sigTabled nistecP521LinkTypeTable nistecP521LinkSigs (by decide)
@@ -2079,6 +2159,8 @@ def nistecP521Link_p521BBytes : List UInt8 :=
   [0x0, 0x51, 0x95, 0x3e, 0xb9, 0x61, 0x8e, 0x1c, 0x9a, 0x1f, 0x92, 0x9a, 0x21, 0xa0, 0xb6, 0x85, 0x40, 0xee, 0xa2, 0xda, 0x72, 0x5b, 0x99, 0xb3, 0x15, 0xf3, 0xb8, 0xb4, 0x89, 0x91, 0x8e, 0xf1, 0x9, 0xe1, 0x56, 0x19, 0x39, 0x51, 0xec, 0x7e, 0x93, 0x7b, 0x16, 0x52, 0xc0, 0xbd, 0x3b, 0xb1, 0xbf, 0x7, 0x35, 0x73, 0xdf, 0x88, 0x3d, 0x2c, 0x34, 0xf1, 0xef, 0x45, 0x1f, 0xd4, 0x6b, 0x50, 0x3f, 0x0]
 
 set_option maxRecDepth 100000 in
+#guard (Go.pkgOf nistecP521LinkTypeTable nistecP521LinkSigs []).isOk
+set_option maxRecDepth 100000 in
 /-- The package of the link functions. -/
 def nistecP521LinkPkg : Go.Pkg :=
   { ((Go.pkgOfd nistecP521LinkTypeTable nistecP521LinkSigs [] (by decide)).withTypes
@@ -2097,12 +2179,16 @@ def nistecP521LinkPkg : Go.Pkg :=
     !Go.Lower.isTypeName nistecP521LinkTypeTable n && (nistecP521LinkPkg.consts.lookup n).isNone
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable newP521PointSig newP521PointSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `NewP521Point` (p521.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def newP521PointFn : Go.GoFunc :=
   Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable newP521PointSig newP521PointSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PointSetSig p521PointSetSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Point.Set` (p521.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
@@ -2111,12 +2197,16 @@ def p521PointSetFn : Go.GoFunc :=
   Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PointSetSig p521PointSetSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521BSig p521BSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p521B` (p521.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def p521BFn : Go.GoFunc :=
   Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521BSig p521BSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PolynomialSig p521PolynomialSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p521Polynomial` (p521.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
@@ -2125,12 +2215,16 @@ def p521PolynomialFn : Go.GoFunc :=
   Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PolynomialSig p521PolynomialSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PointAddSig p521PointAddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Point.Add` (p521.go), translated whole by `Go.lowerProgFn` for linking: 47 statements
     in the source body. -/
 def p521PointAddFn : Go.GoFunc :=
   Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PointAddSig p521PointAddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PointDoubleSig p521PointDoubleSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Point.Double` (p521.go), translated whole by `Go.lowerProgFn` for linking: 38 statements
@@ -2139,6 +2233,8 @@ def p521PointDoubleFn : Go.GoFunc :=
   Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PointDoubleSig p521PointDoubleSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PointSelectSig p521PointSelectSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Point.Select` (p521.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
     in the source body. -/
@@ -2146,12 +2242,16 @@ def p521PointSelectFn : Go.GoFunc :=
   Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521PointSelectSig p521PointSelectSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521SqrtSig p521SqrtSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p521Sqrt` (p521.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
     in the source body. -/
 def p521SqrtFn : Go.GoFunc :=
   Go.loweredProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521SqrtSig p521SqrtSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecP521LinkPkg nistecP521LinkTypeTable nistecP521LinkSigTable p521SqrtCandidateSig p521SqrtCandidateSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p521SqrtCandidate` (p521.go), translated whole by `Go.lowerProgFn` for linking: 2 statements

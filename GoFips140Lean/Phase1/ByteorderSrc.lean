@@ -219,6 +219,13 @@ def byteorderBEUint64Sig : Go.Surface.SSig :=
 def internalByteorderLinkTypeTable : Go.TypeTable := []
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable internalByteorderLinkTypeTable
+    [ byteorderLEPutUint64Sig
+    , byteorderBEPutUint64Sig
+    , byteorderBEUint32Sig
+    , byteorderBEPutUint32Sig
+    , byteorderBEUint64Sig ]).isOk
+set_option maxRecDepth 100000 in
 /-- The link functions' signature table, with the whole functions they call. -/
 def internalByteorderLinkSigTable : Go.SigTable :=
   Go.sigTabled internalByteorderLinkTypeTable
@@ -238,6 +245,14 @@ def internalByteorderLinkDeclsSrc : String :=
 def internalByteorderLinkDecls : List Go.Surface.SStmt := []
 
 set_option maxRecDepth 100000 in
+#guard (Go.pkgOf internalByteorderLinkTypeTable
+    [ byteorderLEPutUint64Sig
+    , byteorderBEPutUint64Sig
+    , byteorderBEUint32Sig
+    , byteorderBEPutUint32Sig
+    , byteorderBEUint64Sig ]
+    internalByteorderLinkDecls).isOk
+set_option maxRecDepth 100000 in
 /-- The package of the link functions. -/
 def internalByteorderLinkPkg : Go.Pkg :=
   (Go.pkgOfd internalByteorderLinkTypeTable
@@ -252,12 +267,16 @@ def internalByteorderLinkPkg : Go.Pkg :=
 def internalByteorderLinkGlobals : List (String × Go.GoExpr) := internalByteorderLinkPkg.inits
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn internalByteorderLinkPkg internalByteorderLinkTypeTable internalByteorderLinkSigTable byteorderLEPutUint64Sig byteorderLEPutUint64Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `LEPutUint64` (byteorder.go), translated whole by `Go.lowerProgFn` for linking: 9 statements
     in the source body. -/
 def byteorderLEPutUint64Fn : Go.GoFunc :=
   Go.loweredProgFn internalByteorderLinkPkg internalByteorderLinkTypeTable internalByteorderLinkSigTable byteorderLEPutUint64Sig byteorderLEPutUint64Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn internalByteorderLinkPkg internalByteorderLinkTypeTable internalByteorderLinkSigTable byteorderBEPutUint64Sig byteorderBEPutUint64Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `BEPutUint64` (byteorder.go), translated whole by `Go.lowerProgFn` for linking: 9 statements
@@ -266,6 +285,8 @@ def byteorderBEPutUint64Fn : Go.GoFunc :=
   Go.loweredProgFn internalByteorderLinkPkg internalByteorderLinkTypeTable internalByteorderLinkSigTable byteorderBEPutUint64Sig byteorderBEPutUint64Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn internalByteorderLinkPkg internalByteorderLinkTypeTable internalByteorderLinkSigTable byteorderBEUint32Sig byteorderBEUint32Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `BEUint32` (byteorder.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
     in the source body. -/
@@ -273,12 +294,16 @@ def byteorderBEUint32Fn : Go.GoFunc :=
   Go.loweredProgFn internalByteorderLinkPkg internalByteorderLinkTypeTable internalByteorderLinkSigTable byteorderBEUint32Sig byteorderBEUint32Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn internalByteorderLinkPkg internalByteorderLinkTypeTable internalByteorderLinkSigTable byteorderBEPutUint32Sig byteorderBEPutUint32Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `BEPutUint32` (byteorder.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
     in the source body. -/
 def byteorderBEPutUint32Fn : Go.GoFunc :=
   Go.loweredProgFn internalByteorderLinkPkg internalByteorderLinkTypeTable internalByteorderLinkSigTable byteorderBEPutUint32Sig byteorderBEPutUint32Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn internalByteorderLinkPkg internalByteorderLinkTypeTable internalByteorderLinkSigTable byteorderBEUint64Sig byteorderBEUint64Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `BEUint64` (byteorder.go), translated whole by `Go.lowerProgFn` for linking: 2 statements

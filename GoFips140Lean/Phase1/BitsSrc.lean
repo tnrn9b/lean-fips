@@ -183,6 +183,11 @@ def bitsRotateLeft64Sig : Go.Surface.SSig :=
 def mathBitsTypeTable : Go.TypeTable := []
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable mathBitsTypeTable
+    [ bitsAdd64Sig
+    , bitsSub64Sig
+    , bitsMul64Sig ]).isOk
+set_option maxRecDepth 100000 in
 /-- The whole functions' signature table: each keyed as `Go.Program` keys it, with its
     parameter types, the receiver first. -/
 def mathBitsSigTable : Go.SigTable :=
@@ -193,6 +198,8 @@ def mathBitsSigTable : Go.SigTable :=
     (by decide)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn mathBitsTypeTable mathBitsSigTable bitsAdd64Sig bitsAdd64Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Add64` (bits.go), translated whole: 3 statements in the source body and
     5 in the lowered body, which declares the 2 named results first. -/
@@ -200,12 +207,16 @@ def bitsAdd64Fn : Go.GoFunc :=
   Go.loweredFn mathBitsTypeTable mathBitsSigTable bitsAdd64Sig bitsAdd64Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn mathBitsTypeTable mathBitsSigTable bitsSub64Sig bitsSub64Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Sub64` (bits.go), translated whole: 3 statements in the source body and
     5 in the lowered body, which declares the 2 named results first. -/
 def bitsSub64Fn : Go.GoFunc :=
   Go.loweredFn mathBitsTypeTable mathBitsSigTable bitsSub64Sig bitsSub64Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn mathBitsTypeTable mathBitsSigTable bitsMul64Sig bitsMul64Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Mul64` (bits.go), translated whole: 13 statements in the source body and
@@ -241,6 +252,9 @@ def bitsMul64Fn : Go.GoFunc :=
 def mathBitsLinkTypeTable : Go.TypeTable := []
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable mathBitsLinkTypeTable
+    [ bitsRotateLeft64Sig ]).isOk
+set_option maxRecDepth 100000 in
 /-- The link functions' signature table, with the whole functions they call. -/
 def mathBitsLinkSigTable : Go.SigTable :=
   Go.sigTabled mathBitsLinkTypeTable
@@ -256,6 +270,10 @@ def mathBitsLinkDeclsSrc : String :=
 def mathBitsLinkDecls : List Go.Surface.SStmt := []
 
 set_option maxRecDepth 100000 in
+#guard (Go.pkgOf mathBitsLinkTypeTable
+    [ bitsRotateLeft64Sig ]
+    mathBitsLinkDecls).isOk
+set_option maxRecDepth 100000 in
 /-- The package of the link functions. -/
 def mathBitsLinkPkg : Go.Pkg :=
   (Go.pkgOfd mathBitsLinkTypeTable
@@ -265,6 +283,8 @@ def mathBitsLinkPkg : Go.Pkg :=
 /-- The package variables with their initialisers, in declaration order. -/
 def mathBitsLinkGlobals : List (String × Go.GoExpr) := mathBitsLinkPkg.inits
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn mathBitsLinkPkg mathBitsLinkTypeTable mathBitsLinkSigTable bitsRotateLeft64Sig bitsRotateLeft64Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `RotateLeft64` (bits.go), translated whole by `Go.lowerProgFn` for linking: 3 statements

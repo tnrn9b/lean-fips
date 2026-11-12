@@ -2476,10 +2476,78 @@ def nistecFiatTypes : List Go.Surface.STypeDecl :=
 -/
 
 set_option maxRecDepth 100000 in
+#guard (Go.typeTable nistecFiatTypes).isOk
+set_option maxRecDepth 100000 in
 /-- The package's type table: each declared type name with the type it denotes. -/
 def nistecFiatTypeTable : Go.TypeTable :=
   Go.typeTabled nistecFiatTypes (by decide)
 
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable nistecFiatTypeTable
+    [ p224ElementAddSig
+    , p224ElementSubSig
+    , p224ElementMulSig
+    , p224ElementSquareSig
+    , p224ElementSelectSig
+    , p224CmovznzU64Sig
+    , p224MulSig
+    , p224SquareSig
+    , p224AddSig
+    , p224SubSig
+    , p224SetOneSig
+    , p224FromMontgomerySig
+    , p224ToMontgomerySig
+    , p224SelectznzSig
+    , p224ToBytesSig
+    , p224FromBytesSig
+    , p256ElementAddSig
+    , p256ElementSubSig
+    , p256ElementMulSig
+    , p256ElementSquareSig
+    , p256ElementSelectSig
+    , p256CmovznzU64Sig
+    , p256MulSig
+    , p256SquareSig
+    , p256AddSig
+    , p256SubSig
+    , p256SetOneSig
+    , p256FromMontgomerySig
+    , p256ToMontgomerySig
+    , p256SelectznzSig
+    , p256ToBytesSig
+    , p256FromBytesSig
+    , p384ElementAddSig
+    , p384ElementSubSig
+    , p384ElementMulSig
+    , p384ElementSquareSig
+    , p384ElementSelectSig
+    , p384CmovznzU64Sig
+    , p384MulSig
+    , p384SquareSig
+    , p384AddSig
+    , p384SubSig
+    , p384SetOneSig
+    , p384FromMontgomerySig
+    , p384ToMontgomerySig
+    , p384SelectznzSig
+    , p384ToBytesSig
+    , p384FromBytesSig
+    , p521ElementAddSig
+    , p521ElementSubSig
+    , p521ElementMulSig
+    , p521ElementSquareSig
+    , p521ElementSelectSig
+    , p521CmovznzU64Sig
+    , p521MulSig
+    , p521SquareSig
+    , p521AddSig
+    , p521SubSig
+    , p521SetOneSig
+    , p521FromMontgomerySig
+    , p521ToMontgomerySig
+    , p521SelectznzSig
+    , p521ToBytesSig
+    , p521FromBytesSig ]).isOk
 set_option maxRecDepth 100000 in
 /-- The whole functions' signature table: each keyed as `Go.Program` keys it, with its
     parameter types, the receiver first. -/
@@ -2552,11 +2620,15 @@ def nistecFiatSigTable : Go.SigTable :=
     (by decide)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224ElementAddSig p224ElementAddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Element.Add` (p224.go), translated whole: 2 statements. -/
 def p224ElementAddFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224ElementAddSig p224ElementAddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224ElementSubSig p224ElementSubSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Element.Sub` (p224.go), translated whole: 2 statements. -/
@@ -2564,11 +2636,15 @@ def p224ElementSubFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224ElementSubSig p224ElementSubSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224ElementMulSig p224ElementMulSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Element.Mul` (p224.go), translated whole: 2 statements. -/
 def p224ElementMulFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224ElementMulSig p224ElementMulSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224ElementSquareSig p224ElementSquareSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Element.Square` (p224.go), translated whole: 2 statements. -/
@@ -2576,11 +2652,15 @@ def p224ElementSquareFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224ElementSquareSig p224ElementSquareSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224ElementSelectSig p224ElementSelectSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Element.Select` (p224.go), translated whole: 2 statements. -/
 def p224ElementSelectFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224ElementSelectSig p224ElementSelectSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224CmovznzU64Sig p224CmovznzU64Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224CmovznzU64` (p224_fiat64.go), translated whole: 3 statements. -/
@@ -2588,11 +2668,15 @@ def p224CmovznzU64Fn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224CmovznzU64Sig p224CmovznzU64Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224MulSig p224MulSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224Mul` (p224_fiat64.go), translated whole: 294 statements. -/
 def p224MulFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224MulSig p224MulSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224SquareSig p224SquareSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224Square` (p224_fiat64.go), translated whole: 294 statements. -/
@@ -2600,11 +2684,15 @@ def p224SquareFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224SquareSig p224SquareSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224AddSig p224AddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224Add` (p224_fiat64.go), translated whole: 38 statements. -/
 def p224AddFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224AddSig p224AddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224SubSig p224SubSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224Sub` (p224_fiat64.go), translated whole: 29 statements. -/
@@ -2612,11 +2700,15 @@ def p224SubFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224SubSig p224SubSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224SetOneSig p224SetOneSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224SetOne` (p224_fiat64.go), translated whole: 4 statements. -/
 def p224SetOneFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224SetOneSig p224SetOneSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224FromMontgomerySig p224FromMontgomerySurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224FromMontgomery` (p224_fiat64.go), translated whole: 167 statements. -/
@@ -2624,11 +2716,15 @@ def p224FromMontgomeryFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224FromMontgomerySig p224FromMontgomerySurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224ToMontgomerySig p224ToMontgomerySurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224ToMontgomery` (p224_fiat64.go), translated whole: 263 statements. -/
 def p224ToMontgomeryFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224ToMontgomerySig p224ToMontgomerySurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224SelectznzSig p224SelectznzSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224Selectznz` (p224_fiat64.go), translated whole: 12 statements. -/
@@ -2636,11 +2732,15 @@ def p224SelectznzFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224SelectznzSig p224SelectznzSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224ToBytesSig p224ToBytesSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224ToBytes` (p224_fiat64.go), translated whole: 80 statements. -/
 def p224ToBytesFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224ToBytesSig p224ToBytesSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p224FromBytesSig p224FromBytesSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224FromBytes` (p224_fiat64.go), translated whole: 56 statements. -/
@@ -2648,11 +2748,15 @@ def p224FromBytesFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p224FromBytesSig p224FromBytesSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256ElementAddSig p256ElementAddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Element.Add` (p256.go), translated whole: 2 statements. -/
 def p256ElementAddFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256ElementAddSig p256ElementAddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256ElementSubSig p256ElementSubSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Element.Sub` (p256.go), translated whole: 2 statements. -/
@@ -2660,11 +2764,15 @@ def p256ElementSubFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256ElementSubSig p256ElementSubSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256ElementMulSig p256ElementMulSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Element.Mul` (p256.go), translated whole: 2 statements. -/
 def p256ElementMulFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256ElementMulSig p256ElementMulSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256ElementSquareSig p256ElementSquareSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Element.Square` (p256.go), translated whole: 2 statements. -/
@@ -2672,11 +2780,15 @@ def p256ElementSquareFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256ElementSquareSig p256ElementSquareSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256ElementSelectSig p256ElementSelectSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Element.Select` (p256.go), translated whole: 2 statements. -/
 def p256ElementSelectFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256ElementSelectSig p256ElementSelectSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256CmovznzU64Sig p256CmovznzU64Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256CmovznzU64` (p256_fiat64.go), translated whole: 3 statements. -/
@@ -2684,11 +2796,15 @@ def p256CmovznzU64Fn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256CmovznzU64Sig p256CmovznzU64Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256MulSig p256MulSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256Mul` (p256_fiat64.go), translated whole: 274 statements. -/
 def p256MulFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256MulSig p256MulSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256SquareSig p256SquareSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256Square` (p256_fiat64.go), translated whole: 274 statements. -/
@@ -2696,11 +2812,15 @@ def p256SquareFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256SquareSig p256SquareSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256AddSig p256AddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256Add` (p256_fiat64.go), translated whole: 38 statements. -/
 def p256AddFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256AddSig p256AddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256SubSig p256SubSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256Sub` (p256_fiat64.go), translated whole: 29 statements. -/
@@ -2708,11 +2828,15 @@ def p256SubFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256SubSig p256SubSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256SetOneSig p256SetOneSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256SetOne` (p256_fiat64.go), translated whole: 4 statements. -/
 def p256SetOneFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256SetOneSig p256SetOneSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256FromMontgomerySig p256FromMontgomerySurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256FromMontgomery` (p256_fiat64.go), translated whole: 135 statements. -/
@@ -2720,11 +2844,15 @@ def p256FromMontgomeryFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256FromMontgomerySig p256FromMontgomerySurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256ToMontgomerySig p256ToMontgomerySurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256ToMontgomery` (p256_fiat64.go), translated whole: 254 statements. -/
 def p256ToMontgomeryFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256ToMontgomerySig p256ToMontgomerySurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256SelectznzSig p256SelectznzSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256Selectznz` (p256_fiat64.go), translated whole: 12 statements. -/
@@ -2732,11 +2860,15 @@ def p256SelectznzFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256SelectznzSig p256SelectznzSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256ToBytesSig p256ToBytesSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256ToBytes` (p256_fiat64.go), translated whole: 92 statements. -/
 def p256ToBytesFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256ToBytesSig p256ToBytesSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p256FromBytesSig p256FromBytesSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256FromBytes` (p256_fiat64.go), translated whole: 64 statements. -/
@@ -2744,11 +2876,15 @@ def p256FromBytesFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p256FromBytesSig p256FromBytesSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384ElementAddSig p384ElementAddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Element.Add` (p384.go), translated whole: 2 statements. -/
 def p384ElementAddFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384ElementAddSig p384ElementAddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384ElementSubSig p384ElementSubSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Element.Sub` (p384.go), translated whole: 2 statements. -/
@@ -2756,11 +2892,15 @@ def p384ElementSubFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384ElementSubSig p384ElementSubSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384ElementMulSig p384ElementMulSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Element.Mul` (p384.go), translated whole: 2 statements. -/
 def p384ElementMulFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384ElementMulSig p384ElementMulSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384ElementSquareSig p384ElementSquareSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Element.Square` (p384.go), translated whole: 2 statements. -/
@@ -2768,11 +2908,15 @@ def p384ElementSquareFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384ElementSquareSig p384ElementSquareSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384ElementSelectSig p384ElementSelectSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Element.Select` (p384.go), translated whole: 2 statements. -/
 def p384ElementSelectFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384ElementSelectSig p384ElementSelectSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384CmovznzU64Sig p384CmovznzU64Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384CmovznzU64` (p384_fiat64.go), translated whole: 3 statements. -/
@@ -2780,11 +2924,15 @@ def p384CmovznzU64Fn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384CmovznzU64Sig p384CmovznzU64Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384MulSig p384MulSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384Mul` (p384_fiat64.go), translated whole: 694 statements. -/
 def p384MulFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384MulSig p384MulSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384SquareSig p384SquareSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384Square` (p384_fiat64.go), translated whole: 694 statements. -/
@@ -2792,11 +2940,15 @@ def p384SquareFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384SquareSig p384SquareSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384AddSig p384AddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384Add` (p384_fiat64.go), translated whole: 56 statements. -/
 def p384AddFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384AddSig p384AddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384SubSig p384SubSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384Sub` (p384_fiat64.go), translated whole: 43 statements. -/
@@ -2804,11 +2956,15 @@ def p384SubFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384SubSig p384SubSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384SetOneSig p384SetOneSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384SetOne` (p384_fiat64.go), translated whole: 6 statements. -/
 def p384SetOneFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384SetOneSig p384SetOneSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384FromMontgomerySig p384FromMontgomerySurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384FromMontgomery` (p384_fiat64.go), translated whole: 459 statements. -/
@@ -2816,11 +2972,15 @@ def p384FromMontgomeryFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384FromMontgomerySig p384FromMontgomerySurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384ToMontgomerySig p384ToMontgomerySurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384ToMontgomery` (p384_fiat64.go), translated whole: 608 statements. -/
 def p384ToMontgomeryFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384ToMontgomerySig p384ToMontgomerySurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384SelectznzSig p384SelectznzSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384Selectznz` (p384_fiat64.go), translated whole: 18 statements. -/
@@ -2828,11 +2988,15 @@ def p384SelectznzFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384SelectznzSig p384SelectznzSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384ToBytesSig p384ToBytesSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384ToBytes` (p384_fiat64.go), translated whole: 138 statements. -/
 def p384ToBytesFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384ToBytesSig p384ToBytesSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p384FromBytesSig p384FromBytesSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384FromBytes` (p384_fiat64.go), translated whole: 96 statements. -/
@@ -2840,11 +3004,15 @@ def p384FromBytesFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p384FromBytesSig p384FromBytesSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521ElementAddSig p521ElementAddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Element.Add` (p521.go), translated whole: 2 statements. -/
 def p521ElementAddFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p521ElementAddSig p521ElementAddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521ElementSubSig p521ElementSubSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Element.Sub` (p521.go), translated whole: 2 statements. -/
@@ -2852,11 +3020,15 @@ def p521ElementSubFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p521ElementSubSig p521ElementSubSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521ElementMulSig p521ElementMulSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Element.Mul` (p521.go), translated whole: 2 statements. -/
 def p521ElementMulFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p521ElementMulSig p521ElementMulSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521ElementSquareSig p521ElementSquareSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Element.Square` (p521.go), translated whole: 2 statements. -/
@@ -2864,11 +3036,15 @@ def p521ElementSquareFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p521ElementSquareSig p521ElementSquareSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521ElementSelectSig p521ElementSelectSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Element.Select` (p521.go), translated whole: 2 statements. -/
 def p521ElementSelectFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p521ElementSelectSig p521ElementSelectSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521CmovznzU64Sig p521CmovznzU64Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p521CmovznzU64` (p521_fiat64.go), translated whole: 3 statements. -/
@@ -2896,17 +3072,23 @@ def p521SquareFn : Go.GoFunc :=
 #guard p521SquareFn.body.length = 1510
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521AddSig p521AddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p521Add` (p521_fiat64.go), translated whole: 83 statements. -/
 def p521AddFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p521AddSig p521AddSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521SubSig p521SubSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p521Sub` (p521_fiat64.go), translated whole: 64 statements. -/
 def p521SubFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p521SubSig p521SubSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521SetOneSig p521SetOneSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p521SetOne` (p521_fiat64.go), translated whole: 9 statements. -/
@@ -2934,17 +3116,23 @@ def p521ToMontgomeryFn : Go.GoFunc :=
 #guard p521ToMontgomeryFn.body.length = 850
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521SelectznzSig p521SelectznzSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p521Selectznz` (p521_fiat64.go), translated whole: 27 statements. -/
 def p521SelectznzFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p521SelectznzSig p521SelectznzSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521ToBytesSig p521ToBytesSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p521ToBytes` (p521_fiat64.go), translated whole: 189 statements. -/
 def p521ToBytesFn : Go.GoFunc :=
   Go.loweredFn nistecFiatTypeTable nistecFiatSigTable p521ToBytesSig p521ToBytesSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerFn nistecFiatTypeTable nistecFiatSigTable p521FromBytesSig p521FromBytesSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p521FromBytes` (p521_fiat64.go), translated whole: 132 statements. -/
@@ -2978,6 +3166,44 @@ def p521FromBytesFn : Go.GoFunc :=
 /-- The package's type table (the one above). -/
 def nistecFiatLinkTypeTable : Go.TypeTable := nistecFiatTypeTable
 
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable nistecFiatLinkTypeTable
+    [ p224ElementOneSig
+    , p224ElementEqualSig
+    , p224ElementSetSig
+    , p224ElementBytesSig
+    , p224ElementBytes2Sig
+    , p224InvertEndiannessSig
+    , p256ElementOneSig
+    , p256ElementEqualSig
+    , p256ElementSetSig
+    , p256ElementBytesSig
+    , p256ElementBytes2Sig
+    , p256InvertEndiannessSig
+    , p384ElementOneSig
+    , p384ElementEqualSig
+    , p384ElementSetSig
+    , p384ElementBytesSig
+    , p384ElementBytes2Sig
+    , p384InvertEndiannessSig
+    , p521ElementOneSig
+    , p521ElementEqualSig
+    , p521ElementSetSig
+    , p521ElementBytesSig
+    , p521ElementBytes2Sig
+    , p521InvertEndiannessSig
+    , p224SetOneSig
+    , p224FromMontgomerySig
+    , p224ToBytesSig
+    , p256SetOneSig
+    , p256FromMontgomerySig
+    , p256ToBytesSig
+    , p384SetOneSig
+    , p384FromMontgomerySig
+    , p384ToBytesSig
+    , p521SetOneSig
+    , p521FromMontgomerySig
+    , p521ToBytesSig ]).isOk
 set_option maxRecDepth 100000 in
 /-- The link functions' signature table, with the whole functions they call. -/
 def nistecFiatLinkSigTable : Go.SigTable :=
@@ -3029,6 +3255,10 @@ def nistecFiatLinkDeclsSrc : String :=
 def nistecFiatLinkDecls : List Go.Surface.SStmt := []
 
 set_option maxRecDepth 100000 in
+#guard (Go.extTable Go.Fips140.Subtle.Src.subtleLinkTypeTable
+      [ Go.Fips140.Subtle.Src.compareSig
+      , Go.Fips140.Subtle.Src.byteEqSig ]).isOk
+set_option maxRecDepth 100000 in
 /-- The packages the link functions call into, each with its link functions'
     parameter and result types. -/
 def nistecFiatLinkImports : Go.PkgTable :=
@@ -3037,6 +3267,45 @@ def nistecFiatLinkImports : Go.PkgTable :=
       , Go.Fips140.Subtle.Src.byteEqSig ]
       (by decide)) ]
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf nistecFiatLinkTypeTable
+    [ p224ElementOneSig
+    , p224ElementEqualSig
+    , p224ElementSetSig
+    , p224ElementBytesSig
+    , p224ElementBytes2Sig
+    , p224InvertEndiannessSig
+    , p256ElementOneSig
+    , p256ElementEqualSig
+    , p256ElementSetSig
+    , p256ElementBytesSig
+    , p256ElementBytes2Sig
+    , p256InvertEndiannessSig
+    , p384ElementOneSig
+    , p384ElementEqualSig
+    , p384ElementSetSig
+    , p384ElementBytesSig
+    , p384ElementBytes2Sig
+    , p384InvertEndiannessSig
+    , p521ElementOneSig
+    , p521ElementEqualSig
+    , p521ElementSetSig
+    , p521ElementBytesSig
+    , p521ElementBytes2Sig
+    , p521InvertEndiannessSig
+    , p224SetOneSig
+    , p224FromMontgomerySig
+    , p224ToBytesSig
+    , p256SetOneSig
+    , p256FromMontgomerySig
+    , p256ToBytesSig
+    , p384SetOneSig
+    , p384FromMontgomerySig
+    , p384ToBytesSig
+    , p521SetOneSig
+    , p521FromMontgomerySig
+    , p521ToBytesSig ]
+    nistecFiatLinkDecls).isOk
 set_option maxRecDepth 100000 in
 /-- The package of the link functions. -/
 def nistecFiatLinkPkg : Go.Pkg :=
@@ -3083,12 +3352,16 @@ def nistecFiatLinkPkg : Go.Pkg :=
 def nistecFiatLinkGlobals : List (String × Go.GoExpr) := nistecFiatLinkPkg.inits
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementOneSig p224ElementOneSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Element.One` (p224.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
     in the source body. -/
 def p224ElementOneFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementOneSig p224ElementOneSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementEqualSig p224ElementEqualSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Element.Equal` (p224.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
@@ -3097,12 +3370,16 @@ def p224ElementEqualFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementEqualSig p224ElementEqualSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementSetSig p224ElementSetSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Element.Set` (p224.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
     in the source body. -/
 def p224ElementSetFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementSetSig p224ElementSetSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementBytesSig p224ElementBytesSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Element.Bytes` (p224.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
@@ -3111,12 +3388,16 @@ def p224ElementBytesFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementBytesSig p224ElementBytesSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementBytes2Sig p224ElementBytes2Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P224Element.bytes` (p224.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
     in the source body. -/
 def p224ElementBytes2Fn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224ElementBytes2Sig p224ElementBytes2Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224InvertEndiannessSig p224InvertEndiannessSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p224InvertEndianness` (p224.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
@@ -3125,12 +3406,16 @@ def p224InvertEndiannessFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p224InvertEndiannessSig p224InvertEndiannessSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementOneSig p256ElementOneSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Element.One` (p256.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
     in the source body. -/
 def p256ElementOneFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementOneSig p256ElementOneSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementEqualSig p256ElementEqualSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Element.Equal` (p256.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
@@ -3139,12 +3424,16 @@ def p256ElementEqualFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementEqualSig p256ElementEqualSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementSetSig p256ElementSetSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Element.Set` (p256.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
     in the source body. -/
 def p256ElementSetFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementSetSig p256ElementSetSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementBytesSig p256ElementBytesSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Element.Bytes` (p256.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
@@ -3153,12 +3442,16 @@ def p256ElementBytesFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementBytesSig p256ElementBytesSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementBytes2Sig p256ElementBytes2Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P256Element.bytes` (p256.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
     in the source body. -/
 def p256ElementBytes2Fn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256ElementBytes2Sig p256ElementBytes2Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256InvertEndiannessSig p256InvertEndiannessSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p256InvertEndianness` (p256.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
@@ -3167,12 +3460,16 @@ def p256InvertEndiannessFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p256InvertEndiannessSig p256InvertEndiannessSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementOneSig p384ElementOneSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Element.One` (p384.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
     in the source body. -/
 def p384ElementOneFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementOneSig p384ElementOneSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementEqualSig p384ElementEqualSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Element.Equal` (p384.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
@@ -3181,12 +3478,16 @@ def p384ElementEqualFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementEqualSig p384ElementEqualSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementSetSig p384ElementSetSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Element.Set` (p384.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
     in the source body. -/
 def p384ElementSetFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementSetSig p384ElementSetSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementBytesSig p384ElementBytesSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Element.Bytes` (p384.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
@@ -3195,12 +3496,16 @@ def p384ElementBytesFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementBytesSig p384ElementBytesSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementBytes2Sig p384ElementBytes2Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P384Element.bytes` (p384.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
     in the source body. -/
 def p384ElementBytes2Fn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384ElementBytes2Sig p384ElementBytes2Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384InvertEndiannessSig p384InvertEndiannessSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p384InvertEndianness` (p384.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
@@ -3209,12 +3514,16 @@ def p384InvertEndiannessFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p384InvertEndiannessSig p384InvertEndiannessSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementOneSig p521ElementOneSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Element.One` (p521.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
     in the source body. -/
 def p521ElementOneFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementOneSig p521ElementOneSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementEqualSig p521ElementEqualSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Element.Equal` (p521.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
@@ -3223,12 +3532,16 @@ def p521ElementEqualFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementEqualSig p521ElementEqualSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementSetSig p521ElementSetSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Element.Set` (p521.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
     in the source body. -/
 def p521ElementSetFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementSetSig p521ElementSetSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementBytesSig p521ElementBytesSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Element.Bytes` (p521.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
@@ -3237,12 +3550,16 @@ def p521ElementBytesFn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementBytesSig p521ElementBytesSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementBytes2Sig p521ElementBytes2Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `P521Element.bytes` (p521.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
     in the source body. -/
 def p521ElementBytes2Fn : Go.GoFunc :=
   Go.loweredProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521ElementBytes2Sig p521ElementBytes2Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn nistecFiatLinkPkg nistecFiatLinkTypeTable nistecFiatLinkSigTable p521InvertEndiannessSig p521InvertEndiannessSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `p521InvertEndianness` (p521.go), translated whole by `Go.lowerProgFn` for linking: 1 statement

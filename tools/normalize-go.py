@@ -465,10 +465,13 @@ HEADER = '''/-
     `Fragment` definition; both come from one variable in the generator, and
     `--check` is what keeps them together.
   * `<name>Ast` is `<name>Surface` translated by `Go.lower` onto the evaluated
-    forms (`Go/Syntax.lean`). The `by decide` is the translation's check: a
-    refused translation fails to elaborate there, at the definition that
-    names the function. `Go.lower` translates no call, so a function whose
-    body makes one (`ConstantTimeCompare`, which calls `ConstantTimeByteEq`)
+    forms (`Go/Syntax.lean`). The `by decide` is the translation's check, and
+    a `#guard (Go.lower …).isOk` before it runs the same claim first: a
+    refused translation fails at that guard, at once, and not as a long
+    kernel evaluation. Every form the kernel decides (`Go.typeTabled`,
+    `Go.sigTabled`, `Go.extTabled`, `Go.pkgOfd`, `Go.loweredFn`,
+    `Go.loweredProgFn`) has such a guard before it. `Go.lower` translates no
+    call, so a function whose body makes one (`ConstantTimeCompare`, which calls `ConstantTimeByteEq`)
     has no `<name>Ast`; it is translated whole, with its signature
     `<name>Sig`, by `Go.lowerProgFn`, in the section "Linked functions" at
     the end, as are the functions it calls.
@@ -553,6 +556,7 @@ def emit(pf, records):
         out.append("  fromExternal go " + lean_str(frag))
         out.append("")
         if r.translate:
+            out.extend(guard_ok("Go.lower %sSurface" % prefix))
             out.append("/-- `%s`'s body, translated onto the evaluated forms. -/" % name)
             out.append("def %sAst : List Go.GoStmt :=" % prefix)
             out.append("  Go.lowered %sSurface (by decide)" % prefix)
@@ -679,6 +683,16 @@ namespace %s
 # fiat `ToBytes`/`FromBytes` bodies (measured). It does not touch DSLean's own elaboration cap
 # (1000, in `elabExternal`), which `Tests/GrammarScale.lean` pins.
 SURFACE_MAX_REC_DEPTH = 100000
+
+
+def guard_ok(call):
+    """The `#guard` that goes before every form the kernel decides
+    (`Go.lowered`, `Go.typeTabled`, `Go.sigTabled`, `Go.extTabled`,
+    `Go.pkgOfd`, `Go.loweredFn`, `Go.loweredProgFn`): the same claim, `call`
+    succeeds, run by the compiler instead. A refusal then fails at the guard,
+    at once, and not as a long kernel evaluation. `call` may span lines."""
+    return ["set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH,
+            "#guard (%s).isOk" % call]
 
 
 def emit_phase1(group):
@@ -886,6 +900,7 @@ def emit_phase1(group):
                 # `by decide` unfolds `lower` over the whole body, which for the
                 # longest translated bodies (the fiat `ToBytes`/`FromBytes`)
                 # exceeds the default limit too (measured).
+                out.extend(guard_ok("Go.lower %sSurface" % prefix))
                 out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
                 out.append("/-- `%s`'s body, translated onto the evaluated forms: a translation"
                            % key)
@@ -1275,6 +1290,7 @@ def emit_whole_fns(group):
     decls = pf0.package in DECL_PACKAGES
     if decls:
         out = [WHOLE_SECTION % (pre, pre, FN_DECIDE_MAX_STMTS), ""]
+        out.extend(guard_ok("Go.typeTable %sTypes" % pre))
         out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
         out.append("/-- The package's type table: each declared type name with the type it"
                    " denotes. -/")
@@ -1288,6 +1304,9 @@ def emit_whole_fns(group):
         out.append("/-- The package's type table: empty, as the package declares no types. -/")
         out.append("def %sTypeTable : Go.TypeTable := []" % pre)
     out.append("")
+    out.extend(guard_ok("Go.sigTable %sTypeTable\n"
+                        "    [ " % pre + "\n    , ".join("%sSig" % r.fn.prefix for _pf, r in wholes)
+                        + " ]"))
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The whole functions' signature table: each keyed as `Go.Program` keys it,"
                " with its")
@@ -1304,6 +1323,7 @@ def emit_whole_fns(group):
         args = "%sTypeTable %sSigTable %sSig %sSurface" % (pre, pre, prefix, prefix)
         out.append("")
         if n <= FN_DECIDE_MAX_STMTS:
+            out.extend(guard_ok("Go.lowerFn %s" % args))
             out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
             out.append("set_option maxHeartbeats %d in" % FN_MAX_HEARTBEATS)
             if k == 0 and c == 0:
@@ -1394,6 +1414,7 @@ def emit_prog_fns(group, pre, wholes):
             sys.exit("normalize-go: the whole-functions section no longer reads as expected")
         out[0] = out[0].replace(old, "from `%s`, the parsed type declarations\n"
                                 "    of the packages it is linked with and its own;" % types)
+    out.extend(guard_ok("Go.typeTable %s" % types))
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The package's type table: each declared type name with the type it"
                " denotes. -/")
@@ -1401,6 +1422,7 @@ def emit_prog_fns(group, pre, wholes):
     out.append("  Go.typeTabled %s (by decide)" % types)
     sigs = "    [ " + "\n    , ".join("%sSig" % r.fn.prefix for _pf, r in wholes) + " ]"
     out.append("")
+    out.extend(guard_ok("Go.sigTable %sTypeTable\n%s" % (pre, sigs)))
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The whole functions' signature table: each keyed as `Go.Program` keys it,"
                " with its")
@@ -1410,6 +1432,7 @@ def emit_prog_fns(group, pre, wholes):
     out.append(sigs)
     out.append("    (by decide)")
     out.append("")
+    out.extend(guard_ok("Go.pkgOf %sTypeTable\n%s\n    %sDecls" % (pre, sigs, pre)))
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The package: the whole functions' result types, and the constants and"
                " variables")
@@ -1434,6 +1457,7 @@ def emit_prog_fns(group, pre, wholes):
                      "than FN_DECIDE_MAX_STMTS" % (pf0.package, key))
         args = "%sPkg %sTypeTable %sSigTable %sSig %sSurface" % (pre, pre, pre, prefix, prefix)
         out.append("")
+        out.extend(guard_ok("Go.lowerProgFn %s" % args))
         out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
         out.append("set_option maxHeartbeats %d in" % FN_MAX_HEARTBEATS)
         out.append("/-- `%s` (%s), translated whole by `Go.lowerProgFn`: %d statement%s in the"
@@ -2475,6 +2499,7 @@ def emit_link_fns(group):
         ["%s.%sSig" % (p["namespace"], r.fn.prefix) for p, r in linked_callees(group)]
     sig_list = "    [ " + "\n    , ".join(sigs) + " ]"
     out.append("")
+    out.extend(guard_ok("Go.sigTable %sLinkTypeTable\n%s" % (pre, sig_list)))
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The link functions' signature table, with the whole functions they call. -/")
     out.append("def %sLinkSigTable : Go.SigTable :=" % pre)
@@ -2503,11 +2528,19 @@ def emit_link_fns(group):
         out.append("def %sLinkDecls : List Go.Surface.SStmt := []" % pre)
     out.append("")
     if imports:
+        items = []
+        for n in imports:
+            if declared_link_pkg(group, n) is not None:
+                continue
+            lp = LINK_PKGS[n]
+            out.extend(guard_ok("Go.extTable %s.%sLinkTypeTable\n      [ %s ]"
+                                % (lp["namespace"], lp["pre"],
+                                   "\n      , ".join("%s.%sSig" % (lp["namespace"], p)
+                                                     for p in import_prefixes(group, n)))))
         out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
         out.append("/-- The packages the link functions call into, each with its link functions'")
         out.append("    parameter and result types. -/")
         out.append("def %sLinkImports : Go.PkgTable :=" % pre)
-        items = []
         for n in imports:
             if declared_link_pkg(group, n) is not None:
                 continue
@@ -2523,6 +2556,7 @@ def emit_link_fns(group):
             line += "\n  ++ %s" % t
         out.append(line)
         out.append("")
+    out.extend(guard_ok("Go.pkgOf %sLinkTypeTable\n%s\n    %sLinkDecls" % (pre, sig_list, pre)))
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The package of the link functions. -/")
     out.append("def %sLinkPkg : Go.Pkg :=" % pre)
@@ -2593,6 +2627,7 @@ def emit_link_fns(group):
         args = "%sLinkPkg %sLinkTypeTable %sLinkSigTable %sSig %sSurface" % (
             pre, pre, pre, r.fn.prefix, r.fn.prefix)
         out.append("")
+        out.extend(guard_ok("Go.lowerProgFn %s" % args))
         out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
         out.append("set_option maxHeartbeats %d in" % FN_MAX_HEARTBEATS)
         out.append("/-- `%s` (%s), translated whole by `Go.lowerProgFn` for linking: %d statement%s"
@@ -3129,6 +3164,7 @@ def emit_link_with_rest(group, set_name, links, pf0, pre, withs):
     package variables, the package and each link function."""
     out = []
     out.append("")
+    out.extend(guard_ok("Go.typeTable %sLinkTypes" % pre))
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The link section's type table, from `%sLinkTypes`. -/" % pre)
     out.append("def %sLinkTypeTable : Go.TypeTable :=" % pre)
@@ -3142,6 +3178,7 @@ def emit_link_with_rest(group, set_name, links, pf0, pre, withs):
     out.append("def %sLinkSigs : List Go.Surface.SSig :=" % pre)
     out.append("  [ " + "\n  , ".join(sigs) + " ]")
     out.append("")
+    out.extend(guard_ok("Go.sigTable %sLinkTypeTable %sLinkSigs" % (pre, pre)))
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The link section's signature table. -/")
     out.append("def %sLinkSigTable : Go.SigTable :=" % pre)
@@ -3190,6 +3227,7 @@ def emit_link_with_rest(group, set_name, links, pf0, pre, withs):
             out.append("def %sLink%sInitSurface : List Go.Surface.SStmt :=" % (pre, cap_first(n)))
             out.append("  fromExternal go " + lean_str("return " + init))
     out.append("")
+    out.extend(guard_ok("Go.pkgOf %sLinkTypeTable %sLinkSigs []" % (pre, pre)))
     out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
     out.append("/-- The package of the link functions. -/")
     out.append("def %sLinkPkg : Go.Pkg :=" % pre)
@@ -3218,6 +3256,7 @@ def emit_link_with_rest(group, set_name, links, pf0, pre, withs):
         args = "%sLinkPkg %sLinkTypeTable %sLinkSigTable %sSig %sSurface" % (
             pre, pre, pre, r.fn.prefix, r.fn.prefix)
         out.append("")
+        out.extend(guard_ok("Go.lowerProgFn %s" % args))
         out.append("set_option maxRecDepth %d in" % SURFACE_MAX_REC_DEPTH)
         out.append("set_option maxHeartbeats %d in" % FN_MAX_HEARTBEATS)
         out.append("/-- `%s` (%s), translated whole by `Go.lowerProgFn` for linking: %d statement%s"
@@ -3311,13 +3350,12 @@ def package_renames(pf, files):
     return out
 
 
-def build(pf, root, refusals=None, files=None):
+def build(pf, root, refusals=None, *, files):
     """The records for every function the manifest lists for `pf`. `files`
-    is the manifest's file list (by default `pf` alone): the other files of
-    `pf`'s package are read from it for their renames, their listed
-    functions and their constants, never from tools/manifest.toml."""
-    if files is None:
-        files = [pf]
+    is the manifest's file list (required, so that a caller cannot leave out
+    the other files of `pf`'s package): they are read from it for their
+    renames, their listed functions and their constants, never from
+    tools/manifest.toml."""
     text = read_pinned(pf, root)
     records = []
     pkg_renames = package_renames(pf, files)
@@ -5046,7 +5084,7 @@ def selftest_manifest(failures, expect):
                   'params = []\n' % src_sha)
         files = mf.load_manifest(p)
         raises("selftest_manifest_missing_function",
-               lambda: build(files[0], ROOT), SystemExit,
+               lambda: build(files[0], ROOT, files=files), SystemExit,
                "ConstantTimeNope", "reference/go1.24.7/constant_time.go")
 
         # Loader strictness: the manifest loader rejects unknown or malformed
@@ -6252,7 +6290,7 @@ def main():
     # `--fragments` and `--print` need only the texts; the refusal table is
     # read (and held to the manifest) by `--emit` and `--check`.
     refusals = None if args.fragments or args.show else load_refusals(REFUSALS, files)
-    built = [(pf, build(pf, ROOT, refusals, files)) for pf in derived]
+    built = [(pf, build(pf, ROOT, refusals, files=files)) for pf in derived]
 
     if args.show:
         for pf, records in built:

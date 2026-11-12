@@ -436,6 +436,8 @@ def gCMWithCounterNonceNonceSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmStandardNonceSize"
 
 set_option maxRecDepth 100000 in
+#guard (Go.lower gCMWithCounterNonceNonceSizeSurface).isOk
+set_option maxRecDepth 100000 in
 /-- `GCMWithCounterNonce.NonceSize`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and
     types are not modelled; see the module header). -/
@@ -457,6 +459,8 @@ set_option maxRecDepth 100000 in
 def gCMWithCounterNonceOverheadSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmTagSize"
 
+set_option maxRecDepth 100000 in
+#guard (Go.lower gCMWithCounterNonceOverheadSurface).isOk
 set_option maxRecDepth 100000 in
 /-- `GCMWithCounterNonce.Overhead`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and
@@ -480,6 +484,8 @@ def gCMForTLS12NonceSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmStandardNonceSize"
 
 set_option maxRecDepth 100000 in
+#guard (Go.lower gCMForTLS12NonceSizeSurface).isOk
+set_option maxRecDepth 100000 in
 /-- `GCMForTLS12.NonceSize`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and
     types are not modelled; see the module header). -/
@@ -501,6 +507,8 @@ set_option maxRecDepth 100000 in
 def gCMForTLS12OverheadSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmTagSize"
 
+set_option maxRecDepth 100000 in
+#guard (Go.lower gCMForTLS12OverheadSurface).isOk
 set_option maxRecDepth 100000 in
 /-- `GCMForTLS12.Overhead`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and
@@ -524,6 +532,8 @@ def gCMForTLS13NonceSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmStandardNonceSize"
 
 set_option maxRecDepth 100000 in
+#guard (Go.lower gCMForTLS13NonceSizeSurface).isOk
+set_option maxRecDepth 100000 in
 /-- `GCMForTLS13.NonceSize`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and
     types are not modelled; see the module header). -/
@@ -545,6 +555,8 @@ set_option maxRecDepth 100000 in
 def gCMForTLS13OverheadSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmTagSize"
 
+set_option maxRecDepth 100000 in
+#guard (Go.lower gCMForTLS13OverheadSurface).isOk
 set_option maxRecDepth 100000 in
 /-- `GCMForTLS13.Overhead`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and
@@ -568,6 +580,8 @@ def gCMForSSHNonceSizeSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmStandardNonceSize"
 
 set_option maxRecDepth 100000 in
+#guard (Go.lower gCMForSSHNonceSizeSurface).isOk
+set_option maxRecDepth 100000 in
 /-- `GCMForSSH.NonceSize`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and
     types are not modelled; see the module header). -/
@@ -589,6 +603,8 @@ set_option maxRecDepth 100000 in
 def gCMForSSHOverheadSurface : List Go.Surface.SStmt :=
   fromExternal go "return gcmTagSize"
 
+set_option maxRecDepth 100000 in
+#guard (Go.lower gCMForSSHOverheadSurface).isOk
 set_option maxRecDepth 100000 in
 /-- `GCMForSSH.Overhead`'s body, translated onto the evaluated forms: a translation
     of the syntax only (pointers, package-level names, receivers and
@@ -1105,10 +1121,16 @@ def aesGcmDecls : List Go.Surface.SStmt := []
 -/
 
 set_option maxRecDepth 100000 in
+#guard (Go.typeTable aesGcmProgTypes).isOk
+set_option maxRecDepth 100000 in
 /-- The package's type table: each declared type name with the type it denotes. -/
 def aesGcmTypeTable : Go.TypeTable :=
   Go.typeTabled aesGcmProgTypes (by decide)
 
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable aesGcmTypeTable
+    [ gCMNonceSizeSig
+    , gCMOverheadSig ]).isOk
 set_option maxRecDepth 100000 in
 /-- The whole functions' signature table: each keyed as `Go.Program` keys it, with its
     parameter types, the receiver first. -/
@@ -1118,6 +1140,11 @@ def aesGcmSigTable : Go.SigTable :=
     , gCMOverheadSig ]
     (by decide)
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf aesGcmTypeTable
+    [ gCMNonceSizeSig
+    , gCMOverheadSig ]
+    aesGcmDecls).isOk
 set_option maxRecDepth 100000 in
 /-- The package: the whole functions' result types, and the constants and variables
     of the declarations above. -/
@@ -1131,12 +1158,16 @@ def aesGcmPkg : Go.Pkg :=
 def aesGcmGlobals : List (String × Go.GoExpr) := aesGcmPkg.inits
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmPkg aesGcmTypeTable aesGcmSigTable gCMNonceSizeSig gCMNonceSizeSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `GCM.NonceSize` (gcm.go), translated whole by `Go.lowerProgFn`: 1 statement in the
     source body. -/
 def gCMNonceSizeFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmPkg aesGcmTypeTable aesGcmSigTable gCMNonceSizeSig gCMNonceSizeSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmPkg aesGcmTypeTable aesGcmSigTable gCMOverheadSig gCMOverheadSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `GCM.Overhead` (gcm.go), translated whole by `Go.lowerProgFn`: 1 statement in the
@@ -1183,6 +1214,29 @@ def gCMOverheadFn : Go.GoFunc :=
 def aesGcmLinkTypeTable : Go.TypeTable := aesGcmTypeTable
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable aesGcmLinkTypeTable
+    [ gcmNewSig
+    , newGCMSig
+    , checkGenericIsExpectedSig
+    , initGCMSig
+    , sealSig
+    , gcmOpenSig
+    , ghashSig
+    , reverseBitsSig
+    , ghashAddSig
+    , ghashDoubleSig
+    , ghashMulSig
+    , updateBlocksSig
+    , ghashUpdateSig
+    , sealGenericSig
+    , openGenericSig
+    , deriveCounterGenericSig
+    , gcmCounterCryptGenericSig
+    , gcmInc32Sig
+    , gcmAuthGenericSig
+    , Go.Phase1.Aes.Src.blockBlockSizeSig
+    , Go.Phase1.Aes.Src.encryptBlockInternalSig ]).isOk
+set_option maxRecDepth 100000 in
 /-- The link functions' signature table, with the whole functions they call. -/
 def aesGcmLinkSigTable : Go.SigTable :=
   Go.sigTabled aesGcmLinkTypeTable
@@ -1220,6 +1274,13 @@ def aesGcmLinkDecls : List Go.Surface.SStmt :=
   fromExternal go "const gcmBlockSize = 16; const gcmTagSize = 16; const gcmMinimumTagSize = 12; const gcmStandardNonceSize = 12; errOpen := errors.New(\"cipher: message authentication failed\"); ghashReductionTable := []uint16{ 0x0000, 0x1c20, 0x3840, 0x2460, 0x7080, 0x6ca0, 0x48c0, 0x54e0, 0xe100, 0xfd20, 0xd940, 0xc560, 0x9180, 0x8da0, 0xa9c0, 0xb5e0, }"
 
 set_option maxRecDepth 100000 in
+#guard (Go.extTable Go.Phase1.Byteorder.internalByteorderLinkTypeTable
+      [ Go.Phase1.Byteorder.byteorderLEPutUint64Sig
+      , Go.Phase1.Byteorder.byteorderBEPutUint64Sig
+      , Go.Phase1.Byteorder.byteorderBEUint32Sig
+      , Go.Phase1.Byteorder.byteorderBEPutUint32Sig
+      , Go.Phase1.Byteorder.byteorderBEUint64Sig ]).isOk
+set_option maxRecDepth 100000 in
 /-- The packages the link functions call into, each with its link functions'
     parameter and result types. -/
 def aesGcmLinkImports : Go.PkgTable :=
@@ -1232,6 +1293,30 @@ def aesGcmLinkImports : Go.PkgTable :=
       (by decide)) ]
   ++ Go.Phase2.XorBytes.subtleXorImports
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf aesGcmLinkTypeTable
+    [ gcmNewSig
+    , newGCMSig
+    , checkGenericIsExpectedSig
+    , initGCMSig
+    , sealSig
+    , gcmOpenSig
+    , ghashSig
+    , reverseBitsSig
+    , ghashAddSig
+    , ghashDoubleSig
+    , ghashMulSig
+    , updateBlocksSig
+    , ghashUpdateSig
+    , sealGenericSig
+    , openGenericSig
+    , deriveCounterGenericSig
+    , gcmCounterCryptGenericSig
+    , gcmInc32Sig
+    , gcmAuthGenericSig
+    , Go.Phase1.Aes.Src.blockBlockSizeSig
+    , Go.Phase1.Aes.Src.encryptBlockInternalSig ]
+    aesGcmLinkDecls).isOk
 set_option maxRecDepth 100000 in
 /-- The package of the link functions, before its read-only list. -/
 def aesGcmLinkPkgBase : Go.Pkg :=
@@ -1316,12 +1401,16 @@ def aesGcmLinkPkg : Go.Pkg :=
 def aesGcmLinkGlobals : List (String × Go.GoExpr) := aesGcmLinkPkg.inits
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable gcmNewSig gcmNewSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `New` (gcm.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def gcmNewFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable gcmNewSig gcmNewSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable newGCMSig newGCMSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `newGCM` (gcm.go), translated whole by `Go.lowerProgFn` for linking: 8 statements
@@ -1330,12 +1419,16 @@ def newGCMFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable newGCMSig newGCMSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable checkGenericIsExpectedSig checkGenericIsExpectedSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `checkGenericIsExpected` (gcm_noasm.go), translated whole by `Go.lowerProgFn` for linking: 0 statements
     in the source body. -/
 def checkGenericIsExpectedFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable checkGenericIsExpectedSig checkGenericIsExpectedSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable initGCMSig initGCMSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `initGCM` (gcm_noasm.go), translated whole by `Go.lowerProgFn` for linking: 0 statements
@@ -1344,12 +1437,16 @@ def initGCMFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable initGCMSig initGCMSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable sealSig sealSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `seal` (gcm_noasm.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def sealFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable sealSig sealSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable gcmOpenSig gcmOpenSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `open` (gcm_noasm.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
@@ -1358,12 +1455,16 @@ def gcmOpenFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable gcmOpenSig gcmOpenSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable ghashSig ghashSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `ghash` (ghash.go), translated whole by `Go.lowerProgFn` for linking: 9 statements
     in the source body. -/
 def ghashFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable ghashSig ghashSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable reverseBitsSig reverseBitsSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `reverseBits` (ghash.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
@@ -1376,12 +1477,16 @@ def reverseBitsFn : Go.GoFunc :=
 #guard reverseBitsFn.params == aesGcmLinkReadOnlyReverseBitsFn.params && reverseBitsFn.body == aesGcmLinkReadOnlyReverseBitsFn.body
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable ghashAddSig ghashAddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `ghashAdd` (ghash.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def ghashAddFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable ghashAddSig ghashAddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable ghashDoubleSig ghashDoubleSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `ghashDouble` (ghash.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
@@ -1390,12 +1495,16 @@ def ghashDoubleFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable ghashDoubleSig ghashDoubleSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable ghashMulSig ghashMulSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `ghashMul` (ghash.go), translated whole by `Go.lowerProgFn` for linking: 13 statements
     in the source body. -/
 def ghashMulFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable ghashMulSig ghashMulSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable updateBlocksSig updateBlocksSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `updateBlocks` (ghash.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
@@ -1404,12 +1513,16 @@ def updateBlocksFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable updateBlocksSig updateBlocksSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable ghashUpdateSig ghashUpdateSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `ghashUpdate` (ghash.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
     in the source body. -/
 def ghashUpdateFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable ghashUpdateSig ghashUpdateSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable sealGenericSig sealGenericSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `sealGeneric` (gcm_generic.go), translated whole by `Go.lowerProgFn` for linking: 8 statements
@@ -1418,12 +1531,16 @@ def sealGenericFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable sealGenericSig sealGenericSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable openGenericSig openGenericSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `openGeneric` (gcm_generic.go), translated whole by `Go.lowerProgFn` for linking: 11 statements
     in the source body. -/
 def openGenericFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable openGenericSig openGenericSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable deriveCounterGenericSig deriveCounterGenericSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `deriveCounterGeneric` (gcm_generic.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
@@ -1432,6 +1549,8 @@ def deriveCounterGenericFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable deriveCounterGenericSig deriveCounterGenericSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable gcmCounterCryptGenericSig gcmCounterCryptGenericSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `gcmCounterCryptGeneric` (gcm_generic.go), translated whole by `Go.lowerProgFn` for linking: 9 statements
     in the source body. -/
@@ -1439,12 +1558,16 @@ def gcmCounterCryptGenericFn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable gcmCounterCryptGenericSig gcmCounterCryptGenericSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable gcmInc32Sig gcmInc32Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `gcmInc32` (gcm_generic.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
     in the source body. -/
 def gcmInc32Fn : Go.GoFunc :=
   Go.loweredProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable gcmInc32Sig gcmInc32Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn aesGcmLinkPkg aesGcmLinkTypeTable aesGcmLinkSigTable gcmAuthGenericSig gcmAuthGenericSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `gcmAuthGeneric` (gcm_generic.go), translated whole by `Go.lowerProgFn` for linking: 7 statements

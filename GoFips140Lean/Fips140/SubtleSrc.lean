@@ -54,10 +54,13 @@
     `Fragment` definition; both come from one variable in the generator, and
     `--check` is what keeps them together.
   * `<name>Ast` is `<name>Surface` translated by `Go.lower` onto the evaluated
-    forms (`Go/Syntax.lean`). The `by decide` is the translation's check: a
-    refused translation fails to elaborate there, at the definition that
-    names the function. `Go.lower` translates no call, so a function whose
-    body makes one (`ConstantTimeCompare`, which calls `ConstantTimeByteEq`)
+    forms (`Go/Syntax.lean`). The `by decide` is the translation's check, and
+    a `#guard (Go.lower …).isOk` before it runs the same claim first: a
+    refused translation fails at that guard, at once, and not as a long
+    kernel evaluation. Every form the kernel decides (`Go.typeTabled`,
+    `Go.sigTabled`, `Go.extTabled`, `Go.pkgOfd`, `Go.loweredFn`,
+    `Go.loweredProgFn`) has such a guard before it. `Go.lower` translates no
+    call, so a function whose body makes one (`ConstantTimeCompare`, which calls `ConstantTimeByteEq`)
     has no `<name>Ast`; it is translated whole, with its signature
     `<name>Sig`, by `Go.lowerProgFn`, in the section "Linked functions" at
     the end, as are the functions it calls.
@@ -133,6 +136,8 @@ def selectFragment : String :=
 def selectSurface : List Go.Surface.SStmt :=
   fromExternal go "return ^(v-1)&x | (v-1)&y"
 
+set_option maxRecDepth 100000 in
+#guard (Go.lower selectSurface).isOk
 /-- `ConstantTimeSelect`'s body, translated onto the evaluated forms. -/
 def selectAst : List Go.GoStmt :=
   Go.lowered selectSurface (by decide)
@@ -168,6 +173,8 @@ def byteEqFragment : String :=
 def byteEqSurface : List Go.Surface.SStmt :=
   fromExternal go "return int((uint32(x^y) - 1) >> 31)"
 
+set_option maxRecDepth 100000 in
+#guard (Go.lower byteEqSurface).isOk
 /-- `ConstantTimeByteEq`'s body, translated onto the evaluated forms. -/
 def byteEqAst : List Go.GoStmt :=
   Go.lowered byteEqSurface (by decide)
@@ -212,6 +219,8 @@ def eqFragment : String :=
 def eqSurface : List Go.Surface.SStmt :=
   fromExternal go "return int((uint64(uint32(x^y)) - 1) >> 63)"
 
+set_option maxRecDepth 100000 in
+#guard (Go.lower eqSurface).isOk
 /-- `ConstantTimeEq`'s body, translated onto the evaluated forms. -/
 def eqAst : List Go.GoStmt :=
   Go.lowered eqSurface (by decide)
@@ -247,6 +256,8 @@ def copyFragment : String :=
 def copySurface : List Go.Surface.SStmt :=
   fromExternal go "if len(x) != len(y) {\n    panic(\"subtle: slices have different lengths\")\n};\n\nxmask := byte(v - 1);\nymask := byte(^(v - 1));\nfor i := 0; i < len(x); i++ {\n    x[i] = x[i]&xmask | y[i]&ymask\n}"
 
+set_option maxRecDepth 100000 in
+#guard (Go.lower copySurface).isOk
 /-- `ConstantTimeCopy`'s body, translated onto the evaluated forms. -/
 def copyAst : List Go.GoStmt :=
   Go.lowered copySurface (by decide)
@@ -282,6 +293,8 @@ def lessOrEqFragment : String :=
 def lessOrEqSurface : List Go.Surface.SStmt :=
   fromExternal go "x32 := int32(x);\ny32 := int32(y);\nreturn int(((x32 - y32 - 1) >> 31) & 1)"
 
+set_option maxRecDepth 100000 in
+#guard (Go.lower lessOrEqSurface).isOk
 /-- `ConstantTimeLessOrEq`'s body, translated onto the evaluated forms. -/
 def lessOrEqAst : List Go.GoStmt :=
   Go.lowered lessOrEqSurface (by decide)
@@ -324,6 +337,10 @@ def lessOrEqParams : List String := ["x", "y"]
 def subtleLinkTypeTable : Go.TypeTable := []
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable subtleLinkTypeTable
+    [ compareSig
+    , byteEqSig ]).isOk
+set_option maxRecDepth 100000 in
 /-- The link functions' signature table, with the whole functions they call. -/
 def subtleLinkSigTable : Go.SigTable :=
   Go.sigTabled subtleLinkTypeTable
@@ -340,6 +357,11 @@ def subtleLinkDeclsSrc : String :=
 def subtleLinkDecls : List Go.Surface.SStmt := []
 
 set_option maxRecDepth 100000 in
+#guard (Go.pkgOf subtleLinkTypeTable
+    [ compareSig
+    , byteEqSig ]
+    subtleLinkDecls).isOk
+set_option maxRecDepth 100000 in
 /-- The package of the link functions. -/
 def subtleLinkPkg : Go.Pkg :=
   (Go.pkgOfd subtleLinkTypeTable
@@ -351,12 +373,16 @@ def subtleLinkPkg : Go.Pkg :=
 def subtleLinkGlobals : List (String × Go.GoExpr) := subtleLinkPkg.inits
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn subtleLinkPkg subtleLinkTypeTable subtleLinkSigTable compareSig compareSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `ConstantTimeCompare` (constant_time.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
     in the source body. -/
 def compareFn : Go.GoFunc :=
   Go.loweredProgFn subtleLinkPkg subtleLinkTypeTable subtleLinkSigTable compareSig compareSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn subtleLinkPkg subtleLinkTypeTable subtleLinkSigTable byteEqSig byteEqSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `ConstantTimeByteEq` (constant_time.go), translated whole by `Go.lowerProgFn` for linking: 1 statement

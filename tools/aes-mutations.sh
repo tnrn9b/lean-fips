@@ -250,7 +250,8 @@ runtest() {
 }
 
 # AesSrc.lean after promoted-depth: each error must lie in the `def` of the
-# translation of newBlock, encryptBlock or decryptBlock. Sets OK as runtest
+# translation of newBlock, encryptBlock or decryptBlock, or in the `#guard`
+# just before it (the generated guard of the same claim). Sets OK as runtest
 # does (0: caught, 2: not), and prints the functions refused.
 runsrc() {
   local label="$1" file=GoFips140Lean/Phase1/AesSrc.lean out="$TMP/$1.AesSrc.out"
@@ -264,11 +265,20 @@ lines = [int(m.group(1)) for m in re.finditer(r"^[^ ]+\.lean:(\d+):\d+: error", 
 names = []
 for ln in lines:
     n = None
-    for i in range(min(ln, len(src)) - 1, -1, -1):
-        m = re.match(r"def (\w+)", src[i])
-        if m:
-            n = m.group(1)
-            break
+    if src[ln - 1].startswith("#guard"):
+        # the generated `#guard` of a lowering stands before the `def` it
+        # guards: the error belongs to the next `def`
+        for i in range(ln - 1, len(src)):
+            m = re.match(r"def (\w+)", src[i])
+            if m:
+                n = m.group(1)
+                break
+    else:
+        for i in range(min(ln, len(src)) - 1, -1, -1):
+            m = re.match(r"def (\w+)", src[i])
+            if m:
+                n = m.group(1)
+                break
     names.append(n)
 bad = [n for n in names if n not in allowed]
 print(f"{len(lines)} {sorted(set(n or '?' for n in names))} {'ok' if lines and not bad else 'bad'}")

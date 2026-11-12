@@ -1554,10 +1554,32 @@ def edwards25519Decls : List Go.Surface.SStmt := []
 -/
 
 set_option maxRecDepth 100000 in
+#guard (Go.typeTable edwards25519Types).isOk
+set_option maxRecDepth 100000 in
 /-- The package's type table: each declared type name with the type it denotes. -/
 def edwards25519TypeTable : Go.TypeTable :=
   Go.typeTabled edwards25519Types (by decide)
 
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable edwards25519TypeTable
+    [ newScalarSig
+    , scalarMultiplyAddSig
+    , scalarAddSig
+    , scalarSubtractSig
+    , scalarNegateSig
+    , scalarMultiplySig
+    , scalarSetSig
+    , scalarEqualSig
+    , fiatScalarCmovznzU64Sig
+    , fiatScalarMulSig
+    , fiatScalarAddSig
+    , fiatScalarSubSig
+    , fiatScalarOppSig
+    , fiatScalarNonzeroSig
+    , fiatScalarFromMontgomerySig
+    , fiatScalarToMontgomerySig
+    , fiatScalarToBytesSig
+    , fiatScalarFromBytesSig ]).isOk
 set_option maxRecDepth 100000 in
 /-- The whole functions' signature table: each keyed as `Go.Program` keys it, with its
     parameter types, the receiver first. -/
@@ -1583,6 +1605,27 @@ def edwards25519SigTable : Go.SigTable :=
     , fiatScalarFromBytesSig ]
     (by decide)
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf edwards25519TypeTable
+    [ newScalarSig
+    , scalarMultiplyAddSig
+    , scalarAddSig
+    , scalarSubtractSig
+    , scalarNegateSig
+    , scalarMultiplySig
+    , scalarSetSig
+    , scalarEqualSig
+    , fiatScalarCmovznzU64Sig
+    , fiatScalarMulSig
+    , fiatScalarAddSig
+    , fiatScalarSubSig
+    , fiatScalarOppSig
+    , fiatScalarNonzeroSig
+    , fiatScalarFromMontgomerySig
+    , fiatScalarToMontgomerySig
+    , fiatScalarToBytesSig
+    , fiatScalarFromBytesSig ]
+    edwards25519Decls).isOk
 set_option maxRecDepth 100000 in
 /-- The package: the whole functions' result types, and the constants and variables
     of the declarations above. -/
@@ -1612,12 +1655,16 @@ def edwards25519Pkg : Go.Pkg :=
 def edwards25519Globals : List (String × Go.GoExpr) := edwards25519Pkg.inits
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable newScalarSig newScalarSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `NewScalar` (scalar.go), translated whole by `Go.lowerProgFn`: 1 statement in the
     source body. -/
 def newScalarFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable newScalarSig newScalarSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarMultiplyAddSig scalarMultiplyAddSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Scalar.MultiplyAdd` (scalar.go), translated whole by `Go.lowerProgFn`: 2 statements in the
@@ -1626,12 +1673,16 @@ def scalarMultiplyAddFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarMultiplyAddSig scalarMultiplyAddSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarAddSig scalarAddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Scalar.Add` (scalar.go), translated whole by `Go.lowerProgFn`: 2 statements in the
     source body. -/
 def scalarAddFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarAddSig scalarAddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarSubtractSig scalarSubtractSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Scalar.Subtract` (scalar.go), translated whole by `Go.lowerProgFn`: 2 statements in the
@@ -1640,12 +1691,16 @@ def scalarSubtractFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarSubtractSig scalarSubtractSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarNegateSig scalarNegateSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Scalar.Negate` (scalar.go), translated whole by `Go.lowerProgFn`: 2 statements in the
     source body. -/
 def scalarNegateFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarNegateSig scalarNegateSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarMultiplySig scalarMultiplySurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Scalar.Multiply` (scalar.go), translated whole by `Go.lowerProgFn`: 2 statements in the
@@ -1654,12 +1709,16 @@ def scalarMultiplyFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarMultiplySig scalarMultiplySurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarSetSig scalarSetSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Scalar.Set` (scalar.go), translated whole by `Go.lowerProgFn`: 2 statements in the
     source body. -/
 def scalarSetFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarSetSig scalarSetSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarEqualSig scalarEqualSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Scalar.Equal` (scalar.go), translated whole by `Go.lowerProgFn`: 11 statements in the
@@ -1668,12 +1727,16 @@ def scalarEqualFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable scalarEqualSig scalarEqualSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarCmovznzU64Sig fiatScalarCmovznzU64Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `fiatScalarCmovznzU64` (scalar_fiat.go), translated whole by `Go.lowerProgFn`: 3 statements in the
     source body. -/
 def fiatScalarCmovznzU64Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarCmovznzU64Sig fiatScalarCmovznzU64Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarMulSig fiatScalarMulSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `fiatScalarMul` (scalar_fiat.go), translated whole by `Go.lowerProgFn`: 282 statements in the
@@ -1682,12 +1745,16 @@ def fiatScalarMulFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarMulSig fiatScalarMulSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarAddSig fiatScalarAddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `fiatScalarAdd` (scalar_fiat.go), translated whole by `Go.lowerProgFn`: 38 statements in the
     source body. -/
 def fiatScalarAddFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarAddSig fiatScalarAddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarSubSig fiatScalarSubSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `fiatScalarSub` (scalar_fiat.go), translated whole by `Go.lowerProgFn`: 29 statements in the
@@ -1696,12 +1763,16 @@ def fiatScalarSubFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarSubSig fiatScalarSubSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarOppSig fiatScalarOppSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `fiatScalarOpp` (scalar_fiat.go), translated whole by `Go.lowerProgFn`: 29 statements in the
     source body. -/
 def fiatScalarOppFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarOppSig fiatScalarOppSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarNonzeroSig fiatScalarNonzeroSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `fiatScalarNonzero` (scalar_fiat.go), translated whole by `Go.lowerProgFn`: 2 statements in the
@@ -1710,12 +1781,16 @@ def fiatScalarNonzeroFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarNonzeroSig fiatScalarNonzeroSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarFromMontgomerySig fiatScalarFromMontgomerySurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `fiatScalarFromMontgomery` (scalar_fiat.go), translated whole by `Go.lowerProgFn`: 143 statements in the
     source body. -/
 def fiatScalarFromMontgomeryFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarFromMontgomerySig fiatScalarFromMontgomerySurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarToMontgomerySig fiatScalarToMontgomerySurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `fiatScalarToMontgomery` (scalar_fiat.go), translated whole by `Go.lowerProgFn`: 251 statements in the
@@ -1724,12 +1799,16 @@ def fiatScalarToMontgomeryFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarToMontgomerySig fiatScalarToMontgomerySurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarToBytesSig fiatScalarToBytesSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `fiatScalarToBytes` (scalar_fiat.go), translated whole by `Go.lowerProgFn`: 92 statements in the
     source body. -/
 def fiatScalarToBytesFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarToBytesSig fiatScalarToBytesSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519Pkg edwards25519TypeTable edwards25519SigTable fiatScalarFromBytesSig fiatScalarFromBytesSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `fiatScalarFromBytes` (scalar_fiat.go), translated whole by `Go.lowerProgFn`: 64 statements in the
@@ -1797,6 +1876,8 @@ def edwards25519LinkTypes : List Go.Surface.STypeDecl :=
   Go.Phase1.Edwards25519Field.Src.edwards25519FieldTypes ++ edwards25519LinkOwnTypes
 
 set_option maxRecDepth 100000 in
+#guard (Go.typeTable edwards25519LinkTypes).isOk
+set_option maxRecDepth 100000 in
 /-- The link section's type table, from `edwards25519LinkTypes`. -/
 def edwards25519LinkTypeTable : Go.TypeTable :=
   Go.typeTabled edwards25519LinkTypes (by decide)
@@ -1850,6 +1931,8 @@ def edwards25519LinkSigs : List Go.Surface.SSig :=
   , Go.Phase1.Edwards25519Field.Src.elementSquareSig ]
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable edwards25519LinkTypeTable edwards25519LinkSigs).isOk
+set_option maxRecDepth 100000 in
 /-- The link section's signature table. -/
 def edwards25519LinkSigTable : Go.SigTable :=
   Go.sigTabled edwards25519LinkTypeTable edwards25519LinkSigs (by decide)
@@ -1893,6 +1976,8 @@ def edwards25519LinkD2InitSurface : List Go.Surface.SStmt :=
   fromExternal go "return new(Element).Add(d, d)"
 
 set_option maxRecDepth 100000 in
+#guard (Go.pkgOf edwards25519LinkTypeTable edwards25519LinkSigs []).isOk
+set_option maxRecDepth 100000 in
 /-- The package of the link functions. -/
 def edwards25519LinkPkg : Go.Pkg :=
   { ((Go.pkgOfd edwards25519LinkTypeTable edwards25519LinkSigs [] (by decide)).withTypes
@@ -1911,12 +1996,16 @@ def edwards25519LinkPkg : Go.Pkg :=
     !Go.Lower.isTypeName edwards25519LinkTypeTable n && (edwards25519LinkPkg.consts.lookup n).isNone
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP2ZeroSig projP2ZeroSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projP2.Zero` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
     in the source body. -/
 def projP2ZeroFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP2ZeroSig projP2ZeroSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable newIdentityPointSig newIdentityPointSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `NewIdentityPoint` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
@@ -1925,12 +2014,16 @@ def newIdentityPointFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable newIdentityPointSig newIdentityPointSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable newGeneratorPointSig newGeneratorPointSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `NewGeneratorPoint` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def newGeneratorPointFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable newGeneratorPointSig newGeneratorPointSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projCachedZeroSig projCachedZeroSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projCached.Zero` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
@@ -1939,12 +2032,16 @@ def projCachedZeroFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projCachedZeroSig projCachedZeroSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineCachedZeroSig affineCachedZeroSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `affineCached.Zero` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
     in the source body. -/
 def affineCachedZeroFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineCachedZeroSig affineCachedZeroSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointSetSig pointSetSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Point.Set` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
@@ -1953,12 +2050,16 @@ def pointSetFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointSetSig pointSetSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP2FromP1xP1Sig projP2FromP1xP1Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projP2.FromP1xP1` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
     in the source body. -/
 def projP2FromP1xP1Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP2FromP1xP1Sig projP2FromP1xP1Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP2FromP3Sig projP2FromP3Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projP2.FromP3` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
@@ -1967,12 +2068,16 @@ def projP2FromP3Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP2FromP3Sig projP2FromP3Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointFromP1xP1Sig pointFromP1xP1Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Point.fromP1xP1` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
     in the source body. -/
 def pointFromP1xP1Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointFromP1xP1Sig pointFromP1xP1Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointFromP2Sig pointFromP2Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Point.fromP2` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
@@ -1981,12 +2086,16 @@ def pointFromP2Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointFromP2Sig pointFromP2Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projCachedFromP3Sig projCachedFromP3Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projCached.FromP3` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
     in the source body. -/
 def projCachedFromP3Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projCachedFromP3Sig projCachedFromP3Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineCachedFromP3Sig affineCachedFromP3Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `affineCached.FromP3` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 9 statements
@@ -1995,12 +2104,16 @@ def affineCachedFromP3Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineCachedFromP3Sig affineCachedFromP3Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointAddSig pointAddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Point.Add` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
     in the source body. -/
 def pointAddFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointAddSig pointAddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointSubtractSig pointSubtractSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Point.Subtract` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
@@ -2009,12 +2122,16 @@ def pointSubtractFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointSubtractSig pointSubtractSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1AddSig projP1xP1AddSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projP1xP1.Add` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 18 statements
     in the source body. -/
 def projP1xP1AddFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1AddSig projP1xP1AddSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1SubSig projP1xP1SubSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projP1xP1.Sub` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 18 statements
@@ -2023,12 +2140,16 @@ def projP1xP1SubFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1SubSig projP1xP1SubSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1AddAffineSig projP1xP1AddAffineSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projP1xP1.AddAffine` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 17 statements
     in the source body. -/
 def projP1xP1AddAffineFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1AddAffineSig projP1xP1AddAffineSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1SubAffineSig projP1xP1SubAffineSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projP1xP1.SubAffine` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 17 statements
@@ -2037,12 +2158,16 @@ def projP1xP1SubAffineFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1SubAffineSig projP1xP1SubAffineSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1DoubleSig projP1xP1DoubleSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projP1xP1.Double` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 15 statements
     in the source body. -/
 def projP1xP1DoubleFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projP1xP1DoubleSig projP1xP1DoubleSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointNegateSig pointNegateSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Point.Negate` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
@@ -2051,12 +2176,16 @@ def pointNegateFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointNegateSig pointNegateSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointEqualSig pointEqualSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Point.Equal` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 10 statements
     in the source body. -/
 def pointEqualFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable pointEqualSig pointEqualSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projCachedSelectSig projCachedSelectSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projCached.Select` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 5 statements
@@ -2065,12 +2194,16 @@ def projCachedSelectFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projCachedSelectSig projCachedSelectSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineCachedSelectSig affineCachedSelectSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `affineCached.Select` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
     in the source body. -/
 def affineCachedSelectFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineCachedSelectSig affineCachedSelectSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projCachedCondNegSig projCachedCondNegSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projCached.CondNeg` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
@@ -2079,12 +2212,16 @@ def projCachedCondNegFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projCachedCondNegSig projCachedCondNegSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineCachedCondNegSig affineCachedCondNegSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `affineCached.CondNeg` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 3 statements
     in the source body. -/
 def affineCachedCondNegFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineCachedCondNegSig affineCachedCondNegSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable checkInitializedSig checkInitializedSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `checkInitialized` (edwards25519.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
@@ -2093,12 +2230,16 @@ def checkInitializedFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable checkInitializedSig checkInitializedSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projLookupTableFromP3Sig projLookupTableFromP3Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `projLookupTable.FromP3` (tables.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
     in the source body. -/
 def projLookupTableFromP3Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable projLookupTableFromP3Sig projLookupTableFromP3Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineLookupTableFromP3Sig affineLookupTableFromP3Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `affineLookupTable.FromP3` (tables.go), translated whole by `Go.lowerProgFn` for linking: 4 statements
@@ -2107,12 +2248,16 @@ def affineLookupTableFromP3Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable affineLookupTableFromP3Sig affineLookupTableFromP3Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable nafLookupTable5FromP3Sig nafLookupTable5FromP3Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `nafLookupTable5.FromP3` (tables.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
     in the source body. -/
 def nafLookupTable5FromP3Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable nafLookupTable5FromP3Sig nafLookupTable5FromP3Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable nafLookupTable8FromP3Sig nafLookupTable8FromP3Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `nafLookupTable8.FromP3` (tables.go), translated whole by `Go.lowerProgFn` for linking: 6 statements
@@ -2121,12 +2266,16 @@ def nafLookupTable8FromP3Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable nafLookupTable8FromP3Sig nafLookupTable8FromP3Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable nafLookupTable5SelectIntoSig nafLookupTable5SelectIntoSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `nafLookupTable5.SelectInto` (tables.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def nafLookupTable5SelectIntoFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable nafLookupTable5SelectIntoSig nafLookupTable5SelectIntoSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable nafLookupTable8SelectIntoSig nafLookupTable8SelectIntoSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `nafLookupTable8.SelectInto` (tables.go), translated whole by `Go.lowerProgFn` for linking: 1 statement

@@ -965,10 +965,39 @@ def edwards25519FieldDecls : List Go.Surface.SStmt :=
 -/
 
 set_option maxRecDepth 100000 in
+#guard (Go.typeTable edwards25519FieldTypes).isOk
+set_option maxRecDepth 100000 in
 /-- The package's type table: each declared type name with the type it denotes. -/
 def edwards25519FieldTypeTable : Go.TypeTable :=
   Go.typeTabled edwards25519FieldTypes (by decide)
 
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable edwards25519FieldTypeTable
+    [ elementZeroSig
+    , elementOneSig
+    , elementReduceSig
+    , elementAddSig
+    , elementSubtractSig
+    , elementNegateSig
+    , elementInvertSig
+    , elementSetSig
+    , mask64BitsSig
+    , elementSelectSig
+    , elementSwapSig
+    , elementMultiplySig
+    , elementSquareSig
+    , elementMult32Sig
+    , mul51Sig
+    , elementPow22523Sig
+    , feMulSig
+    , feSquareSig
+    , elementCarryPropagateSig
+    , mul64Sig
+    , addMul64Sig
+    , shiftRightBy51Sig
+    , feMulGenericSig
+    , feSquareGenericSig
+    , elementCarryPropagateGenericSig ]).isOk
 set_option maxRecDepth 100000 in
 /-- The whole functions' signature table: each keyed as `Go.Program` keys it, with its
     parameter types, the receiver first. -/
@@ -1001,6 +1030,34 @@ def edwards25519FieldSigTable : Go.SigTable :=
     , elementCarryPropagateGenericSig ]
     (by decide)
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf edwards25519FieldTypeTable
+    [ elementZeroSig
+    , elementOneSig
+    , elementReduceSig
+    , elementAddSig
+    , elementSubtractSig
+    , elementNegateSig
+    , elementInvertSig
+    , elementSetSig
+    , mask64BitsSig
+    , elementSelectSig
+    , elementSwapSig
+    , elementMultiplySig
+    , elementSquareSig
+    , elementMult32Sig
+    , mul51Sig
+    , elementPow22523Sig
+    , feMulSig
+    , feSquareSig
+    , elementCarryPropagateSig
+    , mul64Sig
+    , addMul64Sig
+    , shiftRightBy51Sig
+    , feMulGenericSig
+    , feSquareGenericSig
+    , elementCarryPropagateGenericSig ]
+    edwards25519FieldDecls).isOk
 set_option maxRecDepth 100000 in
 /-- The package: the whole functions' result types, and the constants and variables
     of the declarations above. -/
@@ -1037,12 +1094,16 @@ def edwards25519FieldPkg : Go.Pkg :=
 def edwards25519FieldGlobals : List (String × Go.GoExpr) := edwards25519FieldPkg.inits
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementZeroSig elementZeroSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Zero` (fe.go), translated whole by `Go.lowerProgFn`: 2 statements in the
     source body. -/
 def elementZeroFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementZeroSig elementZeroSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementOneSig elementOneSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.One` (fe.go), translated whole by `Go.lowerProgFn`: 2 statements in the
@@ -1051,12 +1112,16 @@ def elementOneFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementOneSig elementOneSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementReduceSig elementReduceSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.reduce` (fe.go), translated whole by `Go.lowerProgFn`: 17 statements in the
     source body. -/
 def elementReduceFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementReduceSig elementReduceSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementAddSig elementAddSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Add` (fe.go), translated whole by `Go.lowerProgFn`: 6 statements in the
@@ -1065,12 +1130,16 @@ def elementAddFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementAddSig elementAddSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSubtractSig elementSubtractSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Subtract` (fe.go), translated whole by `Go.lowerProgFn`: 6 statements in the
     source body. -/
 def elementSubtractFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSubtractSig elementSubtractSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementNegateSig elementNegateSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Negate` (fe.go), translated whole by `Go.lowerProgFn`: 1 statement in the
@@ -1079,12 +1148,16 @@ def elementNegateFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementNegateSig elementNegateSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementInvertSig elementInvertSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Invert` (fe.go), translated whole by `Go.lowerProgFn`: 35 statements in the
     source body. -/
 def elementInvertFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementInvertSig elementInvertSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSetSig elementSetSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Set` (fe.go), translated whole by `Go.lowerProgFn`: 2 statements in the
@@ -1093,12 +1166,16 @@ def elementSetFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSetSig elementSetSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable mask64BitsSig mask64BitsSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `mask64Bits` (fe.go), translated whole by `Go.lowerProgFn`: 1 statement in the
     source body. -/
 def mask64BitsFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable mask64BitsSig mask64BitsSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSelectSig elementSelectSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Select` (fe.go), translated whole by `Go.lowerProgFn`: 7 statements in the
@@ -1107,12 +1184,16 @@ def elementSelectFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSelectSig elementSelectSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSwapSig elementSwapSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Swap` (fe.go), translated whole by `Go.lowerProgFn`: 16 statements in the
     source body. -/
 def elementSwapFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSwapSig elementSwapSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementMultiplySig elementMultiplySurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Multiply` (fe.go), translated whole by `Go.lowerProgFn`: 2 statements in the
@@ -1121,12 +1202,16 @@ def elementMultiplyFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementMultiplySig elementMultiplySurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSquareSig elementSquareSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Square` (fe.go), translated whole by `Go.lowerProgFn`: 2 statements in the
     source body. -/
 def elementSquareFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementSquareSig elementSquareSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementMult32Sig elementMult32Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Mult32` (fe.go), translated whole by `Go.lowerProgFn`: 11 statements in the
@@ -1135,12 +1220,16 @@ def elementMult32Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementMult32Sig elementMult32Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable mul51Sig mul51Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `mul51` (fe.go), translated whole by `Go.lowerProgFn`: 4 statements in the
     source body. -/
 def mul51Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable mul51Sig mul51Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementPow22523Sig elementPow22523Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Pow22523` (fe.go), translated whole by `Go.lowerProgFn`: 32 statements in the
@@ -1149,12 +1238,16 @@ def elementPow22523Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementPow22523Sig elementPow22523Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable feMulSig feMulSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `feMul` (fe_amd64_noasm.go), translated whole by `Go.lowerProgFn`: 1 statement in the
     source body. -/
 def feMulFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable feMulSig feMulSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable feSquareSig feSquareSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `feSquare` (fe_amd64_noasm.go), translated whole by `Go.lowerProgFn`: 1 statement in the
@@ -1163,12 +1256,16 @@ def feSquareFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable feSquareSig feSquareSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementCarryPropagateSig elementCarryPropagateSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.carryPropagate` (fe_arm64_noasm.go), translated whole by `Go.lowerProgFn`: 1 statement in the
     source body. -/
 def elementCarryPropagateFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementCarryPropagateSig elementCarryPropagateSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable mul64Sig mul64Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `mul64` (fe_generic.go), translated whole by `Go.lowerProgFn`: 2 statements in the
@@ -1177,12 +1274,16 @@ def mul64Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable mul64Sig mul64Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable addMul64Sig addMul64Surface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `addMul64` (fe_generic.go), translated whole by `Go.lowerProgFn`: 4 statements in the
     source body. -/
 def addMul64Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable addMul64Sig addMul64Surface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable shiftRightBy51Sig shiftRightBy51Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `shiftRightBy51` (fe_generic.go), translated whole by `Go.lowerProgFn`: 1 statement in the
@@ -1191,6 +1292,8 @@ def shiftRightBy51Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable shiftRightBy51Sig shiftRightBy51Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable feMulGenericSig feMulGenericSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `feMulGeneric` (fe_generic.go), translated whole by `Go.lowerProgFn`: 51 statements in the
     source body. -/
@@ -1198,12 +1301,16 @@ def feMulGenericFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable feMulGenericSig feMulGenericSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable feSquareGenericSig feSquareGenericSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `feSquareGeneric` (fe_generic.go), translated whole by `Go.lowerProgFn`: 39 statements in the
     source body. -/
 def feSquareGenericFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable feSquareGenericSig feSquareGenericSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldPkg edwards25519FieldTypeTable edwards25519FieldSigTable elementCarryPropagateGenericSig elementCarryPropagateGenericSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.carryPropagateGeneric` (fe_generic.go), translated whole by `Go.lowerProgFn`: 11 statements in the
@@ -1239,6 +1346,20 @@ def elementCarryPropagateGenericFn : Go.GoFunc :=
 def edwards25519FieldLinkTypeTable : Go.TypeTable := edwards25519FieldTypeTable
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable edwards25519FieldLinkTypeTable
+    [ elementBytesSig
+    , elementBytes2Sig
+    , elementEqualSig
+    , elementIsNegativeSig
+    , elementAbsoluteSig
+    , elementSqrtRatioSig
+    , elementReduceSig
+    , elementNegateSig
+    , elementSelectSig
+    , elementMultiplySig
+    , elementSquareSig
+    , elementPow22523Sig ]).isOk
+set_option maxRecDepth 100000 in
 /-- The link functions' signature table, with the whole functions they call. -/
 def edwards25519FieldLinkSigTable : Go.SigTable :=
   Go.sigTabled edwards25519FieldLinkTypeTable
@@ -1267,6 +1388,16 @@ def edwards25519FieldLinkDecls : List Go.Surface.SStmt :=
   fromExternal go "const maskLow51Bits uint64 = (1 << 51) - 1; feZero := &Element{0, 0, 0, 0, 0}; feOne := &Element{1, 0, 0, 0, 0}; sqrtM1 := &Element{1718705420411056, 234908883556509, 2233514472574048, 2117202627021982, 765476049583133}"
 
 set_option maxRecDepth 100000 in
+#guard (Go.extTable Go.Phase1.Byteorder.internalByteorderLinkTypeTable
+      [ Go.Phase1.Byteorder.byteorderLEPutUint64Sig
+      , Go.Phase1.Byteorder.byteorderBEPutUint64Sig
+      , Go.Phase1.Byteorder.byteorderBEUint32Sig
+      , Go.Phase1.Byteorder.byteorderBEPutUint32Sig ]).isOk
+set_option maxRecDepth 100000 in
+#guard (Go.extTable Go.Fips140.Subtle.Src.subtleLinkTypeTable
+      [ Go.Fips140.Subtle.Src.compareSig
+      , Go.Fips140.Subtle.Src.byteEqSig ]).isOk
+set_option maxRecDepth 100000 in
 /-- The packages the link functions call into, each with its link functions'
     parameter and result types. -/
 def edwards25519FieldLinkImports : Go.PkgTable :=
@@ -1281,6 +1412,21 @@ def edwards25519FieldLinkImports : Go.PkgTable :=
       , Go.Fips140.Subtle.Src.byteEqSig ]
       (by decide)) ]
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf edwards25519FieldLinkTypeTable
+    [ elementBytesSig
+    , elementBytes2Sig
+    , elementEqualSig
+    , elementIsNegativeSig
+    , elementAbsoluteSig
+    , elementSqrtRatioSig
+    , elementReduceSig
+    , elementNegateSig
+    , elementSelectSig
+    , elementMultiplySig
+    , elementSquareSig
+    , elementPow22523Sig ]
+    edwards25519FieldLinkDecls).isOk
 set_option maxRecDepth 100000 in
 /-- The package of the link functions. -/
 def edwards25519FieldLinkPkg : Go.Pkg :=
@@ -1303,12 +1449,16 @@ def edwards25519FieldLinkPkg : Go.Pkg :=
 def edwards25519FieldLinkGlobals : List (String × Go.GoExpr) := edwards25519FieldLinkPkg.inits
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementBytesSig elementBytesSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Bytes` (fe.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
     in the source body. -/
 def elementBytesFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementBytesSig elementBytesSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementBytes2Sig elementBytes2Surface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.bytes` (fe.go), translated whole by `Go.lowerProgFn` for linking: 9 statements
@@ -1317,12 +1467,16 @@ def elementBytes2Fn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementBytes2Sig elementBytes2Surface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementEqualSig elementEqualSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Equal` (fe.go), translated whole by `Go.lowerProgFn` for linking: 2 statements
     in the source body. -/
 def elementEqualFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementEqualSig elementEqualSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementIsNegativeSig elementIsNegativeSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.IsNegative` (fe.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
@@ -1331,12 +1485,16 @@ def elementIsNegativeFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementIsNegativeSig elementIsNegativeSurface (by decide +kernel)
 
 set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementAbsoluteSig elementAbsoluteSurface).isOk
+set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.Absolute` (fe.go), translated whole by `Go.lowerProgFn` for linking: 1 statement
     in the source body. -/
 def elementAbsoluteFn : Go.GoFunc :=
   Go.loweredProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementAbsoluteSig elementAbsoluteSurface (by decide +kernel)
 
+set_option maxRecDepth 100000 in
+#guard (Go.lowerProgFn edwards25519FieldLinkPkg edwards25519FieldLinkTypeTable edwards25519FieldLinkSigTable elementSqrtRatioSig elementSqrtRatioSurface).isOk
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 800000 in
 /-- `Element.SqrtRatio` (fe.go), translated whole by `Go.lowerProgFn` for linking: 14 statements
