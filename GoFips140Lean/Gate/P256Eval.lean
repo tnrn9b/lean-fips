@@ -42,7 +42,15 @@ namespace Go.Gate.P256Eval
 
 open Go.Phase1.NistecFiat Go.Phase1.P256Ref Go.Gate.P256Rows
 
+/-- Concrete operands for the guards. `g3` is p + 1, above p. -/
+private def g1 : Vector UInt64 4 := #v[1, 2, 3, 4]
+private def g2 : Vector UInt64 4 := #v[0xfffffffffffffff0, 0xfffffffe, 0x123456789abcdef0, 0xffffffff00000000]
+private def g3 : Vector UInt64 4 := #v[0x0, 0xffffffff, 0x0, 0xffffffff00000001]
+
 /-! ## `Mul` -/
+
+#guard runElement p256Prog "P256Element.Mul" g1 [g2, g3] == some (p256MulRefWith p256CmovznzU64Ref g2 g3)
+#guard runElement p256Prog "P256Element.Mul" g3 [g3, g2] == some (p256MulRefWith p256CmovznzU64Ref g3 g2)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -54,6 +62,9 @@ theorem eval_mul (e a b : Vector UInt64 4) :
     runElement p256Prog "P256Element.Mul" e [a, b] = some (p256MulRefWith p256CmovznzU64Ref a b) := by
   have h := eval_mul_lit e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3]
   rwa [← vec4_eta e, ← vec4_eta a, ← vec4_eta b] at h
+
+#guard runElementAt p256Prog "P256Element.Mul" [g2] [0, 0, 0] == some (p256MulRefWith p256CmovznzU64Ref g2 g2)
+#guard runElementAt p256Prog "P256Element.Mul" [g3] [0, 0, 0] == some (p256MulRefWith p256CmovznzU64Ref g3 g3)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -69,6 +80,9 @@ theorem eval_mul_alias (e : Vector UInt64 4) :
 
 /-! ## `Square` -/
 
+#guard runElement p256Prog "P256Element.Square" g1 [g2] == some (p256SquareRefWith p256CmovznzU64Ref g2)
+#guard runElement p256Prog "P256Element.Square" g2 [g3] == some (p256SquareRefWith p256CmovznzU64Ref g3)
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl eval_square_lit : ∀ e0 e1 e2 e3 a0 a1 a2 a3 : UInt64,
@@ -80,6 +94,9 @@ theorem eval_square (e a : Vector UInt64 4) :
       = some (p256SquareRefWith p256CmovznzU64Ref a) := by
   have h := eval_square_lit e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3]
   rwa [← vec4_eta e, ← vec4_eta a] at h
+
+#guard runElementAt p256Prog "P256Element.Square" [g2] [0, 0] == some (p256SquareRefWith p256CmovznzU64Ref g2)
+#guard runElementAt p256Prog "P256Element.Square" [g3] [0, 0] == some (p256SquareRefWith p256CmovznzU64Ref g3)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -95,6 +112,9 @@ theorem eval_square_alias (e : Vector UInt64 4) :
 
 /-! ## `Add` -/
 
+#guard runElement p256Prog "P256Element.Add" g1 [g2, g3] == some (p256AddRefWith p256CmovznzU64Ref g2 g3)
+#guard runElement p256Prog "P256Element.Add" g3 [g3, g2] == some (p256AddRefWith p256CmovznzU64Ref g3 g2)
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl eval_add_lit : ∀ e0 e1 e2 e3 a0 a1 a2 a3 b0 b1 b2 b3 : UInt64,
@@ -105,6 +125,9 @@ theorem eval_add (e a b : Vector UInt64 4) :
     runElement p256Prog "P256Element.Add" e [a, b] = some (p256AddRefWith p256CmovznzU64Ref a b) := by
   have h := eval_add_lit e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3]
   rwa [← vec4_eta e, ← vec4_eta a, ← vec4_eta b] at h
+
+#guard runElementAt p256Prog "P256Element.Add" [g2, g3] [0, 0, 1] == some (p256AddRefWith p256CmovznzU64Ref g2 g3)
+#guard runElementAt p256Prog "P256Element.Add" [g3, g1] [0, 0, 1] == some (p256AddRefWith p256CmovznzU64Ref g3 g1)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -120,6 +143,9 @@ theorem eval_add_alias (e t : Vector UInt64 4) :
 
 /-! ## `Sub` -/
 
+#guard runElement p256Prog "P256Element.Sub" g1 [g2, g3] == some (p256SubRefWith p256CmovznzU64Ref g2 g3)
+#guard runElement p256Prog "P256Element.Sub" g3 [g3, g2] == some (p256SubRefWith p256CmovznzU64Ref g3 g2)
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl eval_sub_lit : ∀ e0 e1 e2 e3 a0 a1 a2 a3 b0 b1 b2 b3 : UInt64,
@@ -130,6 +156,9 @@ theorem eval_sub (e a b : Vector UInt64 4) :
     runElement p256Prog "P256Element.Sub" e [a, b] = some (p256SubRefWith p256CmovznzU64Ref a b) := by
   have h := eval_sub_lit e[0] e[1] e[2] e[3] a[0] a[1] a[2] a[3] b[0] b[1] b[2] b[3]
   rwa [← vec4_eta e, ← vec4_eta a, ← vec4_eta b] at h
+
+#guard runElementAt p256Prog "P256Element.Sub" [g2, g3] [0, 0, 1] == some (p256SubRefWith p256CmovznzU64Ref g2 g3)
+#guard runElementAt p256Prog "P256Element.Sub" [g3, g1] [0, 0, 1] == some (p256SubRefWith p256CmovznzU64Ref g3 g1)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -148,6 +177,10 @@ theorem eval_sub_alias (e t : Vector UInt64 4) :
   `v.Select(a, b, c)` passes `b` as fiat's first input and `a` as its second,
   so the receiver becomes `b` when `c = 0` and `a` when `c = 1`. -/
 
+#guard runElement p256Prog "P256Element.Select" g1 [g2, g3] [.i64 0] == some (p256SelectznzRefWith p256CmovznzU64Ref (0 : Int64).toUInt64 g3 g2)
+#guard runElement p256Prog "P256Element.Select" g1 [g2, g3] [.i64 1] == some (p256SelectznzRefWith p256CmovznzU64Ref (1 : Int64).toUInt64 g3 g2)
+#guard runElement p256Prog "P256Element.Select" g1 [g2, g3] [.i64 2] == some (p256SelectznzRefWith p256CmovznzU64Ref (2 : Int64).toUInt64 g3 g2)
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl eval_select_lit : ∀ (v0 v1 v2 v3 a0 a1 a2 a3 b0 b1 b2 b3 : UInt64) (c : Int64),
@@ -163,6 +196,9 @@ theorem eval_select (v a b : Vector UInt64 4) (c : Int64) :
   rwa [← vec4_eta v, ← vec4_eta a, ← vec4_eta b] at h
 
 -- `v.Select(v, b, c)`: the receiver is also the first argument.
+#guard runElementAt p256Prog "P256Element.Select" [g2, g3] [0, 0, 1] [.i64 0] == some (p256SelectznzRefWith p256CmovznzU64Ref (0 : Int64).toUInt64 g3 g2)
+#guard runElementAt p256Prog "P256Element.Select" [g2, g3] [0, 0, 1] [.i64 1] == some (p256SelectznzRefWith p256CmovznzU64Ref (1 : Int64).toUInt64 g3 g2)
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
 kernel_rfl eval_select_alias_lit : ∀ (v0 v1 v2 v3 b0 b1 b2 b3 : UInt64) (c : Int64),

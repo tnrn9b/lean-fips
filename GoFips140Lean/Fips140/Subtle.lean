@@ -124,6 +124,9 @@ export Legacy (constantTimeByteEq constantTimeEq constantTimeSelect
 
 set_option maxRecDepth 1000000 in
 set_option maxHeartbeats 0 in
+#guard decide (∀ x y : uint8, constantTimeByteEq x y = (if x = y then 1 else 0))
+set_option maxRecDepth 1000000 in
+set_option maxHeartbeats 0 in
 /-- The result is exactly the indicator of equality. Exhaustive over all
     65536 pairs; kernel-checked. -/
 theorem constantTimeByteEq_spec :
@@ -204,6 +207,7 @@ theorem constantTimeSelect_zero (x y : int) : constantTimeSelect 0 x y = y := by
   reads 0, and the function answers 0 where `≤` answers 1. The counter-example
   is not an artefact of the model; it is the Go function. -/
 
+#guard decide (((1 : Int32)).toInt = 1)
 /-- **`ConstantTimeLessOrEq` is the indicator of `≤` on Go's own stated
     domain.** See the note above on why the hypothesis cannot be dropped and
     where each half of it is spent. -/
@@ -238,6 +242,8 @@ theorem constantTimeLessOrEq_corners :
      constantTimeLessOrEq 0 2147483647, constantTimeLessOrEq 2147483647 2147483647)
     = (1, 0, 1, 1) := by rfl
 
+#guard decide (constantTimeLessOrEq (-2147483648) 0 = 0
+    ∧ ((-2147483648 : int)).toInt ≤ ((0 : int)).toInt)
 /-- **The counter-example that makes the domain hypothesis necessary**, pinned
     in the library rather than described in a comment.
 
@@ -373,6 +379,7 @@ theorem constantTimeCompare_ne_size : constantTimeCompare #[] #[0] = 0 := by rfl
   and the two directions are stated as separate corollaries below so neither
   can be read off the names. -/
 
+#guard decide (¬((0 : int) = 1))
 /-- **`ConstantTimeCopy` selects `y` at `v = 1` and keeps `x` at `v = 0`.**
 
     The `v = 0 ∨ v = 1` hypothesis is Go's own "behavior is undefined if v
@@ -501,6 +508,8 @@ theorem constantTimeCopy_alias_self (v : int) (a : slice byte) :
     exact Go.Idioms.mask_recombine _ (int_to_byte (v - 1))
   · rw [Array.getElem?_eq_none (by simpa using hj), Array.getElem?_eq_none (by omega)]
 
+#guard decide (constantTimeCopy 1 #[1, 2, 3] #[9, 9, 9] rfl ≠ #[1, 2, 3]
+    ∧ constantTimeCopy 1 #[1, 2, 3] #[1, 2, 3] rfl = #[1, 2, 3])
 /-- The aliased case is DISTINGUISHABLE from the non-aliased one — the
     Focus 5's requirement, in the weakest form the `Array` model can state.
 

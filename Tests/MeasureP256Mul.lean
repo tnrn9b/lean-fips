@@ -96,8 +96,10 @@ def opB : Vector UInt64 4 :=
 def opC : Vector UInt64 4 :=
   #v[0xdeadbeefdeadbeef, 0x0, 0xffffffffffffffff, 0xfffffffe00000000]
 
+#guard decide (Arith.val rModP = 2 ^ 256 % Arith.val Curves.p256.p)
 /-- `R mod p` is `2^256 mod p`, and `p - 1` is what it says. -/
 example : Arith.val rModP = 2 ^ 256 % Arith.val Curves.p256.p := by decide
+#guard decide (Arith.val pMinus1 = Arith.val Curves.p256.p - 1)
 example : Arith.val pMinus1 = Arith.val Curves.p256.p - 1 := by decide
 
 def mm (a b : Vector UInt64 4) : Vector UInt64 4 :=
@@ -109,6 +111,11 @@ def mm (a b : Vector UInt64 4) : Vector UInt64 4 :=
 #guard outArray (runMul opB opC) == some (mm opB opC)
 #guard outArray (runMul rModP opB) == some (mm rModP opB)
 
+set_option maxRecDepth 100000 in
+#guard decide (outArray (runMul rModP rModP) = some (mm rModP rModP)
+    ∧ outArray (runMul pMinus1 pMinus1) = some (mm pMinus1 pMinus1)
+    ∧ outArray (runMul opB opC) = some (mm opB opC)
+    ∧ outArray (runMul rModP opB) = some (mm rModP opB))
 set_option maxRecDepth 100000 in
 /-- `p256Mul` through the evaluator agrees with the generic `montMul` on four
     concrete operand pairs, checked by the kernel. -/

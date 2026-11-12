@@ -59,8 +59,11 @@ def runBits (f : GoFunc) (results : List String) (args : List (String × GoValue
 The theorems name the results as the source does; these check that the
 names are the ones `Go.resultNames` reads from the parsed signatures. -/
 
+#guard decide (resultNames bitsAdd64Sig = ["sum", "carryOut"])
 theorem add64_resultNames : resultNames bitsAdd64Sig = ["sum", "carryOut"] := by decide
+#guard decide (resultNames bitsSub64Sig = ["diff", "borrowOut"])
 theorem sub64_resultNames : resultNames bitsSub64Sig = ["diff", "borrowOut"] := by decide
+#guard decide (resultNames bitsMul64Sig = ["hi", "lo"])
 theorem mul64_resultNames : resultNames bitsMul64Sig = ["hi", "lo"] := by decide
 
 -- Each lowered body declares its two named results, then runs the source

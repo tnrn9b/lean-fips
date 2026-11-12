@@ -168,6 +168,17 @@ def compareBodyHand : List GoStmt :=
   string, so the text cannot be lifted into a `def` and shared — but the
   PARSE can, which gets the same protection. -/
 
+#guard (Go.lower (fromExternal go "if len(x) != len(y) {
+        return int(0)
+    };
+
+    var v byte;
+
+    for i := 0; i < len(x); i++ {
+        v |= x[i] ^ y[i]
+    };
+
+    return int((uint32(v^0) - 1) >> 31)")).isOk
 /-- `ConstantTimeCompare`'s body, parsed. The single source of truth for this
     section; see the note above for why it is the parse and not the text. -/
 def compareParsed : List GoStmt :=
@@ -247,6 +258,15 @@ def copyBodyHandNoVoid : List GoStmt :=
             (.bin .and (.index (.var "x") (.var "i")) (.var "xmask"))
             (.bin .and (.index (.var "y") (.var "i")) (.var "ymask"))) ] ]
 
+#guard (Go.lower (fromExternal go "if len(x) != len(y) {
+        panic(\"subtle: slices have different lengths\")
+    };
+
+    xmask := byte(v - 1);
+    ymask := byte(^(v - 1));
+    for i := 0; i < len(x); i++ {
+        x[i] = x[i]&xmask | y[i]&ymask
+    }")).isOk
 /-- `ConstantTimeCopy`'s body, parsed. Parsed once for the same reason
     `compareParsed` is. -/
 def copyParsed : List GoStmt :=

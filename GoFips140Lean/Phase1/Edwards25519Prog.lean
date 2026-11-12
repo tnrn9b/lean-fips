@@ -565,6 +565,10 @@ def d2InitSig : Go.Surface.SSig := fromExternal go_sig "func initD2() *Element"
 
 set_option maxRecDepth 100000 in
 open Go.Phase1.Edwards25519.Src in
+#guard (Go.lowerProgFn edwards25519LinkPkg edwards25519LinkTypeTable edwards25519LinkSigTable
+  d2InitSig edwards25519LinkD2InitSurface).isOk
+set_option maxRecDepth 100000 in
+open Go.Phase1.Edwards25519.Src in
 /-- `return new(Element).Add(d, d)`, translated by `Go.lowerProgFn` in the
     link section's package, where `d` is the package variable. -/
 def d2InitFn : GoFunc :=

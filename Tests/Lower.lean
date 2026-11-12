@@ -347,6 +347,18 @@ theorem deref_lower_eq :
               body := [.store (.deref (.var "p")) (.var "y")] } := by
   rfl
 
+#guard decide (Go.lowerFn tt [("g", [.ptr .uint64, .uint64])]
+        { sigF with params := sigF.params ++ [{ names := ["p"], ty := .ptr (.basic "uint64") }] }
+        [ .assign [.index (.ident "out1") (.lit 1)] [.lit 0xffffffff00000000]
+        , .assign [.deref (.ident "p")] [.lit 1]
+        , .exprStmt (.call (.ident "g") [.ident "p", .lit 2])
+        , .define ["k"] [.lit 5] ]
+      = .ok { params := paramsF ++ [("p", .ptr .uint64)],
+              body := [ .store (.idx (.deref (.var "out1")) (.lit 1))
+                          (.conv .uint64 (.lit 0xffffffff00000000))
+                      , .store (.deref (.var "p")) (.conv .uint64 (.lit 1))
+                      , .call "g" [.var "p", .conv .uint64 (.lit 2)]
+                      , .define "k" (.conv .int (.lit 5)) ] })
 -- A bare untyped constant takes the type of where it goes: the element type
 -- of a store through a pointer, the pointee of `*p`, a parameter's type for
 -- a call argument (from the signature table), and `int` for `x := 5`.
@@ -390,6 +402,19 @@ theorem ptrConv_lower_eq :
                       , .ret (.var "e") ] } := by
   rfl
 
+#guard decide (Go.lowerFn tt [] sigF
+        [ .varDecl "h" (.basic "uint64")
+        , .varDecl "l" (.basic "uint64")
+        , .assign [.ident "h", .ident "l"]
+            [.call (.sel (.ident "bits") "Mul64") [.ident "c", .index (.ident "arg1") (.lit 3)]]
+        , .assign [.ident "_", .ident "l"]
+            [.call (.sel (.ident "bits") "Add64") [.ident "h", .ident "l", .lit 0]] ]
+      = .ok { params := paramsF,
+              body := [ .varDecl "h" .uint64
+                      , .varDecl "l" .uint64
+                      , .tuple [some (.var "h"), some (.var "l")] .mul64
+                          [.var "c", .load (.idx (.deref (.var "arg1")) (.lit 3))]
+                      , .tuple [none, some (.var "l")] .add64 [.var "h", .var "l", .lit 0] ] })
 -- `x, y = bits.F(…)` is a tuple assignment, and `_` on the left is `none`.
 theorem tuple_lower_eq :
     Go.lowerFn tt [] sigF
@@ -656,6 +681,11 @@ def paramsG : List (String × GoType) := [("x", .uint64), ("y", .uint64)]
 #guard Go.resultNames sigG = ["hi", "lo"]
 #guard Go.resultNames sigF = []
 
+#guard decide (Go.lowerFn tt [] sigG
+        [.assign [.ident "lo"] [.binop "*" (.ident "x") (.ident "y")], .ret []]
+      = .ok { params := paramsG,
+              body := [ .varDecl "hi" .uint64, .varDecl "lo" .uint64
+                      , .assign "lo" (.bin .mul (.var "x") (.var "y")), .retVoid ] })
 -- Each named result is a local declared at the start of the body, in order,
 -- so it starts at its zero value; a bare `return` is a plain return.
 theorem namedResults_lower_eq :
@@ -666,6 +696,17 @@ theorem namedResults_lower_eq :
                       , .assign "lo" (.bin .mul (.var "x") (.var "y")), .retVoid ] } := by
   decide +kernel
 
+#guard decide (Go.lowerFn tt [] sigG
+        [ .constDecl "mask32" (.binop "-" (.binop "<<" (.lit 1) (.lit 32)) (.lit 1))
+        , .constDecl "top" (.binop ">>" (.ident "mask32") (.lit 31))
+        , .define ["x0"] [.binop "&" (.ident "x") (.ident "mask32")]
+        , .assign [.ident "hi"] [.ident "top"]
+        , .ret [] ]
+      = .ok { params := paramsG,
+              body := [ .varDecl "hi" .uint64, .varDecl "lo" .uint64
+                      , .define "x0" (.bin .and (.var "x") (.lit 4294967295))
+                      , .assign "hi" (.conv .uint64 (.lit 1))
+                      , .retVoid ] })
 -- A local constant is folded to an untyped literal, which replaces each use:
 -- beside a `uint64` operand it is typed by the operand, and assigned to a
 -- `uint64` result it is converted. A constant may use an earlier one.
@@ -830,6 +871,8 @@ def sigsE : List SSig :=
   [sigSub, sigNeg, sigSel, sigIsN, sigAbs, sigSq, sigPow, sigSelf, sigMulW, sigSplit, sigPair,
    sigUse, sigCf, sigCg, sigMain, sigVoid]
 
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable ttE sigsE).isOk
 /-- Its signature table. -/
 def stE : SigTable := sigTabled ttE sigsE (by decide)
 
@@ -852,6 +895,8 @@ def declsE : List SStmt :=
   = "((forfrom \"i\" 1 (lit 5) ((assign ((ident \"x\")) ((ident \"y\"))))))"
 #guard refusedAs (fromExternal go "for i := 1; i < 5; i++ { x = y }") "forFrom"
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf ttE sigsE declsE).isOk
 /-- The package. -/
 def pkE : Pkg := pkgOfd ttE sigsE declsE (by decide)
 
@@ -1298,6 +1343,8 @@ def sigsF : List SSig :=
   [sigBytesP, sigBytes, sigEqual, sigInv, sigLow, sigTake, sigTakeB, sigMix, sigGive, sigCf,
    sigCg, sigCh, sigCk, sigOrd, sigRun, sigBts, sigEqT, sigSdm, sigFirst, sigShort, sigCp]
 
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable ttF sigsF).isOk
 /-- `field`'s signature table. -/
 def stF : SigTable := sigTabled ttF sigsF (by decide)
 
@@ -1307,6 +1354,10 @@ def sigLE : SSig := fromExternal go_sig "func LEPutUint64(b []byte, v uint64)"
 def sigCTC : SSig := fromExternal go_sig "func ConstantTimeCompare(x, y []byte) int"
 def sigCBE : SSig := fromExternal go_sig "func ConstantTimeByteEq(x, y uint8) int"
 
+set_option maxRecDepth 100000 in
+#guard (Go.extTable [] [sigLE]).isOk
+set_option maxRecDepth 100000 in
+#guard (Go.extTable [] [sigCTC, sigCBE]).isOk
 /-- The packages `field` calls into. -/
 def ptF : PkgTable :=
   [("byteorder", extTabled [] [sigLE] (by decide)),
@@ -1317,6 +1368,8 @@ def ptF : PkgTable :=
               ("subtle", [("ConstantTimeCompare", ([.slice .byte, .slice .byte], [.int])),
                           ("ConstantTimeByteEq", ([.uint8, .uint8], [.int]))])]
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf ttF sigsF (fromExternal go "cnt := &C{0}")).isOk
 /-- `field`, with its counter `cnt`, its imports and its name. -/
 def pkF : Pkg :=
   (pkgOfd ttF sigsF (fromExternal go "cnt := &C{0}") (by decide)).withImports ptF |>.withName "field"
@@ -1498,6 +1551,8 @@ def fnOf : Except Refusal GoFunc → GoFunc
 /-- `byteorder.LEPutUint64`, from the pinned source. -/
 def leBody : List SStmt :=
   fromExternal go "_ = b[7];\nb[0] = byte(v);\nb[1] = byte(v >> 8);\nb[2] = byte(v >> 16);\nb[3] = byte(v >> 24);\nb[4] = byte(v >> 32);\nb[5] = byte(v >> 40);\nb[6] = byte(v >> 48);\nb[7] = byte(v >> 56)"
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable [] [sigLE]).isOk
 def leFn : Except Refusal GoFunc :=
   Go.lowerProgFn (({} : Pkg).withName "byteorder") [] (sigTabled [] [sigLE] (by decide)) sigLE leBody
 
@@ -1508,8 +1563,12 @@ def leFn : Except Refusal GoFunc :=
                               , .store (.sliceIdx (.var "b") (.lit 0)) (.conv .byte (.var "v")) ]
   | .error _ => false)
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf [] [sigCTC, sigCBE] []).isOk
 /-- `subtle`'s package: its result types and its name. -/
 def pkS : Pkg := (pkgOfd [] [sigCTC, sigCBE] [] (by decide)).withName "subtle"
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable [] [sigCTC, sigCBE]).isOk
 def stS : SigTable := sigTabled [] [sigCTC, sigCBE] (by decide)
 def ctcFn : Except Refusal GoFunc :=
   Go.lowerProgFn pkS [] stS sigCTC (fromExternal go "if len(x) != len(y) {\n    return 0\n};\nvar v byte;\nfor i := 0; i < len(x); i++ {\n    v |= x[i] ^ y[i]\n};\nreturn ConstantTimeByteEq(v, 0)")
@@ -1809,6 +1868,8 @@ open Go.Phase1.Edwards25519.Src Go.Phase1.Edwards25519Field.Src
 def tys : List STypeDecl := edwards25519FieldTypes ++ Tests.Point.pointTypes
 
 set_option maxRecDepth 100000 in
+#guard (Go.typeTable tys).isOk
+set_option maxRecDepth 100000 in
 /-- Their type table. -/
 def tt : TypeTable := typeTabled tys (by decide)
 
@@ -1841,6 +1902,8 @@ def pointFns : List (SSig × List SStmt) :=
 def sigs : List SSig := fieldSigs ++ pointFns.map Prod.fst
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable tt sigs).isOk
+set_option maxRecDepth 100000 in
 /-- Its signature table. -/
 def st : SigTable := sigTabled tt sigs (by decide)
 
@@ -1848,6 +1911,8 @@ def st : SigTable := sigTabled tt sigs (by decide)
 def decls : List SStmt :=
   fromExternal go "identity := &Point{Element{0, 0, 0, 0, 0}, Element{1, 0, 0, 0, 0}, Element{1, 0, 0, 0, 0}, Element{0, 0, 0, 0, 0}}; generator := &Point{Element{0, 0, 0, 0, 0}, Element{1, 0, 0, 0, 0}, Element{1, 0, 0, 0, 0}, Element{0, 0, 0, 0, 0}}; d2 := &Element{0, 0, 0, 0, 0}"
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf tt sigs decls).isOk
 set_option maxRecDepth 100000 in
 /-- The package: its types as written, and struct locals on the heap. -/
 def pk : Pkg := ((pkgOfd tt sigs decls (by decide)).withTypes tys).withHeapStructs
@@ -2036,10 +2101,14 @@ def tysN : List STypeDecl :=
   tys ++ [.defn "Pair" (.strct [("a", .named none "Point"), ("es", .array 2 (.named none "Element"))])]
 
 set_option maxRecDepth 100000 in
+#guard (Go.typeTable tysN).isOk
+set_option maxRecDepth 100000 in
 def ttN : TypeTable := typeTabled tysN (by decide)
 
 def sigPairF : SSig := fromExternal go_sig "func (w *Pair) F(i int) uint64"
 
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable ttN [sigPairF]).isOk
 def lpN (body : List SStmt) : Except Refusal GoFunc :=
   Go.lowerProgFn (pk.withTypes tysN) ttN (st ++ sigTabled ttN [sigPairF] (by decide)) sigPairF body
 
@@ -2078,7 +2147,11 @@ def sigG : SSig := fromExternal go_sig "func g() *C"
 def sigSee : SSig := fromExternal go_sig "func see(ps ...*C)"
 def sigMain : SSig := fromExternal go_sig "func main() uint64"
 def sigsC : List SSig := [sigF, sigG, sigSee, sigMain]
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable ttC sigsC).isOk
 def stC : SigTable := sigTabled ttC sigsC (by decide)
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf ttC sigsC (fromExternal go "cnt := &C{0}")).isOk
 def pkC : Pkg := pkgOfd ttC sigsC (fromExternal go "cnt := &C{0}") (by decide)
 
 def lpC (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
@@ -2134,6 +2207,8 @@ open Go.Phase1.Edwards25519.Src
 def tys : List STypeDecl := edwards25519LinkTypes
 
 set_option maxRecDepth 100000 in
+#guard (Go.typeTable tys).isOk
+set_option maxRecDepth 100000 in
 /-- Their type table. -/
 def tt : TypeTable := typeTabled tys (by decide)
 
@@ -2152,9 +2227,13 @@ def sigs : List SSig := edwards25519LinkSigs
 #guard tableFns.all fun (sig, _) => sigs.contains sig
 
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable tt sigs).isOk
+set_option maxRecDepth 100000 in
 /-- Their signature table: `x int8` resolves. -/
 def st : SigTable := sigTabled tt sigs (by decide)
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf tt sigs []).isOk
 set_option maxRecDepth 100000 in
 /-- The package: types as written, struct locals on the heap, and the point
     set's package variables. -/
@@ -2312,6 +2391,8 @@ def tysC : List STypeDecl :=
   , .defn "T" (.strct [("points", .array 3 (.named none "C"))])
   , .defn "U" (.strct [("ps", .array 2 (.ptr (.named none "C")))]) ]
 
+set_option maxRecDepth 100000 in
+#guard (Go.typeTable tysC).isOk
 def ttC : TypeTable := typeTabled tysC (by decide)
 
 def sigSet : SSig := fromExternal go_sig "func (c *C) Set(p *C)"
@@ -2335,7 +2416,11 @@ def sigsC : List SSig :=
   [sigSet, sigId, sigFill, sigAt, sigAtT, sigBad, sigReset, sigBadU, sigMain,
    sigPut, sigClobber, sigClob, sigMain2, sigUse, sigBump, sigBumpT, sigVal]
 
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable ttC sigsC).isOk
 def stC : SigTable := sigTabled ttC sigsC (by decide)
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf ttC sigsC []).isOk
 def pkC : Pkg := (pkgOfd ttC sigsC [] (by decide)).withTypes tysC
 
 def lpC (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
@@ -2477,20 +2562,32 @@ def vf (v f : String) : GoPlace := .fld (.deref (.var v)) f
 
 def tys384 : List STypeDecl := nistecFiatTypes ++ pointTypes ["P384Point"]
 set_option maxRecDepth 100000 in
+#guard (Go.typeTable tys384).isOk
+set_option maxRecDepth 100000 in
 def tt384 : TypeTable := typeTabled tys384 (by decide)
 def sigs384 : List SSig :=
   [newP384PointSig, p384PointSetSig, p384ElementOneSig, p384ElementSetSig]
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable tt384 sigs384).isOk
+set_option maxRecDepth 100000 in
 def st384 : SigTable := sigTabled tt384 sigs384 (by decide)
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf tt384 sigs384 []).isOk
 set_option maxRecDepth 100000 in
 def pk384 : Pkg := ((pkgOfd tt384 sigs384 [] (by decide)).withTypes tys384).withHeapStructs
 
 def tys256 : List STypeDecl := nistecFiatTypes ++ pointTypes ["P256Point", "p256AffinePoint"]
 set_option maxRecDepth 100000 in
+#guard (Go.typeTable tys256).isOk
+set_option maxRecDepth 100000 in
 def tt256 : TypeTable := typeTabled tys256 (by decide)
 def sigs256 : List SSig := [p256AffinePointProjectiveSig, p256ElementOneSig]
 set_option maxRecDepth 100000 in
+#guard (Go.sigTable tt256 sigs256).isOk
+set_option maxRecDepth 100000 in
 def st256 : SigTable := sigTabled tt256 sigs256 (by decide)
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf tt256 sigs256 []).isOk
 set_option maxRecDepth 100000 in
 def pk256 : Pkg := ((pkgOfd tt256 sigs256 [] (by decide)).withTypes tys256).withHeapStructs
 

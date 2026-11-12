@@ -17,15 +17,23 @@ def ctEqExpr : GoExpr :=
       (.bin .sub (.conv .uint32 (.bin .xor (.var "x") (.var "y"))) (.lit 1))
       (.lit 31))
 
+#guard decide (ctEqExpr = ctEqExpr)
 -- DecidableEq: an expression equals itself and differs from a near-miss.
 example : ctEqExpr = ctEqExpr := by decide
+#guard decide (ctEqExpr ≠
+    (.conv .int
+      (.bin .shr
+        (.bin .sub (.conv .uint32 (.bin .xor (.var "x") (.var "y"))) (.lit 1))
+        (.lit 30))))
 example : ctEqExpr ≠
     (.conv .int
       (.bin .shr
         (.bin .sub (.conv .uint32 (.bin .xor (.var "x") (.var "y"))) (.lit 1))
         (.lit 30))) := by decide
+#guard decide ((GoExpr.lit 1) ≠ (GoExpr.len (.lit 1)))
 -- Constructors are distinguished by DecidableEq, not just by shape.
 example : (GoExpr.lit 1) ≠ (GoExpr.len (.lit 1)) := by decide
+#guard decide ((GoType.slice .byte) ≠ (GoType.slice .uint8))
 example : (GoType.slice .byte) ≠ (GoType.slice .uint8) := by decide
 
 -- Repr: renders without error and mentions the constructors.
@@ -39,9 +47,13 @@ def loopStmt : GoStmt :=
         (.bin .xor (.index (.var "x") (.var "i")) (.index (.var "y") (.var "i")))
     , .compound .or "v" (.var "i") ]
 
+#guard decide (loopStmt = loopStmt)
 example : loopStmt = loopStmt := by decide
+#guard decide (loopStmt ≠ GoStmt.retVoid)
 example : loopStmt ≠ GoStmt.retVoid := by decide
+#guard decide (GoStmt.forCount "i" (.lit 3) [] ≠ GoStmt.forCount "i" (.lit 3) [.retVoid])
 example : GoStmt.forCount "i" (.lit 3) [] ≠ GoStmt.forCount "i" (.lit 3) [.retVoid] := by decide
+#guard decide (GoStmt.forCount "i" (.lit 3) [.retVoid] = GoStmt.forCount "i" (.lit 3) [.retVoid])
 example : GoStmt.forCount "i" (.lit 3) [.retVoid] = GoStmt.forCount "i" (.lit 3) [.retVoid] := by decide
 #guard (reprStr loopStmt).length > 0
 
@@ -63,19 +75,28 @@ example : List GoBinOp :=
   [ .xor, .and, .or, .andNot, .add, .sub, .mul, .shl, .shr
   , .eq, .ne, .lt, .le, .gt, .ge ]
 
+#guard decide (GoValue.u8 5 = GoValue.u8 5)
 -- Values: DecidableEq and Repr on GoValue and SliceRef.
 example : GoValue.u8 5 = GoValue.u8 5 := by decide
+#guard decide (GoValue.u8 5 ≠ GoValue.u8 6)
 example : GoValue.u8 5 ≠ GoValue.u8 6 := by decide
+#guard decide (GoValue.u32 5 ≠ GoValue.u64 5)
 example : GoValue.u32 5 ≠ GoValue.u64 5 := by decide
+#guard decide (GoValue.sl ⟨0, 1, 2⟩ = GoValue.sl ⟨0, 1, 2⟩)
 example : GoValue.sl ⟨0, 1, 2⟩ = GoValue.sl ⟨0, 1, 2⟩ := by decide
+#guard decide (GoValue.sl ⟨0, 1, 2⟩ ≠ GoValue.sl ⟨0, 1, 3⟩)
 example : GoValue.sl ⟨0, 1, 2⟩ ≠ GoValue.sl ⟨0, 1, 3⟩ := by decide
+#guard decide (GoValue.bool true ≠ GoValue.bool false)
 example : GoValue.bool true ≠ GoValue.bool false := by decide
+#guard decide (GoValue.i32 (-1) ≠ GoValue.i64 (-1))
 example : GoValue.i32 (-1) ≠ GoValue.i64 (-1) := by decide
 #guard (reprStr (GoValue.sl ⟨0, 1, 2⟩)).length > 0
 #guard (reprStr (GoValue.i32 (-1))).length > 0
 
+#guard decide (GoPanic.msg "a" ≠ GoPanic.typeError)
 -- Panic reasons.
 example : GoPanic.msg "a" ≠ GoPanic.typeError := by decide
+#guard decide (GoPanic.msg "a" = GoPanic.msg "a")
 example : GoPanic.msg "a" = GoPanic.msg "a" := by decide
 
 -- State and Store are plain structures.

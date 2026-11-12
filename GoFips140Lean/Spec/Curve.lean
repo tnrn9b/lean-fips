@@ -123,6 +123,7 @@ end Curve
 
 #guard 0 < 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
 
+#guard decide (0 < 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff)
 /-- P-256: the prime and m' of GoFips140Lean/Arith/Curves.lean, R⁻¹ mod p,
     and b from NIST SP 800-186 (§3.2.1.3). -/
 def c256 : Curve where
@@ -225,6 +226,7 @@ set_option exponentiation.threshold 1024
 
 #guard 0 < 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff
 
+#guard decide (0 < 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff)
 /-- P-384: the prime and m' of GoFips140Lean/Arith/Curves.lean, R⁻¹ mod p
     for R = 2^384, and b from NIST SP 800-186 (§3.2.1.4). -/
 def c384 : Curve where
@@ -323,6 +325,7 @@ end c384
 
 #guard 0 < 0xffffffffffffffffffffffffffffffff000000000000000000000001
 
+#guard decide (0 < 0xffffffffffffffffffffffffffffffff000000000000000000000001)
 /-- P-224: the prime and m' of GoFips140Lean/Arith/Curves.lean, R⁻¹ mod p
     for R = 2^256 (fiat holds the 224-bit field in four 64-bit limbs), and b
     from NIST SP 800-186 (§3.2.1.2). -/
@@ -422,6 +425,7 @@ end c224
 
 #guard 0 < 2 ^ 521 - 1
 
+#guard decide (0 < 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff)
 /-- P-521: the prime and m' of GoFips140Lean/Arith/Curves.lean, R⁻¹ mod p
     for R = 2^576 (fiat holds the 521-bit field in nine 64-bit limbs), and b
     from NIST SP 800-186 (§3.2.1.5). -/

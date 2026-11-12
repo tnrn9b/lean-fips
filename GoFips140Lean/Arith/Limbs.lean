@@ -222,6 +222,7 @@ theorem maskV_zero {n : Nat} (v : Vector UInt64 n) : val (maskV 0 v) = 0 := by
     simp only [maskV, val_vcons, ih]
     simp
 
+#guard decide ((18446744073709551615#64 : BitVec 64) = BitVec.allOnes 64)
 theorem maskV_ones {n : Nat} (v : Vector UInt64 n) :
     val (maskV 0xffffffffffffffff v) = val v := by
   induction n with

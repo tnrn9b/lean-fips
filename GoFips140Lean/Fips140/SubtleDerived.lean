@@ -1446,6 +1446,10 @@ open Go.Fips140.Subtle.KAT
 
 set_option maxRecDepth 1000000 in
 set_option maxHeartbeats 1000000 in
+#guard decide (byteEqVectors.all (fun v => byteEqDerived v.1 v.2.1 == some (.i64 v.2.2))
+      = true)
+set_option maxRecDepth 1000000 in
+set_option maxHeartbeats 1000000 in
 /-- `ConstantTimeByteEq`: the derived definition matches Go on every vector. -/
 theorem byteEq_derived_kat :
     byteEqVectors.all (fun v => byteEqDerived v.1 v.2.1 == some (.i64 v.2.2))
@@ -1453,11 +1457,20 @@ theorem byteEq_derived_kat :
 
 set_option maxRecDepth 1000000 in
 set_option maxHeartbeats 1000000 in
+#guard decide (eqVectors.all (fun v => eqDerived v.1 v.2.1 == some (.i64 v.2.2))
+      = true)
+set_option maxRecDepth 1000000 in
+set_option maxHeartbeats 1000000 in
 /-- `ConstantTimeEq`: the derived definition matches Go on every vector. -/
 theorem eq_derived_kat :
     eqVectors.all (fun v => eqDerived v.1 v.2.1 == some (.i64 v.2.2))
       = true := by decide
 
+set_option maxRecDepth 1000000 in
+set_option maxHeartbeats 1000000 in
+#guard decide (selectVectors.all
+      (fun v => selectDerived v.1 v.2.1 v.2.2.1 == some (.i64 v.2.2.2))
+      = true)
 set_option maxRecDepth 1000000 in
 set_option maxHeartbeats 1000000 in
 /-- `ConstantTimeSelect`: the derived definition matches Go on every vector.
@@ -1469,6 +1482,10 @@ theorem select_derived_kat :
       (fun v => selectDerived v.1 v.2.1 v.2.2.1 == some (.i64 v.2.2.2))
       = true := by decide
 
+set_option maxRecDepth 1000000 in
+set_option maxHeartbeats 1000000 in
+#guard decide (lessOrEqVectors.all (fun v => lessOrEqDerived v.1 v.2.1 == some (.i64 v.2.2))
+      = true)
 set_option maxRecDepth 1000000 in
 set_option maxHeartbeats 1000000 in
 /-- `ConstantTimeLessOrEq`: the derived definition matches Go on every
@@ -1485,6 +1502,9 @@ theorem lessOrEq_derived_kat :
   DISCHARGED ON THE VECTORS by `decide` rather than assumed: `cmpVec_bounded`
   and `cpyVec_ok` below. -/
 
+#guard decide (compareVectors.all
+      (fun v => decide (v.1.size < 2 ^ 63) && decide (v.2.1.size < 2 ^ 63))
+      = true)
 /-- Every compare vector's slices are in `int64` range, so
     `compare_derived_eq` applies to each. The bound is 2^63; the vectors are
     at most 8 bytes, so this is slack in fact and a real side condition in
@@ -1494,6 +1514,9 @@ theorem cmpVec_bounded :
       (fun v => decide (v.1.size < 2 ^ 63) && decide (v.2.1.size < 2 ^ 63))
       = true := by decide
 
+#guard decide (copyVectors.all
+      (fun v => decide (v.2.1.size = v.2.2.1.size) && decide (v.2.1.size < 2 ^ 63))
+      = true)
 /-- Every copy vector has equal-length slices in `int64` range, so
     `copy_derived_eq` applies to each. The length equality is what
     `copyKat` tests with a `dite` and what the Go function panics on; the
@@ -2035,6 +2058,7 @@ def copyAliasBackward (v : Int64) (a : Array UInt8) (n : Nat) : Option (Array UI
   arrOf (runFn copyAst copyParams
     [.i64 v, .sl ⟨0, 1, n⟩, .sl ⟨0, 0, n⟩] (oneStore a)) 0
 
+#guard decide (copyAliasShift 1 #[1, 2, 3, 4] 3 = some #[2, 3, 4, 4])
 /-- Forward inexact overlap at `v = 1`: `a = #[1,2,3,4]`, `n = 3`, and the
     result is `#[2,3,4,4]`.
 
@@ -2045,6 +2069,9 @@ def copyAliasBackward (v : Int64) (a : Array UInt8) (n : Nat) : Option (Array UI
 theorem copy_alias_shift_forward :
     copyAliasShift 1 #[1, 2, 3, 4] 3 = some #[2, 3, 4, 4] := by decide +kernel
 
+#guard decide (copyAliasBackward 1 #[1, 2, 3, 4] 3 = some #[1, 1, 1, 1]
+    ∧ Legacy.constantTimeCopy 1 #[2, 3, 4] #[1, 2, 3] rfl = #[1, 2, 3]
+    ∧ copyAliasBackward 1 #[1, 2, 3, 4] 3 ≠ some #[1, 1, 2, 3])
 /-- **THE COUNTER-EXAMPLE: backward inexact overlap CASCADES, and the two
     models give different answers.**
 
@@ -2072,6 +2099,9 @@ theorem copy_alias_backward_cascades :
     ∧ copyAliasBackward 1 #[1, 2, 3, 4] 3 ≠ some #[1, 1, 2, 3] := by
   refine ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
 
+#guard decide (copyDerived 1 #[1, 2, 3] #[9, 9, 9] = some #[9, 9, 9]
+    ∧ copyAliasSelf 1 #[1, 2, 3] = some #[1, 2, 3]
+    ∧ copyDerived 1 #[1, 2, 3] #[9, 9, 9] ≠ copyAliasSelf 1 #[1, 2, 3])
 /-- **Aliased is DISTINGUISHABLE from non-aliased** — the literal
     requirement, over the store model.
 
@@ -2086,6 +2116,8 @@ theorem copy_alias_distinguishable :
     ∧ copyDerived 1 #[1, 2, 3] #[9, 9, 9] ≠ copyAliasSelf 1 #[1, 2, 3] := by
   refine ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
 
+#guard decide (copyAliasSelf 7 #[1, 2, 3] = some #[1, 2, 3]
+    ∧ copyAliasSelf 2 #[1, 2, 3] = some #[1, 2, 3])
 /-- Exact aliasing is the identity at `v ∉ {0, 1}` too, where the non-aliased
     function is UNDEFINED (`constantTimeCopy_undefined_v` gives `#[9,11,11]`
     at `v = 7`). The general theorem `copy_alias_self` covers this; it is
@@ -2388,6 +2420,9 @@ theorem xorBytes_alias_pre :
         | inr h => exact absurd h.2 (by decide),
       ⟨rfl, by decide, by decide, by decide, by decide⟩⟩
 
+#guard @decide (XORBytes.InexactOverlap ⟨0, 0, 10⟩ ⟨0, 5, 3⟩
+    ∧ ¬ XORBytes.InexactOverlap ⟨0, 0, 3⟩ ⟨0, 5, 3⟩)
+  (by unfold XORBytes.InexactOverlap XORBytes.Overlaps XORBytes.ExactOverlap; infer_instance)
 /-- **`XORBytes.Pre` is STRICTLY STRONGER than the Go body's guard** — the
     measured fidelity gap, with its witness.
 
@@ -2413,6 +2448,7 @@ theorem xorBytes_pre_stronger_than_body :
     function. -/
 theorem xorBytes_empty : XORBytes.n ⟨0, 0, 0⟩ ⟨0, 0, 5⟩ = 0 := by rfl
 
+#guard decide (XORBytes.ShortDst ⟨0, 0, 2⟩ ⟨1, 0, 3⟩ ⟨2, 0, 4⟩)
 /-- The short-`dst` guard, as a predicate: `n = 3` exceeds `dst.len = 2`, so
     `XORBytes.ShortDst` holds and the Go source panics with
     "subtle.XORBytes: dst too short". That message cannot be PARSED by this

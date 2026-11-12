@@ -83,6 +83,8 @@ def tDecls : List SStmt :=
 #guard (sigTable [] tSigs).isOk
 #guard (pkgOf [] tSigs tDecls).isOk
 
+set_option maxRecDepth 100000 in
+#guard (Go.extTable mathBitsLinkTypeTable [bitsRotateLeft64Sig]).isOk
 /-- `t`: its heads, its declarations, `bits` imported, named `t`. -/
 def tPkg : Pkg :=
   ((pkgOfd [] tSigs tDecls (by decide)).withImports

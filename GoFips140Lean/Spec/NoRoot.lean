@@ -320,6 +320,7 @@ def certM61b6 : RootCert :=
 
 theorem prime11_check : checkPrime (.small 11) = true := by decide +kernel
 
+#guard decide (checkNoRoot 11 1 cert11 = true)
 theorem cert11_check : checkNoRoot 11 1 cert11 = true := by decide +kernel
 
 theorem certM61b6_check : checkNoRoot (2 ^ 61 - 1) 6 certM61b6 = true := by decide +kernel

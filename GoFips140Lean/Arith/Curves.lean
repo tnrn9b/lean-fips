@@ -36,16 +36,21 @@ def p : Vector UInt64 limbs := #v[0x1, 0xffffffff00000000, 0xffffffffffffffff, 0
 /-- The Montgomery constant `-p⁻¹ mod 2^64`. Source: p224_fiat64.go line 116: `bits.Mul64(x11, 0xffffffffffffffff)`. -/
 def m' : UInt64 := 0xffffffffffffffff
 
+#guard decide (val p = 2^224 - 2^96 + 1)
 theorem p_eq : val p = 2^224 - 2^96 + 1 := by decide
 
+#guard decide (val p % 2 = 1)
 theorem odd : val p % 2 = 1 := by decide
 
 theorem pos : 0 < val p := by have := odd; omega
 
+#guard decide (val p < 2 ^ (64 * limbs))
 theorem lt_R : val p < 2 ^ (64 * limbs) := by decide
 
+#guard decide (0 < limbs)
 theorem limbs_pos : 0 < limbs := by decide
 
+#guard decide ((m'.toNat * (p[0]'limbs_pos).toNat + 1) % 2 ^ 64 = 0)
 theorem m'_inv : (m'.toNat * (p[0]'limbs_pos).toNat + 1) % 2 ^ 64 = 0 := by decide
 
 theorem mul_correct {a b : Vector UInt64 limbs} (hb : val b < val p) :
@@ -83,16 +88,21 @@ def p : Vector UInt64 limbs := #v[0xffffffffffffffff, 0xffffffff, 0x0, 0xfffffff
 /-- The Montgomery constant `-p⁻¹ mod 2^64`. Source: p256_fiat64.go: elided. `p256Mul` multiplies by the prime limbs directly (line 117 starts with `bits.Mul64(x11, 0xffffffff00000001)`), so `m' = 1`. -/
 def m' : UInt64 := 0x1
 
+#guard decide (val p = 2^256 - 2^224 + 2^192 + 2^96 - 1)
 theorem p_eq : val p = 2^256 - 2^224 + 2^192 + 2^96 - 1 := by decide
 
+#guard decide (val p % 2 = 1)
 theorem odd : val p % 2 = 1 := by decide
 
 theorem pos : 0 < val p := by have := odd; omega
 
+#guard decide (val p < 2 ^ (64 * limbs))
 theorem lt_R : val p < 2 ^ (64 * limbs) := by decide
 
+#guard decide (0 < limbs)
 theorem limbs_pos : 0 < limbs := by decide
 
+#guard decide ((m'.toNat * (p[0]'limbs_pos).toNat + 1) % 2 ^ 64 = 0)
 theorem m'_inv : (m'.toNat * (p[0]'limbs_pos).toNat + 1) % 2 ^ 64 = 0 := by decide
 
 theorem mul_correct {a b : Vector UInt64 limbs} (hb : val b < val p) :
@@ -130,16 +140,21 @@ def p : Vector UInt64 limbs := #v[0xffffffff, 0xffffffff00000000, 0xffffffffffff
 /-- The Montgomery constant `-p⁻¹ mod 2^64`. Source: p384_fiat64.go line 130: `bits.Mul64(x17, 0x100000001)`. -/
 def m' : UInt64 := 0x100000001
 
+#guard decide (val p = 2^384 - 2^128 - 2^96 + 2^32 - 1)
 theorem p_eq : val p = 2^384 - 2^128 - 2^96 + 2^32 - 1 := by decide
 
+#guard decide (val p % 2 = 1)
 theorem odd : val p % 2 = 1 := by decide
 
 theorem pos : 0 < val p := by have := odd; omega
 
+#guard decide (val p < 2 ^ (64 * limbs))
 theorem lt_R : val p < 2 ^ (64 * limbs) := by decide
 
+#guard decide (0 < limbs)
 theorem limbs_pos : 0 < limbs := by decide
 
+#guard decide ((m'.toNat * (p[0]'limbs_pos).toNat + 1) % 2 ^ 64 = 0)
 theorem m'_inv : (m'.toNat * (p[0]'limbs_pos).toNat + 1) % 2 ^ 64 = 0 := by decide
 
 theorem mul_correct {a b : Vector UInt64 limbs} (hb : val b < val p) :
@@ -177,16 +192,21 @@ def p : Vector UInt64 limbs := #v[0xffffffffffffffff, 0xffffffffffffffff, 0xffff
 /-- The Montgomery constant `-p⁻¹ mod 2^64`. Source: p521_fiat64.go: elided. `p521Mul` multiplies by the prime limbs directly (line 152 starts with `bits.Mul64(x26, 0x1ff)`), so `m' = 1`. -/
 def m' : UInt64 := 0x1
 
+#guard decide (val p = 2^521 - 1)
 theorem p_eq : val p = 2^521 - 1 := by decide
 
+#guard decide (val p % 2 = 1)
 theorem odd : val p % 2 = 1 := by decide
 
 theorem pos : 0 < val p := by have := odd; omega
 
+#guard decide (val p < 2 ^ (64 * limbs))
 theorem lt_R : val p < 2 ^ (64 * limbs) := by decide
 
+#guard decide (0 < limbs)
 theorem limbs_pos : 0 < limbs := by decide
 
+#guard decide ((m'.toNat * (p[0]'limbs_pos).toNat + 1) % 2 ^ 64 = 0)
 theorem m'_inv : (m'.toNat * (p[0]'limbs_pos).toNat + 1) % 2 ^ 64 = 0 := by decide
 
 theorem mul_correct {a b : Vector UInt64 limbs} (hb : val b < val p) :

@@ -44,6 +44,7 @@ theorem sub_one_shiftRight_63 (u : UInt64) (hu : u.toNat < 4294967296) :
     simp [h, Nat.shiftRight_eq_div_pow]
     omega
 
+#guard decide (((31 : Int32).toBitVec.smod 32).toNat = 31)
 /-- The borrow idiom at width 31, SIGNED.
 
     `ConstantTimeLessOrEq`'s body is `((x32 - y32 - 1) >> 31) & 1`. That is the
@@ -119,6 +120,9 @@ theorem byte_not_sub_one (v : Int64) :
 
 set_option maxRecDepth 1000000 in
 set_option maxHeartbeats 0 in
+#guard decide (∀ a m : UInt8, (a &&& m) ||| (a &&& (~~~ m)) = a)
+set_option maxRecDepth 1000000 in
+set_option maxHeartbeats 0 in
 /-- **A byte masked by `m` ORed with itself masked by `~~~m` is itself.**
 
     This is why `ConstantTimeCopy` is the IDENTITY when `x` and `y` are the
@@ -131,10 +135,12 @@ set_option maxHeartbeats 0 in
 theorem mask_recombine : ∀ a m : UInt8, (a &&& m) ||| (a &&& (~~~ m)) = a := by
   decide
 
+#guard decide (∀ a : UInt8, a &&& 255 = a)
 /-- The all-ones mask keeps the byte: `xmask` at `v = 0`, `ymask` at `v = 1`.
     256 cases. -/
 theorem and_all_ones : ∀ a : UInt8, a &&& 255 = a := by decide
 
+#guard decide (∀ a : UInt8, a &&& 0 = 0)
 /-- The zero mask discards the byte: `xmask` at `v = 1`, `ymask` at `v = 0`.
     256 cases. -/
 theorem and_zero_mask : ∀ a : UInt8, a &&& 0 = 0 := by decide

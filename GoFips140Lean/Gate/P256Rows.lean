@@ -157,6 +157,7 @@ The references take the conditional move as a parameter. fiat's masked
 and the condition is always the borrow of a `Sub64`, so the reference with
 fiat's move is `p256MulRef`. -/
 
+#guard decide ((0xffffffffffffffff : UInt64).toBitVec = BitVec.allOnes 64)
 /-- `0xffffffffffffffff &&& z = z`. -/
 theorem allOnes_and (z : UInt64) : (0xffffffffffffffff : UInt64) &&& z = z := by
   apply UInt64.toBitVec_inj.mp
@@ -164,6 +165,7 @@ theorem allOnes_and (z : UInt64) : (0xffffffffffffffff : UInt64) &&& z = z := by
   rw [show (0xffffffffffffffff : UInt64).toBitVec = BitVec.allOnes 64 by decide]
   exact BitVec.allOnes_and
 
+#guard decide (~~~(0xffffffffffffffff : UInt64) = 0)
 /-- fiat's masked conditional move is the generic `cmov` for a condition of 0
     or 1. -/
 theorem p256CmovznzU64Ref_eq_cmov {c : UInt64} (hc : c.toNat ≤ 1) (x y : UInt64) :

@@ -195,6 +195,8 @@ theorem no_pure_f_for_copy :
       ∀ k s, loopStep "i" cpyBody k s = .ok (f k s, .fallthrough) :=
   Go.Fips140.Subtle.Derived.no_total_f_cpyBody
 
+#guard decide (x3.size < 2 ^ 63)
+
 /-- The library's `compare_pure_fold`, instantiated at the concrete 3-byte
     case, so the plain-`foldl` reading is exercised on real data and not only
     quantified over. -/

@@ -1810,13 +1810,19 @@ open Go Go.Surface
 def tys : List STypeDecl :=
   fromExternal go_typedecl "type E struct { v uint64 }; type PP struct { x *E; y *E; z *E }; type VP struct { x E; y E; z E }"
 
+set_option maxRecDepth 100000 in
+#guard (Go.typeTable tys).isOk
 def tt : TypeTable := typeTabled tys (by decide)
 
 def sigs : List SSig :=
   [ fromExternal go_sig "func val(e E) uint64", fromExternal go_sig "func ptr(e *E) uint64" ]
 
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable tt sigs).isOk
 def st : SigTable := sigTabled tt sigs (by decide)
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf tt sigs []).isOk
 def pk : Pkg := ((pkgOfd tt sigs [] (by decide)).withTypes tys).withHeapStructs
 
 /-- `lowerProgFn` of `sig` with this body: the refusal, if any. -/

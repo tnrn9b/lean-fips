@@ -443,6 +443,8 @@ open Go.Surface
 def tys : List STypeDecl :=
   fromExternal go_typedecl "type E struct { v uint64 }; type PP struct { x *E; y *E; z *E }; type VP struct { x E; y E; z E }; type AP struct { x E; y E }"
 
+set_option maxRecDepth 100000 in
+#guard (Go.typeTable tys).isOk
 def tt : TypeTable := typeTabled tys (by decide)
 
 /-- Each function: its head and its body, from Go text. -/
@@ -481,8 +483,12 @@ def fns : List (SSig × List SStmt) :=
 
 def sigs : List SSig := fns.map Prod.fst
 
+set_option maxRecDepth 100000 in
+#guard (Go.sigTable tt sigs).isOk
 def st : SigTable := sigTabled tt sigs (by decide)
 
+set_option maxRecDepth 100000 in
+#guard (Go.pkgOf tt sigs []).isOk
 def pk : Pkg := ((pkgOfd tt sigs [] (by decide)).withTypes tys).withHeapStructs
 
 /-- Each function's translation. -/

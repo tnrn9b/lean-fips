@@ -112,20 +112,28 @@ def nistecVarsOk : Bool := p224Ok && p256Ok && p384Ok && p521Ok
   conjunction, by rewriting with them. -/
 
 set_option maxRecDepth 100000 in
+#guard decide (p224Ok = true)
+set_option maxRecDepth 100000 in
 /-- `_p224B`, checked by the kernel. -/
 theorem nistec_vars_p224_kernel : p224Ok = true := by
   decide +kernel
 
+set_option maxRecDepth 100000 in
+#guard decide (p256Ok = true)
 set_option maxRecDepth 100000 in
 /-- `_p256B`, checked by the kernel. -/
 theorem nistec_vars_p256_kernel : p256Ok = true := by
   decide +kernel
 
 set_option maxRecDepth 100000 in
+#guard decide (p384Ok = true)
+set_option maxRecDepth 100000 in
 /-- `_p384B`, checked by the kernel. -/
 theorem nistec_vars_p384_kernel : p384Ok = true := by
   decide +kernel
 
+set_option maxRecDepth 100000 in
+#guard decide (p521Ok = true)
 set_option maxRecDepth 100000 in
 /-- `_p521B`, checked by the kernel. -/
 theorem nistec_vars_p521_kernel : p521Ok = true := by
