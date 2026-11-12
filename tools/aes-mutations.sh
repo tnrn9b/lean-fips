@@ -251,8 +251,12 @@ runtest() {
 
 # AesSrc.lean after promoted-depth: each error must lie in the `def` of the
 # translation of newBlock, encryptBlock or decryptBlock, or in the `#guard`
-# just before it (the generated guard of the same claim). Sets OK as runtest
-# does (0: caught, 2: not), and prints the functions refused.
+# of that def's lowering: the `#guard (Go.lowerProgFn <args>).isOk` just
+# before it, whose <args> are exactly those of the def's
+# `Go.loweredProgFn <args> (by decide +kernel)`. An error on any other
+# `#guard` (the type table's, the signature table's, the package's, another
+# function's) is not credited to the next `def`: it is judged bad. Sets OK as
+# runtest does (0: caught, 2: not), and prints the functions refused.
 runsrc() {
   local label="$1" file=GoFips140Lean/Phase1/AesSrc.lean out="$TMP/$1.AesSrc.out"
   incopy "$out" lake env lean -M 6000 "$file"
@@ -267,11 +271,30 @@ for ln in lines:
     n = None
     if src[ln - 1].startswith("#guard"):
         # the generated `#guard` of a lowering stands before the `def` it
-        # guards: the error belongs to the next `def`
-        for i in range(ln - 1, len(src)):
+        # guards. The error belongs to that `def` only if the text of the guard
+        # is the lowering the `def` makes: the same arguments.
+        gi = ln - 1
+        gj = gi + 1
+        while gj < len(src) and src[gj][:1] in (" ", "\t"):
+            gj += 1
+        gtxt = " ".join(" ".join(src[gi:gj]).split())
+        gpre, gsuf = "#guard " + chr(40) + "Go.lowerProgFn ", chr(41) + ".isOk"
+        gargs = None
+        if gtxt.startswith(gpre) and gtxt.endswith(gsuf):
+            gargs = gtxt[len(gpre):len(gtxt) - len(gsuf)].split()
+        for i in range(gj, len(src)):
             m = re.match(r"def (\w+)", src[i])
             if m:
-                n = m.group(1)
+                j = i + 1
+                while j < len(src) and src[j][:1] in (" ", "\t"):
+                    j += 1
+                dtxt = " ".join(" ".join(src[i:j]).split())
+                dpre, dsuf = "Go.loweredProgFn ", " " + chr(40) + "by decide +kernel" + chr(41)
+                dargs = None
+                if dpre in dtxt and dtxt.endswith(dsuf):
+                    dargs = dtxt[dtxt.index(dpre) + len(dpre):len(dtxt) - len(dsuf)].split()
+                if gargs is not None and gargs == dargs:
+                    n = m.group(1)
                 break
     else:
         for i in range(min(ln, len(src)) - 1, -1, -1):
