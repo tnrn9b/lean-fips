@@ -265,7 +265,8 @@ example : ¬ XORBytes.Pre ⟨0, 0, 4⟩ ⟨0, 1, 4⟩ ⟨1, 0, 4⟩ := (xorBytes
 #guard decide (XORBytes.ShortDst ⟨0, 0, 2⟩ ⟨1, 0, 3⟩ ⟨2, 0, 4⟩) == true
 #guard decide (XORBytes.ShortDst ⟨0, 0, 4⟩ ⟨1, 0, 3⟩ ⟨2, 0, 4⟩) == false
 
--- `XORBytes.result` is DECLARED, not derived — see the assessment. Pinned so
+-- `XORBytes.result` is the reference for the DECLARED `Go.Phase2.XorBytes.xorBytesFn`
+-- (`XORBytes.result` itself is no longer marked declared) — see the assessment. Pinned so
 -- a later edit that changed the declared behaviour would be visible.
 #guard XORBytes.result #[1, 2, 3] #[0xFF, 0xFF, 0xFF] #[0, 1, 2] 3
   == #[0xFF, 0xFE, 0xFD]

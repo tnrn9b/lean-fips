@@ -169,7 +169,7 @@ list cannot silently go stale, and it checks the sha256 of the eight trusted
 files under `Go/` (`Prelude`, `Semantics`, `Program`, `Bits`, `Value`,
 `Analysis`, `Lower`, `Syntax`). Finally it counts the definitions
 marked `GOFIPS: declared` (hand-written from documented behaviour, not derived
-from Go; today `XORBytes.result` and `fips140.RecordApproved`, a no-op on the
+from Go; today `Go.Phase2.XorBytes.xorBytesFn` (`subtle.XORBytes`) and `fips140.RecordApproved`, a no-op on the
 modelled state) against `DECLARED_COUNT`, and fails if any theorem's
 statement names one, except a theorem and constant listed as a pair in
 `ALLOW_DECLARED_USE` (today empty: the SHA-384/512 theorems carry

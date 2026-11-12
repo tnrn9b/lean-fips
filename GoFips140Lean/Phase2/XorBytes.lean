@@ -25,13 +25,14 @@
   at all, otherwise XORBytes may panic." The stand-in agrees with Go on every
   call that meets it, and on a call that does not it does what the byte loop
   does and does not panic. No call in the gcm package can reach it so. The
-  three call sites are in reference/go1.24.7/aes/gcm/gcm_generic.go: the two
-  of `gcmCounterCryptGeneric` (lines 76 and 84, `out`, `src`, `mask[:]`), whose
-  `out` and `src` the caller supplies, and the one of `gcmAuthGeneric` (line
-  104, `out`, `S[:]`, `tagMask[:]`), where `S` and `tagMask` are local arrays.
-  The harness that supplies `out` and `src` refuses to run on an inexact
-  overlap, and the theorems about the program carry the no-inexact-overlap
-  condition as a hypothesis.
+  three call sites are in reference/go1.24.7/aes/gcm/gcm_generic.go.
+  `gcmCounterCryptGeneric` (lines 76, 84) calls it with (out, src, mask[:]):
+  `mask` is a fresh local, and `out`, `src` are either the same local slice
+  (`tagMask[:]` twice, exact overlap) or the caller's slices, which the harness
+  has checked for inexact overlap (as gcm.go lines 80 and 111 do).
+  `gcmAuthGeneric` (line 104) is called only on local arrays (`tag[:]` or
+  `expectedTag[:]`, `S`, `tagMask`), so it sees no overlap. The theorems about
+  the program carry the no-inexact-overlap condition as a hypothesis.
 
   The reference it is checked against is `Go.Fips140.Subtle.Derived.XORBytes.result`
   (Fips140/SubtleDerived.lean), and the guards below compare the two on go1.24.7's
@@ -66,6 +67,11 @@ def xorBytesSrc : String :=
 /-- `xorBytesSrc`, parsed into the surface tree. -/
 def xorBytesSurface : List Surface.SStmt :=
   fromExternal go "n := min(len(x), len(y));\nif n == 0 {\n    return 0\n};\nif n > len(dst) {\n    panic(\"subtle.XORBytes: dst too short\")\n};\nfor i := 0; i < n; i++ {\n    dst[i] = x[i] ^ y[i]\n};\nreturn n"
+
+-- `xorBytesSrc` is the text `xorBytesSurface` parses (a literal is needed there).
+#guard xorBytesSrc == "n := min(len(x), len(y));\nif n == 0 {\n    return 0\n};\nif n > len(dst) {\n    panic(\"subtle.XORBytes: dst too short\")\n};\nfor i := 0; i < n; i++ {\n    dst[i] = x[i] ^ y[i]\n};\nreturn n"
+
+#guard (sigTable [] [xorBytesSig]).isOk
 
 /-- The signature table of the declared function: its own signature. -/
 def xorSigTable : SigTable := sigTabled [] [xorBytesSig] (by decide)

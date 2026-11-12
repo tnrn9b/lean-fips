@@ -262,9 +262,12 @@ Each decision gives its reason and what it costs if it turns out wrong.
    `n` bytes to `dst` and returns `n`") and discharges it from the lookup
    by value, exactly as `IndicatorNoop` is. *What is not modelled:* Go
    panics on an inexact overlap; the stand-in does not. No call can reach
-   it so: of the three call sites, two pass fresh local arrays only, and
-   the third (`gcmCounterCryptGeneric`'s `out`, `src`) gets its slices from
-   the harness, which refuses to run on an inexact overlap; the proofs
+   it so: of the three call sites, gcmAuthGeneric's (gcm_generic.go:104) is
+   always called on fresh local arrays (`tag[:]`, `expectedTag[:]`, `S[:]`,
+   `tagMask[:]`), and the two of gcmCounterCryptGeneric (:76, :84) take
+   `mask[:]` as `y` (fresh) and `out`, `src` either as one local slice twice
+   (`tagMask[:]`, exact overlap by construction) or from the harness, which
+   refuses to run on an inexact overlap (as gcm.go:80 and :111 do); the proofs
    plan's theorems carry the no-inexact-overlap condition as a hypothesis.
    *Reason:* without a body nothing runs; a second declared definition for
    the same Go function would count one function twice. *Cost if wrong:*
