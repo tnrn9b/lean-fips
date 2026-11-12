@@ -6,13 +6,38 @@ machine-checked functional-correctness theorems about parts of it.
 Pinned go1.24.7 source is normalized by checked-in code, parsed into a
 Go-shaped syntax tree that matches `go/parser`'s, lowered, and run by an
 evaluator written in Lean. Of the 323 functions of the coverage roadmap's
-Phase 1, 209 run in the evaluator: `subtle`, the `nistec/fiat` field
+Phase 1, 216 run in the evaluator: `subtle`, the `nistec/fiat` field
 arithmetic, `edwards25519` and its field, 31 point functions of `nistec`,
 `sha512`'s seven, which with five more functions of its file and two
-callees outside the module make the SHA-384/512 hashing path run, and
+callees outside the module make the SHA-384/512 hashing path run,
 `aes`'s nine, which with six more functions of its package and two callees
-outside it make the AES block cipher path run. Each is
+outside it make the AES block cipher path run, and `aes/gcm`'s seven,
+which with fourteen more functions of its package and five callees outside
+it make the GCM core run. Each is
 checked against known answers computed by the real standard library.
+
+The AES-GCM core runs: `New`, `newGCM`, `NonceSize`, `Overhead`, `seal`,
+`open` and the generic code under them (`sealGeneric`, `openGeneric`,
+`deriveCounterGeneric`, `gcmCounterCryptGeneric`, `gcmInc32`,
+`gcmAuthGeneric`, `ghash`, `ghashMul`, `ghashAdd`, `ghashDouble`,
+`ghashUpdate`, `updateBlocks`, `reverseBits`, `checkGenericIsExpected`,
+`initGCM`) are translated from the pinned source and linked with the AES
+block cipher into one program, for the three key sizes, every nonce length
+(the 96-bit path and the GHASH-derived counter), tag sizes 12 to 16, sealing
+and opening in place, and the authentication failure (an error before a
+byte of the output is written). It agrees with go1.24.7 on 178 generated
+known answers and with 900 vectors of NIST's CAVP for GCM (all three key
+sizes; sealed, opened and failing), all by evaluation (`#guard`) with the
+`purego` tag. It is not proved yet, and no GCM known answer is re-checked
+in the kernel (a table read at a symbolic index is stuck there, and a
+concrete run reduces the translation and the allocation of the tables
+first); see NOTES.md, "The GCM core, translated and run". `GCM.Seal`,
+`GCM.Open`, `GHASH` and the nonce wrappers are refused (they call
+`alias.InexactOverlap`, `fips140.RecordNonApproved` and the DRBG, return a
+nil slice, or use `clear`); the harness makes the checks they make.
+`subtle.XORBytes` is a declared stand-in: Go's function without the overlap
+panic and with its `xorBytes` written as the byte loop its doc comment
+states, checked against go1.24.7 and against the declared model.
 
 The AES block cipher path runs and is proved: `New` for 128-, 192- and
 256-bit keys (the key expansion), `encryptBlock` and `decryptBlock` on one
@@ -47,8 +72,9 @@ Proved for all inputs:
 
 - the six `subtle` functions `ConstantTimeByteEq`, `Eq`, `Select`,
   `LessOrEq`, `Compare` and `Copy`, against an independent hand-written
-  model (`XORBytes` is **declared, not modelled**: only its contract is
-  stated);
+  model (`XORBytes` is **declared, not modelled**: a stand-in for its
+  contract, `Go.Phase2.XorBytes.xorBytesFn`, with no overlap panic; no
+  theorem statement names it);
 - the fiat field methods (`Mul`, `Square`, `Add`, `Sub`, `Select`) of P-224,
   P-256, P-384 and P-521, equal to generic Montgomery and modular
   arithmetic;
@@ -167,7 +193,9 @@ rests on Lean's compiler as well as its kernel. `ALLOW_NATIVE` is empty today.
 The gate also fails if a named theorem exists that is not on its list, so the
 list cannot silently go stale, and it checks the sha256 of the eight trusted
 files under `Go/` (`Prelude`, `Semantics`, `Program`, `Bits`, `Value`,
-`Analysis`, `Lower`, `Syntax`). Finally it counts the definitions
+`Analysis`, `Lower`, `Syntax`; the GCM run changed six of them, `Prelude`,
+`Semantics`, `Value`, `Syntax`, `Analysis` and `Lower`, each re-pinned with a
+history line, and left `Program` and `Bits` as they were). Finally it counts the definitions
 marked `GOFIPS: declared` (hand-written from documented behaviour, not derived
 from Go; today `Go.Phase2.XorBytes.xorBytesFn` (`subtle.XORBytes`) and `fips140.RecordApproved`, a no-op on the
 modelled state) against `DECLARED_COUNT`, and fails if any theorem's
@@ -175,7 +203,12 @@ statement names one, except a theorem and constant listed as a pair in
 `ALLOW_DECLARED_USE` (today empty: the SHA-384/512 theorems carry
 `RecordApproved` as the hypothesis `IndicatorNoop` or discharge it through
 `recordApproved_eq`); a listed pair that no statement contains any more fails
-too.
+too. `xorBytesFn` is Go's `XORBytes` without the overlap panic: the program
+that links it is checked, by `#guard`, against go1.24.7's vectors and against
+`XORBytes.result`, the earlier declared model, which stays as the reference
+and no longer carries the marker, and the GCM harness
+refuses a call whose output overlaps an input inexactly before it can reach
+it.
 
 `tools/gen-kat.sh` regenerates the known-answer vectors. It needs a go1.24.7
 toolchain with a writable GOROOT and refuses any other stdlib.
@@ -227,11 +260,16 @@ the five functions of the SHA-384/512 hashing path outside the set
 and the six of the AES block cipher path outside it (`New`, `newOutlined`,
 `newBlockExpanded`, `encryptBlockGeneric`, `decryptBlockGeneric`,
 `expandKeyGeneric`, accepted by name, with `Block.Encrypt` and
-`Block.Decrypt` accepted as refused);
+`Block.Decrypt` accepted as refused), and the fourteen of the GCM core
+(`New`, `newGCM`, `open`, `sealGeneric`, `openGeneric`,
+`deriveCounterGeneric`, `gcmCounterCryptGeneric`, `gcmInc32`,
+`gcmAuthGeneric`, `ghash`, `ghashDouble`, `ghashMul`, `updateBlocks`,
+`ghashUpdate`, accepted by name, with `GCM.Seal`, `GCM.sealAfterIndicator`
+and `GHASH` accepted as refused);
 `python3 tools/normalize-go.py --check-scope
 tools/phase1-set.tsv` checks that, and CI re-runs the inventory on go1.24.7
 and compares its set with the committed `tools/phase1-set.tsv`. Every
-manifest function parses; 18 of the Phase 1 functions that translate are
+manifest function parses; 15 of the Phase 1 functions that translate are
 translations of the syntax only (see `NOTES.md`).
 
 ### The s-expression format

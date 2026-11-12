@@ -31,7 +31,7 @@ open Go.Phase2.AES (unhex)
 --     internal/byteorder/byteorder.go  c31dade373ba9a6970fdec0943cdf95b2a8ae1f0e057fdd581e50165aca26fbb
 --     fips140deps/byteorder/byteorder.go  0d162e306577f27a6f0bb14258205abc1a60ab424b6a42620625e897d412a1c3
 --     subtle/xor_generic.go  048d123df7306a2e0cff4ab2ab26992bdca3bebe8352b468485851dcbd56c6f3
---   selection    tools/kat/gcm-cavp.tsv  sha256 2058a5752cc5a6355ab67d58cf2348461ae94cc9346215bbe414285999c85203
+--   selection    tools/kat/gcm-cavp.tsv  sha256 4ef4a1bf30c080f74a435bb939689074ae045e3ad47ddf996fb91cbbac284512
 --                (NIST CAVP gcmtestvectors.zip, CAVS 14.0; see its header)
 --
 -- 300 vectors:
