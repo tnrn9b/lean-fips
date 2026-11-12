@@ -3360,6 +3360,7 @@ THEOREMS=(
   "Go.Gate.AesHarness.aesDecrypt_short"
   "Go.Gate.AesHarness.aes_encrypt_decrypt_seq"
   "Go.Gate.AesHarness.aesBlockSize_ok"
+  "Go.Phase2.GCM.gcm_readOnlyLinked"
 )
 
 # ---------------------------------------------------------------------------
