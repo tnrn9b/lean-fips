@@ -23,6 +23,13 @@
   output buffer), in `gcmSealSlices` and `gcmOpenSlices`, which take heap
   slices so that an overlapping pair can be given by hand. Each call runs
   with `gcmFuel` units of call depth and the default loop fuel.
+
+  NOT MODELLED: Go's `Seal` and `Open` panic when the plaintext is longer than
+  (2^32 - 2) * 16 bytes (and `Open` when the ciphertext is longer than that
+  plus the tag). The harness does not check this limit: it is about 6.9e10
+  bytes, and the evaluator holds a byte array as a list of values, so no
+  input it can build comes anywhere near it. Nor does `Open` clear `out` on
+  failure, as Go's does; see `gcmOpenSlices`.
 -/
 import GoFips140Lean.Go.Program
 import GoFips140Lean.Phase1.AesGcmSrc
@@ -185,12 +192,19 @@ def sealSetup (g : GoValue) (nonce pt aad : List UInt8) (lay : Layout) (st : Sta
       return (st1, fullSlice c (n + t), fullSlice (c + 1) nonce.length,
               .hslice c [] 0 n (n + t), fullSlice (c + 2) aad.length)
 
+/-- Is the heap slice `nonce` exactly `NonceSize` bytes long, `NonceSize` read
+    through the translated method? -/
+def nonceLenOk (g nonce : GoValue) (st : State) : Bool :=
+  match gcmNonceSize g st, nonce with
+  | some ns, .hslice _ _ _ l _ => l == ns.toInt.toNat
+  | _, _ => false
+
 /-- `gcmSeal(out, g, nonce, pt, aad)` on heap slices, after the checks of
-    `sealAfterIndicator` on the output buffer: `none` when `out` and `pt`
-    overlap inexactly or `out` and `aad` overlap at all (Go panics). The bytes
-    of `out` afterwards. -/
+    `sealAfterIndicator`: `none` when the nonce is not `NonceSize` bytes, when
+    `out` and `pt` overlap inexactly or when `out` and `aad` overlap at all
+    (Go panics). The bytes of `out` afterwards. -/
 def gcmSealSlices (g out nonce pt aad : GoValue) (st : State) : Option (List UInt8) :=
-  if inexactOverlap out pt || anyOverlap out aad then none
+  if !nonceLenOk g nonce st || inexactOverlap out pt || anyOverlap out aad then none
   else match runProg gcmProg gcmFuel "gcmSeal" [out, g, nonce, pt, aad] st with
     | .ok (_, st') => sliceBytes? st' out
     | _ => none
@@ -213,10 +227,12 @@ inductive OpenResult where
   deriving Repr, DecidableEq
 
 /-- `gcmOpen(out, g, nonce, ct, aad)` on heap slices, after the checks of
-    `Open` on the output buffer (see `gcmSealSlices`). `plaintext` for a nil
-    error, `failed msg out` for an error, `out` as the call left it. -/
+    `Open` (the nonce length and the overlaps; see `gcmSealSlices`).
+    `plaintext` for a nil error, `failed msg out` for an error, with `out` as
+    the translated call left it. Go's `Open` clears `out` on failure; the
+    harness does not, so `out` here is what `gcmOpen` itself wrote. -/
 def gcmOpenSlices (g out nonce ct aad : GoValue) (st : State) : Option OpenResult :=
-  if inexactOverlap out ct || anyOverlap out aad then none
+  if !nonceLenOk g nonce st || inexactOverlap out ct || anyOverlap out aad then none
   else match runProg gcmProg gcmFuel "gcmOpen" [out, g, nonce, ct, aad] st with
     | .ok (some (.err none), st') => (sliceBytes? st' out).map .plaintext
     | .ok (some (.err (some m)), st') => (sliceBytes? st' out).map (.failed m)
@@ -226,7 +242,8 @@ def gcmOpenSlices (g out nonce ct aad : GoValue) (st : State) : Option OpenResul
     `none` if the nonce is not `NonceSize` bytes or an overlap check fails;
     the authentication error without a call when `ct` is shorter than the tag;
     otherwise `out` of `ct.length - tagSize` bytes, fresh or the head of the
-    cell holding `ct`, and the call's result. -/
+    cell holding `ct`, and the call's result. On failure Go's `Open` would
+    clear `out`; the harness does not (see `gcmOpenSlices`). -/
 def gcmOpen (g : GoValue) (nonce ct aad : List UInt8) (lay : Layout) (st : State) :
     Option OpenResult := do
   if nonce.length ≠ (← gcmNonceSize g st).toInt.toNat then none
@@ -513,6 +530,41 @@ def tailHex (s : String) : String := String.ofList (s.toList.drop (s.length - 32
 #guard addRun (1, 2) (4, 8) == some (5, 10)
 -- With a 12-byte nonce, J0 is the nonce followed by 00000001.
 #guard j0Run (List.replicate 16 0) ivK == some (ivK ++ [0, 0, 0, 1])
+
+-- Test case 2's GHASH(H, {}, C) (McGrew and Viega, also computed from SP 800-38D's
+-- definitions): H = E(0, 0), the inputs the ciphertext block and the length block.
+#guard ghashRun (unhex "66e94bd4ef8a2c3b884cfa59ca342b2e")
+    [unhex "0388dace60b6a392f328c2b971b2fe78", unhex "00000000000000000000000000000080"] ==
+  some (unhex "f38cbb1ad69223dcc3457ae5b6b0f885")
+-- Test case 2's counter-mode step: the counter 2 over sixteen zero bytes gives
+-- the ciphertext, and leaves the counter at 3.
+#guard (do
+  let (r, st) ← gcmNew (List.replicate 16 0) 12 16
+  match r with
+  | .gcm g => ctrRun g (List.replicate 11 0 ++ [0, 0, 0, 0, 2]) (List.replicate 16 0) st
+  | _ => none) ==
+  some (unhex "0388dace60b6a392f328c2b971b2fe78", unhex "00000000000000000000000000000003")
+-- Test case 6's Y0 = GHASH(H, {}, IV) for its 60-byte nonce.
+#guard j0Run (unhex "b83b533708bf535d0aa6e52980d53b78") iv60 ==
+  some (unhex "3bab75780a31c059f83d2a44752f9864")
+-- A nonce slice of 11 bytes is refused by both slice-level calls.
+#guard (do
+  let (r, st) ← gcmNew keyK 12 16
+  match r with
+  | .gcm g =>
+      let c := st.heap.length
+      let st1 := { st with heap := st.heap ++ [byteCell (List.replicate 32 0), byteCell ivK,
+                                               byteCell aadA, byteCell (List.replicate 16 0)] }
+      let out := fullSlice c 0
+      let aad := fullSlice (c + 2) 20
+      let ct := fullSlice (c + 3) 16
+      return (((gcmSealSlices g (fullSlice c 32) (fullSlice (c + 1) 12) (fullSlice (c + 3) 16)
+                  aad st1).isSome,
+                gcmSealSlices g (fullSlice c 32) (fullSlice (c + 1) 11) (fullSlice (c + 3) 16)
+                  aad st1),
+              ((gcmOpenSlices g out (fullSlice (c + 1) 12) ct aad st1).isSome,
+                gcmOpenSlices g out (fullSlice (c + 1) 11) ct aad st1))
+  | _ => none) == some ((true, none), (true, none))
 
 /-! ## The read-only list against the linked program -/
 
