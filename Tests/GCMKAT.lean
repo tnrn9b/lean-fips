@@ -364,6 +364,7 @@ def failOk (v : GcmVector) : Bool :=
 def fieldOk (v : GcmVector) : Bool :=
   match v.fn, v.args, v.res with
   | "reverseBits", as, rs =>
+      !as.isEmpty && as.length == rs.length &&
       as.map (fun a => reverseBitsRun (Int64.ofNat a)) == rs.map (fun r => some (Int64.ofNat r))
   | "ghashDouble", [l, h], [rl, rh] => doubleRun (u64 l, u64 h) == some (u64 rl, u64 rh)
   | "ghashAdd", [xl, xh, yl, yh], [rl, rh] =>

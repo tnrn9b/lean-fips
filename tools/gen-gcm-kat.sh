@@ -372,7 +372,10 @@ for spec in $TABLES; do
         !skip { print }' "$TAB" > "$TMP/$stem.new"
     else
       {
-        echo "-- Tests/$name.lean: go1.24.7's AES-GCM known answers."
+        case "$stem" in
+          kat) echo "-- Tests/$name.lean: go1.24.7's AES-GCM known answers." ;;
+          *) echo "-- Tests/$name.lean: NIST CAVP AES-GCM vectors (${stem#cavp}-bit keys)." ;;
+        esac
         echo
         echo "namespace Go.Tests.$name"
         echo

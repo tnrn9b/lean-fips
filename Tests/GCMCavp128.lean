@@ -1,4 +1,4 @@
--- Tests/GCMCavp128.lean: go1.24.7's AES-GCM known answers.
+-- Tests/GCMCavp128.lean: NIST CAVP AES-GCM vectors (128-bit keys).
 
 import GoFips140Lean.Phase2.GCMProg
 
