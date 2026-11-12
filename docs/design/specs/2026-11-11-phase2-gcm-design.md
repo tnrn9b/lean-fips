@@ -676,7 +676,7 @@ it failed none outside them.
 1.67 GB (estimated 40 s, 1.7 GB), the largest single `decide +kernel`
 under 1 s; Phase2/XorBytes.lean 2.1 s; Phase2/GCMProg.lean 4.8 s and
 1.56 GB (12 s to build); Tests/GCMKAT.lean 24 s and 1.42 GB; GCMCavp128 31
-s, GCMCavp192 33 s, GCMCavp256 36 s (81 s before the cut), each under 1.5 GB; `gcm_readOnlyLinked`
+s, GCMCavp192 33 s, GCMCavp256 36 s (79 s before the cut), each under 1.5 GB; `gcm_readOnlyLinked`
 4.3 s and 1.52 GB; tools/gcm-mutations.sh 22 min 24 s with a largest peak of 3.80 GB (estimated 30 to 40 minutes and under 3 GB; the peak is the rebuild of AesGcmSrc.lean after the change to Prelude.lean in `u16-conv`, and the other steps stay under 2.9 GB).
 No module reaches 4 GB, so tools/build-heavy.sh's lists did not change.
 **Test time, and the cut.** Each module of `Tests` was elaborated alone
