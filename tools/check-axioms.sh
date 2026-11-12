@@ -86,7 +86,8 @@ ALLOW_NATIVE=(
 )
 
 # The number of definitions whose docstring contains `GOFIPS: declared`. Today
-# that is `XORBytes.result` and `Go.Phase2.Indicator.recordApprovedFn`
+# that is `Go.Phase2.XorBytes.xorBytesFn` (`subtle.XORBytes`; `XORBytes.result`
+# is the reference it is checked against) and `Go.Phase2.Indicator.recordApprovedFn`
 # (`fips140.RecordApproved`, a no-op on the functional state: it sets only the
 # FIPS service indicator, which the runtime keeps per goroutine). The three
 # `math/bits` built-ins in Go/Bits.lean (`bitsMul64`, `bitsAdd64`, `bitsSub64`)
@@ -303,8 +304,9 @@ THEOREMS=(
   # derived definition and no panic theorem, because the body is outside the
   # fragment four times over (measured; see the assessment in
   # SubtleDerived.lean). `xorBytes_alias_pre` is named `_pre` and not `_panics`
-  # for that reason, and `XORBytes.result` is DECLARED, marked `-- GOFIPS`, with
-  # no theorem about it. `xorBytes_pre_stronger_than_body` pins the one known
+  # for that reason, and `Go.Phase2.XorBytes.xorBytesFn` is DECLARED, marked
+  # `-- GOFIPS`, with no theorem about it (`XORBytes.result` is the reference it
+  # is checked against). `xorBytes_pre_stronger_than_body` pins the one known
   # fidelity gap: `Pre` is stronger than the body's truncated-header guard.
   "Go.Fips140.Subtle.Derived.xorBytes_alias_pre"
   "Go.Fips140.Subtle.Derived.xorBytes_pre_stronger_than_body"

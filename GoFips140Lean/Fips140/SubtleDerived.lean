@@ -2340,7 +2340,9 @@ instance (dst x y : SliceRef) : Decidable (ShortDst dst x y) := by
     unfolds this body restates it rather than constraining it; do not add one
     thinking it was an oversight.)
 
-    -- GOFIPS: declared, not derived. See this section's assessment. -/
+    The declared definition is now `Go.Phase2.XorBytes.xorBytesFn` (Phase2/XorBytes.lean),
+    which a program links; this `result` is the function it is checked against,
+    by `#guard`, on go1.24.7's own results. -/
 def result (dst x y : Array UInt8) (cnt : Nat) : Array UInt8 :=
   Array.ofFn (n := dst.size) fun i =>
     if i.val < cnt then (x[i.val]! ^^^ y[i.val]!) else dst[i.val]!

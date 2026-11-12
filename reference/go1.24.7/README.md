@@ -38,7 +38,13 @@ NOTES.md ("The remaining specs, aliasing over the store model, and `XORBytes`").
 So `tools/normalize-go.py` does NOT read this file, and `XORBytes`' Lean
 content is the aliasing PRECONDITION (`XORBytes.Pre`), the length rule
 (`XORBytes.n`) and a DECLARED model of the arch-specific core
-(`XORBytes.result`, marked `-- GOFIPS`), not a parse.
+(`XORBytes.result`), not a parse.
+
+What is declared is `Go.Phase2.XorBytes.xorBytesFn` (`GoFips140Lean/Phase2/XorBytes.lean`,
+marked `-- GOFIPS`): `XORBytes` without the overlap panic and with the
+arch-specific core as the byte loop of the doc comment, a function a program
+links as `subtle.XORBytes`. `XORBytes.result` is the reference it is checked
+against, on go1.24.7's own results.
 
 Provenance note: `xor.go` is byte-identical across go1.24.0, go1.24.7,
 go1.25.0 and go1.27.3, so a newer toolchain WOULD reproduce it. That is a

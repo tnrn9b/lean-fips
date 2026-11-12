@@ -113,6 +113,7 @@ import GoFips140Lean.Phase2.Indicator
 import GoFips140Lean.Gate.Sha512Deps
 import GoFips140Lean.Phase2.SHA512Prog
 import GoFips140Lean.Phase2.AESProg
+import GoFips140Lean.Phase2.XorBytes
 import GoFips140Lean.Gate.AesTables
 import GoFips140Lean.Gate.Sha512Lower
 import GoFips140Lean.Gate.Sha512Words
