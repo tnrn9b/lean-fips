@@ -4336,4 +4336,65 @@ def pkgsR : List GoPackage :=
 
 end Gcm
 
+/-! ## A packed variadic call in the shape of gcm's `ghash`
+
+`ghash(out, H *[16]byte, inputs ...[]byte)` is called with two and with
+three trailing slices (`deriveCounterGeneric`, `gcmAuthGeneric`) and ranges
+over `inputs`. `acc(k uint64, inputs ...[]byte) uint64` does the same: each
+call passes its trailing slices as one fresh slice literal, and `range
+inputs` visits them in order. go1.24.7 (darwin/arm64) prints, for the same
+functions in a `main` package:
+
+    ghvar 149981 144131774 -/
+
+namespace GhVar
+
+def sigAcc : SSig := fromExternal go_sig "func acc(k uint64, inputs ...[]byte) uint64"
+def sigTwo : SSig := fromExternal go_sig "func two() uint64"
+def sigThree : SSig := fromExternal go_sig "func three() uint64"
+def sigsV : List SSig := [sigAcc, sigTwo, sigThree]
+#guard (sigTable [] sigsV).isOk
+def stV : SigTable := sigTabled [] sigsV (by decide)
+#guard (pkgOf [] sigsV []).isOk
+def pkV : Pkg := pkgOfd [] sigsV [] (by decide)
+
+-- `acc` is the package's one variadic function.
+#guard pkV.variadic == ["acc"]
+
+def accBody : List SStmt := fromExternal go
+  "y := k;\nfor _, input := range inputs {\n    for i := 0; i < len(input); i++ {\n        y = y*31 + uint64(input[i])\n    }\n};\nreturn y"
+def twoBody : List SStmt := fromExternal go
+  "a := make([]byte, 2);\na[0] = 1;\na[1] = 2;\nb := make([]byte, 1);\nb[0] = 3;\nreturn acc(5, a, b)"
+def threeBody : List SStmt := fromExternal go
+  "a := make([]byte, 2);\na[0] = 1;\na[1] = 2;\nb := make([]byte, 1);\nb[0] = 3;\nreturn acc(5, a, b, a)"
+
+def lpV (sig : SSig) (body : List SStmt) : Except Refusal GoFunc :=
+  Go.lowerProgFn pkV [] stV sig body
+
+/-- The call of `acc` in a lowered body: its trailing arguments as one
+    slice literal of `[]byte`s, with this many elements. -/
+def packedLen : List GoStmt → Option Nat
+  | [] => none
+  | .callTo _ "acc" [_, .sliceLit (.slice _) es] :: _ => some es.length
+  | _ :: ss => packedLen ss
+
+#guard (match lpV sigTwo twoBody with | .ok f => packedLen f.body | .error _ => none) == some 2
+#guard (match lpV sigThree threeBody with | .ok f => packedLen f.body | .error _ => none) == some 3
+
+/-- Run `f` with the three functions linked. -/
+def runV (f : String) : Option GoValue :=
+  match lpV sigAcc accBody, lpV sigTwo twoBody, lpV sigThree threeBody with
+  | .ok a, .ok t, .ok h =>
+      match runProgWith [] [("acc", a), ("two", t), ("three", h)] 4 f []
+          { env := [], store := { arrays := fun _ => #[] } } with
+      | .ok (v, _) => v
+      | .error _ => none
+  | _, _, _ => none
+
+-- go1.24.7: `two()` is 149981 and `three()` is 144131774.
+#guard runV "two" == some (.u64 149981)
+#guard runV "three" == some (.u64 144131774)
+
+end GhVar
+
 end Tests.Lower

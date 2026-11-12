@@ -180,7 +180,7 @@ def gcmNewSurface : List Go.Surface.SStmt :=
 
 /-- `New`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
-    and the rewrites `field-qual`, `rename`: each qualified type `aes.T` written `T`, and each call `aes.F(…)` of `EncryptBlockInternal` written `F(…)`; the function `New` written `gcmNew`, at its declaration and its calls (its manifest `rename`); the function `checkGenericIsExpected` written `gcmCheckGenericIsExpected`, at its declaration and its calls (its manifest `rename`); the function `seal` written `gcmSeal`, at its declaration and its calls (its manifest `rename`); the function `open` written `gcmOpen`, at its declaration and its calls (its manifest `rename`). -/
+    and the rewrites `field-qual`, `rename`: each qualified type `aes.T` written `T`, and each call `aes.F(…)` of `EncryptBlockInternal` written `F(…)`; the function `New` written `gcmNew`, at its declaration and its calls (its manifest `rename`). -/
 def gcmNewSigSrc : String :=
   "func gcmNew(cipher *Block, nonceSize, tagSize int) (*GCM, error)"
 
@@ -298,7 +298,7 @@ def gCMSealAfterIndicatorSrc : String :=
   "if len(nonce) != g.nonceSize {\n    panic(\"crypto/cipher: incorrect nonce length given to GCM\")\n};\nif g.nonceSize == 0 {\n    panic(\"crypto/cipher: incorrect GCM nonce size\")\n};\nif uint64(len(plaintext)) > uint64((1<<32)-2)*gcmBlockSize {\n    panic(\"crypto/cipher: message too large for GCM\")\n};\n\nret, out := sliceForAppend(dst, len(plaintext)+g.tagSize);\nif alias.InexactOverlap(out, plaintext) {\n    panic(\"crypto/cipher: invalid buffer overlap of output and input\")\n};\nif alias.AnyOverlap(out, data) {\n    panic(\"crypto/cipher: invalid buffer overlap of output and additional data\")\n};\n\nseal(out, g, nonce, plaintext, data);\nreturn ret"
 
 /-- `GCM.sealAfterIndicator`'s body after the rewrite `rename`:
-    the function `New` written `gcmNew`, at its declaration and its calls (its manifest `rename`); the function `checkGenericIsExpected` written `gcmCheckGenericIsExpected`, at its declaration and its calls (its manifest `rename`); the function `seal` written `gcmSeal`, at its declaration and its calls (its manifest `rename`); the function `open` written `gcmOpen`, at its declaration and its calls (its manifest `rename`). -/
+    the function `seal` written `gcmSeal`, at its declaration and its calls (its manifest `rename`). -/
 def gCMSealAfterIndicatorFragment : String :=
   "if len(nonce) != g.nonceSize {\n    panic(\"crypto/cipher: incorrect nonce length given to GCM\")\n};\nif g.nonceSize == 0 {\n    panic(\"crypto/cipher: incorrect GCM nonce size\")\n};\nif uint64(len(plaintext)) > uint64((1<<32)-2)*gcmBlockSize {\n    panic(\"crypto/cipher: message too large for GCM\")\n};\n\nret, out := sliceForAppend(dst, len(plaintext)+g.tagSize);\nif alias.InexactOverlap(out, plaintext) {\n    panic(\"crypto/cipher: invalid buffer overlap of output and input\")\n};\nif alias.AnyOverlap(out, data) {\n    panic(\"crypto/cipher: invalid buffer overlap of output and additional data\")\n};\n\ngcmSeal(out, g, nonce, plaintext, data);\nreturn ret"
 
@@ -334,7 +334,7 @@ def checkGenericIsExpectedSurface : List Go.Surface.SStmt := []
 
 /-- `checkGenericIsExpected`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
-    and the rewrite `rename`: the function `New` written `gcmNew`, at its declaration and its calls (its manifest `rename`); the function `checkGenericIsExpected` written `gcmCheckGenericIsExpected`, at its declaration and its calls (its manifest `rename`); the function `seal` written `gcmSeal`, at its declaration and its calls (its manifest `rename`); the function `open` written `gcmOpen`, at its declaration and its calls (its manifest `rename`). -/
+    and the rewrite `rename`: the function `checkGenericIsExpected` written `gcmCheckGenericIsExpected`, at its declaration and its calls (its manifest `rename`). -/
 def checkGenericIsExpectedSigSrc : String :=
   "func gcmCheckGenericIsExpected()"
 
@@ -385,7 +385,7 @@ def sealSurface : List Go.Surface.SStmt :=
 
 /-- `seal`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
-    and the rewrite `rename`: the function `New` written `gcmNew`, at its declaration and its calls (its manifest `rename`); the function `checkGenericIsExpected` written `gcmCheckGenericIsExpected`, at its declaration and its calls (its manifest `rename`); the function `seal` written `gcmSeal`, at its declaration and its calls (its manifest `rename`); the function `open` written `gcmOpen`, at its declaration and its calls (its manifest `rename`). -/
+    and the rewrite `rename`: the function `seal` written `gcmSeal`, at its declaration and its calls (its manifest `rename`). -/
 def sealSigSrc : String :=
   "func gcmSeal(out []byte, g *GCM, nonce, plaintext, data []byte)"
 
@@ -412,7 +412,7 @@ def gcmOpenSurface : List Go.Surface.SStmt :=
 
 /-- `open`'s head, from `func` to the body's `{`, after the mechanical
     normalization of a declaration (`decl_text` in tools/normalize-go.py)
-    and the rewrite `rename`: the function `New` written `gcmNew`, at its declaration and its calls (its manifest `rename`); the function `checkGenericIsExpected` written `gcmCheckGenericIsExpected`, at its declaration and its calls (its manifest `rename`); the function `seal` written `gcmSeal`, at its declaration and its calls (its manifest `rename`); the function `open` written `gcmOpen`, at its declaration and its calls (its manifest `rename`). -/
+    and the rewrite `rename`: the function `open` written `gcmOpen`, at its declaration and its calls (its manifest `rename`). -/
 def gcmOpenSigSrc : String :=
   "func gcmOpen(out []byte, g *GCM, nonce, ciphertext, data []byte) error"
 
@@ -983,7 +983,7 @@ def gcmAuthGenericSrc : String :=
   "checkGenericIsExpected();\nlenBlock := make([]byte, 16);\nbyteorder.BEPutUint64(lenBlock[:8], uint64(len(additionalData))*8);\nbyteorder.BEPutUint64(lenBlock[8:], uint64(len(ciphertext))*8);\nvar S [gcmBlockSize]byte;\nghash(&S, H, additionalData, ciphertext, lenBlock);\nsubtle.XORBytes(out, S[:], tagMask[:])"
 
 /-- `gcmAuthGeneric`'s body after the rewrites `const-len`, `rename`:
-    each package constant used as an array length written as its value; the function `New` written `gcmNew`, at its declaration and its calls (its manifest `rename`); the function `checkGenericIsExpected` written `gcmCheckGenericIsExpected`, at its declaration and its calls (its manifest `rename`); the function `seal` written `gcmSeal`, at its declaration and its calls (its manifest `rename`); the function `open` written `gcmOpen`, at its declaration and its calls (its manifest `rename`). -/
+    each package constant used as an array length written as its value; the function `checkGenericIsExpected` written `gcmCheckGenericIsExpected`, at its declaration and its calls (its manifest `rename`). -/
 def gcmAuthGenericFragment : String :=
   "gcmCheckGenericIsExpected();\nlenBlock := make([]byte, 16);\nbyteorder.BEPutUint64(lenBlock[:8], uint64(len(additionalData))*8);\nbyteorder.BEPutUint64(lenBlock[8:], uint64(len(ciphertext))*8);\nvar S [16]byte;\nghash(&S, H, additionalData, ciphertext, lenBlock);\nsubtle.XORBytes(out, S[:], tagMask[:])"
 

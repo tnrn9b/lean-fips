@@ -825,7 +825,7 @@ def emit_phase1(group):
                 out.append("/-- `%s`'s body after the rewrite%s %s:"
                            % (key, "" if len(r.applied) == 1 else "s",
                               ", ".join("`%s`" % a for a in r.applied)))
-                out.append("    %s. -/" % "; ".join(rewrite_doc(a, pf.path) for a in r.applied))
+                out.append("    %s. -/" % "; ".join(rewrite_doc(a, pf.path, r) for a in r.applied))
             if r.applied and r.frag != r.src:
                 out.append("def %sFragment : String :=" % prefix)
                 out.append("  " + lean_str(r.frag))
@@ -918,7 +918,8 @@ def emit_phase1(group):
                     out.append("    and the rewrite%s %s: %s. -/"
                                % ("" if len(r.sig_applied) == 1 else "s",
                                   ", ".join("`%s`" % a for a in r.sig_applied),
-                                  "; ".join(rewrite_doc(a, pf.path) for a in r.sig_applied)))
+                                  "; ".join(rewrite_doc(a, pf.path, r, head=True)
+                                            for a in r.sig_applied)))
                 else:
                     out.append("    normalization of a declaration (see the section at the end). -/"
                                if is_decl_package(group) else
@@ -1501,7 +1502,14 @@ def package_int_consts(group, root):
                         if len(s) == 3 and s[2].kind == "lit" and s[2].text[:1].isdigit():
                             consts[s[0].text.decode("utf-8")] = s[2].text.decode("utf-8")
             _FILE_CONSTS[key] = consts
-        out.update(_FILE_CONSTS[key])
+        for name, lit in _FILE_CONSTS[key].items():
+            # A package declares a name once; two pinned files that give one
+            # constant two values (build-tagged variants) are refused, as
+            # go-oracle refuses them (`pkgConsts`).
+            if name in out and go_int_lit(out[name]) != go_int_lit(lit):
+                sys.exit("normalize-go: %s: the constant %s has two values in the package's "
+                         "files (%s and %s)" % (pf.path, name, out[name], lit))
+            out[name] = lit
     return out
 
 
@@ -1769,13 +1777,22 @@ REWRITE_DOCS = {
 }
 
 
-def rewrite_doc(tag, path):
+def rewrite_doc(tag, path, r=None, head=False):
     """REWRITE_DOCS[tag], for a function of the pinned file `path`: a file
     whose `field-qual` qualifier is not `field` names its own, and a rename
-    names the functions it renames."""
+    names the functions it renames. For the record `r`, a rename names only
+    those that apply to it: the function itself when it is the renamed one,
+    and, for its body (not its `head`), each function whose calls it
+    renamed."""
     if tag == RENAME_TAG:
+        renames = FILE_RENAMES[path]
+        if r is not None:
+            own = r.fn.receiver == "-" and RENAME_TAG in r.sig_applied
+            called = set() if head else {o for o, c in r.renamed if c}
+            renames = [(o, n) for o, n in renames
+                       if o in called or (own and o == r.fn.name)]
         return "; ".join("the function `%s` written `%s`, at its declaration and its calls "
-                         "(its manifest `rename`)" % (o, n) for o, n in FILE_RENAMES[path])
+                         "(its manifest `rename`)" % (o, n) for o, n in renames)
     rw = REWRITE_FILES.get(path)
     if tag == FIELD_QUAL_TAG and rw is not None and rw.get("funcs"):
         return ("each qualified type `%s.T` written `T`, and each call `%s.F(…)` of %s "
@@ -3272,34 +3289,20 @@ def load_refusals(path, files):
     return table
 
 
-_MANIFEST_FILES = []
-
-
-def manifest_files():
-    """The manifest's files, loaded once (`build` reads the other files of a
-    file's package)."""
-    if not _MANIFEST_FILES:
-        try:
-            _MANIFEST_FILES.extend(manifest.load_manifest(MANIFEST))
-        except manifest.ManifestError as e:
-            sys.exit("normalize-go: %s" % e)
-    return _MANIFEST_FILES
-
-
-def package_files(pf):
-    """`pf` and the other manifest files of its package, `pf` standing in for
-    the manifest's entry of its own path."""
-    return [pf if q.path == pf.path else q for q in manifest_files()
+def package_files(pf, files):
+    """`pf` and the other files of its package among `files` (the file list
+    `build` is given), `pf` standing in for an entry of its own path."""
+    return [pf if q.path == pf.path else q for q in files
             if q.package == pf.package and q.std == pf.std] + \
-        ([] if any(q.path == pf.path for q in manifest_files()) else [pf])
+        ([] if any(q.path == pf.path for q in files) else [pf])
 
 
-def package_renames(pf):
+def package_renames(pf, files):
     """{old: (manifest.Rename, declaring path)} for the renames of the
-    functions of every manifest file of `pf`'s package (RENAME_TAG): a call
-    of a renamed function is renamed in every file of its package."""
+    functions of every file of `pf`'s package among `files` (RENAME_TAG): a
+    call of a renamed function is renamed in every file of its package."""
     out = {}
-    for q in package_files(pf):
+    for q in package_files(pf, files):
         for fn in q.functions:
             if fn.rename is not None:
                 if fn.name in out:
@@ -3308,22 +3311,27 @@ def package_renames(pf):
     return out
 
 
-def build(pf, root, refusals=None):
-    """The records for every function the manifest lists for `pf`."""
+def build(pf, root, refusals=None, files=None):
+    """The records for every function the manifest lists for `pf`. `files`
+    is the manifest's file list (by default `pf` alone): the other files of
+    `pf`'s package are read from it for their renames, their listed
+    functions and their constants, never from tools/manifest.toml."""
+    if files is None:
+        files = [pf]
     text = read_pinned(pf, root)
     records = []
-    pkg_renames = package_renames(pf)
+    pkg_renames = package_renames(pf, files)
     renames = {old: rn for old, (rn, _p) in pkg_renames.items()}
     if renames:
         listed = {}
-        for q in package_files(pf):
+        for q in package_files(pf, files):
             listed.setdefault(os.path.basename(q.path), set()).update(
                 (fn.receiver, fn.name) for fn in q.functions)
         own = {old: rn for old, (rn, p) in pkg_renames.items() if p == pf.path}
         if own:
             check_renames(pf, root, own, listed)
         FILE_RENAMES[pf.path] = [(old, rn.to) for old, rn in renames.items()]
-    pkg_consts = package_int_consts([(q, None) for q in package_files(pf)], root)
+    pkg_consts = package_int_consts([(q, None) for q in package_files(pf, files)], root)
     for fn in pf.functions:
         go_src = extract_body(text, fn.name, pf.path, fn.receiver)
         # Refuse a body the separator pass cannot handle, BEFORE normalizing
@@ -3412,7 +3420,7 @@ def check_rename_counts(built):
             continue
         done.add(pf.package)
         group = [(q, rs) for q, rs in built if q.package == pf.package and q.std == pf.std]
-        for old, (rn, path) in package_renames(pf).items():
+        for old, (rn, path) in package_renames(pf, [q for q, _rs in built]).items():
             n = sum(dict(r.renamed).get(old, 0) for _q, rs in group for r in rs)
             if n != rn.calls:
                 sys.exit("normalize-go: %s: rename of %s: %d calls renamed in the manifest's "
@@ -3436,6 +3444,18 @@ def emit_outs(built):
     return result
 
 
+def check_link_with_imports(group):
+    """Refuse `link_with` combined with `link_imports` or `read_only` on a
+    package that is not a program package (no `whole` list): only a linked
+    program package (`is_linked_prog`) reads those keys beside `link_with`,
+    and any other would drop them, so its first call into an imported
+    package would be refused by lowering instead."""
+    if group_link(group, "link_with") and not is_prog_package(group) \
+            and (group_link(group, "link_imports") or group_link(group, "read_only")):
+        sys.exit("normalize-go: package %s: link_with with link_imports or read_only is for a "
+                 "program package (a file with a whole list)" % group[0][0].package)
+
+
 def register_link_pkgs(built):
     """Group `built` by generated module, and record the packages linking
     reads across modules: `LINK_PKGS` (by `link_name`) and `UNQUAL_PKGS` (by
@@ -3443,6 +3463,8 @@ def register_link_pkgs(built):
     groups = {}
     for pf, records in built:
         groups.setdefault(pf.out, []).append((pf, records))
+    for group in groups.values():
+        check_link_with_imports(group)
     LINK_PKGS.clear()
     for out, group in groups.items():
         name = group_link(group, "link_name")
@@ -4145,6 +4167,8 @@ def package_decls(group, root):
     aes's `block` is declared in aes_noasm.go, whose functions are link
     functions only."""
     clauses, types, paths = [], [], []
+    # The constants of every file of the package (CONST_LEN_TAG).
+    consts = package_int_consts([(q, None) for q, _rs in group], root)
     if is_linked_prog(group):
         # A linked program package (`is_linked_prog`): every file with whole
         # or link functions, link functions linked `link_with` included.
@@ -4158,7 +4182,6 @@ def package_decls(group, root):
         # An array length written as a constant of the package (`x
         # [chunk]byte`) is written as its value, as in a link function
         # (CONST_LEN_TAG).
-        consts = package_int_consts([(q, None) for q in package_files(pf)], root)
         types.extend(const_len(t, consts)[0] for t in extract_type_decls(text, pf.path))
         paths.append(pf.path)
     if len(set(clauses)) != 1:
@@ -5367,7 +5390,7 @@ def selftest_manifest(failures, expect):
            lambda: extract_signature(sig_src, "Nope", "p.go"), SystemExit, "Nope", "p.go")
 
     # --fragments carries the original body and the rewrite tags.
-    fr = json.loads(fragments_json([(pf, build(pf, ROOT)) for pf in
+    fr = json.loads(fragments_json([(pf, build(pf, ROOT, files=files)) for pf in
                                     [p for p in files if p.out is not None]], ROOT))
     fr_pkgs = [e for e in fr if "fragment" not in e]
     fr = [e for e in fr if "fragment" in e]
@@ -5413,7 +5436,7 @@ def selftest_manifest(failures, expect):
     # `read_only` with a function of the package itself (`read_only_fns`):
     # its body for the list is lowered before the package, and an unknown
     # name, or one that is renamed, is refused.
-    gcm_group = lambda ro: [(q, build(q, ROOT)) for q in
+    gcm_group = lambda ro: [(q, build(q, ROOT, files=files)) for q in
                             [dataclasses.replace(q, read_only=ro if q.link else None)
                              for q in files if q.package == "aes/gcm" and q.out is not None]]
     expect("selftest_read_only: an unqualified name is a link function of the package",
@@ -5670,7 +5693,7 @@ def selftest_manifest(failures, expect):
     try:
         REWRITE_FILES[p256_pf.path] = {k: v for k, v in saved_p256.items() if k != "heads"}
         raises("selftest_nistec_rewrites: without `heads`, a head with a qualified type is "
-               "refused", lambda: build(p256_pf, ROOT), SystemExit,
+               "refused", lambda: build(p256_pf, ROOT, files=files), SystemExit,
                "a head with a qualified type is not rewritten here")
     finally:
         REWRITE_FILES[p256_pf.path] = saved_p256
@@ -5720,7 +5743,8 @@ def selftest_manifest(failures, expect):
              "the new name p256Sqrt occurs in")):
         bad = dataclasses.replace(p256_pf, functions=[
             dataclasses.replace(fn, rename=rn) if fn is sq else fn for fn in p256_pf.functions])
-        raises("selftest_rename: %s is refused" % label, lambda: build(bad, ROOT), SystemExit, want)
+        raises("selftest_rename: %s is refused" % label,
+               lambda: build(bad, ROOT, files=files), SystemExit, want)
     # The variadic tripwire (VARIADIC_LOWERED).
     def vf(key, recv, name, whole, head, body, pkg="p"):
         return {"key": "f.go\t%s\t%s" % (recv, name), "package": pkg, "name": name,
@@ -5750,7 +5774,8 @@ def selftest_manifest(failures, expect):
            lambda: variadic_refuse(vfs), SystemExit, "may not be variadic or call a variadic",
            "f.go P Add: it calls the variadic f.go - check")
     expect("selftest_variadic: the manifest's whole and link functions pass the tripwire",
-           variadic_tripwire([(q, build(q, ROOT)) for q in files if q.out is not None], ROOT), None)
+           variadic_tripwire([(q, build(q, ROOT, files=files)) for q in files
+                              if q.out is not None], ROOT), None)
     expect("selftest_variadic: VARIADIC_LOWERED names checkInitialized and gcm's ghash and "
            "nothing else",
            sorted(VARIADIC_LOWERED),
@@ -5819,7 +5844,7 @@ def selftest_manifest(failures, expect):
                                  "p256Square" in msg), (1, True))
     # The point file's link section (`link_with`): its package variables, the
     # field callees and the type declarations.
-    built_all = [(q, build(q, ROOT)) for q in files if q.out is not None]
+    built_all = [(q, build(q, ROOT, files=files)) for q in files if q.out is not None]
     register_link_pkgs(built_all)
     egroup = [(q, rs) for q, rs in built_all if q.package == "edwards25519"]
     for bad, why in (("nope", "no such package"), ("subtle", "a package with a link_name")):
@@ -6018,6 +6043,85 @@ def selftest_manifest(failures, expect):
            "are differences",
            (st, sum("in the manifest but not in the set: %s" % k.replace("\t", " ") in msg
                     for k in SCOPE_AES_PATH | SCOPE_AES_REFUSED)), (1, 8))
+    expect("selftest_scope_gcm_path: the fourteen functions of the GCM core outside the set "
+           "and the three listed for their refusal lines, each noted",
+           (len(SCOPE_GCM_PATH),
+            sum("note: %s is outside the set but whole, a function of the GCM core"
+                % k.replace("\t", " ") in scope_files(files)[1] for k in SCOPE_GCM_PATH),
+            len(SCOPE_GCM_REFUSED),
+            sum("note: %s is outside the set, listed only for its line in tools/refusals.tsv"
+                % k.replace("\t", " ") in scope_files(files)[1] for k in SCOPE_GCM_REFUSED)),
+           (14, 14, 3, 3))
+    # Without the sets, each of the seventeen is a difference.
+    st, msg = scope_files(files, gcm_path=frozenset(), gcm_refused=frozenset())
+    expect("selftest_scope_gcm_path: without SCOPE_GCM_PATH and SCOPE_GCM_REFUSED the "
+           "seventeen are differences",
+           (st, sum("in the manifest but not in the set: %s" % k.replace("\t", " ") in msg
+                    for k in SCOPE_GCM_PATH | SCOPE_GCM_REFUSED)), (1, 17))
+    expect("selftest_declared_link_pkgs_for: only `subtle` for aes/gcm, the declared XORBytes's "
+           "table",
+           DECLARED_LINK_PKGS_FOR,
+           {"aes/gcm": {"subtle": {"module": "GoFips140Lean.Phase2.XorBytes",
+                                   "table": "Go.Phase2.XorBytes.subtleXorImports"}}})
+    expect("selftest_link_import_on_call: only byteorder's BEUint64",
+           LINK_IMPORT_ON_CALL, {"byteorder": frozenset({"BEUint64"})})
+    # The qualifier rewrite with called names (`funcs`, the gcm files).
+    expect("selftest_field_qual_funcs: a called name is written unqualified",
+           field_qual("aes.EncryptBlockInternal(b, d, s)", "aes", ("Block",), "w",
+                      ("EncryptBlockInternal",)),
+           ("EncryptBlockInternal(b, d, s)", True))
+    raises("selftest_field_qual_funcs: the called name used as a value is refused",
+           lambda: field_qual("f := aes.EncryptBlockInternal", "aes", ("Block",), "w",
+                              ("EncryptBlockInternal",)), SystemExit,
+           "`aes.` before something other than Block, a call of EncryptBlockInternal")
+    raises("selftest_field_qual_funcs: another `aes.X` is refused",
+           lambda: field_qual("c, _ := aes.New(k)", "aes", ("Block",), "w",
+                              ("EncryptBlockInternal",)), SystemExit,
+           "`aes.` before something other than")
+    expect("selftest_field_qual_funcs: a type name is written unqualified",
+           field_qual("var b aes.Block", "aes", ("Block",), "w", ("EncryptBlockInternal",)),
+           ("var b Block", True))
+    # The gcm renames' counts (RENAME_TAG): `seal` has one call in a listed
+    # function and one in a function the manifest does not list.
+    noasm = [q for q in files if q.path == "reference/go1.24.7/aes/gcm/gcm_noasm.go"][0]
+    seal = [fn for fn in noasm.functions if fn.name == "seal"][0]
+    for label, rn, want in (
+            ("a wrong calls", dataclasses.replace(seal.rename, calls=2),
+             "the manifest wants its declaration and 2 calls, and 1 calls in functions it does "
+             "not list"),
+            ("a wrong calls_unlisted", dataclasses.replace(seal.rename, calls_unlisted=0),
+             "the manifest wants its declaration and 1 calls, and 0 calls in functions it does "
+             "not list"),
+            ("a listed call traded for an unlisted one",
+             dataclasses.replace(seal.rename, calls=0, calls_unlisted=2),
+             "the manifest wants its declaration and 0 calls, and 2 calls in functions it does "
+             "not list")):
+        bad = dataclasses.replace(noasm, functions=[
+            dataclasses.replace(fn, rename=rn) if fn is seal else fn for fn in noasm.functions])
+        raises("selftest_rename_gcm: %s is refused" % label,
+               lambda: build(bad, ROOT, files=[bad if q is noasm else q for q in files]),
+               SystemExit, "rename of seal", want)
+    # A constant with two values across a package's files is refused.
+    import tempfile
+    with tempfile.TemporaryDirectory() as cd:
+        for name, text in (("a.go", "package p\n\nconst n = 1\n"),
+                           ("b.go", "package p\n\nconst n = 0x1\n"),
+                           ("c.go", "package p\n\nconst n = 2\n")):
+            with open(os.path.join(cd, name), "w") as f:
+                f.write(text)
+        cf = [dataclasses.replace(files[0], path=n) for n in ("a.go", "b.go", "c.go")]
+        expect("selftest_package_consts: one value written two ways is one constant",
+               package_int_consts([(cf[0], None), (cf[1], None)], cd), {"n": "0x1"})
+        raises("selftest_package_consts: a constant with two values is refused",
+               lambda: package_int_consts([(cf[0], None), (cf[2], None)], cd), SystemExit,
+               "the constant n has two values in the package's files (1 and 2)")
+    # link_with with link_imports or read_only only on a program package.
+    gcm_pf = [q for q in files if q.path == "reference/go1.24.7/aes/gcm/gcm.go"][0]
+    expect("selftest_link_with_imports: a program package may combine them",
+           check_link_with_imports([(gcm_pf, [])]), None)
+    raises("selftest_link_with_imports: a package with no whole list may not",
+           lambda: check_link_with_imports([(dataclasses.replace(gcm_pf, whole=None), [])]),
+           SystemExit, "link_with with link_imports or read_only is for a program package")
     expect("selftest_mutate_fragment: drops the first simple statement",
            mutate_fragment("a := 1;\nb := 2;\nreturn a"), ("b := 2;\nreturn a", "a := 1;"))
     expect("selftest_mutate_fragment: not a block opener or a split call",
@@ -6035,7 +6139,7 @@ def selftest_manifest(failures, expect):
 
     # AstTable: manifest order, namespace-qualified, generated and not hand-written.
     derived = [pf for pf in files if pf.out is not None]
-    table = emit_ast_table([(pf, build(pf, ROOT)) for pf in derived])
+    table = emit_ast_table([(pf, build(pf, ROOT, files=files)) for pf in derived])
     expect("selftest_ast_table: imports the derived module",
            "import GoFips140Lean.Fips140.SubtleSrc\n" in table, True)
     entries = [l.strip(" ,[") for l in table.splitlines()
@@ -6148,7 +6252,7 @@ def main():
     # `--fragments` and `--print` need only the texts; the refusal table is
     # read (and held to the manifest) by `--emit` and `--check`.
     refusals = None if args.fragments or args.show else load_refusals(REFUSALS, files)
-    built = [(pf, build(pf, ROOT, refusals)) for pf in derived]
+    built = [(pf, build(pf, ROOT, refusals, files)) for pf in derived]
 
     if args.show:
         for pf, records in built:
