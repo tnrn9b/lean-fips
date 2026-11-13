@@ -10689,3 +10689,32 @@ As a timing for the Tests modules, each file was also elaborated alone with
 CAVP file about 30 s). Tests/FiatKAT, NistecKAT, NistecVars, PointVars and
 PointsKAT exceed a 6 GB cap (6 to 16.5 GB); they pass under `lake build` and
 `lake test`, and nothing here changes them.
+
+## CI time limits
+
+The limits in .github/workflows/lean_action_ci.yml were raised after the
+AES-GCM proofs, from a cold run of `SERIAL_BUILD=1 tools/check-axioms.sh` in a
+fresh clone with an empty `.lake/build` (only `.lake/packages` copied), on the
+development Mac with nothing else building: 3667 s in all (61 min), peak
+9.8 GB, PASS with 3449 library and 118 Tests theorems. One module was built at
+a time, so the gaps between consecutive `.olean` times give each module's
+build time; summed by directory they are 1890 s for the library, 1054 s for
+the test modules and 16 s for DSLean, and the theorem check on the built tree
+took the remaining 700 s (772 and 797 s in earlier runs). The slowest modules
+were Gate/P384Any (176 s), Phase1/NistecFiatSrc (163 s), Tests/NistecKAT
+(149 s), Tests/SHA512KAT (113 s) and Tests/GCMSpec (112 s).
+
+Each step's limit is the smallest multiple of 5 minutes at least 1.5 times
+twice the local serial time (the factor 2 for the runner is assumed, not
+measured; the serial time bounds the parallel build):
+
+| Step | Local | Limit (was) |
+|---|---|---|
+| Build the library | 1890 s | 95 min (50) |
+| Build and run the tests | 1054 s | 55 min (25) |
+| Axiom gate | 800 s | 40 min (none) |
+| The other steps (self-test 390 s, oracle checks, inventory) | about 550 s | 30 min, in the job's limit |
+| The job | | 220 min (100) |
+
+GitHub's hosted runners stop a job at 360 minutes. A run that restores the
+`.lake` cache rebuilds only what changed and takes far less.

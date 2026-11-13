@@ -8,11 +8,13 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # The whole job: the 50-minute library build and the 25-minute test
-    # step below, plus the inventory re-run, the oracle checks (each builds
-    # go-oracle and print-asts and runs the AST comparison, and
-    # mutation-asts runs it three more times) and the axiom gate.
-    timeout-minutes: 100
+    # The whole job: the 95-minute library build, the 55-minute test step
+    # and the 40-minute axiom gate below, plus 30 minutes for the rest (the
+    # normalizer's self-test, the inventory re-run and the oracle checks:
+    # each builds go-oracle and print-asts and runs the AST comparison, and
+    # mutation-asts runs it three more times). NOTES.md, "CI time limits",
+    # has the measurements.
+    timeout-minutes: 220
 
     steps:
       - uses: actions/checkout@v7
@@ -199,18 +201,16 @@ jobs:
       # 15 minutes on the runner (Phase 1 design, "Time and size"). The
       # library now also holds the field layers' kernel checks, which build
       # one at a time (P384Eval and P384Any) or on a serial chain (P224Eval,
-      # then P224Any). Its limit is 50 minutes. The cold build measured
-      # locally (serial, 1916 s) is built here in phases: the three heavy
-      # modules one after another, then the rest, so the schedule floor is
-      # the sum of the four critical paths, 203 + 95 + 246 + 362 = 907 s,
-      # and with the assumed factor 2 for the runner (not measured)
-      # R = 2 x 907 s = 1814 s = 30.2 min; the limit is the smallest multiple
-      # of 5 minutes at least 1.5 x R = 45.3, and the job's limit rose from
-      # 75 to 100 with it. NOTES.md, "Build time", has the table and the
-      # figures. The step is stopped and fails at its limit, and its shell
-      # stops at the first command that fails.
+      # then P224Any). Its limit is 95 minutes. The library's cold build,
+      # measured locally one module at a time, takes 1890 s; the serial
+      # time bounds the parallel one, so with the assumed factor
+      # 2 for the runner (not measured) R = 2 x 1890 s = 63 min, and the
+      # limit is the smallest multiple of 5 minutes at least 1.5 x R = 94.5.
+      # NOTES.md, "CI time limits", has the figures. The step is stopped
+      # and fails at its limit, and its shell stops at the first command
+      # that fails.
       - name: Build the library
-        timeout-minutes: 50
+        timeout-minutes: 95
         run: |
           tools/build-heavy.sh lib
           lake build
@@ -226,11 +226,12 @@ jobs:
       # builds only the heavy test modules.
       #
       # The tests are not generated sources, so the 15-minute budget does not
-      # cover them; this step has a limit of its own, set with room because
-      # the heavy test modules are built one at a time and the runner's time
-      # for them has not been measured yet (NOTES.md, "Build time").
+      # cover them; this step has a limit of its own. The test modules' cold
+      # build, measured locally one module at a time, takes 1054 s; by the
+      # same rule as the library, 2 x 1054 s = 35.1 min and 1.5 x that is
+      # 52.7, so 55 minutes (NOTES.md, "CI time limits").
       - name: Build and run the tests
-        timeout-minutes: 25
+        timeout-minutes: 55
         run: |
           tools/build-heavy.sh tests
           lake test
@@ -286,5 +287,9 @@ jobs:
       #
       # `lean-action` puts `lake` on PATH. The script is bash and needs
       # nothing else.
+      #
+      # On a built tree the gate took 700 to 800 s locally; 2 x 800 s =
+      # 26.7 min and 1.5 x that is 40, so its limit is 40 minutes.
       - name: Axiom gate
+        timeout-minutes: 40
         run: tools/check-axioms.sh
