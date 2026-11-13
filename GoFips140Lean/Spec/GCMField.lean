@@ -267,6 +267,8 @@ theorem dbl4_shift (V : Block) (h : V &&& 15 = 0) : dblN 4 V = V >>> 4 := by
     vstep_shr V 2 (hb 2 (by omega)), vstep_shr V 3 (hb 3 (by omega))]
   all_goals rfl
 
+#guard decide (∀ m : Nat, m < 16 → dblN 4 (BitVec.ofNat 128 m) = BitVec.ofNat 128 (redVal m <<< 112))
+
 /-- The sixteen reduction values: four doublings of `m < 16` are `redVal m`
     in the top sixteen bits. -/
 theorem dbl4_nib : ∀ m < 16, dblN 4 (BitVec.ofNat 128 m) = BitVec.ofNat 128 (redVal m <<< 112) := by

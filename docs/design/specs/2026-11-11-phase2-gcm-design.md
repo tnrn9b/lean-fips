@@ -971,8 +971,8 @@ gate. Every departure from the text above follows.
   FAIL (that is `Supported`); `authBlock` is a helper beyond the list; `toBlock`
   and `blocksOf` pad or drop silently, so the lemmas about them carry length
   hypotheses. `Supported` admits `len(P) < 2^36` bytes, and the standard's
-  limit `2^39 − 256` bits is `2^36 − 32` bytes: the bound is 32 bytes past the
-  standard's, and its comment saying "within" is off by that. Past the
+  limit `2^39 − 256` bits is `2^36 − 32` bytes: the bound is up to 31 bytes past the
+  standard's, as the comment on `Supported` now says. Past the
   standard's limit the 32-bit counter wraps in Go and in the reference alike,
   so the theorems hold there, though the standard does not define it.
 - **The planted bugs of the reference are a script of their own**,
@@ -1007,7 +1007,7 @@ gate. Every departure from the text above follows.
   It agrees with all 900 CAVP vectors, the go1.24.7 vectors it can be
   compared on and the twelve test cases of the GCM specification, and the
   four planted bugs are caught.
-- The `2^36` bound is 32 bytes past the standard's limit on the text (above).
+- The `2^36` bound is up to 31 bytes past the standard's limit on the text (above).
 - tools/check-axioms.sh from main: 797 s on a built tree, 4155 s cold;
   `WD_SECS=7200` for a cold tree.
 

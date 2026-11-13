@@ -195,7 +195,7 @@ def diagSummary (src : String) (rows : List DiagRow) : IO Unit := do
   let f := rows.filter fun r => !r.ok
   let p := rows.filter fun r => r.pos
   let pp := p.filter fun r => r.ok
-  IO.println s!"DIAG {src} total={rows.length} failing={f.length} fail_aad_eq_ct={(f.filter fun r => r.aadLen == r.ctLen).length} fail_nonce_ne12={(f.filter fun r => r.nonceLen != 12).length} fail_kind_other={(f.filter fun r => r.kind != "inc32" && r.kind != "ctr").length} pos={p.length} pos_pass={pp.length} pos_pass_aad_ne_ct={(pp.filter fun r => r.aadLen != r.ctLen).length} pos_pass_nonce12={(pp.filter fun r => r.nonceLen == 12).length} pos_pass_nonempty={(pp.filter fun r => r.aadLen + r.ctLen > 0).length} pos_aad_ne_ct={(p.filter fun r => r.aadLen != r.ctLen).length} pos_nonce12={(p.filter fun r => r.nonceLen == 12).length} gh_nz={(rows.filter fun r => r.kind == "ghash" && r.nz).length} gh_nz_pass={(rows.filter fun r => r.kind == "ghash" && r.nz && r.ok).length} j0_12={(rows.filter fun r => r.kind == "j0" && r.nonceLen == 12).length} j0_12_pass={(rows.filter fun r => r.kind == "j0" && r.nonceLen == 12 && r.ok).length}"
+  IO.println s!"DIAG {src} total={rows.length} failing={f.length} fail_aad_eq_ct={(f.filter fun r => r.aadLen == r.ctLen).length} fail_nonce_ne12={(f.filter fun r => r.nonceLen != 12).length} aad_eq_ct={(rows.filter fun r => r.aadLen == r.ctLen).length} nonce_ne12={(rows.filter fun r => r.nonceLen != 12).length} fail_kind_other={(f.filter fun r => r.kind != "inc32" && r.kind != "ctr").length} pos={p.length} pos_pass={pp.length} pos_pass_aad_ne_ct={(pp.filter fun r => r.aadLen != r.ctLen).length} pos_pass_nonce12={(pp.filter fun r => r.nonceLen == 12).length} pos_pass_nonempty={(pp.filter fun r => r.aadLen + r.ctLen > 0).length} pos_aad_ne_ct={(p.filter fun r => r.aadLen != r.ctLen).length} pos_nonce12={(p.filter fun r => r.nonceLen == 12).length} gh_nz={(rows.filter fun r => r.kind == "ghash" && r.nz).length} gh_nz_pass={(rows.filter fun r => r.kind == "ghash" && r.nz && r.ok).length} j0_12={(rows.filter fun r => r.kind == "j0" && r.nonceLen == 12).length} j0_12_pass={(rows.filter fun r => r.kind == "j0" && r.nonceLen == 12 && r.ok).length}"
 
 #eval diagSummary "kat" (vectors.map fun v =>
   ({ pos := diagPos v.kind, kind := diagKind v.kind, nonceLen := v.nonce.length / 2,
@@ -263,6 +263,8 @@ else:
             # whatever R is, so only those may pass
             need(rows[s]["pos"] > 0 and rows[s]["pos_pass_nonempty"] == 0,
                  f"{s}: a vector that seals and opens, with a nonempty input, passes")
+            need(rows[s]["pos_pass"] == rows[s]["pos_pass_nonce12"],
+                 f"{s}: a vector that seals and opens passes with a nonce other than 12 bytes")
         # every `ghash` vector with a nonzero input and a nonzero H fails (the
         # hash is zero whatever R is when either is zero, so those are exempt)
         need(rows["kat"]["gh_nz"] > 0 and rows["kat"]["gh_nz_pass"] == 0,
@@ -270,6 +272,7 @@ else:
     elif bug == "spec-len-swap":
         need(rows["kat"]["failing"] > 0, "kat: no vector fails")
         for s in srcs:
+            need(rows[s]["aad_eq_ct"] > 0, f"{s}: no vector with |A| = |C|")
             need(rows[s]["fail_aad_eq_ct"] == 0, f"{s}: a vector with |A| = |C| fails")
             need(rows[s]["pos_pass_aad_ne_ct"] == 0, f"{s}: a vector with |A| != |C| passes")
             need(rows[s]["pos_aad_ne_ct"] > 0, f"{s}: no vector with |A| != |C|")
@@ -280,6 +283,7 @@ else:
     elif bug == "spec-j0":
         need(rows["kat"]["failing"] > 0, "kat: no vector fails")
         for s in srcs:
+            need(rows[s]["nonce_ne12"] > 0, f"{s}: no vector with a nonce other than 12 bytes")
             need(rows[s]["fail_nonce_ne12"] == 0, f"{s}: a vector with a nonce other than 12 bytes fails")
             need(rows[s]["pos_pass_nonce12"] == 0, f"{s}: a vector with a 12-byte nonce passes")
             need(rows[s]["pos_nonce12"] > 0, f"{s}: no vector with a 12-byte nonce")

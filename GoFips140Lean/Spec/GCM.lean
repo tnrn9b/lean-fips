@@ -157,8 +157,12 @@ def gcmDecrypt (key IV C A T : List UInt8) (t : Nat) : Option (List UInt8) :=
 
 /-- The inputs the core supports (§5.2.1.1, §5.2.1.2): a nonempty `IV`, a tag
     of 96, 104, 112, 120 or 128 bits, and every input shorter than `2^36`
-    bytes (within the standard's `len(P) ≤ 2^39 - 256` bits; the standard's
-    bound of `2^64 - 1` bits on `A` and `IV` is not met by it). -/
+    bytes. The bound on `P` is up to 31 bytes past SP 800-38D's limit
+    `2^39 - 256` bits (`2^36 - 32` bytes), and past Go's panic on a message
+    that long, which the harness does not model; the theorems still hold
+    there because the counter wraps identically in Go and in the reference.
+    The standard's bound of `2^64 - 1` bits on `A` and `IV` is not met by it
+    either. -/
 def Supported (IV P A : List UInt8) (t : Nat) : Prop :=
   1 ≤ IV.length ∧ (t = 96 ∨ t = 104 ∨ t = 112 ∨ t = 120 ∨ t = 128) ∧
   P.length < 2 ^ 36 ∧ A.length < 2 ^ 36 ∧ IV.length < 2 ^ 36

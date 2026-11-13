@@ -10208,10 +10208,10 @@ unchanged at 118 (the two new test files hold guards and no theorem).
   2 to 5), `mul` by the unit `0x80 ‖ 0^120` as the identity, `inc32` at
   `…0bffffffff`, `J0` for nonces of 12, 8, 60 and 1 bytes, and the length
   block with `len(A) ≠ len(C)`. Tests/GCMSpec.lean checks it against the
-  178 go1.24.7 known answers it can be compared on and the 900 CAVP vectors
+  154 of the 178 go1.24.7 known answers it can be compared on and the 900 CAVP vectors
   (a check only; Spec/ cannot import Tests/). The reference was written
   without the Go source; the one value it could not be given from the
-  standard's text is test case 18's `Y0` (the text available was garbled), so
+  standard's text is test case 18's `Y0` (the excerpt was garbled there), so
   that value is checked only through the values computed from it.
 * **The reference's own theorems** (Spec/GCMField.lean): `vstep_xor`,
   `dblN_xor`, `dblN_add`, `mul_closed` (Algorithm 1 as the XOR over the set
@@ -10366,7 +10366,7 @@ over a program variable, was not needed.
 * **The two-word bridge and the closed form of Algorithm 1.** `feBlock`
   reaches the standard's bit `i` as `getMsbD i`, `V >> 1` as `>>> 1` and
   `LSB_1(V)` as `getLsbD 0`, so `ghashDouble` is Algorithm 1's `V` step
-  (`dbl_spec`, by `BitVec.eq_of_getLsbD_eq`, core's `getLsbD_append`,
+  (`dblRef_spec`, by `BitVec.eq_of_getLsbD_eq`, core's `getLsbD_append`,
   `getLsbD_ushiftRight`, `getLsbD_shiftLeft`, `getLsbD_or`, `getLsbD_xor` and a
   case split on the index with `omega`). `mul X Y` is proved the XOR over the
   set bits of `X` of `Y` doubled `i` times; doubling is linear for XOR; four
@@ -10420,8 +10420,10 @@ over a program variable, was not needed.
   data and the nonce). A loop inside a callee runs `defaultLoopFuel = 2^32`
   iterations, and `updateBlocks` and the counter loop iterate `⌊len/16⌋`
   times, so a longer input stops with `.outOfFuel`, never a wrong value.
-  SP 800-38D's `len(P) ≤ 2^39 − 256` bits is within it; its `2^64 − 1` bits for
-  `A` and `IV` is not, so this is stricter than the standard for those two.
+  SP 800-38D's limit on the text, `2^39 − 256` bits (`2^36 − 32` bytes), is
+  below it, so the bound is up to 31 bytes looser for the text; its `2^64 − 1`
+  bits for `A` and `IV` is not met, so this is stricter than the standard for
+  those two.
   `Supported` carries the bound at seal and open.
 * `12 ≤ ts ≤ 16`: not a separate hypothesis in seal and open; it follows from
   `Supported`'s tag lengths (`sup_ts`). The harness's `gcmNew_ok` states it.
@@ -10545,7 +10547,7 @@ be opened from `Go.Phase2.GCM`, because with `autoImplicit` on an unqualified
   last tag byte flipped: the cell still holds the ciphertext, and the harness
   returns `.failed "cipher: message authentication failed" ct`.
 * Tests/GCMSpec.lean checks the reference against every go1.24.7 known answer
-  it can be compared on (163 of the 178: the spec, length, nonce, tag, in-place
+  it can be compared on (154 of the 178: the spec, length, nonce, tag, in-place
   seal and open, 22 failing opens, `inc32`, counter, `J0` and GHASH vectors;
   the 7 `newErr`, 7 `field`, 8 `xor` and 2 `size` vectors are counted and
   skipped) and against the 900 CAVP vectors (300 for each key size; sealed and
@@ -10612,11 +10614,10 @@ bug.
   for the text, the additional data and the nonce (stricter than SP 800-38D for
   the last two, whose limit is `2^64 − 1` bits). The standard's own limit on
   the text, `2^39 − 256` bits, is `2^36 − 32` bytes, so `Supported`'s bound of
-  `2^36` admits lengths up to 32 bytes past it. In that range the 32-bit
+  `2^36` admits lengths up to 31 bytes past it. In that range the 32-bit
   counter wraps in Go and in the reference alike, so the theorems still hold,
   but the result is outside what the standard defines (its comment in
-  Spec/GCM.lean calls the bound "within" the standard's, which is off by those
-  32 bytes).
+  Spec/GCM.lean says the same, in the comment on `Supported`).
 * Go's public `Open` clears `out` on an authentication failure. The harness
   does not model the public layer, and its `gcmOpen_fail'` leaves `out` as it
   was, as the generic `open` does.
@@ -10644,8 +10645,8 @@ bug.
   danger (an unqualified `gcmProg` in a statement became an auto-bound
   variable, in Gate/GcmField.lean's first draft); Gate/GcmField.lean and every
   Gate module after it set it. Nothing enforces it in the others.
-* The reference could be checked against only excerpts of SP 800-38D by its
-  reader: the standard's full text was not available. It agrees with all 900
+* The reference was checked against only excerpts of SP 800-38D: the
+  standard's full text was not available. It agrees with all 900
   CAVP vectors, the go1.24.7 vectors it can be compared on, and the twelve
   test cases of the GCM specification, and the four
   planted bugs are caught. The one transcribed value that could not be

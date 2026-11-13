@@ -155,9 +155,11 @@ Proved for all inputs:
 - AES-GCM (the `purego` core, the generic functions): from the known-answer
   harness's starting state, `gcmNew` for a key of 16, 24 or 32 bytes, a
   positive nonce size and a tag size of 12 to 16 builds a `GCM` (any other
-  key length, tag size or a non-positive nonce size gives the error Go
-  gives), and then `gcmSeal` returns, for any non-empty nonce, plaintext and
-  additional data of fewer than 2^36 bytes each, SP 800-38D's `GCM-AE`, the ciphertext
+  key length, a tag size from 0 to 2^63 − 1 outside 12 to 16, or a
+  non-positive nonce size gives the error Go gives; a negative tag size has
+  no theorem), and then `gcmSeal` returns, for a non-empty nonce and a
+  plaintext and additional data (possibly empty) of fewer than 2^36 bytes
+  each, SP 800-38D's `GCM-AE`, the ciphertext
   followed by the tag, in place or not; `gcmOpen` returns `GCM-AD`'s
   plaintext when the tag agrees, and otherwise the authentication error with
   the output untouched; and opening what was sealed gives the plaintext back
@@ -174,8 +176,8 @@ Proved for all inputs:
   the declared stand-in, in Go's terms (`XorBytesSpec`: the destination
   overlaps an input exactly or not at all), discharged for the linked
   program; no theorem statement names the declared body. The 2^36 bound is
-  the model's loop fuel and stricter than the standard's for the additional
-  data and the nonce. The public `Seal` and `Open`, the nonce wrappers and
+  the model's loop fuel; it is stricter than the standard's for the additional
+  data and the nonce, and up to 31 bytes looser for the plaintext. The public `Seal` and `Open`, the nonce wrappers and
   `GHASH` have no theorem, and neither has the harness's early return for a
   ciphertext shorter than the tag.
 
