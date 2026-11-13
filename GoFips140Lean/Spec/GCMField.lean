@@ -15,7 +15,9 @@
     single four-bit value `m` in its bottom bits are the sixteen-bit value
     `redVal m` in its top bits (`dbl4_nib`), `redVal` computed from `R`;
   * the product four bits of `X` at a time, the highest degrees first, as
-    Horner's rule (`mul_horner`).
+    Horner's rule (`mul_horner`);
+  * `GCTR` is its own inverse (`gctr_gctr`), so `GCM-AD` of what `GCM-AE`
+    gives is the plaintext (`gcmAD_gcmAE`).
 
   Kept apart from Spec/GCM.lean so that a change to a definition there
   shows as failing guards in that file before any proof here is looked at.
@@ -369,5 +371,102 @@ theorem horner_inv (X Y : Block) (n : Nat) (hn : n ≤ 32) :
 theorem mul_horner (X Y : Block) :
     mul X Y = (List.range 32).foldl (fun Z k => dblN 4 Z ^^^ mul (nibPoly (nibbleAt X k)) Y) 0 := by
   rw [horner_inv X Y 32 (Nat.le_refl _), show 4 * (32 - 32) = 0 from rfl, BitVec.shiftLeft_zero]
+
+/-! ## `GCM-AD` opens what `GCM-AE` sealed
+
+  `GCTR_K(ICB, X)` is `X` XORed with a keystream that depends on `ICB` and on
+  the number of blocks of `X` only (`gctr_eq`), so applying it twice gives
+  `X` back (`gctr_gctr`); and the tag `GCM-AD` recomputes from the
+  ciphertext is the one `GCM-AE` computed from it (`gcmAD_gcmAE`). The block
+  cipher is any function giving sixteen bytes. -/
+
+/-- The keystream of `k` blocks from `ICB`: `CIPH_K(CB_1) ‖ … ‖ CIPH_K(CB_k)`,
+    with the counter block that comes next. -/
+def ctrStream (ciph : List UInt8 → List UInt8) (ICB : Block) (k : Nat) : Block × List UInt8 :=
+  (List.range k).foldl (fun (st : Block × List UInt8) _ => (inc32 st.1, st.2 ++ ciph (ofBlock st.1)))
+    (ICB, [])
+
+theorem ctrStream_succ (ciph : List UInt8 → List UInt8) (ICB : Block) (k : Nat) :
+    ctrStream ciph ICB (k + 1)
+      = (inc32 (ctrStream ciph ICB k).1,
+         (ctrStream ciph ICB k).2 ++ ciph (ofBlock (ctrStream ciph ICB k).1)) := by
+  simp only [ctrStream, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+
+theorem ctrStream_length (ciph : List UInt8 → List UInt8) (hc : ∀ b, (ciph b).length = 16)
+    (ICB : Block) (k : Nat) : (ctrStream ciph ICB k).2.length = 16 * k := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    rw [ctrStream_succ, List.length_append, ih, hc]
+    omega
+
+/-- The first `k` steps of `GCTR`'s loop: the counter after `k` blocks, and
+    the first `16 k` bytes of `X` XORed with the keystream. -/
+theorem gctr_fold (ciph : List UInt8 → List UInt8) (hc : ∀ b, (ciph b).length = 16) (ICB : Block)
+    (X : List UInt8) (k : Nat) (hk : 16 * k ≤ X.length + 16) :
+    (List.range k).foldl
+      (fun (st : Block × List UInt8) i =>
+        (inc32 st.1,
+         st.2 ++ List.zipWith (· ^^^ ·) ((X.drop (16 * i)).take 16) (ciph (ofBlock st.1))))
+      (ICB, [])
+      = ((ctrStream ciph ICB k).1,
+         List.zipWith (· ^^^ ·) (X.take (16 * k)) (ctrStream ciph ICB k).2) := by
+  induction k with
+  | zero => simp [ctrStream]
+  | succ k ih =>
+    rw [List.range_succ, List.foldl_append, ih (by omega)]
+    simp only [List.foldl_cons, List.foldl_nil]
+    rw [ctrStream_succ, show 16 * (k + 1) = 16 * k + 16 by omega, List.take_add,
+      List.zipWith_append (by rw [List.length_take, ctrStream_length ciph hc]; omega)]
+
+/-- `GCTR_K(ICB, X)` is `X` XORed with the keystream of its blocks. -/
+theorem gctr_eq (ciph : List UInt8 → List UInt8) (hc : ∀ b, (ciph b).length = 16) (ICB : Block)
+    (X : List UInt8) :
+    gctr ciph ICB X
+      = List.zipWith (· ^^^ ·) X (ctrStream ciph ICB ((X.length + 15) / 16)).2 := by
+  unfold gctr
+  rw [gctr_fold ciph hc ICB X _ (by omega), List.take_of_length_le (by omega)]
+
+theorem gctr_length (ciph : List UInt8 → List UInt8) (hc : ∀ b, (ciph b).length = 16) (ICB : Block)
+    (X : List UInt8) : (gctr ciph ICB X).length = X.length := by
+  rw [gctr_eq ciph hc, List.length_zipWith, ctrStream_length ciph hc]
+  omega
+
+/-- XORing twice with a key at least as long. -/
+theorem zipWith_xor_xor : ∀ (X K : List UInt8), X.length ≤ K.length →
+    List.zipWith (· ^^^ ·) (List.zipWith (· ^^^ ·) X K) K = X
+  | [], _, _ => by simp
+  | _ :: _, [], h => by simp at h
+  | x :: X, k :: K, h => by
+    simp only [List.length_cons, Nat.add_le_add_iff_right] at h
+    simp only [List.zipWith_cons_cons, UInt8.xor_assoc, UInt8.xor_self, UInt8.xor_zero,
+      zipWith_xor_xor X K h]
+
+/-- `GCTR_K(ICB, ·)` is its own inverse. -/
+theorem gctr_gctr (ciph : List UInt8 → List UInt8) (hc : ∀ b, (ciph b).length = 16) (ICB : Block)
+    (X : List UInt8) : gctr ciph ICB (gctr ciph ICB X) = X := by
+  have hl := gctr_length ciph hc ICB X
+  rw [gctr_eq ciph hc ICB (gctr ciph ICB X), hl, gctr_eq ciph hc ICB X]
+  apply zipWith_xor_xor
+  rw [ctrStream_length ciph hc]
+  omega
+
+theorem ofBlock_len (x : Block) : (ofBlock x).length = 16 := by
+  simp [ofBlock]
+
+/-- **`GCM-AD` opens what `GCM-AE` sealed**: for a tag of `ts ≤ 16` bytes,
+    `GCM-AD_K(IV, C, A, T)` of `(C, T) = GCM-AE_K(IV, P, A)` is `P`. -/
+theorem gcmAD_gcmAE (ciph : List UInt8 → List UInt8) (hc : ∀ b, (ciph b).length = 16)
+    (IV P A : List UInt8) (ts : Nat) (hts : ts ≤ 16) :
+    gcmAD ciph IV (gcmAE ciph IV P A (8 * ts)).1 A (gcmAE ciph IV P A (8 * ts)).2 (8 * ts)
+      = some P := by
+  have h8 : 8 * ts / 8 = ts := by omega
+  have hT : 8 * (List.take ts (gctr ciph (j0 (toBlock (ciph (List.replicate 16 0))) IV)
+      (ofBlock (authBlock (toBlock (ciph (List.replicate 16 0))) A
+        (gctr ciph (inc32 (j0 (toBlock (ciph (List.replicate 16 0))) IV)) P))))).length = 8 * ts := by
+    rw [List.length_take, gctr_length ciph hc, ofBlock_len]
+    omega
+  simp only [gcmAD, gcmAE, h8, hT, ne_eq, not_true_eq_false, ite_false, ite_true]
+  rw [gctr_gctr ciph hc]
 
 end Go.Spec.GCM

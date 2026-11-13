@@ -142,6 +142,7 @@ import GoFips140Lean.Gate.GcmGhash
 import GoFips140Lean.Gate.GcmCtr
 import GoFips140Lean.Gate.GcmAuth
 import GoFips140Lean.Gate.GcmSeal
+import GoFips140Lean.Gate.GcmHarness
 import GoFips140Lean.Gate.Sha512Put
 import GoFips140Lean.Gate.Sha512Body
 import GoFips140Lean.Gate.Sha512Kernel
