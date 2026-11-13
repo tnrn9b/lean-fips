@@ -4513,7 +4513,7 @@ check_declared() {
 # docstrings say what each form stands for in Go). A
 # change to any of them can change what every theorem in the project means without
 # touching a single proof, and a freeze that is only a convention was broken
-# once already on this branch: `349babf` was a SOUNDNESS fix to `forCount`'s
+# once already on this branch: `b938d43` was a SOUNDNESS fix to `forCount`'s
 # bound guard, made to `Semantics.lean` after it was described as frozen.
 #
 # So the freeze is a ceremony, not a habit: the sha256 of each file is recorded
@@ -4580,7 +4580,7 @@ check_declared() {
 #                   and the aliasing/heap note (278ee307...), then listed A5's
 #                   types explicitly, backed A1 with printed sizes and reworded
 #                   the `slice` docstring. It was d6b5dcfa..., unmodified since
-#                   it was first added (8122ee2), before that.
+#                   it was first added (1da192a), before that.
 #   Semantics.lean  fa331aeb... 2026-11-11: `uint16` and `||`, for AES-GCM.
 #                   A `uint16` is read and widened and nothing else:
 #                   `convVal .uint64 (.u16 x)` is Prelude's `u16_to_u64`
@@ -4770,7 +4770,7 @@ check_declared() {
 #                   and call statements through a `Calls` parameter, with
 #                   pointers refused where they could outlive their name
 #                   (no stored pointer, no dangling return). It was
-#                   360ad512... before that, behaviourally identical to 349babf
+#                   360ad512... before that, behaviourally identical to b938d43
 #                   (5172b56f...) apart from header/docstring text.
 #   Value.lean      58a084a5... 2026-11-11: `GoValue.u16` (a `uint16`), last,
 #                   so every earlier constructor keeps its index, with its

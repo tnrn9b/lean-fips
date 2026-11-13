@@ -957,7 +957,7 @@ fixed.
   See `Tests/Rejection.lean`, "`s.field`, a dotted name".
 
 **Prelude and its probe.** The Prelude's one unfreeze landed in two commits,
-6e982f4 and b92aa35 (file sha256 278ee307… and then 1ee57def…): a recheck
+ff5739c and 648588f (file sha256 278ee307… and then 1ee57def…): a recheck
 tightened A5 and A1 after the first. It is pinned at sha256 `1ee57defdcc3f0b66956f60720e79ea87ae373acb086610d68f4f0e4d3d035f6`.
 `tools/goprobe-shift`'s `check3` (the `/` and `%` cases for A5, and the
 `unsafe.Sizeof` lines for A1) was run on the version of record:
@@ -1287,7 +1287,7 @@ module at a time, inside its 25 minutes; on the runner it builds four at a
 time on slower cores, which has not been timed.
 
 **The library from a cold cache, measured locally (2026-11-11).** Commit
-30d46bf024388ea11d25c8323a3ed8864a6731df. Method: a scratch clone of the
+f791b4cc1f81ecf1704bb8661c0041e026b4ae9a. Method: a scratch clone of the
 worktree at that commit, with the main repository's `.lake/packages` copied
 in and an empty `.lake/build`; then, under the watchdog (limit raised to
 90 minutes), `SERIAL_BUILD=1 tools/build-heavy.sh lib` followed by
@@ -1507,61 +1507,61 @@ lists (docs/design/spikes/2026-10-29-{calls,composite-literals,loop-bodies}.md).
 
 | item | status |
 |---|---|
-| 1. DSLean's depth cap | Done, 6f540ca and cae503d: same-kind chains of binder-free, eager rules are elaborated iteratively (change 5), so depth does not grow with statement count; the cap stays at 1000 with its loop diagnostic. A 1,600-statement body passes (`Tests/GrammarScale.lean`) |
-| 2. Hex numerals | Done, 6f540ca (opt-in since cae503d): change 6 decodes every Go integer spelling |
-| 3a. Syntax constructors `call`, `sel`, `addrOf`, named types, multi-target assignment, `exprStmt` | Done, in `Go.Surface` rather than `GoExpr`: 7a4e5c4 (tree), e04820c (calls, selectors), 990c6cb (multi-target, call statements), d5b765b (`addrOf`, named types). `Go/Semantics.lean` is unchanged, as the design requires |
+| 1. DSLean's depth cap | Done, 8ffb75d and 44a3a30: same-kind chains of binder-free, eager rules are elaborated iteratively (change 5), so depth does not grow with statement count; the cap stays at 1000 with its loop diagnostic. A 1,600-statement body passes (`Tests/GrammarScale.lean`) |
+| 2. Hex numerals | Done, 8ffb75d (opt-in since 44a3a30): change 6 decodes every Go integer spelling |
+| 3a. Syntax constructors `call`, `sel`, `addrOf`, named types, multi-target assignment, `exprStmt` | Done, in `Go.Surface` rather than `GoExpr`: 57ed3ac (tree), 2932818 (calls, selectors), aff6ca6 (multi-target, call statements), 3f3869d (`addrOf`, named types). `Go/Semantics.lean` is unchanged, as the design requires |
 | 3b. The same in the evaluated tree, with `DecidableEq` and semantics, through the sha-pin ceremony | The gate semantics: the evaluated tree, `lower` and `Go/Semantics.lean` widen together under one pin ceremony |
 | 3c. Meaning for `bits.Mul64`, `bits.Add64`, `bits.Sub64` | The `math/bits` derivation from pinned source |
 | 3d. Meaning for the `p521Uint1`/`p256Uint1` conversions, `&x` with `p521CmovznzU64`'s pointer write, `[N]uint64` through a pointer | The gate semantics (named types, pointer aliasing, arrays with value semantics) |
-| 4. Grammar rules and their precedence | Done, e04820c and 990c6cb, differently from the spike: one generic call rule with an argument comma at `argLevel` 1, and no multi-value rule at all (lists reach `=` and `:=` through the builders), so neither of the spike's two failures arises and no rung moved. The note above `stmtLevel` re-measures both failures |
-| 5a. Fixed-arity calls | Done, e04820c: one call rule over a comma list |
-| 5b. Expression statement only for four arguments | Done, 990c6cb: a call statement of any arity |
-| 5c. No zero-argument call | Done, e04820c: `f "(" ")"` |
-| 5d. Two-target assignment only | Done, 990c6cb: any number of targets and values |
-| 5e. Selector only as a callee | Done, e04820c: a dotted name is re-parsed as a selector (DSLean change 7) |
-| 6. Oracle mappings; four re-pinned guards; identifiers in type positions | Done, e04820c, 990c6cb, d5b765b: `go-oracle asts` maps every surface construct and refuses anything else; the guards are re-pinned to `lower`'s refusal; types are printed as `(named …)` wherever they occur |
-| 7. `_` only as an assignment target; guards for Evidence 6 | Done, e04820c and 990c6cb: `_` is a Lean token, so only the target rules produce it. `Tests/Rejection.lean` pins `_ := e`, `_, _ := f()`, `var _ uint64` and `_` as a value |
-| 8. Fiat files through the manifest and `--emit` | Done, 190e7f3 and 8690cc8: no separate generator |
+| 4. Grammar rules and their precedence | Done, 2932818 and aff6ca6, differently from the spike: one generic call rule with an argument comma at `argLevel` 1, and no multi-value rule at all (lists reach `=` and `:=` through the builders), so neither of the spike's two failures arises and no rung moved. The note above `stmtLevel` re-measures both failures |
+| 5a. Fixed-arity calls | Done, 2932818: one call rule over a comma list |
+| 5b. Expression statement only for four arguments | Done, aff6ca6: a call statement of any arity |
+| 5c. No zero-argument call | Done, 2932818: `f "(" ")"` |
+| 5d. Two-target assignment only | Done, aff6ca6: any number of targets and values |
+| 5e. Selector only as a callee | Done, 2932818: a dotted name is re-parsed as a selector (DSLean change 7) |
+| 6. Oracle mappings; four re-pinned guards; identifiers in type positions | Done, 2932818, aff6ca6, 3f3869d: `go-oracle asts` maps every surface construct and refuses anything else; the guards are re-pinned to `lower`'s refusal; types are printed as `(named …)` wherever they occur |
+| 7. `_` only as an assignment target; guards for Evidence 6 | Done, 2932818 and aff6ca6: `_` is a Lean token, so only the target rules produce it. `Tests/Rejection.lean` pins `_ := e`, `_, _ := f()`, `var _ uint64` and `_` as a value |
+| 8. Fiat files through the manifest and `--emit` | Done, 87cdbf6 and 8099cd5: no separate generator |
 
 **Composite literals** (spike (b)):
 
 | item | status |
 |---|---|
-| 1. Forbidden-token scopes, reset only inside a bracket pair | Done, d5b765b (DSLean change 9); the reset is limited to `(…)`, `[…]`, `{…}` and pinned in `Tests/DSLeanForbidden.lean` |
-| 2. Numerals | Done, 6f540ca (as calls item 2) |
-| 3. Legacy octal `017` | Done, 6f540ca: decoded as 15, `08` refused; `Tests/Numerals.lean` |
-| 4a. Syntax constructors `composite`, `addrOf`, array types | Done, d5b765b, in `Go.Surface` (`SExpr.composite`, `SExpr.addrOf`, `SType.array`) |
-| 4b. `rejectExpr` | Not needed: done differently in 7a4e5c4. `lower` returns a refusal naming the construct, so no reject node is built |
+| 1. Forbidden-token scopes, reset only inside a bracket pair | Done, 3f3869d (DSLean change 9); the reset is limited to `(…)`, `[…]`, `{…}` and pinned in `Tests/DSLeanForbidden.lean` |
+| 2. Numerals | Done, 8ffb75d (as calls item 2) |
+| 3. Legacy octal `017` | Done, 8ffb75d: decoded as 15, `08` refused; `Tests/Numerals.lean` |
+| 4a. Syntax constructors `composite`, `addrOf`, array types | Done, 3f3869d, in `Go.Surface` (`SExpr.composite`, `SExpr.addrOf`, `SType.array`) |
+| 4b. `rejectExpr` | Not needed: done differently in 57ed3ac. `lower` returns a refusal naming the construct, so no reject node is built |
 | 4c. The evaluated constructors, `DecidableEq GoExpr` and semantics | The gate semantics (as calls item 3b) |
-| 5. The composite rules, `"&" e`, `header := true` on `if` and `for` | Done, d5b765b |
+| 5. The composite rules, `"&" e`, `header := true` on `if` and `for` | Done, 3f3869d |
 | 5'. `header := true` on a future `switch` tag | Phase 2, which adds `switch` |
-| 6. Builders; `containsReject` finding `rejectExpr` at any depth | Builders done, d5b765b (`mkComposite`, `mkTypedComposite`, `elided`, `keyed`). `containsReject` is superseded, 7a4e5c4: `lower` is total and refuses a composite wherever it occurs, dead code included |
-| 7. Oracle mappings for `CompositeLit`, keys, `[N]T`, `&`; three re-pinned guards | Done, d5b765b |
-| 8a. `(T){}` parsed as `T{}` | Done, d5b765b: a parenthesis marker; refused at elaboration, pinned |
-| 8b. Element forms: fixed arity, no trailing comma, separators inside multi-line literals | Done: d5b765b (comma lists, trailing comma), 18c7786 and a9b5f88 (separators from tokens) |
-| 8c. Key kinds: index keys; mixed keyed and positional | Done, d5b765b: any expression as a key (fixtures `compArrayIndexKey`, `compMixed`) |
+| 6. Builders; `containsReject` finding `rejectExpr` at any depth | Builders done, 3f3869d (`mkComposite`, `mkTypedComposite`, `elided`, `keyed`). `containsReject` is superseded, 57ed3ac: `lower` is total and refuses a composite wherever it occurs, dead code included |
+| 7. Oracle mappings for `CompositeLit`, keys, `[N]T`, `&`; three re-pinned guards | Done, 3f3869d |
+| 8a. `(T){}` parsed as `T{}` | Done, 3f3869d: a parenthesis marker; refused at elaboration, pinned |
+| 8b. Element forms: fixed arity, no trailing comma, separators inside multi-line literals | Done: 3f3869d (comma lists, trailing comma), 92da9bb and 4109526 (separators from tokens) |
+| 8c. Key kinds: index keys; mixed keyed and positional | Done, 3f3869d: any expression as a key (fixtures `compArrayIndexKey`, `compMixed`) |
 | 8c'. Map keys | Phase 2: no Phase 1 body has a map |
-| 8d. Elided inner types | Done, d5b765b: the elided `{…}` rule |
-| 8e. Other array element types, slice types, generic instantiations, a dotted type as a selector | Done: d5b765b (`[N]T`, `[]T`, selector types) and 54e1969 (generic types) |
+| 8d. Elided inner types | Done, 3f3869d: the elided `{…}` rule |
+| 8e. Other array element types, slice types, generic instantiations, a dotted type as a selector | Done: 3f3869d (`[N]T`, `[]T`, selector types) and 1790f6f (generic types) |
 | 8e'. Map types, struct types, `[...]T`; multi-dimensional literals | Phase 2: no Phase 1 body uses them (the multi-dimensional divergence is under "Grammar breadth") |
-| 8f. Go keywords heading a literal | Done, d5b765b: `Go.Surface.TypeOf` refuses every Go keyword as a literal's type; `Tests/Rejection.lean` checks all 25 as `kw{}` and `kw{1}` |
-| 9. Real bodies through the manifest | Done, 8690cc8 |
+| 8f. Go keywords heading a literal | Done, 3f3869d: `Go.Surface.TypeOf` refuses every Go keyword as a literal's type; `Tests/Rejection.lean` checks all 25 as `kw{}` and `kw{1}` |
+| 9. Real bodies through the manifest | Done, 8099cd5 |
 
 **Loop bodies** (spike (a)):
 
 | item | status |
 |---|---|
-| 1. The block-body change, and the prose in `Go/Grammar.lean`, `Tests/GrammarStmt.lean` and `Tests/Rejection.lean` | Done, 658e985 (DSLean change 10, opt-in `blockBody`, fallback kept; every paragraph named is rewritten) |
-| 2. The re-pinned guard, and guards that nothing else is admitted | Done, 658e985 (newline-separated body, `{ }`, `{ v = q; }`); this change adds `{ v = q;; w = r }` and `{ ; }` |
-| 3. Its scope if more brace rules are added | Done, 658e985: the change is per rule and set on `for` only, after the all-slots variant was measured to widen composite braces; the re-derivation over the final table is in the note above `stmtLevel` |
-| 4. Statement separation | Done, 18c7786: separators placed from goscan tokens by Go's rule |
-| 5a. Dotted names refused or `sel` | Done, e04820c: always `sel` (change 7); `c.f := uint32(3); return c.f` is pinned as refused |
+| 1. The block-body change, and the prose in `Go/Grammar.lean`, `Tests/GrammarStmt.lean` and `Tests/Rejection.lean` | Done, 073fc3a (DSLean change 10, opt-in `blockBody`, fallback kept; every paragraph named is rewritten) |
+| 2. The re-pinned guard, and guards that nothing else is admitted | Done, 073fc3a (newline-separated body, `{ }`, `{ v = q; }`); this change adds `{ v = q;; w = r }` and `{ ; }` |
+| 3. Its scope if more brace rules are added | Done, 073fc3a: the change is per rule and set on `for` only, after the all-slots variant was measured to widen composite braces; the re-derivation over the final table is in the note above `stmtLevel` |
+| 4. Statement separation | Done, 92da9bb: separators placed from goscan tokens by Go's rule |
+| 5a. Dotted names refused or `sel` | Done, 2932818: always `sel` (change 7); `c.f := uint32(3); return c.f` is pinned as refused |
 | 5b. The cause of the AES loop's `typeError` | The gate semantics: an evaluation question, and the loop does not evaluate until arrays and receivers are modelled |
 | 6. What the inputs need to evaluate (typed bounds, `c.rounds`, fixed arrays, conversions of variables) | The gate semantics |
-| 7. The four-target AES assignment | Done, 990c6cb (fixture `assign4`) |
-| 8. Whole bodies through the manifest | Phase 2 for the two spike inputs: SHA-256 `blockGeneric` and AES `encryptBlockGeneric` are Phase 2 by the inventory (both need SLICING+BUILTINS), so they are not in the manifest. Their loop shapes are checked as fixtures (658e985, e.g. `forBodyLines`) |
+| 7. The four-target AES assignment | Done, aff6ca6 (fixture `assign4`) |
+| 8. Whole bodies through the manifest | Phase 2 for the two spike inputs: SHA-256 `blockGeneric` and AES `encryptBlockGeneric` are Phase 2 by the inventory (both need SLICING+BUILTINS), so they are not in the manifest. Their loop shapes are checked as fixtures (073fc3a, e.g. `forBodyLines`) |
 | 9. Spike scaffolding not carried over | Done: nothing from the spike branch was merged; no `Spike` library, no `print-spike-asts`, no flat `sha256block.go`/`aes_generic.go` pins |
-| 10. The evaluator checks as tests | Done, 658e985: per-iteration `:=` shadowing in `Tests/GrammarStmt.lean`; expression items refused in `Tests/Rejection.lean` |
+| 10. The evaluator checks as tests | Done, 073fc3a: per-iteration `:=` shadowing in `Tests/GrammarStmt.lean`; expression items refused in `Tests/Rejection.lean` |
 
 In all, 45 rows (15 calls, 19 composite literals, 11 loop bodies): 35 done
 (composite items 4b and 6 done differently, by `lower`), 5 assigned to
@@ -2063,7 +2063,7 @@ position among the abstracted metavariables, occurs under no `.mdata` node of
 the target; a spine blank it cannot locate counts as unsafe. Such a rule
 takes upstream's path exactly. `Tests/DSLeanChains.lean` pins it with
 `a ";" b <==> (no_index a + b : Nat)`: `one ; one ; one ; one` is
-`?m.1 + 1`, as `one ; one` is, which is upstream's term. At `e999060`,
+`?m.1 + 1`, as `one ; one` is, which is upstream's term. At `2905bba`,
 before the condition, the four-element chain printed `?m.5 + 1` (measured):
 the loop elaborated the inner nodes, whose results upstream's `unify` then
 never used, so only metavariable numbering showed it. The value was the
@@ -2229,7 +2229,7 @@ the six pinned bodies contains the pair.
 **Other DSLs are unaffected.** Without the clause the scan never runs;
 `Tests/DSLeanDotted.lean` pins that a DSL without it still reads `x --y` as
 `x`, as upstream does. `DSLean/Examples.lean`'s output is byte-identical to
-its output at the Phase 1 base `a9b5f88` (both sha1
+its output at the Phase 1 base `4109526` (both sha1
 `2317b89652b723f4779c76ea9fbcafb776ff9e5e`, elaborated in a worktree at the
 base and in the tree).
 
@@ -2249,14 +2249,14 @@ SILENTLY:
 
 | input | parsed as | measured at |
 |---|---|---|
-| `x = a' -- b; y = c` | `x = a'`; `y = c` dropped | `abff1a1` |
-| `x = a'` slash-minus ` b ` minus-slash ` + 1` | `x = a' + 1` | `abff1a1` |
-| `x = a.b' -- b; y = c` | `x = a.b'`; `y = c` dropped | `abff1a1` |
-| `x = a!' -- b; y = c` | `x = a!'`; `y = c` dropped | `990c6cb` |
-| `x = a?'` slash-minus ` b ` minus-slash ` + 1` | `x = a?' + 1` | `990c6cb` |
-| `x = a.b!' -- b; y = c` | `x = a.b!'`; `y = c` dropped | `990c6cb` |
+| `x = a' -- b; y = c` | `x = a'`; `y = c` dropped | `a4494eb` |
+| `x = a'` slash-minus ` b ` minus-slash ` + 1` | `x = a' + 1` | `a4494eb` |
+| `x = a.b' -- b; y = c` | `x = a.b'`; `y = c` dropped | `a4494eb` |
+| `x = a!' -- b; y = c` | `x = a!'`; `y = c` dropped | `aff6ca6` |
+| `x = a?'` slash-minus ` b ` minus-slash ` + 1` | `x = a?' + 1` | `aff6ca6` |
+| `x = a.b!' -- b; y = c` | `x = a.b!'`; `y = c` dropped | `aff6ca6` |
 
-The first fix (`990c6cb`) refused a quote directly after a letter, digit
+The first fix (`aff6ca6`) refused a quote directly after a letter, digit
 or `_`, which left the last three open. The scan now reads each
 identifier exactly as Lean's tokenizer does: from a character satisfying
 `Lean.isIdFirst` through every following character satisfying
@@ -4173,7 +4173,7 @@ It also pins the trusted surface: the sha256 of `Go/Prelude.lean` and
 fails the gate until the new sha is recorded in the same commit. The failure
 message says that changing a trusted file is a deliberate act. That
 turns "frozen" from a convention into a ceremony: the convention had already
-been broken once, by `349babf`, a soundness fix to `Semantics.lean`.
+been broken once, by `b938d43`, a soundness fix to `Semantics.lean`.
 
 ### Declared definitions are counted
 
@@ -4612,7 +4612,7 @@ would also fail the gate's axiom allowlist.
 
 | | full `lake build` from a clean `.lake/build` | peak RSS of one process |
 |---|---|---|
-| before (40f8b27) | 115.2 s | 19.4 GB |
+| before (8f6626d) | 115.2 s | 19.4 GB |
 | after | 88.8 s | 3.8 GB |
 
 The build got 26 s faster, because of the SubtleDerived change above. `lake

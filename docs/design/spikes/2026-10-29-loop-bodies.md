@@ -40,13 +40,13 @@ Inputs, byte-exact from go1.24.7, checked in on the branch under
 ## What was tried
 
 Branch `spike/loop-bodies`, forked from `sdd/phase0-foundations` at
-`6be9156`. Head commit: `f3ba5145575bfed85334e8879075eb0be976166d`.
+`0f8c779`. Head commit: `6dfdae7bbd2946bdd89de2c1c1e4112f3893e04b`.
 
 | commit | content |
 |---|---|
-| `d180879` | the DSLean change (the loop-body change), and a comment in `Go/Grammar.lean` |
-| `c5896cf` | the two pinned inputs, the input generator, probes, printer, oracle selector mapping |
-| `f3ba514` | re-pin the one rejection guard that pinned the `;`-separated loop-body refusal |
+| `99f567d` | the DSLean change (the loop-body change), and a comment in `Go/Grammar.lean` |
+| `308845d` | the two pinned inputs, the input generator, probes, printer, oracle selector mapping |
+| `6dfdae7` | re-pin the one rejection guard that pinned the `;`-separated loop-body refusal |
 
 ### The loop-body change (the change that answers the question)
 
@@ -101,14 +101,14 @@ the only slot the change applies to. No grammar rule is added or changed.
 1. **Oracle selector mapping** (`tools/go-oracle/main.go`, `asts` mode). The
    AES loop header is `for r := 0; r < c.rounds-1; r++`. Lean's identifier
    token absorbs the dot, so the grammar reads `c.rounds` as
-   `var "c.rounds"`; this is the behaviour on `6be9156` and is not changed
+   `var "c.rounds"`; this is the behaviour on `0f8c779` and is not changed
    by the spike. go/parser gives a `SelectorExpr`, which the oracle refused.
    The branch maps a `SelectorExpr` whose operand is an identifier to
    `(var "x.f")`, and still refuses any other selector. A Go identifier
    cannot contain a dot, so `(var "c.rounds")` from the oracle can only come
    from a selector; the mapping loses no information. The mapping gives
    `c.rounds` no meaning, but the evaluator does not refuse dotted names
-   either: it treats `c.rounds` as an ordinary variable name. On `6be9156`,
+   either: it treats `c.rounds` as an ordinary variable name. On `0f8c779`,
    `c.f := uint32(3); return c.f` evaluates to `ok (u32 3)`, although Go
    rejects that program; a read of an unbound `c.f` gives `typeError`
    (Evidence 7). This is pre-existing on the kept grammar, not introduced by
@@ -142,7 +142,7 @@ the only slot the change applies to. No grammar rule is added or changed.
    `lakefile.toml` gains the `Spike` library and this executable.
 
 No AST constructor, builder, grammar rule or `Semantics.lean` line is added
-or changed. The two inputs need no construct the grammar lacks on `6be9156`:
+or changed. The two inputs need no construct the grammar lacks on `0f8c779`:
 neither loop contains a hex literal, and the byte-to-`uint32` and
 `uint8` conversions, shifts, index expressions, `j := i * 4` and `k += 4`
 all have rules already. So no hex-numeral change was made.
@@ -163,9 +163,9 @@ The SHA-256 loop is taken whole.
 
 ### The one re-pinned guard
 
-- Guard: `Tests/Rejection.lean`, lines 715 to 718 at `6be9156`, input
+- Guard: `Tests/Rejection.lean`, lines 715 to 718 at `0f8c779`, input
   `for i := 0; i < n; i++ { v |= q; w = r }`.
-- Old behaviour (at `6be9156`): parse failure,
+- Old behaviour (at `0f8c779`): parse failure,
   `Syntax error in input: some (expected '}')`, pinned with `#guard_msgs`.
 - New behaviour (on the branch): **parses**, to
   `[forCount "i" (var "n") [compound .or "v" (var "q"), assign "w" (var "r")]]`,
@@ -190,7 +190,7 @@ pinned go1.24.7 files, so the toolchain version does not select any source.
 
 The commands were run by a small shell script that prints `$ ` and each
 command before running it with `eval`, from the repository root on
-`spike/loop-bodies` at `f3ba514` unless a `cd` is shown. The `$` lines below
+`spike/loop-bodies` at `6dfdae7` unless a `cd` is shown. The `$` lines below
 are the commands exactly as run, and the output is verbatim. Scratch files
 went to `/tmp/spike7/`, outside the repository.
 
@@ -198,7 +198,7 @@ went to `/tmp/spike7/`, outside the repository.
 
 ```
 $ git rev-parse HEAD
-f3ba5145575bfed85334e8879075eb0be976166d
+6dfdae7bbd2946bdd89de2c1c1e4112f3893e04b
 $ git status --short
 $ go version
 go version go1.24.13 darwin/arm64
@@ -341,10 +341,10 @@ $ tools/oracle-check.sh asts 2>&1 | tail -1
 oracle-check: asts PASS (6 functions)
 $ tools/check-axioms.sh 2>&1 | tail -1
 axiom gate: PASS (117 library + 10 Tests theorems; ALLOW_NATIVE has 0 entries)
-$ git diff --stat 6be9156 -- Tests/
+$ git diff --stat 0f8c779 -- Tests/
  Tests/Rejection.lean | 8 ++++----
  1 file changed, 4 insertions(+), 4 deletions(-)
-$ git diff 6be9156 -- Tests/
+$ git diff 0f8c779 -- Tests/
 diff --git a/Tests/Rejection.lean b/Tests/Rejection.lean
 index 703238e..03b920e 100644
 --- a/Tests/Rejection.lean
@@ -381,16 +381,16 @@ passes: `Semantics.lean` is unchanged on the branch.
 
 The 14 single-statement forms and single-statement loops, and two
 multi-statement loops, were parsed and printed with `Go.stmtsToSexp` on the
-branch and at `6be9156` (in a throwaway worktree, outside the repository),
+branch and at `0f8c779` (in a throwaway worktree, outside the repository),
 and the outputs compared:
 
 ```
 $ git rev-parse HEAD
-f3ba5145575bfed85334e8879075eb0be976166d
+6dfdae7bbd2946bdd89de2c1c1e4112f3893e04b
 $ lake env lean /tmp/spike7/ev/Single.lean > /tmp/spike7/ev/single-branch.txt 2>&1; echo "exit $?"
 exit 0
-$ git worktree add --detach /tmp/spike7/base 6be9156 2>&1 | tail -1
-HEAD is now at 6be9156 Check every derived AST against go/parser
+$ git worktree add --detach /tmp/spike7/base 0f8c779 2>&1 | tail -1
+HEAD is now at 0f8c779 Check every derived AST against go/parser
 $ cp -R .lake /tmp/spike7/base/ && cd /tmp/spike7/base
 $ lake build GoFips140Lean.Go.Grammar GoFips140Lean.Go.Sexp 2>&1 | tail -1
 Build completed successfully (20 jobs).
@@ -405,7 +405,7 @@ $ diff /tmp/spike7/ev/single-base.txt /tmp/spike7/ev/single-branch.txt; echo "di
 > ((forcount "i" (var "n") ((define "j" (bin mul (var "i") (lit 4))) (assignidx (var "s") (var "j") (bnot (var "a"))) (compound add "k" (lit 4)))))
 diff exit 1
 $ cd /Users/thomasreynolds/go-fips140-lean && git worktree remove --force /tmp/spike7/base && git worktree list
-/Users/thomasreynolds/go-fips140-lean  f3ba514 [spike/loop-bodies]
+/Users/thomasreynolds/go-fips140-lean  6dfdae7 [spike/loop-bodies]
 ```
 
 `Single.lean` holds 16 lines of the form
@@ -421,18 +421,18 @@ text, in this order: `x = a | b << 3`, `x = a + b & c`, `x = a ^ b | c`,
 `for i := 0; i < n; i++ { j := i * 4; s[j] = ^a; k += 4 }`.
 
 **The first 14 lines are identical before and after the change.** Only the
-two multi-statement loops differ: refused at `6be9156` with
+two multi-statement loops differ: refused at `0f8c779` with
 `some (expected '}')`, parsed on the branch. The same 16 texts are in the
 oracle comparison of Evidence 1, which agrees with go/parser on every one.
 
 The two real inputs, and the four multi-statement probes, are refused at
-`6be9156`. `Spike/Loops.lean` from the branch was copied out and elaborated
-against the `6be9156` grammar:
+`0f8c779`. `Spike/Loops.lean` from the branch was copied out and elaborated
+against the `0f8c779` grammar:
 
 ```
 $ cp Spike/Loops.lean /tmp/spike7/ev/Loops.lean
-$ git worktree add --detach /tmp/spike7/base 6be9156 2>&1 | tail -1
-HEAD is now at 6be9156 Check every derived AST against go/parser
+$ git worktree add --detach /tmp/spike7/base 0f8c779 2>&1 | tail -1
+HEAD is now at 0f8c779 Check every derived AST against go/parser
 $ cp -R .lake /tmp/spike7/base/ && cd /tmp/spike7/base
 $ lake build GoFips140Lean.Go.Grammar 2>&1 | tail -1
 Build completed successfully (19 jobs).
@@ -449,20 +449,20 @@ $ cd /Users/thomasreynolds/go-fips140-lean && git worktree remove --force /tmp/s
 
 Lines 8 and 11 are `sha256W16Ast` and `aesRoundsAst`; lines 53 to 62 are
 `for2`, `for3`, `forIf` and `forNested`. Every single-statement entry
-elaborates at `6be9156` too.
+elaborates at `0f8c779` too.
 
 ### 5. Which guards the change moves, with and without the fallback
 
 **With the change as committed, before the re-pin.** `lake test` in a
-throwaway worktree at `c5896cf` (the DSLean change and the probes, without
+throwaway worktree at `308845d` (the DSLean change and the probes, without
 the re-pin). The `grep -v` in the last command drops the progress lines and
 every line starting with `info:`; the two indented lines after the `✖` line
 are the continuation of one such `info:` message (the `#check` output of the
 now-successful parse), whose first line the filter removed.
 
 ```
-$ git worktree add --detach /tmp/spike7/prerepin c5896cf 2>&1 | tail -1
-HEAD is now at c5896cf spike/loop-bodies: pin the two go1.24.7 inputs; generator, probes, printer, oracle selector mapping
+$ git worktree add --detach /tmp/spike7/prerepin 308845d 2>&1 | tail -1
+HEAD is now at 308845d spike/loop-bodies: pin the two go1.24.7 inputs; generator, probes, printer, oracle selector mapping
 $ cp -R .lake /tmp/spike7/prerepin/ && cd /tmp/spike7/prerepin
 $ rm -rf .lake/build/lib/lean/Tests .lake/build/ir/Tests
 $ lake test > /tmp/spike7/ev/prerepin-test.txt 2>&1; echo "lake test exit $?"
@@ -483,7 +483,7 @@ error: build failed
 $ cd /Users/thomasreynolds/go-fips140-lean && git worktree remove --force /tmp/spike7/prerepin
 ```
 
-Exactly one guard fails: the one at line 717, which `f3ba514` re-pins. The
+Exactly one guard fails: the one at line 717, which `6dfdae7` re-pins. The
 other 11 test modules build.
 
 **Without the fallback.** In a throwaway worktree of the branch head, the
@@ -492,7 +492,7 @@ block-body slot was reduced to the plain change, `x:0` with no `atomic`,
 
 ```
 $ git worktree add --detach /tmp/spike7/plain HEAD 2>&1 | tail -1
-HEAD is now at f3ba514 spike/loop-bodies: re-pin the one guard that pinned the ;-separated loop-body refusal
+HEAD is now at 6dfdae7 spike/loop-bodies: re-pin the one guard that pinned the ;-separated loop-body refusal
 $ cp -R .lake /tmp/spike7/plain/ && cd /tmp/spike7/plain
 $ perl -0pi -e 's/orelseAlias #\[wide\] #\[\.node info k \(args\.push \(precNode 60\)\)\]/.node info k (args.push (precNode 0))/' DSLean/ExternalToLean/Parsing.lean && git diff
 diff --git a/DSLean/ExternalToLean/Parsing.lean b/DSLean/ExternalToLean/Parsing.lean
@@ -537,7 +537,7 @@ Some required targets logged failures:
 - Tests.Rejection
 error: build failed
 $ cd /Users/thomasreynolds/go-fips140-lean && git worktree remove --force /tmp/spike7/plain && git worktree list && git status --short
-/Users/thomasreynolds/go-fips140-lean  f3ba514 [spike/loop-bodies]
+/Users/thomasreynolds/go-fips140-lean  6dfdae7 [spike/loop-bodies]
 ```
 
 (The two warnings are the unused bindings the `perl` edit leaves behind.)
@@ -553,7 +553,7 @@ old `x:60` parse runs, and the message is the old one (Evidence 3).
 
 ### 6. What newly parses, and what the evaluator does with it
 
-What parses on the branch and not at `6be9156` is: a `for` body containing
+What parses on the branch and not at `0f8c779` is: a `for` body containing
 `;` at its own level, that is, two or more `;`-separated items before the
 closing `}`. (Evidence 4 shows that every other probed input parses to the
 same tree as before; the argument under "What was tried" says why no other
@@ -588,7 +588,7 @@ four Lean programs):
 
 ```
 $ git rev-parse HEAD
-f3ba5145575bfed85334e8879075eb0be976166d
+6dfdae7bbd2946bdd89de2c1c1e4112f3893e04b
 $ cat /tmp/spike7/Eval.lean
 import GoFips140Lean.Go.Grammar
 import GoFips140Lean.Go.Semantics
@@ -716,15 +716,15 @@ func main() {
 `p4` has `_ = s`, which the Lean program does not, because Go rejects an
 unused local; it does not affect the value returned.
 
-### 7. Dotted names on `6be9156`: an ordinary variable, not refused
+### 7. Dotted names on `0f8c779`: an ordinary variable, not refused
 
 Run with the same script, from the repository root on
-`sdd/phase0-foundations` at `02df573`, against `6be9156` in a throwaway
+`sdd/phase0-foundations` at `22b56bd`, against `0f8c779` in a throwaway
 worktree outside the repository:
 
 ```
-$ git worktree add --detach /tmp/spike7/base 6be9156 2>&1 | tail -1
-HEAD is now at 6be9156 Check every derived AST against go/parser
+$ git worktree add --detach /tmp/spike7/base 0f8c779 2>&1 | tail -1
+HEAD is now at 0f8c779 Check every derived AST against go/parser
 $ cp -R .lake /tmp/spike7/base/ && cd /tmp/spike7/base
 $ lake build GoFips140Lean.Go.Grammar GoFips140Lean.Go.Semantics 2>&1 | tail -1
 Build completed successfully (23 jobs).
@@ -747,7 +747,7 @@ $ lake env lean /tmp/spike7/ev/Dotted.lean; echo "exit $?"
 "error Go.GoPanic.typeError"
 exit 0
 $ cd /Users/thomasreynolds/go-fips140-lean && git worktree remove --force /tmp/spike7/base && git worktree list && git status --short
-/Users/thomasreynolds/go-fips140-lean  02df573 [sdd/phase0-foundations]
+/Users/thomasreynolds/go-fips140-lean  22b56bd [sdd/phase0-foundations]
 ```
 
 The same program as Go, checked with the go1.24.13 toolchain:
@@ -774,7 +774,7 @@ syntax (`gofmt -e` exits 0), and the type checker refuses it
 (`undefined: c`). A read of an unbound `c.f` gives `typeError`.
 So the evaluator treats a dotted name as an ordinary variable and refuses
 it only when it is unbound. This is pre-existing on the kept grammar
-(`6be9156`); the spike does not change it. The cause of the AES loop's
+(`0f8c779`); the spike does not change it. The cause of the AES loop's
 `typeError` in Evidence 6 was not measured.
 
 ## Verdict
@@ -858,7 +858,7 @@ as checked changes:
    `var`. The two approaches must be reconciled into one. **Dotted names
    must be refused, or else become `sel`** (reconciled with spike (c)'s
    `GoExpr.sel`). Today a dotted name is an ordinary variable to the
-   evaluator (measured on `6be9156`; the branch changes neither `identCast`
+   evaluator (measured on `0f8c779`; the branch changes neither `identCast`
    nor `Semantics.lean`): `c.f := uint32(3); return c.f`
    evaluates to `ok (u32 3)` although Go rejects it, and only a read of an
    unbound dotted name is refused, with `typeError` (Evidence 7). Add

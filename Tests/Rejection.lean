@@ -1351,9 +1351,9 @@ but is expected to have type
   (`Lean.isIdRest`), and a Go identifier contains none of them. The Go
   lexical pre-scan used to open a rune literal at every `'`, so after a quote
   inside an identifier it stopped looking for comment openers while Lean
-  went on reading Go text. Measured at `abff1a1`, `x = a'`, two minus signs,
+  went on reading Go text. Measured at `a4494eb`, `x = a'`, two minus signs,
   ` b; y = c` parsed silently as `x = a'`, dropping `y = c`; `x = a'` with a
-  slash-minus span parsed as `x = a' + 1`; and at `990c6cb`, after a first
+  slash-minus span parsed as `x = a' + 1`; and at `aff6ca6`, after a first
   fix that looked only at the character before a quote, `x = a!'` and
   `x = a.b!'` with the same tail still dropped `y = c`, and `x = a?'` with a
   slash-minus span still parsed as `x = a?' + 1`.
@@ -1365,7 +1365,7 @@ but is expected to have type
   refused too; gofmt always writes `a != b` (see NOTES.md).
 
   RE-PINNED when the identifier scan was tightened: the five guards first committed in
-  `990c6cb` read "quote at byte N directly follows an identifier character;
+  `aff6ca6` read "quote at byte N directly follows an identifier character;
   Lean would read it as part of the identifier, and Go does not allow it
   there". Same inputs and same byte offsets; the message now names the
   character and where its identifier starts. -/

@@ -21,14 +21,14 @@ empty `diff`.
 ## What was tried
 
 Branch `spike/composite-literals`, forked from `sdd/phase0-foundations` at
-`6be9156`. Head commit: `9c0d6d308f25519e6c05ee0ac4168ac83aa8fee3`.
+`0f8c779`. Head commit: `a021bb0873f50eff7970d768eff69b33eef82fc2`.
 
 | commit | content |
 |---|---|
-| `2063aa0` | AST constructors, DSLean changes, grammar rules, builders |
-| `81b4779` | oracle mappings, probe generator, printer |
-| `22c183a` | re-pin three rejection guards; branch test file for the header rule and the gaps |
-| `9c0d6d3` | numeral-spelling probe for the oracle |
+| `99e3cd4` | AST constructors, DSLean changes, grammar rules, builders |
+| `ef95177` | oracle mappings, probe generator, printer |
+| `4fc3d6c` | re-pin three rejection guards; branch test file for the header rule and the gaps |
+| `a021bb0` | numeral-spelling probe for the oracle |
 
 ### Input preparation
 
@@ -171,7 +171,7 @@ version does not select any source. `gofmt` is the same go1.24.13.
 
 The commands were run by a small shell script that prints `$ ` and each
 command before running it with `eval`, from the repository root on
-`spike/composite-literals` at `9c0d6d3` unless a `cd` is shown. The `$`
+`spike/composite-literals` at `a021bb0` unless a `cd` is shown. The `$`
 lines below are the commands exactly as run, and the output is verbatim.
 Scratch files went to `/tmp/spike6/ev/`, outside the repository.
 
@@ -179,7 +179,7 @@ Scratch files went to `/tmp/spike6/ev/`, outside the repository.
 
 ```
 $ git rev-parse HEAD
-9c0d6d308f25519e6c05ee0ac4168ac83aa8fee3
+a021bb0873f50eff7970d768eff69b33eef82fc2
 $ go version
 go version go1.24.13 darwin/arm64
 $ rm -rf /tmp/spike6/ev && mkdir -p /tmp/spike6/ev
@@ -343,7 +343,7 @@ repository:
 
 ```
 $ git worktree add --detach /tmp/spike6/nohdr HEAD 2>&1 | tail -1
-HEAD is now at 9c0d6d3 spike/composite-literals: add the numeral-spelling probe for the oracle
+HEAD is now at a021bb0 spike/composite-literals: add the numeral-spelling probe for the oracle
 $ cp -R .lake /tmp/spike6/nohdr/ && cd /tmp/spike6/nohdr
 $ sed -i '' 's/ (header := true)$//' GoFips140Lean/Go/Grammar.lean && git diff --stat
  GoFips140Lean/Go/Grammar.lean | 6 +++---
@@ -376,7 +376,7 @@ $ grep "^error: GoFips140Lean" /tmp/spike6/ev/nohdr-test.txt
 error: GoFips140Lean/Fips140/SubtleSrc.lean:79:2: Syntax error in input: some (expected '{')
 error: GoFips140Lean/Fips140/SubtleSrc.lean:203:2: Syntax error in input: some (expected '}' or go)
 $ cd /Users/thomasreynolds/go-fips140-lean && git worktree remove --force /tmp/spike6/nohdr && git worktree list && git status --short
-/Users/thomasreynolds/go-fips140-lean  9c0d6d3 [spike/composite-literals]
+/Users/thomasreynolds/go-fips140-lean  a021bb0 [spike/composite-literals]
 ```
 
 Without the rule, the trailing composite rule takes the `{` of every
@@ -406,7 +406,7 @@ numerals	((define "a" (lit 31)) (define "b" (lit 15)) (define "c" (lit 5)) (defi
 exit 0
 ```
 
-One literal at a time, at the branch head and then at `6be9156` (before the
+One literal at a time, at the branch head and then at `0f8c779` (before the
 spike) in a throwaway worktree:
 
 ```
@@ -425,8 +425,8 @@ Go.GoExpr.lit 5
 Go.GoExpr.lit 1000
 Go.GoExpr.lit 17
 exit 0
-$ git worktree add --detach /tmp/spike6/base 6be9156 2>&1 | tail -1
-HEAD is now at 6be9156 Check every derived AST against go/parser
+$ git worktree add --detach /tmp/spike6/base 0f8c779 2>&1 | tail -1
+HEAD is now at 0f8c779 Check every derived AST against go/parser
 $ cp -R .lake /tmp/spike6/base/ && cd /tmp/spike6/base
 $ lake build GoFips140Lean.Go.Grammar 2>&1 | tail -1
 Build completed successfully (19 jobs).
@@ -438,7 +438,7 @@ Go.GoExpr.lit 1000
 Go.GoExpr.lit 17
 exit 1
 $ cd /Users/thomasreynolds/go-fips140-lean && git worktree remove --force /tmp/spike6/base && git worktree list
-/Users/thomasreynolds/go-fips140-lean  9c0d6d3 [spike/composite-literals]
+/Users/thomasreynolds/go-fips140-lean  a021bb0 [spike/composite-literals]
 ```
 
 The change makes `0x…`, `0o…` and `0b…` parse; they were refused before,
@@ -450,7 +450,7 @@ pre-existing, not introduced by the spike; it is listed for the rebuild.
 
 ### 7. `lake test` on the branch
 
-The first run, after the grammar changes (at `81b4779`) and before any test
+The first run, after the grammar changes (at `ef95177`) and before any test
 edit, failed in `Tests/Rejection.lean` only. Shortened: the command filtered
 out the progress (`✔`, `ℹ`), `info:` and `trace` lines; nothing else was
 cut.
@@ -492,10 +492,10 @@ error: build failed
 (This command was typed directly, not run through the script. What is shown
 is its whole output; no line reached the 400-character cut.)
 
-Commit `22c183a` re-pins these three guards. Each re-pin, with its old and
+Commit `4fc3d6c` re-pins these three guards. Each re-pin, with its old and
 new behaviour:
 
-| input | old behaviour (at `6be9156`) | new behaviour (on the branch) |
+| input | old behaviour (at `0f8c779`) | new behaviour (on the branch) |
 |---|---|---|
 | `for { v = q }` | parse failure, `some (expected go)` | parse failure, `some (expected forbidden token)`: the `for` rule's init slot is now a header slot, and the parser stops at the forbidden `{` |
 | `select { }` as a statement list | parse failure, `unexpected trailing characters { }` | **parses**, as the empty composite literal `select{}` (a `GoExpr`), and is refused at elaboration with the type mismatch above. As a `GoExpr` it is accepted by the parser, and `evalExpr` returns `none` (new guard) |
@@ -508,7 +508,7 @@ removed so that every test module is elaborated again:
 
 ```
 $ git rev-parse HEAD
-9c0d6d308f25519e6c05ee0ac4168ac83aa8fee3
+a021bb0873f50eff7970d768eff69b33eef82fc2
 $ rm -rf .lake/build/lib/lean/Tests .lake/build/ir/Tests
 $ lake test > /tmp/spike6/ev/lake-test-fresh.txt 2>&1; echo "lake test exit $?"
 lake test exit 0
