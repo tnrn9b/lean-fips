@@ -890,7 +890,7 @@ theorem ev_ne1 (st : State) (c : Prop) [Decidable c]
     evalExpr st (.bin .ne (.var "%t0") (.lit 1)) = some (.bool (!decide c)) := by
   rw [evalExpr_bin_litr st .ne _ 1 rfl nofun nofun]
   simp only [evalExpr, hx, Option.bind_some, coerceLit]
-  by_cases h : c <;> simp [h, binVal_i64, applyIntOp, i64Ops] <;> decide
+  by_cases h : c <;> simp [h, binVal_i64, applyIntOp, i64Ops]
 
 /-- `GCM-AD` with a tag of the right length: the plaintext when the tag is
     `MSB_t(GCTR_K(J0, S))`, FAIL otherwise. -/
@@ -1527,9 +1527,9 @@ def openCase (i ts : Nat) : Bool :=
     openClaim "gcmOpen" (hx c.key) (hx c.iv) (ct.set 7 (ct.getD 7 0 ^^^ 0x80)) (hx c.tag) (hx c.aad)
       16 0 lay
 
--- Test case 4 opened in place with the last tag byte flipped returns the authentication error and leaves its cell holding the
--- ciphertext and the tag it was given; the harness's `Open` reports the
--- ciphertext in `out`.
+-- Test case 4 opened in place with the last tag byte flipped returns the
+-- authentication error and leaves its cell holding the ciphertext and the
+-- tag it was given; the harness's `Open` reports the ciphertext in `out`.
 #guard
   let c := sc 4
   let ct := hx c.ct
