@@ -99,14 +99,15 @@ theorem evalStmt_congr_calls {names : List String} {c1 c2 : Calls}
   | .ifPanic _ _, _, _, _ | .ret _, _, _, _ | .retVoid, _, _, _ | .store _ _, _, _, _
   | .tuple _ _ _, _, _, _ | .brk, _, _, _ | .brkIf _, _, _, _ | .store2 _ _ _ _, _, _, _
   | .copyTo _ _ _, _, _, _ | .varDeclHeap _ _, _, _, _ | .appendTo _ _ _, _, _, _
-  | .appendSpread _ _ _, _, _, _ | .storeN _ _, _, _, _ | .defineN _ _, _, _, _ => rfl
+  | .appendSpread _ _ _, _, _, _ | .storeN _ _, _, _, _ | .defineN _ _, _, _, _ => by
+      simp only [evalStmt]
 
 /-- The same over a statement list. -/
 theorem evalStmtList_congr_calls {names : List String} {c1 c2 : Calls}
     (hc : ∀ f, names.contains f = true → c1 f = c2 f) :
     ∀ (ss : List GoStmt), (calleesList ss).all names.contains = true → ∀ (st : State) (fuel : Nat),
       evalStmtList st ss c1 fuel = evalStmtList st ss c2 fuel
-  | [], _, _, _ => rfl
+  | [], _, _, _ => by simp only [evalStmtList]
   | s :: ss, h, st, fuel => by
       simp only [calleesList, List.all_append, Bool.and_eq_true] at h
       have ih := evalStmtList_congr_calls hc ss h.2
