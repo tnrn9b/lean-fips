@@ -37,9 +37,13 @@
 #
 # The bugs:
 #   spec-r         `R` is `0xe0 ‖ 0^120`. Caught by every tag and every
-#                  `ghash` vector: no vector that seals and opens passes
-#                  unless its message and additional data are both empty
-#                  (GHASH of the zero length block is zero for any R)
+#                  `ghash` vector with a nonzero input and a nonzero
+#                  subkey H (with all-zero input or H = 0 the hash is zero
+#                  whatever R is, so those are exempt): no vector that seals
+#                  and opens passes unless its message and additional data
+#                  are both empty and its nonce is 12 bytes (GHASH of the
+#                  zero length block is zero for any R; a nonce of another
+#                  length gives J_0 by GHASH over the IV, which depends on R)
 #   spec-len-swap  the length block of GHASH's last input is
 #                  `be64 (8·|C|) ++ be64 (8·|A|)`. Caught by every tag with
 #                  `|A| ≠ |C|`: no vector with `|A| = |C|` fails, and no
@@ -173,10 +177,13 @@ structure DiagRow where
   aadLen : Nat
   ctLen : Nat
   ok : Bool
+  nz : Bool := false
 
 def diagKind : Go.Tests.GCMKAT.GcmKind → String
   | .inc32 => "inc32"
   | .ctr => "ctr"
+  | .ghash => "ghash"
+  | .j0 => "j0"
   | _ => "other"
 
 /-- The kinds whose vector seals and opens. -/
@@ -188,11 +195,12 @@ def diagSummary (src : String) (rows : List DiagRow) : IO Unit := do
   let f := rows.filter fun r => !r.ok
   let p := rows.filter fun r => r.pos
   let pp := p.filter fun r => r.ok
-  IO.println s!"DIAG {src} total={rows.length} failing={f.length} fail_aad_eq_ct={(f.filter fun r => r.aadLen == r.ctLen).length} fail_nonce_ne12={(f.filter fun r => r.nonceLen != 12).length} fail_kind_other={(f.filter fun r => r.kind != "inc32" && r.kind != "ctr").length} pos={p.length} pos_pass={pp.length} pos_pass_aad_ne_ct={(pp.filter fun r => r.aadLen != r.ctLen).length} pos_pass_nonce12={(pp.filter fun r => r.nonceLen == 12).length} pos_pass_nonempty={(pp.filter fun r => r.aadLen + r.ctLen > 0).length}"
+  IO.println s!"DIAG {src} total={rows.length} failing={f.length} fail_aad_eq_ct={(f.filter fun r => r.aadLen == r.ctLen).length} fail_nonce_ne12={(f.filter fun r => r.nonceLen != 12).length} fail_kind_other={(f.filter fun r => r.kind != "inc32" && r.kind != "ctr").length} pos={p.length} pos_pass={pp.length} pos_pass_aad_ne_ct={(pp.filter fun r => r.aadLen != r.ctLen).length} pos_pass_nonce12={(pp.filter fun r => r.nonceLen == 12).length} pos_pass_nonempty={(pp.filter fun r => r.aadLen + r.ctLen > 0).length} pos_aad_ne_ct={(p.filter fun r => r.aadLen != r.ctLen).length} pos_nonce12={(p.filter fun r => r.nonceLen == 12).length} gh_nz={(rows.filter fun r => r.kind == "ghash" && r.nz).length} gh_nz_pass={(rows.filter fun r => r.kind == "ghash" && r.nz && r.ok).length} j0_12={(rows.filter fun r => r.kind == "j0" && r.nonceLen == 12).length} j0_12_pass={(rows.filter fun r => r.kind == "j0" && r.nonceLen == 12 && r.ok).length}"
 
 #eval diagSummary "kat" (vectors.map fun v =>
   ({ pos := diagPos v.kind, kind := diagKind v.kind, nonceLen := v.nonce.length / 2,
-     aadLen := v.aad.length / 2, ctLen := v.ct.length / 2, ok := katOk v } : DiagRow))
+     aadLen := v.aad.length / 2, ctLen := v.ct.length / 2, ok := katOk v,
+     nz := (v.inputs.any fun s => s.any fun c => c != '0') && v.h.any fun c => c != '0' } : DiagRow))
 #eval diagSummary "cavp128" (Go.Tests.GCMCavp128.vectors.map fun v =>
   ({ pos := v.kind == .enc, kind := "cavp", nonceLen := v.iv.length / 2,
      aadLen := v.aad.length / 2, ctLen := v.ct.length / 2, ok := ok128 v } : DiagRow))
@@ -255,11 +263,16 @@ else:
             # whatever R is, so only those may pass
             need(rows[s]["pos"] > 0 and rows[s]["pos_pass_nonempty"] == 0,
                  f"{s}: a vector that seals and opens, with a nonempty input, passes")
+        # every `ghash` vector with a nonzero input and a nonzero H fails (the
+        # hash is zero whatever R is when either is zero, so those are exempt)
+        need(rows["kat"]["gh_nz"] > 0 and rows["kat"]["gh_nz_pass"] == 0,
+             "kat: a ghash vector with a nonzero input passes, or there is none")
     elif bug == "spec-len-swap":
         need(rows["kat"]["failing"] > 0, "kat: no vector fails")
         for s in srcs:
             need(rows[s]["fail_aad_eq_ct"] == 0, f"{s}: a vector with |A| = |C| fails")
             need(rows[s]["pos_pass_aad_ne_ct"] == 0, f"{s}: a vector with |A| != |C| passes")
+            need(rows[s]["pos_aad_ne_ct"] > 0, f"{s}: no vector with |A| != |C|")
     elif bug == "spec-inc-carry":
         need(rows["kat"]["failing"] > 0, "kat: no vector fails")
         for s in srcs:
@@ -269,6 +282,9 @@ else:
         for s in srcs:
             need(rows[s]["fail_nonce_ne12"] == 0, f"{s}: a vector with a nonce other than 12 bytes fails")
             need(rows[s]["pos_pass_nonce12"] == 0, f"{s}: a vector with a 12-byte nonce passes")
+            need(rows[s]["pos_nonce12"] > 0, f"{s}: no vector with a 12-byte nonce")
+        need(rows["kat"]["j0_12"] > 0 and rows["kat"]["j0_12_pass"] == 0,
+             "kat: a j0 vector with a 12-byte nonce passes, or there is none")
 for e in errs: print("    " + e)
 sys.exit(1 if errs else 0)
 PY
