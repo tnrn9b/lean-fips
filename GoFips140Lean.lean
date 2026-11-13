@@ -138,6 +138,7 @@ import GoFips140Lean.Compose.ProgExt
 import GoFips140Lean.Compose.FramePtr
 import GoFips140Lean.Gate.GcmBody
 import GoFips140Lean.Gate.GcmField
+import GoFips140Lean.Gate.GcmGhash
 import GoFips140Lean.Gate.Sha512Put
 import GoFips140Lean.Gate.Sha512Body
 import GoFips140Lean.Gate.Sha512Kernel
