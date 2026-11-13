@@ -31,6 +31,16 @@
 # It is empty today. Each listed pair must still occur (a stale pair fails),
 # and adding one has to be a deliberate edit, as with ALLOW_NATIVE.
 #
+# TIME AND MEMORY (measured with SERIAL_BUILD=1, one build job at a time,
+# 2838 library and 118 Tests theorems).
+#   built tree  797 s (13 min 17 s), peak 1.5 GB.
+#   cold tree   4155 s (69 min 15 s) from an empty .lake/build, peak 9.7 GB
+#               (the heaviest single module; see build-heavy.sh).
+# The watchdog's default for this script is 2700 s (45 min), which a cold run
+# exceeds; run a cold tree with WD_SECS=7200. On a built tree the default is
+# ample. After a change that rebuilds many modules, expect a time between the
+# two figures, and run the script again on the built tree for the verdict.
+#
 # TWO LISTS, TWO CHECK FILES, ONE VERDICT.
 #   THEOREMS       the library (`import GoFips140Lean`).
 #   TEST_THEOREMS  the theorems declared under `Tests/` (a separate lean_lib,

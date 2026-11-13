@@ -10121,12 +10121,19 @@ name; `normalize-go.py --check`, `--selftest` and `--check-scope` pass.
 * Every self-test case that needs the gcm build builds it again; sharing one
   build across the cases would shorten `--selftest` (6 min 40 s) and is left
   until CI needs it.
-* Four older generators (gen-bits-kat.sh, gen-ed25519-kat.sh,
-  gen-fiat-kat.sh, gen-kat.sh) have no `--check`: they ignore the argument
-  and regenerate their tables.
-* The generators of the nistec, points, slices, tables and ed25519 known
-  answers and gen-p521-rows.py write `decide +kernel` theorems of their own;
-  that each follows a guard of its claim was not audited here.
+* gen-bits-kat.sh and gen-sha512-kat.sh have no `--check`: they ignore the
+  argument and regenerate their tables. (gen-ed25519-kat.sh, gen-fiat-kat.sh
+  and gen-kat.sh gained one when their emitters changed.)
+* The watchdog's memory cap sums the resident size of every `lean` and `lake`
+  process on the machine, not only its own tree: a build of another project
+  running at the same time can stop a run at 16 GB (it stopped
+  tools/gcm-mutations.sh once at `open-order`; run alone, every bug was
+  caught).
+* A `decide +kernel` or `kernel_rfl` over limb variables is backed by a
+  `#guard` of concrete instances, not of the quantified claim; the points and
+  tables known answers hold a `#guard` of the `withoutInvert` form only,
+  because a guard on the real program needs more than 16 GB. The `by decide`
+  default argument of `lx` in Tests/Lower.lean is not preceded by a guard.
 * `aesGcmLinkReadOnlyReverseBitsFn` is a second lowering of `reverseBits`,
   held equal to `reverseBitsFn` by a `#guard`, not by a theorem; the theorem
   `gcm_readOnlyLinked` covers the linked body.
