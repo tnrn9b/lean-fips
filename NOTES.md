@@ -10129,6 +10129,11 @@ name; `normalize-go.py --check`, `--selftest` and `--check-scope` pass.
   running at the same time can stop a run at 16 GB (it stopped
   tools/gcm-mutations.sh once at `open-order`; run alone, every bug was
   caught).
+* `SERIAL_BUILD=1 tools/check-axioms.sh` (2838 library and 118 Tests
+  theorems) took 797 s, peak 1.5 GB, on a built tree, and 4155 s (69 min),
+  peak 9.7 GB, from an empty `.lake/build`. The watchdog's 2700 s default
+  suits a built tree; a cold tree, or the first run after a generator change
+  that rebuilds most modules, needs `WD_SECS=7200`.
 * A `decide +kernel` or `kernel_rfl` over limb variables is backed by a
   `#guard` of concrete instances, not of the quantified claim; the points and
   tables known answers hold a `#guard` of the `withoutInvert` form only,
