@@ -3371,6 +3371,17 @@ THEOREMS=(
   "Go.Gate.AesHarness.aes_encrypt_decrypt_seq"
   "Go.Gate.AesHarness.aesBlockSize_ok"
   "Go.Phase2.GCM.gcm_readOnlyLinked"
+  # Program extension (Compose/ProgExt.lean): a statement runs alike under two
+  # `Calls` that agree on the names it calls, at any loop fuel; programs that
+  # agree on the lookups of a closed set of names have equal `callWith` there.
+  "Go.Compose.evalStmt_congr_calls"
+  "Go.Compose.evalStmtList_congr_calls"
+  "Go.Compose.evalStmts_congr_calls"
+  "Go.Compose.ProgClosed.of_check"
+  "Go.Compose.callWith_ext"
+  "Go.Compose.invoke_ext"
+  "Go.Compose.ProgClosed.lookup_append"
+  "Go.Compose.invoke_append"
 )
 
 # ---------------------------------------------------------------------------
