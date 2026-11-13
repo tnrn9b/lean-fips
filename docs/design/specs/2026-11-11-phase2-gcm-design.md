@@ -830,6 +830,187 @@ Each fails a `#guard` before any false check: `R` with a wrong bit; the
 length block's halves exchanged; `inc32` carrying into the 33rd bit; `J0`
 for 96 bits ending in `0^32`.
 
+## Plan 2 status and amendments
+
+Plan 2 is done: the seven theorems above are proved for the three AES key
+sizes, every nonce length, tag sizes 12 to 16, in place or not, against a
+reference written from SP 800-38D (Spec/GCM.lean, Spec/GCMField.lean), in
+Compose/ProgExt.lean, Compose/FramePtr.lean and Gate/GcmBody.lean,
+GcmField.lean, GcmGhash.lean, GcmCtr.lean, GcmAuth.lean, GcmSeal.lean and
+GcmHarness.lean, with Tests/GCMSpec.lean and Tests/GCMXorDeclared.lean and
+tools/gcm-spec-mutations.sh beside them. No trusted file changed
+(`TRUSTED_SHA256` as it was; the frame-pointer route was the theorem route,
+so the lowering is unchanged), `DECLARED_COUNT` is 2, `ALLOW_DECLARED_USE`
+and `ALLOW_NATIVE` are empty, no statement names `xorBytesFn`, and no
+existing statement, guard or known answer changed. NOTES.md, "AES-GCM proved
+against SP 800-38D", holds the theorems by name, the measurements and the
+gate. Every departure from the text above follows.
+
+**The eight amendments the proofs plan made.**
+
+1. The program extension is an equality under call closure (`callWith_ext`,
+   Compose/ProgExt.lean): programs that agree on the lookups of a set of
+   names whose bodies call only names in the set have equal `callWith` there.
+   It replaces "a successful call in `P` gives the same result in `P ++ Q`";
+   restating the AES call lemmas over a program variable stayed the fallback
+   and was not needed. Measured: the whole module 2.36 s against a 1.85 s
+   import baseline, the 17 AES closure checks 47 ms at most.
+2. The reference takes the block cipher as a function `ciph : List UInt8 →
+   List UInt8` (SP 800-38D §5.1: GCM is defined over an approved block cipher
+   `CIPH_K`); `gcmEncrypt key` and `gcmDecrypt key` instantiate it with
+   `Spec.AES.cipher` of the expanded key, which `Spec.AES.encrypt key`
+   unfolds to, so the key schedule is computed once per message.
+3. `XorBytesSpec prog` is over heap slices: each of `x`, `y` is in another
+   cell or path than `dst`, or starts at `dst`'s first element (exact
+   overlap), or misses `dst`'s first `n = min(len x, len y) ≤ len dst`
+   elements; the call returns `n` and writes `x[i] ^ y[i]` to `dst[i]`, `i <
+   n`. It is discharged for `gcmProg` from `gcmProg.lookup
+   "subtle.XORBytes" = some { params := xorParams, body := xorBytesBody }`,
+   the literal pinned to `xorBytesFn` by `kernel_rfl`.
+4. The heap after a call is "its writes, then fresh cells": the named places
+   written (`modP`), fresh cells appended (`Grows`), every other cell below
+   the caller's heap length as before. Theorem 6's "out untouched" is this
+   with nothing written.
+5. Fuel bounds, stricter than the standard for `A` and `IV`. A loop in a
+   callee has `2^32` iterations of loop fuel, so each theorem reaching
+   `updateBlocks` or the counter loop carries `len < 2^36` bytes for the
+   text, the additional data and the nonce. A longer input stops with
+   `.outOfFuel`, never a wrong value.
+6. `ghash`'s frame pointers by theorems (Compose/FramePtr.lean), the
+   lowering unchanged. Measured first: the `invoke` lemma whose callee
+   changes the frames below it, `outer` from any state, `ghashMul`'s inner
+   loop body as one chain (29 ms kernel) and `*y = z` through the frame
+   pointer (30 ms) all went through, so the fallback, a change to Lower.lean
+   that declares an address-taken struct local on the heap (a re-pin of
+   `TRUSTED_SHA256`, a regenerated Phase1/AesGcmSrc.lean, new Tests/Lower.lean
+   guards and one full serial rebuild, about 1916 s cold at 6.4 GB), was not
+   taken.
+7. Theorem 7's cells. The start state has thirteen cells; `gcmNew` puts the
+   key in cell 13, aes's `New` the `Block` in 14 and `&GCM{}` in 15 (pinned
+   by guard); the `GCM` holds a copy of the block (`g.cipher = *cipher`),
+   read at `[.fld "cipher"]`.
+8. Where the reference is checked. Spec/GCM.lean's own guards are the GCM
+   specification's test cases; the checks against the CAVP selection and
+   every go1.24.7 known answer are in Tests/GCMSpec.lean (Spec/ cannot
+   import Tests/).
+
+**Further departures from the text above.**
+
+- **Hypotheses added to the theorems' statements**, each needed (the
+  statement is false, or not provable, without it), each met by the callers
+  that need it, and each stated in NOTES.md with what it is for:
+  - `len ≤ cap` of every slice that is re-sliced or put in a header
+    (`blocks[16:len(blocks)]`, `data[0:fullBlocks]`, `out[16:len(out)]` check
+    it), in `updateBlocks_call`, `ghashUpdate_call`, `ghash_call` (per
+    header), `gcmCounterCrypt_call`, `deriveCounter_call`, `gcmAuth_call` and
+    the seal and open theorems;
+  - `YSafe ly ct cb` in `updateBlocks_call` and `ghashUpdate_call`: `y` is a
+    frame variable, or a heap cell from 13 on that is neither the table's nor
+    the data's;
+  - `len < 2^63` bounds (the range loop's count, `len` of a slice), and the
+    window and cell facts (`oo + lo ≤ os.length`, `out`'s cell holds bytes,
+    `16 ≤ lo` for the tag);
+  - cell disjointness: `13 ≤ co`, `13 ≤ cc`, `gc ≠ co`, `cc ≠ co`, `cc ≠ cs`,
+    so that `GcmOK` is kept and the output is neither the `GCM` nor the
+    counter;
+  - `hks : (w.map packW ++ pad).length = 60` (the block cipher lemma needs it;
+    the harness derives it for all three key sizes);
+  - `hq`: slices in one cell have one path (`cp = co → qp = qo`, likewise the
+    additional data and, in open, the ciphertext). The overlap tests see only
+    slices with equal cell and path, while `XorOk` and the reads need
+    different paths of one cell to be disjoint, and a path that is a proper
+    prefix of another is not excluded; every harness slice has path `[]`;
+  - open's input is `C ++ Tg` with `Tg.length = ts`, and `lo = C.length`;
+  - `GcmOK` is a hypothesis (and a conclusion) of the theorems that reach
+    the reduction table or `ghash`.
+- **Hypotheses of the text that were dropped**, as unneeded: `hcells` ("`out`
+  is none of the input cells") in `ghash_call`, every read of `H` and the
+  inputs preceding the two stores into `out`; `1 ≤ ln`, `cc ≠ ch` and `cc ≠
+  cn` in `deriveCounter_call`; `13 ≤ gc`; `12 ≤ ts ≤ 16` as a separate
+  hypothesis (it follows from `Supported`'s tag lengths, `sup_ts`) and `hts`
+  from the harness theorems; for open, `out` does not overlap the additional
+  data (it is read before `out` is written: Go authenticates first), and for
+  the failing open every hypothesis on `out`, which is any value.
+- **The empty nonce is proved in `J0`.** `deriveCounter_call` takes no `1 ≤
+  ln`: `j0` of `[]` and Go's `ghash` agree (guarded at length 0). The harness
+  refuses a nonce size of zero before any Go call, and `Supported` carries `1
+  ≤ len(IV)` at seal and open.
+- **No `xorBytesFn_eq`.** `xorBytesFn` is the declared definition, and a
+  theorem whose statement named it would fail the `[declared]` check unless
+  listed in `ALLOW_DECLARED_USE`, which stays empty. `lookup_xorBytes` is a
+  `kernel_rfl` straight from `gcmProg.lookup "subtle.XORBytes"` to the
+  literal, so the kernel still pins the literal to `xorBytesFn` and no
+  statement names it, as `lookup_recordApproved` does for the indicator.
+  Tests/GCMXorDeclared.lean shows which proofs use `xorBytesSpec_gcm`
+  (the harness theorems) and which take `XorBytesSpec gcmProg` as a
+  hypothesis (the function-level ones).
+- **Conclusion shapes.** Theorems 2 to 6 conclude `∃ hp0 hp', modP … ∧ Grows
+  hp0 hp' ∧ GcmOK hp' st.globals ∧ invoke … = .ok (…)` (Amendment 4), where
+  the text said "out holds … and the heap grows beyond it"; `ghashUpdate_call`
+  is existential in the written element, the written state and the appended
+  cells; the failing open is `Grows st.heap hp'` (every cell below the
+  caller's length as before); the three error theorems of the constructor are
+  `∃ st`; `gcm_roundTrip` is the bind of the harness's seal into its open with
+  independent layouts.
+- **The AES theorems on `gcmProg`** are two corollaries, not one:
+  `encryptBlockInternal_gcmProg` with exactly the cipher theorem's binders
+  (the block at any `.hptr cb q`), and `encryptBlockInternal_gcm` /
+  `encryptBlockInternal_inPlace` taking the `GCM` read (`gc gp ns ts`)
+  instead.
+- **Frame lemmas.** The location-generic write lemmas (`writeLoc_*`,
+  `updVar_*`, `wr`/`cv`) live in Gate/GcmGhash.lean and `readLoc_caller`/
+  `writeLoc_caller` in Gate/GcmField.lean rather than in Compose/FramePtr.lean,
+  to avoid rebuilding Gate/GcmBody.lean; they do not depend on GCM except for
+  the field element's `feVal` form. `rangeStep_hslice` needs the loop body to
+  keep the frames below it, which `ghash`'s does.
+- **The reduction values are restated, not imported.** Spec/ must not import
+  Gate/, so `redVal` is computed from `R` in Spec/GCMField.lean and tied to
+  `ghashReductionTable` in Gate/GcmField.lean (`redTable_redVal`).
+- **The reference** returns `none` from `gcmAD` for a tag of the wrong length
+  and for a mismatch, and does not model Algorithm 5's "unsupported length"
+  FAIL (that is `Supported`); `authBlock` is a helper beyond the list; `toBlock`
+  and `blocksOf` pad or drop silently, so the lemmas about them carry length
+  hypotheses. `Supported` admits `len(P) < 2^36` bytes, and the standard's
+  limit `2^39 − 256` bits is `2^36 − 32` bytes: the bound is 32 bytes past the
+  standard's, and its comment saying "within" is off by that. Past the
+  standard's limit the 32-bit counter wraps in Go and in the reference alike,
+  so the theorems hold there, though the standard does not define it.
+- **The planted bugs of the reference are a script of their own**,
+  tools/gcm-spec-mutations.sh, not additions to tools/gcm-mutations.sh. That
+  script's sequence for each bug normalizes a Go source file and rebuilds
+  AesGcmSrc, the lowering, GCMProg and XorBytes (11 to 22 minutes a run); the
+  four bugs (`spec-r`, `spec-len-swap`, `spec-inc-carry`, `spec-j0`) touch
+  only Spec/GCM.lean, so the new script plants each in a copy, elaborates
+  the reference, strips its guards, builds it and runs Tests/GCMSpec.lean,
+  asserting which vectors fail. `spec-r` cannot fail a GHASH with an empty
+  input or `H = 0`, which is zero for any `R`; the script requires the
+  vectors with a nonzero input and a nonzero `H` to fail. No change to
+  `.github/workflows` was needed.
+- **Tests.** Tests/GCMSpec.lean and Tests/GCMXorDeclared.lean are new;
+  `TEST_THEOREMS` is unchanged (neither file has a theorem).
+
+**Known open items.**
+
+- No theorem covers the harness's early return for a ciphertext shorter than
+  the tag (it refuses before any Go call; Go's length check is in the
+  public `Open`).
+- A negative `Int64` tag size is in no `gcmNew` theorem (`gcmNew_badTag` takes
+  a natural number below `2^63`).
+- Tests/GCMXorDeclared.lean does not assert that `xorBytesSpec_gcm` reaches
+  `lookup_xorBytes`.
+- The harness leaves `out` unchanged on a failed open, where Go's public
+  `Open` clears it.
+- Spec/GCM.lean, Spec/GCMField.lean, Compose/ProgExt.lean,
+  Compose/FramePtr.lean and Gate/GcmBody.lean do not set `autoImplicit
+  false`; the Gate modules from GcmField on do.
+- The reference's reader could check it only against excerpts of SP 800-38D.
+  It agrees with all 900 CAVP vectors, the go1.24.7 vectors it can be
+  compared on and the twelve test cases of the GCM specification, and the
+  four planted bugs are caught.
+- The `2^36` bound is 32 bytes past the standard's limit on the text (above).
+- tools/check-axioms.sh from main: 797 s on a built tree, 4155 s cold;
+  `WD_SECS=7200` for a cold tree.
+
 ## Testing and the gate
 
 Both plans end with the full gate: `SERIAL_BUILD=1 tools/check-axioms.sh`

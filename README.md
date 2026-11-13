@@ -28,10 +28,14 @@ and opening in place, and the authentication failure (an error before a
 byte of the output is written). It agrees with go1.24.7 on 178 generated
 known answers and with 900 vectors of NIST's CAVP for GCM (all three key
 sizes; sealed, opened and failing), all by evaluation (`#guard`) with the
-`purego` tag. It is not proved yet, and no GCM known answer is re-checked
-in the kernel (a table read at a symbolic index is stuck there, and a
-concrete run reduces the translation and the allocation of the tables
-first); see NOTES.md, "The GCM core, translated and run". `GCM.Seal`,
+`purego` tag. And it is proved equal to a reference written from NIST SP
+800-38D (below, and NOTES.md, "AES-GCM proved against SP 800-38D"). No GCM
+known answer is re-checked in the kernel (a table read at a symbolic index
+is stuck there, and a concrete run reduces the translation and the
+allocation of the tables first); the proofs are checked by the kernel as
+proof terms, rewriting over a symbolic state, with the pinned bodies and the
+sixteen-case field facts discharged by kernel evaluation; see NOTES.md, "The
+GCM core, translated and run". `GCM.Seal`,
 `GCM.Open`, `GHASH` and the nonce wrappers are refused (they call
 `alias.InexactOverlap`, `fips140.RecordNonApproved` and the DRBG, return a
 nil slice, or use `clear`); the harness makes the checks they make.
@@ -146,9 +150,34 @@ Proved for all inputs:
   destination allowed to alias the source, and a slice shorter than 16
   bytes stopping the call (Go's index panic) before anything is written.
   The block cipher theorems need at least two rounds (every key size has
-  ten or more; Go's last round reads words a middle round sets). GCM, CBC
-  and CTR, and the public `Block.Encrypt` and `Block.Decrypt`, have no
-  theorem.
+  ten or more; Go's last round reads words a middle round sets). CBC and CTR,
+  and the public `Block.Encrypt` and `Block.Decrypt`, have no theorem;
+- AES-GCM (the `purego` core, the generic functions): from the known-answer
+  harness's starting state, `gcmNew` for a key of 16, 24 or 32 bytes, a
+  positive nonce size and a tag size of 12 to 16 builds a `GCM` (any other
+  key length, tag size or a non-positive nonce size gives the error Go
+  gives), and then `gcmSeal` returns, for any non-empty nonce, plaintext and
+  additional data of fewer than 2^36 bytes each, SP 800-38D's `GCM-AE`, the ciphertext
+  followed by the tag, in place or not; `gcmOpen` returns `GCM-AD`'s
+  plaintext when the tag agrees, and otherwise the authentication error with
+  the output untouched; and opening what was sealed gives the plaintext back
+  (`gcmNew_ok`, `gcmSeal_ok`, `gcmOpen_ok'`, `gcmOpen_fail'`,
+  `gcm_roundTrip`, GoFips140Lean/Gate/GcmHarness.lean), against
+  GoFips140Lean/Spec/GCM.lean, written from the standard and checked against
+  the GCM specification's test cases, NIST's CAVP vectors and every
+  go1.24.7 known answer. Under them, from any state, with the slices anywhere
+  in the heap: the field (`ghashDouble`, `ghashAdd`, `ghashMul` are `mul` by
+  `x`, XOR and `mul` by `H`), GHASH (`ghash` over any number of inputs, each
+  zero-padded), counter mode (`gcmCounterCryptGeneric`, in place or not, with
+  the 32-bit increment), `J0` for every nonce length, `sealGeneric` and
+  `openGeneric`, and `ConstantTimeCompare`. They rest on `subtle.XORBytes`,
+  the declared stand-in, in Go's terms (`XorBytesSpec`: the destination
+  overlaps an input exactly or not at all), discharged for the linked
+  program; no theorem statement names the declared body. The 2^36 bound is
+  the model's loop fuel and stricter than the standard's for the additional
+  data and the nonce. The public `Seal` and `Open`, the nonce wrappers and
+  `GHASH` have no theorem, and neither has the harness's early return for a
+  ciphertext shorter than the tag.
 
 The theorems are about functional correctness only; constant-time behaviour
 is out of scope. The other functions of the Phase 1 set are refused or
